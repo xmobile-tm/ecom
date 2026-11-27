@@ -1107,5 +1107,13 @@
   "analyticsTopProductsHint": "Total product page views, repeat views included (not unique visitors).",
   "analyticsTopCategoriesHint": "Total category page views, repeat views included (not unique visitors).",
   "analyticsTopSearchesHint": "Times each term was searched. The same visitor repeating a term within 30 minutes counts once.",
-  "analyticsTopCartAddsHint": "Times the product was added to a cart. Changing the quantity doesn't count."
+  "analyticsTopCartAddsHint": "Times the product was added to a cart. Changing the quantity doesn't count.",
+  "mcpConnectTitle": "Connect {client} to xmobile?",
+  "mcpConnectBody": "{client} will act as you: it can search products and add, replace, reorder and remove product images on the live site.",
+  "mcpConnectBodyNoUploads": "{client} will act as you: it can search products and reorder and remove product images on the live site. It can't add new images.",
+  "mcpConnectRedirect": "After you choose, you will return to {host}.",
+  "mcpConnectAllow": "Allow",
+  "mcpConnectSignIn": "Sign in with a superuser account to continue.",
+  "mcpConnectNotSuperuser": "Only superusers can connect AI apps.",
+  "mcpConnectInvalid": "This connection link is invalid or has expired. Start again from the AI app."
 }

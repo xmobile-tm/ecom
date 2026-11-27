@@ -1107,5 +1107,13 @@
   "analyticsTopProductsHint": "Ürün sayfalarının tüm görüntülemeleri, tekrarlar dahil (benzersiz ziyaretçi değil).",
   "analyticsTopCategoriesHint": "Kategori sayfalarının tüm görüntülemeleri, tekrarlar dahil (benzersiz ziyaretçi değil).",
   "analyticsTopSearchesHint": "Her terimin kaç kez arandığı. Aynı ziyaretçinin 30 dakika içinde aynı aramayı tekrarlaması bir kez sayılır.",
-  "analyticsTopCartAddsHint": "Ürünün sepete kaç kez eklendiği. Adet değişikliği sayılmaz."
+  "analyticsTopCartAddsHint": "Ürünün sepete kaç kez eklendiği. Adet değişikliği sayılmaz.",
+  "mcpConnectTitle": "{client} xmobile ile bağlansın mı?",
+  "mcpConnectBody": "{client} sizin adınıza işlem yapacak: ürün arayabilir, sitedeki ürün görsellerini ekleyebilir, değiştirebilir, sıralayabilir ve kaldırabilir.",
+  "mcpConnectBodyNoUploads": "{client} sizin adınıza işlem yapacak: ürün arayabilir, sitedeki ürün görsellerini sıralayabilir ve kaldırabilir. Yeni görsel ekleyemez.",
+  "mcpConnectRedirect": "Seçiminizden sonra {host} adresine döneceksiniz.",
+  "mcpConnectAllow": "İzin ver",
+  "mcpConnectSignIn": "Devam etmek için süper kullanıcı hesabıyla giriş yapın.",
+  "mcpConnectNotSuperuser": "Yapay zeka uygulamalarını yalnızca süper kullanıcılar bağlayabilir.",
+  "mcpConnectInvalid": "Bu bağlantı geçersiz ya da süresi dolmuş. Yapay zeka uygulamasından yeniden başlayın."
 }

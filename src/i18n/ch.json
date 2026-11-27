@@ -1109,5 +1109,13 @@
   "analyticsTopProductsHint": "Towar stranisalarynyň hämmä görülişläri, kaýtadan görülenlär hem (aýry gelenlär ämäz).",
   "analyticsTopCategoriesHint": "Kategoriýa stranisalarynyň hämmä görülişläri, kaýtadan görülenlär hem (aýry gelenlär ämäz).",
   "analyticsTopSearchesHint": "Her sözüň neçitä gezek ahtarylany. Bir gelen şol sözi 30 minudyň içinde kaýtalasa, bir gezek sanalady.",
-  "analyticsTopCartAddsHint": "Towaryň korzinaga neçitä gezek koşulany. Sanyny üýtgätmek hasaba alynmaýady."
+  "analyticsTopCartAddsHint": "Towaryň korzinaga neçitä gezek koşulany. Sanyny üýtgätmek hasaba alynmaýady.",
+  "mcpConnectTitle": "{client} xmobile bilän birikdirilsinmi?",
+  "mcpConnectBody": "{client} siziň adyňyzdan häräkät ededi: towarlary ahtaryp, saýtdaky towar suratlaryny koşup, çalşyp, oçerdini üýtgädip we aýyryp biledi.",
+  "mcpConnectBodyNoUploads": "{client} siziň adyňyzdan häräkät ededi: towarlary ahtaryp, saýtdaky towar suratlarynyň oçerdini üýtgädip we olary aýyryp biledi. Taza surat koşup bilmidi.",
+  "mcpConnectRedirect": "Saýlanyňyzdan soň {host} saýtyna kaýdyp barasyz.",
+  "mcpConnectAllow": "Razreşit et",
+  "mcpConnectSignIn": "Dowam etmek üçin superpolzowatel akkaunty bilen giriň.",
+  "mcpConnectNotSuperuser": "AI programmalaryny diňe superpolzowatellar birikdirip biledi.",
+  "mcpConnectInvalid": "Birikdirme ssylkasy ýalňyş ýa-da onuň srogy geçen. AI programmasyndan tazadan başlaň."
 }
