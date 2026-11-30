@@ -161,6 +161,53 @@ describe('home getServerSideProps', () => {
     });
   });
 
+  // A full section is 20 cards; the look past it asks for the 21st.
+  const mockFullSale = (next: () => Promise<unknown[]>) => {
+    fetchProducts.mockImplementation(
+      async ({ sale, limit }: { sale?: boolean; limit?: number }) => {
+        if (!sale) return [];
+        return limit === 1 ? next() : Array(20).fill(onSale[0]);
+      },
+    );
+  };
+
+  it('has no more sale products when the section is not full', async () => {
+    mockFetches({});
+
+    const props = await loadHome({});
+
+    expect(props.hasMoreSale).toBe(false);
+    expect(fetchProducts).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['there is a 21st', [{ id: 'sale-21' }], true],
+    ['exactly 20 are on sale', [], false],
+  ])('looks past a full sale section: %s', async (_, next, expected) => {
+    mockFullSale(async () => next);
+
+    const props = await loadHome({});
+
+    expect(props.hasMoreSale).toBe(expected);
+    expect(fetchProducts).toHaveBeenCalledWith({
+      page: 21,
+      locale: 'en',
+      sale: true,
+      sortBy: 'discount',
+      limit: 1,
+    });
+  });
+
+  it('keeps the sale view all when looking past the section fails', async () => {
+    mockFullSale(async () => {
+      throw new Error('sale down');
+    });
+
+    const props = await loadHome({});
+
+    expect(props.hasMoreSale).toBe(true);
+  });
+
   it('keeps the page up when the sale fetch fails, telling it from empty', async () => {
     mockFetches({ saleFails: true });
 

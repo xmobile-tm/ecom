@@ -296,6 +296,22 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       return null;
     }),
   ]);
+  // A section that isn't full already shows every sale product. A full one
+  // looks one past its end; if that fails, "view all" stays.
+  const hasMoreSale =
+    saleProducts?.length === HOME_RECOMMENDED_PRODUCTS &&
+    (await fetchProducts({
+      page: HOME_RECOMMENDED_PRODUCTS + 1,
+      locale: productLocale,
+      sale: true,
+      sortBy: SORT_OPTIONS.DISCOUNT,
+      limit: 1,
+    })
+      .then((next) => next.length > 0)
+      .catch((error) => {
+        console.error('Failed to look for more products on sale:', error);
+        return true;
+      }));
   const initialSearch = results ? { term: searchTerm, results } : null;
   const initialBrand =
     brandId && brandProducts ? { brandId, products: brandProducts } : null;
@@ -311,6 +327,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       brands,
       initialBrand,
       saleProducts,
+      hasMoreSale,
     },
   };
 }) satisfies GetServerSideProps<{
@@ -322,6 +339,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
   brands: HomeBrand[];
   initialBrand: { brandId: string; products: ExtendedProduct[] } | null;
   saleProducts: ExtendedProduct[] | null;
+  hasMoreSale: boolean;
 }>;
 
 /** A mobile section's title row, with its way on to the full catalog. */
@@ -351,9 +369,12 @@ function MobileSectionHead({ title, href }: { title: string; href?: string }) {
 /** The products on sale, set apart on a tinted panel. */
 function SaleSection({
   products,
+  hasMore,
   platform,
 }: {
   products: Product[];
+  /** Whether some sale products didn't fit, so there's more to view. */
+  hasMore: boolean;
   platform: 'web' | 'mobile';
 }) {
   const t = useTranslations();
@@ -377,13 +398,15 @@ function SaleSection({
             {t('saleHint')}
           </Typography>
         </Box>
-        <Link
-          href={SALE_LISTING_HREF}
-          className={`${fontClassName.className} ${sale.viewAll[platform]}`}
-        >
-          {t('viewAll')}
-          <ArrowRight size={platform === 'web' ? 16 : 14} />
-        </Link>
+        {hasMore && (
+          <Link
+            href={SALE_LISTING_HREF}
+            className={`${fontClassName.className} ${sale.viewAll[platform]}`}
+          >
+            {t('viewAll')}
+            <ArrowRight size={platform === 'web' ? 16 : 14} />
+          </Link>
+        )}
       </Box>
       <Box
         className={
@@ -441,6 +464,7 @@ export default function Home({
   brands,
   initialBrand,
   saleProducts,
+  hasMoreSale,
 }: InferGetServerSidePropsType<typeof getServerSideProps>) {
   const router = useRouter();
   const platform = usePlatform();
@@ -731,7 +755,11 @@ export default function Home({
           )}
 
           {onSale.length > 0 && (
-            <SaleSection products={onSale} platform={platform} />
+            <SaleSection
+              products={onSale}
+              hasMore={hasMoreSale}
+              platform={platform}
+            />
           )}
 
           {/* new arrivals grid */}
@@ -870,7 +898,11 @@ export default function Home({
             </Box>
           )}
           {!search.isSearching && !selectedBrand && onSale.length > 0 && (
-            <SaleSection products={onSale} platform={platform} />
+            <SaleSection
+              products={onSale}
+              hasMore={hasMoreSale}
+              platform={platform}
+            />
           )}
           {/* A picked brand is the whole feed: New products would bury it. */}
           {(search.isSearching || !selectedBrand) && (
