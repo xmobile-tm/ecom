@@ -27,7 +27,7 @@ type Props = {
 };
 
 /**
- * Where an AI app (ChatGPT) sends a superuser to approve a connection, as
+ * Where an AI app (ChatGPT) sends an admin or superuser to approve a connection, as
  * the OAuth `authorization_endpoint`. The request is checked here before
  * anything is shown, and checked again by /api/mcp/oauth/approve.
  */
@@ -133,10 +133,13 @@ export default function AuthorizePage({ request, params }: Props) {
         </Button>
       </>
     );
-  } else if (user.grade !== UserRole.SUPERUSER) {
+  } else if (
+    user.grade !== UserRole.ADMIN &&
+    user.grade !== UserRole.SUPERUSER
+  ) {
     body = (
       <>
-        <Typography>{t('mcpConnectNotSuperuser')}</Typography>
+        <Typography>{t('mcpConnectNotStaff')}</Typography>
         <Button
           variant="outlined"
           disabled={busy}

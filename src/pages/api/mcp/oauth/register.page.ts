@@ -6,7 +6,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
  * connect unless the metadata names a registration endpoint (Google's MCP
  * OAuth guide), even when given a client ID and secret, so one is named. It
  * registers nothing: open registration would let anyone make a client and
- * send a superuser its consent link (see `src/lib/mcp/clients.ts`). Every AI
+ * send an admin its consent link (see `src/lib/mcp/clients.ts`). Every AI
  * app gets its client ID and secret from `yarn mcp:create-client-*`.
  */
 export default function handler(req: NextApiRequest, res: NextApiResponse) {

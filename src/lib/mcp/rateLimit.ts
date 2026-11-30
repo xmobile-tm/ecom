@@ -6,7 +6,7 @@ export const REQUESTS_PER_MINUTE = 120;
 /**
  * A fixed window per grant. A client retrying through 429s is refused until
  * its window ends, then starts a fresh one. A grant is a connection a
- * superuser approved, so 1000 tracked keys is far more than there will be.
+ * staff member approved, so 1000 tracked keys is far more than there will be.
  */
 const limiter = createRateLimiter({
   limit: REQUESTS_PER_MINUTE,

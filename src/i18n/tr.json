@@ -1113,7 +1113,7 @@
   "mcpConnectBodyNoUploads": "{client} sizin adınıza işlem yapacak: ürün arayabilir, sitedeki ürün görsellerini sıralayabilir ve kaldırabilir. Yeni görsel ekleyemez.",
   "mcpConnectRedirect": "Seçiminizden sonra {host} adresine döneceksiniz.",
   "mcpConnectAllow": "İzin ver",
-  "mcpConnectSignIn": "Devam etmek için süper kullanıcı hesabıyla giriş yapın.",
-  "mcpConnectNotSuperuser": "Yapay zeka uygulamalarını yalnızca süper kullanıcılar bağlayabilir.",
+  "mcpConnectSignIn": "Devam etmek için yönetici hesabıyla giriş yapın.",
+  "mcpConnectNotStaff": "Yapay zeka uygulamalarını yalnızca yöneticiler bağlayabilir.",
   "mcpConnectInvalid": "Bu bağlantı geçersiz ya da süresi dolmuş. Yapay zeka uygulamasından yeniden başlayın."
 }

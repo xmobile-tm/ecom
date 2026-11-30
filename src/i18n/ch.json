@@ -1115,7 +1115,7 @@
   "mcpConnectBodyNoUploads": "{client} siziň adyňyzdan häräkät ededi: towarlary ahtaryp, saýtdaky towar suratlarynyň oçerdini üýtgädip we olary aýyryp biledi. Taza surat koşup bilmidi.",
   "mcpConnectRedirect": "Saýlanyňyzdan soň {host} saýtyna kaýdyp barasyz.",
   "mcpConnectAllow": "Razreşit et",
-  "mcpConnectSignIn": "Dowam etmek üçin superpolzowatel akkaunty bilen giriň.",
-  "mcpConnectNotSuperuser": "AI programmalaryny diňe superpolzowatellar birikdirip biledi.",
+  "mcpConnectSignIn": "Dowam etmek üçin administrator akkaunty bilen giriň.",
+  "mcpConnectNotStaff": "AI programmalaryny diňe administratorlar birikdirip biledi.",
   "mcpConnectInvalid": "Birikdirme ssylkasy ýalňyş ýa-da onuň srogy geçen. AI programmasyndan tazadan başlaň."
 }

@@ -2,7 +2,6 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { createMocks } from 'node-mocks-http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const requireSuperuserBearerAuth = vi.fn();
 const requireUserBearerAuth = vi.fn();
 const approveAuthorization = vi.fn();
 const buildRedirect = vi.fn();
@@ -23,8 +22,6 @@ vi.mock('@/lib/mcp/oauthStore', () => ({
   }),
 }));
 vi.mock('@/pages/api/utils/staffAuth', () => ({
-  requireSuperuserBearerAuth: (...args: unknown[]) =>
-    requireSuperuserBearerAuth(...args),
   requireUserBearerAuth: (...args: unknown[]) => requireUserBearerAuth(...args),
 }));
 
@@ -36,7 +33,6 @@ function rejectUnauthenticated(_req: unknown, res: NextApiResponse): null {
 
 describe('/api/mcp/oauth/approve', () => {
   beforeEach(() => {
-    requireSuperuserBearerAuth.mockReset();
     requireUserBearerAuth.mockReset();
     approveAuthorization.mockReset();
     buildRedirect.mockReset();
@@ -57,7 +53,7 @@ describe('/api/mcp/oauth/approve', () => {
   }
 
   it('answers 401 when the token passed but names no user', async () => {
-    requireSuperuserBearerAuth.mockResolvedValue({
+    requireUserBearerAuth.mockResolvedValue({
       userId: undefined,
       grade: 'SUPERUSER',
     });
@@ -67,10 +63,11 @@ describe('/api/mcp/oauth/approve', () => {
     expect(approveAuthorization).not.toHaveBeenCalled();
   });
 
-  it('approves for the superuser the token names', async () => {
-    requireSuperuserBearerAuth.mockResolvedValue({
+  // approveAuthorization checks the grade (admin or superuser) itself.
+  it('approves for the staff member the token names', async () => {
+    requireUserBearerAuth.mockResolvedValue({
       userId: 'user-1',
-      grade: 'SUPERUSER',
+      grade: 'ADMIN',
     });
     approveAuthorization.mockReturnValue('https://chatgpt.com/cb?code=x');
     const res = await decide('approve');
@@ -80,7 +77,7 @@ describe('/api/mcp/oauth/approve', () => {
     });
     expect(approveAuthorization.mock.calls[0][1]).toEqual({
       userId: 'user-1',
-      grade: 'SUPERUSER',
+      grade: 'ADMIN',
     });
   });
 
@@ -103,7 +100,6 @@ describe('/api/mcp/oauth/approve', () => {
       redirectTo: 'https://chatgpt.com/cb?error=access_denied',
     });
     expect(buildRedirect.mock.calls[0][2]).toEqual({ error: 'access_denied' });
-    expect(requireSuperuserBearerAuth).not.toHaveBeenCalled();
     expect(approveAuthorization).not.toHaveBeenCalled();
   });
 });

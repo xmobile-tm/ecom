@@ -26,7 +26,7 @@ export type McpApp = (typeof MCP_APPS)[number];
  * `.env`: a JSON array made with `yarn mcp:create-client-*`. There is no
  * self-registration. Open (dynamic) registration can't tell one ChatGPT
  * account from another, so anyone could register their own connector, name
- * it "ChatGPT" and send a superuser the consent link. Every client here has a
+ * it "ChatGPT" and send an admin the consent link. Every client here has a
  * secret the token endpoint requires, which such a connector doesn't hold.
  * Removing a client from the list and restarting cuts off its connections.
  */

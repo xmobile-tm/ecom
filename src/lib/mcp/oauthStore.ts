@@ -50,19 +50,22 @@ export class OAuthError extends Error {
 
 const secondsToMs = (n: number) => n * 1000;
 
+/** Who may connect an AI app: shop staff, admins and superusers. */
+function canUseMcp(grade: UserRole | undefined): boolean {
+  return grade === UserRole.ADMIN || grade === UserRole.SUPERUSER;
+}
+
 /**
- * Superusers only, read from the database on every use, never from a token:
+ * Staff only, read from the database on every use, never from a token:
  * checked on the user row loaded with the grant (`include: { user:
  * userStanding }`), so it costs no second query.
  */
 const userStanding = { select: { grade: true, deletedAt: true } } as const;
 
-function isActiveSuperuser(
+function isActiveStaff(
   user: { grade: UserRole; deletedAt: Date | null } | null,
 ): boolean {
-  return (
-    user != null && user.deletedAt == null && user.grade === UserRole.SUPERUSER
-  );
+  return user != null && user.deletedAt == null && canUseMcp(user.grade);
 }
 
 // ---------------------------------------------------------------------------
@@ -172,7 +175,7 @@ export async function validateAuthorizeRequest(
 }
 
 /**
- * Seals the superuser's approval into a code (see `authCode.ts`) and returns
+ * Seals a staff member's approval into a code (see `authCode.ts`) and returns
  * the URL to send them back to. Nothing is written until the code is traded.
  * `actor` is who the approve route authenticated, with the grade it just read
  * from the database.
@@ -182,8 +185,8 @@ export function approveAuthorization(
   actor: { userId: string; grade: UserRole | undefined },
   request: ValidAuthorizeRequest,
 ): string {
-  if (actor.grade !== UserRole.SUPERUSER) {
-    throw new OAuthError('access_denied', 'Only superusers can connect', 403);
+  if (!canUseMcp(actor.grade)) {
+    throw new OAuthError('access_denied', 'Only staff can connect', 403);
   }
   const code = sealAuthCode({
     clientId: request.clientId,
@@ -455,7 +458,7 @@ export async function exchangeAuthorizationCode(
     where: { id: code.userId },
     ...userStanding,
   });
-  if (!isActiveSuperuser(user)) throw invalidGrant();
+  if (!isActiveStaff(user)) throw invalidGrant();
 
   if (spent != null) {
     // A Gemini grant may have renewed its access token since: the current
@@ -587,7 +590,7 @@ export async function refreshAccessToken(
     grant.revokedAt != null ||
     grant.refreshExpiresAt.getTime() < now ||
     grant.expiresAt.getTime() < now ||
-    !isActiveSuperuser(grant.user)
+    !isActiveStaff(grant.user)
   ) {
     throw invalidGrant();
   }
@@ -673,7 +676,7 @@ export async function verifyAccessToken(
     validUntil.getTime() < now ||
     grant.expiresAt.getTime() < now ||
     client == null ||
-    !isActiveSuperuser(grant.user)
+    !isActiveStaff(grant.user)
   ) {
     return null;
   }
@@ -699,10 +702,10 @@ export async function verifyAccessToken(
 
 /**
  * Connections not yet revoked or run out. One whose user is no longer an
- * active superuser, or whose client was taken out of `MCP_CLIENTS`, doesn't
- * work, but isn't over either: promoting the user again or putting the
- * client back makes it work again. So it is listed with `active: false` and
- * the reason, and can still be revoked.
+ * active admin or superuser, or whose client was taken out of `MCP_CLIENTS`,
+ * doesn't work, but isn't over either: promoting the user again or putting
+ * the client back makes it work again. So it is listed with `active: false`
+ * and the reason, and can still be revoked.
  */
 export async function listActiveGrants() {
   const now = new Date();
@@ -725,10 +728,10 @@ export async function listActiveGrants() {
   });
   return grants.map((grant) => {
     const client = findClient(grant.clientId);
-    let inactiveReason: 'client_removed' | 'user_not_superuser' | null = null;
+    let inactiveReason: 'client_removed' | 'user_not_staff' | null = null;
     if (client == null) inactiveReason = 'client_removed';
-    else if (!isActiveSuperuser(grant.user)) {
-      inactiveReason = 'user_not_superuser';
+    else if (!isActiveStaff(grant.user)) {
+      inactiveReason = 'user_not_staff';
     }
     return {
       id: grant.id,

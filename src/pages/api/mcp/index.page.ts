@@ -20,7 +20,7 @@ export const config = {
 /**
  * The MCP endpoint (Streamable HTTP, stateless, JSON responses only).
  * Every request needs an access token from the OAuth flow, and the token's
- * superuser is re-checked against the database each time.
+ * user is re-checked against the database each time (admin or superuser).
  */
 export default async function handler(
   req: NextApiRequest,

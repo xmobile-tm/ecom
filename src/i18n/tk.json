@@ -1115,7 +1115,7 @@
   "mcpConnectBodyNoUploads": "{client} siziň adyňyzdan hereket eder: harytlary gözläp, saýtdaky haryt suratlarynyň tertibini üýtgedip we olary aýyryp biler. Täze surat goşup bilmez.",
   "mcpConnectRedirect": "Saýlanyňyzdan soň {host} sahypasyna gaýdyp barersiňiz.",
   "mcpConnectAllow": "Rugsat ber",
-  "mcpConnectSignIn": "Dowam etmek üçin superulanyjy hasaby bilen giriň.",
-  "mcpConnectNotSuperuser": "AI programmalaryny diňe superulanyjylar birikdirip bilýär.",
+  "mcpConnectSignIn": "Dowam etmek üçin administrator hasaby bilen giriň.",
+  "mcpConnectNotStaff": "AI programmalaryny diňe administratorlar birikdirip bilýär.",
   "mcpConnectInvalid": "Birikdirme salgysy nädogry ýa-da onuň möhleti geçdi. AI programmasyndan täzeden başlaň."
 }

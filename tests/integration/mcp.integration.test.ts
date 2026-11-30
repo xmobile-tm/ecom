@@ -120,6 +120,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
   let root: string;
   let superuser: StaffPrincipal;
   let admin: StaffPrincipal;
+  let customer: StaffPrincipal;
   let clientId: string;
   let clientSecret: string;
   let other: { client_id: string; client_secret: string };
@@ -240,6 +241,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
 
     superuser = await createStaffPrincipal(prisma, UserRole.SUPERUSER);
     admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    customer = await createStaffPrincipal(prisma, UserRole.FREE);
 
     const { storeProductImage } = await import('@/lib/productImages');
     const image = (r: number) =>
@@ -272,7 +274,13 @@ describe('MCP server and its OAuth flow (integration)', () => {
   afterAll(async () => {
     await prisma.product.deleteMany({ where: { id: productId } });
     await prisma.user.deleteMany({
-      where: { id: { in: [superuser?.userId, admin?.userId].filter(Boolean) } },
+      where: {
+        id: {
+          in: [superuser?.userId, admin?.userId, customer?.userId].filter(
+            Boolean,
+          ),
+        },
+      },
     });
     await prisma?.$disconnect();
     await resetPrismaGlobalSingleton();
@@ -343,9 +351,14 @@ describe('MCP server and its OAuth flow (integration)', () => {
   });
 
   describe('authorization', () => {
-    it('lets only a superuser approve', async () => {
+    it('lets only staff approve', async () => {
       const { challenge } = pkcePair();
-      expect((await authorize(admin, challenge)).status).toBe(403);
+      const refused = await authorize(customer, challenge);
+      expect(refused.status).toBe(403);
+      expect(refused.json.error).toBe('access_denied');
+      expect(refused.json.redirectTo).toBeUndefined();
+      const live = await connect(admin);
+      expect((await rpc(live.access_token, 'ping')).status).toBe(200);
     });
 
     it('refuses plain PKCE and an unregistered redirect', async () => {
@@ -423,8 +436,8 @@ describe('MCP server and its OAuth flow (integration)', () => {
       );
       expect(anonymous.status).toBe(401);
       expect(anonymous.json.redirectTo).toBeUndefined();
-      // Any signed-in user may cancel; the page offers it to non-superusers.
-      const reply = await authorize(admin, challenge, { decision: 'deny' });
+      // Any signed-in user may cancel; the page offers it to non-staff.
+      const reply = await authorize(customer, challenge, { decision: 'deny' });
       const url = new URL(reply.json.redirectTo as string);
       expect(url.searchParams.get('error')).toBe('access_denied');
       expect(url.searchParams.get('code')).toBeNull();
@@ -1161,18 +1174,30 @@ describe('MCP server and its OAuth flow (integration)', () => {
       expect((await refresh(live.refresh_token)).status).toBe(200);
     });
 
-    it('cuts off a superuser who is demoted', async () => {
+    it('keeps a superuser made admin, and cuts off one who leaves staff', async () => {
       const live = await connect(superuser);
       expect((await rpc(live.access_token, 'ping')).status).toBe(200);
-      await prisma.user.update({
-        where: { id: superuser.userId },
-        data: { grade: UserRole.ADMIN },
-      });
-      expect((await rpc(live.access_token, 'ping')).status).toBe(401);
-      await prisma.user.update({
-        where: { id: superuser.userId },
-        data: { grade: UserRole.SUPERUSER },
-      });
+      try {
+        await prisma.user.update({
+          where: { id: superuser.userId },
+          data: { grade: UserRole.ADMIN },
+        });
+        expect((await rpc(live.access_token, 'ping')).status).toBe(200);
+        const rotated = await refresh(live.refresh_token);
+        expect(rotated.status).toBe(200);
+        const current = rotated.json as typeof live;
+        await prisma.user.update({
+          where: { id: superuser.userId },
+          data: { grade: UserRole.FREE },
+        });
+        expect((await rpc(current.access_token, 'ping')).status).toBe(401);
+        expect((await refresh(current.refresh_token)).status).not.toBe(200);
+      } finally {
+        await prisma.user.update({
+          where: { id: superuser.userId },
+          data: { grade: UserRole.SUPERUSER },
+        });
+      }
     });
 
     it('lists and revokes grants for superusers only', async () => {
