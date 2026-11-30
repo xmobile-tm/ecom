@@ -51,7 +51,10 @@ export const homePageClasses = {
       mobile:
         'w-[calc(100%+24px)] -mx-3 mb-8 rounded-[20px] border border-[#FBD0D4] bg-gradient-to-b from-[#FDE3E6] via-[#FFF3E8] to-white p-3',
     },
-    head: 'flex items-center gap-3 mb-4',
+    // Title row: the clickable label on the left, "View all" on the right.
+    headRow: 'flex items-center justify-between gap-3 mb-4',
+    // A link to the sale page, only as wide as the label itself.
+    head: 'flex min-w-0 items-center gap-3 hover:opacity-80 active:opacity-70 transition-opacity',
     icon: {
       web: 'w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FF7A29] to-red flex items-center justify-center text-white shrink-0 shadow-[0_6px_16px_rgba(228,30,43,0.25)]',
       mobile:

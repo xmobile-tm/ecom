@@ -381,23 +381,25 @@ function SaleSection({
   const sale = homePageClasses.sale;
   return (
     <Box component="section" className={sale.panel[platform]}>
-      <Box className={sale.head}>
-        <Box className={sale.icon[platform]} aria-hidden>
-          <Flame className={sale.flame} />
-        </Box>
-        <Box className="flex-1 min-w-0">
-          <Typography
-            component="h2"
-            className={`${fontClassName.className} ${sale.title[platform]}`}
-          >
-            {t('onSaleProducts')}
-          </Typography>
-          <Typography
-            className={`${fontClassName.className} ${sale.subtitle[platform]}`}
-          >
-            {t('saleHint')}
-          </Typography>
-        </Box>
+      <Box className={sale.headRow}>
+        <Link href={SALE_LISTING_HREF} className={sale.head}>
+          <Box className={sale.icon[platform]} aria-hidden>
+            <Flame className={sale.flame} />
+          </Box>
+          <Box className="min-w-0">
+            <Typography
+              component="h2"
+              className={`${fontClassName.className} ${sale.title[platform]}`}
+            >
+              {t('onSaleProducts')}
+            </Typography>
+            <Typography
+              className={`${fontClassName.className} ${sale.subtitle[platform]}`}
+            >
+              {t('saleHint')}
+            </Typography>
+          </Box>
+        </Link>
         {hasMore && (
           <Link
             href={SALE_LISTING_HREF}
