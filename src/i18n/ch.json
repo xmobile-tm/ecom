@@ -1117,5 +1117,22 @@
   "mcpConnectAllow": "Razreşit et",
   "mcpConnectSignIn": "Dowam etmek üçin administrator akkaunty bilen giriň.",
   "mcpConnectNotStaff": "AI programmalaryny diňe administratorlar birikdirip biledi.",
-  "mcpConnectInvalid": "Birikdirme ssylkasy ýalňyş ýa-da onuň srogy geçen. AI programmasyndan tazadan başlaň."
+  "mcpConnectInvalid": "Birikdirme ssylkasy ýalňyş ýa-da onuň srogy geçen. AI programmasyndan tazadan başlaň.",
+  "aiApps": "Birikdirilen AI programmalary",
+  "aiAppsIntroAll": "Adminleriň towar suratlary bilen işlemek üçin koşan AI programmalary. Aýrylan programma indiki işleýşinde işlemidi.",
+  "aiAppsIntroOwn": "Towar suratlary bilen işlemek üçin koşulan AI programmalaryňyz. Aýrylan programma indiki işleýşinde işlemidi.",
+  "aiAppsEmpty": "Koşulan AI programmasy ýok.",
+  "aiAppsServerOff": "MCP serweri hazyr öçürilen, şonuň üçin bu birikmeler işlemidi.",
+  "aiAppsBy": "Polzowatel: {name}",
+  "aiAppsConnected": "Koşuldy: {date}",
+  "aiAppsLastUsed": "Soňky gezek ulanyldy: {date}",
+  "aiAppsNeverUsed": "Entek ulanylmady",
+  "aiAppsInactiveClient": "Işlemidi: programma serwerden aýryldy",
+  "aiAppsInactiveUser": "Işlemidi: polzowatel indi admin emez",
+  "aiAppsUnknownClient": "Aýrylan programma",
+  "aiAppsDisconnect": "Aýyr",
+  "aiAppsDisconnectAll": "Hemmesini aýyr",
+  "aiAppsDisconnectConfirm": "{client} aýrylsynmy? Ol işlemesini koýady we ony programmanyň özünden täzeden birikdirmeli bolady.",
+  "aiAppsDisconnectAllConfirm": "Şu ýerdäki ähli AI programmalary aýrylsynmy? Olaryň her birini täzeden birikdirmeli bolady.",
+  "aiAppsDisconnected": "Aýryldy"
 }

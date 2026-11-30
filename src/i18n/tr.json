@@ -1115,5 +1115,22 @@
   "mcpConnectAllow": "İzin ver",
   "mcpConnectSignIn": "Devam etmek için yönetici hesabıyla giriş yapın.",
   "mcpConnectNotStaff": "Yapay zeka uygulamalarını yalnızca yöneticiler bağlayabilir.",
-  "mcpConnectInvalid": "Bu bağlantı geçersiz ya da süresi dolmuş. Yapay zeka uygulamasından yeniden başlayın."
+  "mcpConnectInvalid": "Bu bağlantı geçersiz ya da süresi dolmuş. Yapay zeka uygulamasından yeniden başlayın.",
+  "aiApps": "Bağlı yapay zeka uygulamaları",
+  "aiAppsIntroAll": "Personelin ürün görselleri üzerinde çalışmak için bağladığı yapay zeka uygulamaları. Bağlantısı kesilen uygulama bir sonraki isteğinde çalışmayı bırakır.",
+  "aiAppsIntroOwn": "Ürün görselleri üzerinde çalışmak için bağladığınız yapay zeka uygulamaları. Bağlantısı kesilen uygulama bir sonraki isteğinde çalışmayı bırakır.",
+  "aiAppsEmpty": "Bağlı yapay zeka uygulaması yok.",
+  "aiAppsServerOff": "MCP sunucusu şu anda kapalı, bu yüzden bu bağlantılar çalışmıyor.",
+  "aiAppsBy": "Kullanıcı: {name}",
+  "aiAppsConnected": "Bağlandı: {date}",
+  "aiAppsLastUsed": "Son kullanım: {date}",
+  "aiAppsNeverUsed": "Henüz kullanılmadı",
+  "aiAppsInactiveClient": "Çalışmıyor: uygulama sunucudan kaldırıldı",
+  "aiAppsInactiveUser": "Çalışmıyor: kullanıcı artık yönetici değil",
+  "aiAppsUnknownClient": "Kaldırılmış uygulama",
+  "aiAppsDisconnect": "Bağlantıyı kes",
+  "aiAppsDisconnectAll": "Tümünün bağlantısını kes",
+  "aiAppsDisconnectConfirm": "{client} bağlantısı kesilsin mi? Çalışmayı bırakır ve uygulamanın kendisinden yeniden bağlanması gerekir.",
+  "aiAppsDisconnectAllConfirm": "Burada gösterilen tüm yapay zeka uygulamalarının bağlantısı kesilsin mi? Her birinin yeniden bağlanması gerekir.",
+  "aiAppsDisconnected": "Bağlantı kesildi"
 }

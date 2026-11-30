@@ -1115,5 +1115,22 @@
   "mcpConnectAllow": "Allow",
   "mcpConnectSignIn": "Sign in with an admin account to continue.",
   "mcpConnectNotStaff": "Only admins can connect AI apps.",
-  "mcpConnectInvalid": "This connection link is invalid or has expired. Start again from the AI app."
+  "mcpConnectInvalid": "This connection link is invalid or has expired. Start again from the AI app.",
+  "aiApps": "Connected AI apps",
+  "aiAppsIntroAll": "AI apps that staff have connected to work on product images. A disconnected app stops working on its next request.",
+  "aiAppsIntroOwn": "AI apps you have connected to work on product images. A disconnected app stops working on its next request.",
+  "aiAppsEmpty": "No AI apps are connected.",
+  "aiAppsServerOff": "The MCP server is switched off, so these connections don't work right now.",
+  "aiAppsBy": "User: {name}",
+  "aiAppsConnected": "Connected {date}",
+  "aiAppsLastUsed": "Last used {date}",
+  "aiAppsNeverUsed": "Not used yet",
+  "aiAppsInactiveClient": "Not working: the app was removed from the server",
+  "aiAppsInactiveUser": "Not working: the user is no longer an admin",
+  "aiAppsUnknownClient": "Removed app",
+  "aiAppsDisconnect": "Disconnect",
+  "aiAppsDisconnectAll": "Disconnect all",
+  "aiAppsDisconnectConfirm": "Disconnect {client}? It stops working and has to be connected again from the app itself.",
+  "aiAppsDisconnectAllConfirm": "Disconnect every AI app shown here? Each one has to be connected again.",
+  "aiAppsDisconnected": "Disconnected"
 }

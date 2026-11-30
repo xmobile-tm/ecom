@@ -33,6 +33,7 @@ import {
   Activity,
   BarChart3,
   Bell,
+  Bot,
   Boxes,
   Check,
   ChevronRight,
@@ -384,6 +385,11 @@ export default function Profile() {
       icon: <ScrollText className={profileClasses.icon.primary} />,
       label: t('serverLogs'),
       onClick: () => router.push('/server-logs'),
+    },
+    {
+      icon: <Bot className={profileClasses.icon.primary} />,
+      label: t('aiApps'),
+      onClick: () => router.push('/admin/ai-apps'),
     },
     ...(user?.grade === 'SUPERUSER'
       ? [
