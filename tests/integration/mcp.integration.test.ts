@@ -1200,13 +1200,53 @@ describe('MCP server and its OAuth flow (integration)', () => {
       }
     });
 
-    it('lists and revokes grants for superusers only', async () => {
-      const live = await connect(superuser);
-      const asAdmin = await call('@/pages/api/mcp/grants.page', {
+    it('lets an admin list and revoke only their own grants', async () => {
+      const theirs = await connect(superuser);
+      const own = await connect(admin);
+      const grantOf = async (tokenPair: { access_token: string }) =>
+        (
+          await prisma.mcpGrant.findUniqueOrThrow({
+            where: { accessTokenHash: sha256(tokenPair.access_token) },
+          })
+        ).id;
+      const asAdmin = (request: Parameters<typeof call>[1]) =>
+        call('@/pages/api/mcp/grants.page', {
+          ...request,
+          headers: { authorization: `Bearer ${admin.accessToken}` },
+        });
+
+      const asCustomer = await call('@/pages/api/mcp/grants.page', {
         method: 'GET',
-        headers: { authorization: `Bearer ${admin.accessToken}` },
+        headers: { authorization: `Bearer ${customer.accessToken}` },
       });
-      expect(asAdmin.status).toBe(403);
+      expect(asCustomer.status).toBe(401);
+
+      const listed = await asAdmin({ method: 'GET' });
+      expect(listed.status).toBe(200);
+      const grants = listed.json.data as { id: string; userId: string }[];
+      expect(grants.map((grant) => grant.id)).toContain(await grantOf(own));
+      expect(grants.every((grant) => grant.userId === admin.userId)).toBe(true);
+
+      // Someone else's grant id is as good as unknown.
+      const notTheirs = await asAdmin({
+        method: 'DELETE',
+        query: { grantId: await grantOf(theirs) },
+      });
+      expect(notTheirs.status).toBe(404);
+      expect((await rpc(theirs.access_token, 'ping')).status).toBe(200);
+
+      const revokeAll = await asAdmin({
+        method: 'DELETE',
+        query: { all: 'true' },
+      });
+      expect(revokeAll.status).toBe(200);
+      expect((await rpc(own.access_token, 'ping')).status).toBe(401);
+      expect((await rpc(theirs.access_token, 'ping')).status).toBe(200);
+    });
+
+    it('lets a superuser list and revoke every grant', async () => {
+      const live = await connect(superuser);
+      const adminLive = await connect(admin);
       // A connection whose refresh token lapsed can't go on, so isn't listed.
       const lapsed = await connect(superuser);
       const lapsedGrant = await prisma.mcpGrant.update({
@@ -1224,11 +1264,15 @@ describe('MCP server and its OAuth flow (integration)', () => {
       });
       const grants = listed.json.data as {
         id: string;
+        userId: string;
         clientName: string;
         active: boolean;
       }[];
       expect(grants.length).toBeGreaterThan(0);
       expect(grants.map((grant) => grant.id)).not.toContain(lapsedGrant.id);
+      expect(grants.map((grant) => grant.userId)).toEqual(
+        expect.arrayContaining([superuser.userId, admin.userId]),
+      );
       expect(grants[0].clientName).toBe('ChatGPT');
       expect(grants[0].active).toBe(true);
       const revokeAll = await call('@/pages/api/mcp/grants.page', {
@@ -1238,6 +1282,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
       });
       expect(revokeAll.status).toBe(200);
       expect((await rpc(live.access_token, 'ping')).status).toBe(401);
+      expect((await rpc(adminLive.access_token, 'ping')).status).toBe(401);
     });
 
     it('cuts off a client taken out of MCP_CLIENTS', async () => {

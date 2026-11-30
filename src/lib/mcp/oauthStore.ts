@@ -199,17 +199,25 @@ export function approveAuthorization(
   return buildRedirect(origin, request, { code });
 }
 
-export async function revokeGrant(grantId: string): Promise<boolean> {
+/**
+ * Ends one connection. With `ownerId`, only if that user approved it, so an
+ * admin can't end someone else's: false either way when nothing was ended.
+ */
+export async function revokeGrant(
+  grantId: string,
+  ownerId?: string,
+): Promise<boolean> {
   const { count } = await dbClient.mcpGrant.updateMany({
-    where: { id: grantId, revokedAt: null },
+    where: { id: grantId, revokedAt: null, userId: ownerId },
     data: { revokedAt: new Date() },
   });
   return count === 1;
 }
 
-export async function revokeAllGrants(): Promise<number> {
+/** Ends every connection, or with `ownerId` every one that user approved. */
+export async function revokeAllGrants(ownerId?: string): Promise<number> {
   const { count } = await dbClient.mcpGrant.updateMany({
-    where: { revokedAt: null },
+    where: { revokedAt: null, userId: ownerId },
     data: { revokedAt: new Date() },
   });
   return count;
@@ -701,17 +709,19 @@ export async function verifyAccessToken(
 }
 
 /**
- * Connections not yet revoked or run out. One whose user is no longer an
- * active admin or superuser, or whose client was taken out of `MCP_CLIENTS`,
- * doesn't work, but isn't over either: promoting the user again or putting
- * the client back makes it work again. So it is listed with `active: false`
- * and the reason, and can still be revoked.
+ * Connections not yet revoked or run out, everyone's or, with `ownerId`,
+ * the ones that user approved. One whose user is no longer an active admin
+ * or superuser, or whose client was taken out of `MCP_CLIENTS`, doesn't
+ * work, but isn't over either: promoting the user again or putting the
+ * client back makes it work again. So it is listed with `active: false` and
+ * the reason, and can still be revoked.
  */
-export async function listActiveGrants() {
+export async function listActiveGrants(ownerId?: string) {
   const now = new Date();
   const grants = await dbClient.mcpGrant.findMany({
     // A lapsed refresh token can't be renewed, so that connection is over too.
     where: {
+      userId: ownerId,
       revokedAt: null,
       expiresAt: { gt: now },
       refreshExpiresAt: { gt: now },
