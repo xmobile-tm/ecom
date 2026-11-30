@@ -1,8 +1,8 @@
 # MCP server (AI apps)
 
-`/api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. It lets a superuser work on product images from an AI app such as ChatGPT: generate an image in the chat, then put it on a product without leaving the chat.
+`/api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. It lets shop staff work on product images from an AI app such as ChatGPT: generate an image in the chat, then put it on a product without leaving the chat.
 
-Only **superusers** can connect. The role is read from the database on every request, so demoting or deleting the account cuts its AI apps off on their next call.
+Only **admins and superusers** can connect. The role is read from the database on every request, so demoting an account to a regular user, or deleting it, cuts its AI apps off on their next call. Connections are seen and ended on the **Connected AI apps** page (below).
 
 ## Tools
 
@@ -29,8 +29,8 @@ OAuth 2.1, as the MCP spec requires. The app is its own authorization server:
 
 - Discovery: `/.well-known/oauth-protected-resource/api/mcp` and `/.well-known/oauth-authorization-server` (rewrites in `next.config.mjs` to `src/pages/api/mcp/well-known/`).
 - Clients: listed in `MCP_CLIENTS` in `.env`, a JSON array that `yarn mcp:create-client-prod` prints (see [Connecting ChatGPT](#connecting-chatgpt)). Each has a secret that the token endpoint requires; only its SHA-256 is in `.env`. Its redirect URIs must be https on `MCP_ALLOWED_REDIRECT_HOSTS` (default `chatgpt.com`, `claude.ai` and `oauth-redirect.googleusercontent.com`), all for one app unless `--app` is given. There can be at most 20 clients: the script refuses to print a list the server wouldn't load. The script refuses to run without its env file (`.env.local` or `.env`), since an unloaded `MCP_CLIENTS` would make it print a line that drops every existing client. Taking a client out of the list and restarting cuts off its connections.
-- No dynamic client registration. The metadata names `/api/mcp/oauth/register` only because Gemini won't connect without one listed; it refuses every request and registers nothing. The redirect check can't tell your ChatGPT account from anyone else's, so with open registration a stranger could add xmobile as a connector in their own ChatGPT, name it "ChatGPT", and send a superuser the consent link; one click on **Allow** would give their chat write access. The client secret is what their connector lacks.
-- Consent: `/oauth/authorize`, a page that uses the normal xmobile login. Neither it nor `/user/signin`, which sends a signed-in user on to it with a full page load, can be framed (`next.config.mjs` and the page set `X-Frame-Options` and `frame-ancestors`). The approval goes through `/api/mcp/oauth/approve` with the superuser's session token; cancelling goes through it too and needs a signed-in user, so nobody can have the server sign an `access_denied` for someone else's request.
+- No dynamic client registration. The metadata names `/api/mcp/oauth/register` only because Gemini won't connect without one listed; it refuses every request and registers nothing. The redirect check can't tell your ChatGPT account from anyone else's, so with open registration a stranger could add xmobile as a connector in their own ChatGPT, name it "ChatGPT", and send an admin the consent link; one click on **Allow** would give their chat write access. The client secret is what their connector lacks.
+- Consent: `/oauth/authorize`, a page that uses the normal xmobile login. Neither it nor `/user/signin`, which sends a signed-in user on to it with a full page load, can be framed (`next.config.mjs` and the page set `X-Frame-Options` and `frame-ancestors`). The approval goes through `/api/mcp/oauth/approve` with the admin's or superuser's session token; cancelling goes through it too and needs a signed-in user, so nobody can have the server sign an `access_denied` for someone else's request.
 - Tokens: `/api/mcp/oauth/token`. PKCE S256 is required. Access tokens last 15 minutes, refresh tokens 30 days and rotate on every use, and a connection ends 90 days after approval. The VM's link drops responses, and clients repeat requests (a retry after a lost answer, possibly after a backoff, or two calls racing). So within 5 minutes, the refresh token from before a rotation, or an authorization code traded again with the same PKCE verifier and client secret, gets the pair the connection holds now. The previous refresh token also gets it later, as long as that pair's access token has never been used (`McpGrant.accessUsedAt` is still empty): a client whose answer was lost, and who retries only on its next tool call, holds just the old token. Nothing is replaced, so whichever answer the client keeps works. Anything else ends the connection: the previous refresh token once the new pair is in use and the 5 minutes are over, any older one, or a code replayed without those conditions. An access token replaced by a refresh keeps working for those same 5 minutes (or until it would have run out, if sooner), so calls already on their way with it don't fail. A longer window would give a stolen previous refresh token longer to be used unnoticed. Gemini is the exception to rotation: Google's guide says a server "must avoid rotating the Refresh Token", so a Gemini connection keeps the refresh token it got first and each refresh renews only the access token (the same one again within 5 minutes).
 
 Tokens have an `xmcp_` prefix. A connection's token pair is an HMAC of its id and a generation (the access expiry of the pair it was issued in), under a key derived from `ACCESS_TOKEN_SECRET`, which is how a repeated request gets the same pair without it being stored. The grant row stores the refresh token's generation (`refreshGeneration`) and when the current access token was issued (`accessIssuedAt`), so changing the 15-minute access lifetime doesn't change how existing connections are checked. A refresh token also names its connection and generation, so a genuine older token coming back can be recognised and its connection ended without keeping every old hash. Only their SHA-256 hashes are stored, in the one table this needs, `McpGrant` (a row per connection). Authorization codes aren't stored: each carries the approval sealed with AES-256-GCM, under a key derived from `ACCESS_TOKEN_SECRET`, and `McpGrant.authCodeHash` being unique makes each code single-use. Changing `ACCESS_TOKEN_SECRET` voids codes issued in the last 2 minutes and every refresh token, so each AI app has to connect again once its access token runs out (at most 15 minutes).
@@ -67,7 +67,7 @@ The second one should print `401`.
 
 4. Replace the `MCP_CLIENTS` line in `.env` with the printed one and restart the app.
 5. Paste the client ID and secret into ChatGPT's OAuth fields, with token auth method `client_secret_basic`. If ChatGPT offers dynamic client registration instead, don't use it: this server refuses it.
-6. ChatGPT opens the xmobile consent page. Sign in as a superuser and press **Allow**.
+6. ChatGPT opens the xmobile consent page. Sign in as an admin or superuser and press **Allow**.
 
 If the consent page says the redirect_uri is not registered, ChatGPT is using a different callback URL than the one given in step 3. Create a new client with that URL. A lost secret also means a new client.
 
@@ -86,7 +86,7 @@ Pro and Max: claude.ai → **Customize → Connectors → + Add → Add custom c
    Replace the `MCP_CLIENTS` line in `.env` with the printed one and restart the app.
 
 2. In Claude: name `xmobile`, URL `https://xmobile.com.tm/api/mcp` exactly (Claude checks it against the metadata), then **Continue**. Under **OAuth client**, choose **Use your own OAuth client** and enter the client ID and secret.
-3. Claude opens the xmobile consent page. Sign in as a superuser and press **Allow**.
+3. Claude opens the xmobile consent page. Sign in as an admin or superuser and press **Allow**.
 
 Claude can't change a connector's OAuth settings after it is added: for a new ID or secret, remove the connector and add it again. Claude calls from `160.79.104.0/21`.
 
@@ -103,10 +103,10 @@ Google documents custom MCP servers in Gemini through **Gemini Apps Developer Mo
 
    Replace the `MCP_CLIENTS` line in `.env` with the printed one and restart the app. If Gemini's URI is on `oauth-redirect-sandbox.googleusercontent.com` instead, add that host to `MCP_ALLOWED_REDIRECT_HOSTS` first.
 
-3. Back in Gemini, enter the client ID and secret, then sign in as a superuser on the consent page and press **Allow**.
+3. Back in Gemini, enter the client ID and secret, then sign in as an admin or superuser on the consent page and press **Allow**.
 
 ## Disconnecting
 
-- One connection or all of them: `GET /api/mcp/grants` lists the connections not yet revoked or run out (one whose user is no longer a superuser, or whose client was taken out of `MCP_CLIENTS`, comes with `active: false` and an `inactiveReason`: it doesn't work, but promoting the user again or putting the client back revives it, so revoke it to end it), `DELETE /api/mcp/grants?grantId=<id>` ends one, and `DELETE /api/mcp/grants?all=true` ends all. Superuser token required. This works even with the server switched off.
+- On the site: **Account → Connected AI apps** (`/admin/ai-apps`) lists the connections not yet revoked or run out, with a **Disconnect** button for each and **Disconnect all**. A superuser sees and ends everyone's; an admin only their own. Underneath it is `/api/mcp/grants` (staff token required, scoped the same way): `GET` lists (one whose user is no longer an admin or superuser, or whose client was taken out of `MCP_CLIENTS`, comes with `active: false` and an `inactiveReason`: it doesn't work, but promoting the user again or putting the client back revives it, so revoke it to end it), `DELETE ?grantId=<id>` ends one (someone else's id is a 404 for an admin), and `DELETE ?all=true` ends all of them. This works even with the server switched off.
 - One AI app: take its entry out of `MCP_CLIENTS` and restart. Its connections stop working, and it can't connect again.
 - Everything at once: set `MCP_ENABLED=false` and restart. Every MCP and OAuth route then answers 404.
