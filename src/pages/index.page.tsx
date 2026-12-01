@@ -17,6 +17,8 @@ import {
   HOME_BRAND_QUERY_KEY,
   HOME_NEW_PRODUCTS,
   HOME_RECOMMENDED_PRODUCTS,
+  HOME_SALE_PRODUCTS_MOBILE,
+  HOME_SALE_PRODUCTS_WEB,
   LOCALE_COOKIE_NAME,
   LOCALE_TO_OG_LOCALE,
   SORT_OPTIONS,
@@ -290,7 +292,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       locale: productLocale,
       sale: true,
       sortBy: SORT_OPTIONS.DISCOUNT,
-      limit: HOME_RECOMMENDED_PRODUCTS,
+      limit: HOME_SALE_PRODUCTS_WEB,
     }).catch((error): null => {
       console.error('Failed to load products on sale:', error);
       return null;
@@ -299,9 +301,9 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
   // A section that isn't full already shows every sale product. A full one
   // looks one past its end; if that fails, "view all" stays.
   const hasMoreSale =
-    saleProducts?.length === HOME_RECOMMENDED_PRODUCTS &&
+    saleProducts?.length === HOME_SALE_PRODUCTS_WEB &&
     (await fetchProducts({
-      page: HOME_RECOMMENDED_PRODUCTS + 1,
+      page: HOME_SALE_PRODUCTS_WEB + 1,
       locale: productLocale,
       sale: true,
       sortBy: SORT_OPTIONS.DISCOUNT,
@@ -373,12 +375,17 @@ function SaleSection({
   platform,
 }: {
   products: Product[];
-  /** Whether some sale products didn't fit, so there's more to view. */
+  /** Whether more are on sale than were fetched, so there's more to view. */
   hasMore: boolean;
   platform: 'web' | 'mobile';
 }) {
   const t = useTranslations();
   const sale = homePageClasses.sale;
+  // Phones show fewer cards than were fetched for desktop.
+  const cap =
+    platform === 'web' ? HOME_SALE_PRODUCTS_WEB : HOME_SALE_PRODUCTS_MOBILE;
+  const shown = products.slice(0, cap);
+  const showViewAll = hasMore || products.length > cap;
   return (
     <Box component="section" className={sale.panel[platform]}>
       <Box className={sale.headRow}>
@@ -400,7 +407,7 @@ function SaleSection({
             </Typography>
           </Box>
         </Link>
-        {hasMore && (
+        {showViewAll && (
           <Link
             href={SALE_LISTING_HREF}
             className={`${fontClassName.className} ${sale.viewAll[platform]}`}
@@ -417,7 +424,7 @@ function SaleSection({
             : homePageClasses.newProductsBox.mobile
         }
       >
-        {products.map((product) => (
+        {shown.map((product) => (
           <ProductCard
             product={product}
             key={product.id}

@@ -157,16 +157,16 @@ describe('home getServerSideProps', () => {
       locale: 'en',
       sale: true,
       sortBy: 'discount',
-      limit: 20,
+      limit: 15,
     });
   });
 
-  // A full section is 20 cards; the look past it asks for the 21st.
+  // A full section is 15 cards; the look past it asks for the 16th.
   const mockFullSale = (next: () => Promise<unknown[]>) => {
     fetchProducts.mockImplementation(
       async ({ sale, limit }: { sale?: boolean; limit?: number }) => {
         if (!sale) return [];
-        return limit === 1 ? next() : Array(20).fill(onSale[0]);
+        return limit === 1 ? next() : Array(15).fill(onSale[0]);
       },
     );
   };
@@ -181,8 +181,8 @@ describe('home getServerSideProps', () => {
   });
 
   it.each([
-    ['there is a 21st', [{ id: 'sale-21' }], true],
-    ['exactly 20 are on sale', [], false],
+    ['there is a 16th', [{ id: 'sale-16' }], true],
+    ['exactly 15 are on sale', [], false],
   ])('looks past a full sale section: %s', async (_, next, expected) => {
     mockFullSale(async () => next);
 
@@ -190,7 +190,7 @@ describe('home getServerSideProps', () => {
 
     expect(props.hasMoreSale).toBe(expected);
     expect(fetchProducts).toHaveBeenCalledWith({
-      page: 21,
+      page: 16,
       locale: 'en',
       sale: true,
       sortBy: 'discount',

@@ -229,6 +229,18 @@ describe.each(['web', 'mobile'] as const)('home sections on %s', (platform) => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows at most 15 sale cards on desktop and 10 on phones', () => {
+    renderHome(platform, { onSale: products('Deal', 15) });
+
+    const cap = platform === 'web' ? 15 : 10;
+    expect(cardNames(sectionOf('Hot deals'))).toHaveLength(cap);
+    const viewAll = within(sectionOf('Hot deals')).queryByRole('link', {
+      name: 'View all',
+    });
+    if (platform === 'web') expect(viewAll).not.toBeInTheDocument();
+    else expect(viewAll).toHaveAttribute('href', '/sale');
+  });
+
   it('has no sale section when nothing is on sale', () => {
     renderHome(platform);
 
