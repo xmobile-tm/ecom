@@ -70,7 +70,7 @@ export const homePageClasses = {
       mobile: 'text-[12px] leading-snug text-[#7A4A4E]',
     },
     viewAll: {
-      web: 'flex shrink-0 items-center gap-1 h-9 px-4 rounded-full bg-red text-white text-[14px] font-semibold hover:bg-[#C81926] transition-colors',
+      web: 'flex shrink-0 items-center gap-1 text-[14px] font-semibold text-red hover:opacity-70 transition-opacity',
       mobile:
         'flex shrink-0 items-center gap-1 text-[13px] font-semibold text-red',
     },
