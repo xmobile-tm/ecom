@@ -224,6 +224,10 @@ describe.each(['web', 'mobile'] as const)('home sections on %s', (platform) => {
   it('has no sale view all link when every sale product fits', () => {
     renderHome(platform, { onSale: products('Deal', 2) });
 
+    // The title is then the section's only way to the listing.
+    expect(
+      within(sectionOf('Hot deals')).getByRole('link', { name: /Hot deals/ }),
+    ).toHaveAttribute('href', '/sale');
     expect(
       within(sectionOf('Hot deals')).queryByRole('link', { name: 'View all' }),
     ).not.toBeInTheDocument();

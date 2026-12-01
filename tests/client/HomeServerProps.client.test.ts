@@ -157,56 +157,29 @@ describe('home getServerSideProps', () => {
       locale: 'en',
       sale: true,
       sortBy: 'discount',
-      limit: 15,
+      limit: 16,
     });
   });
 
-  // A full section is 15 cards; the look past it asks for the 16th.
-  const mockFullSale = (next: () => Promise<unknown[]>) => {
-    fetchProducts.mockImplementation(
-      async ({ sale, limit }: { sale?: boolean; limit?: number }) => {
-        if (!sale) return [];
-        return limit === 1 ? next() : Array(15).fill(onSale[0]);
-      },
-    );
-  };
-
-  it('has no more sale products when the section is not full', async () => {
-    mockFetches({});
-
-    const props = await loadHome({});
-
-    expect(props.hasMoreSale).toBe(false);
-    expect(fetchProducts).toHaveBeenCalledTimes(3);
-  });
-
+  // A section is 15 cards; the 16th only says there is more to view.
   it.each([
-    ['there is a 16th', [{ id: 'sale-16' }], true],
-    ['exactly 15 are on sale', [], false],
-  ])('looks past a full sale section: %s', async (_, next, expected) => {
-    mockFullSale(async () => next);
+    [1, 1, false],
+    [15, 15, false],
+    [16, 15, true],
+  ])(
+    'with %i sale products fetched, seeds %i',
+    async (fetched, seeded, hasMore) => {
+      fetchProducts.mockImplementation(async ({ sale }: { sale?: boolean }) =>
+        sale ? Array(fetched).fill(onSale[0]) : [],
+      );
 
-    const props = await loadHome({});
+      const props = await loadHome({});
 
-    expect(props.hasMoreSale).toBe(expected);
-    expect(fetchProducts).toHaveBeenCalledWith({
-      page: 16,
-      locale: 'en',
-      sale: true,
-      sortBy: 'discount',
-      limit: 1,
-    });
-  });
-
-  it('keeps the sale view all when looking past the section fails', async () => {
-    mockFullSale(async () => {
-      throw new Error('sale down');
-    });
-
-    const props = await loadHome({});
-
-    expect(props.hasMoreSale).toBe(true);
-  });
+      expect(props.saleProducts).toHaveLength(seeded);
+      expect(props.hasMoreSale).toBe(hasMore);
+      expect(fetchProducts).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it('keeps the page up when the sale fetch fails, telling it from empty', async () => {
     mockFetches({ saleFails: true });

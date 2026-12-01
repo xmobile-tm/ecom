@@ -292,28 +292,14 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       locale: productLocale,
       sale: true,
       sortBy: SORT_OPTIONS.DISCOUNT,
-      limit: HOME_SALE_PRODUCTS_WEB,
+      // One past the section, to learn whether there is more to view.
+      limit: HOME_SALE_PRODUCTS_WEB + 1,
     }).catch((error): null => {
       console.error('Failed to load products on sale:', error);
       return null;
     }),
   ]);
-  // A section that isn't full already shows every sale product. A full one
-  // looks one past its end; if that fails, "view all" stays.
-  const hasMoreSale =
-    saleProducts?.length === HOME_SALE_PRODUCTS_WEB &&
-    (await fetchProducts({
-      page: HOME_SALE_PRODUCTS_WEB + 1,
-      locale: productLocale,
-      sale: true,
-      sortBy: SORT_OPTIONS.DISCOUNT,
-      limit: 1,
-    })
-      .then((next) => next.length > 0)
-      .catch((error) => {
-        console.error('Failed to look for more products on sale:', error);
-        return true;
-      }));
+  const hasMoreSale = (saleProducts?.length ?? 0) > HOME_SALE_PRODUCTS_WEB;
   const initialSearch = results ? { term: searchTerm, results } : null;
   const initialBrand =
     brandId && brandProducts ? { brandId, products: brandProducts } : null;
@@ -328,7 +314,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       initialSearch,
       brands,
       initialBrand,
-      saleProducts,
+      saleProducts: saleProducts?.slice(0, HOME_SALE_PRODUCTS_WEB) ?? null,
       hasMoreSale,
     },
   };
