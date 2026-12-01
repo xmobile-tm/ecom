@@ -13,10 +13,9 @@ Setup: `cp .env.example .env.local`, then set `DATABASE_URL`, `ACCESS_TOKEN_SECR
 - `yarn db:generate-dev` / `yarn db:migrate-dev` / `yarn db:studio-dev`: Prisma commands against `.env.local`. The `*-prod` variants use `.env`, so don't run them locally.
 - `yarn build:batch-runner && yarn start:batch-runner`: builds and starts the cron/interval job process
 
-### Verification (run before calling a task done, per `.cursor/rules/verify-after-edits.mdc`)
+### Verification (run before calling a task done)
 
 ```bash
-npx eslint --fix .          # the same command pre-commit runs
 yarn tsc --noEmit
 npx prettier --write --ignore-unknown <changed files>
 ```
