@@ -157,9 +157,29 @@ describe('home getServerSideProps', () => {
       locale: 'en',
       sale: true,
       sortBy: 'discount',
-      limit: 20,
+      limit: 16,
     });
   });
+
+  // A section is 15 cards; the 16th only says there is more to view.
+  it.each([
+    [1, 1, false],
+    [15, 15, false],
+    [16, 15, true],
+  ])(
+    'with %i sale products fetched, seeds %i',
+    async (fetched, seeded, hasMore) => {
+      fetchProducts.mockImplementation(async ({ sale }: { sale?: boolean }) =>
+        sale ? Array(fetched).fill(onSale[0]) : [],
+      );
+
+      const props = await loadHome({});
+
+      expect(props.saleProducts).toHaveLength(seeded);
+      expect(props.hasMoreSale).toBe(hasMore);
+      expect(fetchProducts).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it('keeps the page up when the sale fetch fails, telling it from empty', async () => {
     mockFetches({ saleFails: true });

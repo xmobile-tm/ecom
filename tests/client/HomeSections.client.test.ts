@@ -73,8 +73,10 @@ function renderHome(
     isSearching = false,
     brands = [],
     onSale = [],
+    hasMoreSale = false,
   }: {
     onSale?: { id: string; name: string }[] | null;
+    hasMoreSale?: boolean;
     newest?: { id: string; name: string }[];
     recommended?: { id: string; name: string }[];
     isSearching?: boolean;
@@ -101,6 +103,7 @@ function renderHome(
       brands,
       initialBrand: null,
       saleProducts: onSale,
+      hasMoreSale,
     } as never),
     { locale: 'en' },
   );
@@ -207,12 +210,39 @@ describe.each(['web', 'mobile'] as const)('home sections on %s', (platform) => {
     expect(screen.getByText('Limited offers at better prices')).toBeVisible();
     expect(cardNames(sectionOf('Hot deals'))).toEqual(['Pick 0', 'Pick 1']);
     expect(cardNames(sectionOf('Recommended products'))).toHaveLength(3);
-    expect(
-      screen
-        .getAllByRole('link', { name: 'View all' })
-        .map((link) => link.getAttribute('href')),
-    ).toContain('/sale');
     expect(reportSaleAvailability).toHaveBeenCalledWith(true);
+  });
+
+  it('links to the sale listing when not every sale product fits', () => {
+    renderHome(platform, { onSale: products('Deal', 2), hasMoreSale: true });
+
+    expect(
+      within(sectionOf('Hot deals')).getByRole('link', { name: 'View all' }),
+    ).toHaveAttribute('href', '/sale');
+  });
+
+  it('has no sale view all link when every sale product fits', () => {
+    renderHome(platform, { onSale: products('Deal', 2) });
+
+    // The title is then the section's only way to the listing.
+    expect(
+      within(sectionOf('Hot deals')).getByRole('link', { name: /Hot deals/ }),
+    ).toHaveAttribute('href', '/sale');
+    expect(
+      within(sectionOf('Hot deals')).queryByRole('link', { name: 'View all' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows at most 15 sale cards on desktop and 10 on phones', () => {
+    renderHome(platform, { onSale: products('Deal', 15) });
+
+    const cap = platform === 'web' ? 15 : 10;
+    expect(cardNames(sectionOf('Hot deals'))).toHaveLength(cap);
+    const viewAll = within(sectionOf('Hot deals')).queryByRole('link', {
+      name: 'View all',
+    });
+    if (platform === 'web') expect(viewAll).not.toBeInTheDocument();
+    else expect(viewAll).toHaveAttribute('href', '/sale');
   });
 
   it('has no sale section when nothing is on sale', () => {

@@ -17,6 +17,8 @@ import {
   HOME_BRAND_QUERY_KEY,
   HOME_NEW_PRODUCTS,
   HOME_RECOMMENDED_PRODUCTS,
+  HOME_SALE_PRODUCTS_MOBILE,
+  HOME_SALE_PRODUCTS_WEB,
   LOCALE_COOKIE_NAME,
   LOCALE_TO_OG_LOCALE,
   SORT_OPTIONS,
@@ -290,12 +292,14 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       locale: productLocale,
       sale: true,
       sortBy: SORT_OPTIONS.DISCOUNT,
-      limit: HOME_RECOMMENDED_PRODUCTS,
+      // One past the section, to learn whether there is more to view.
+      limit: HOME_SALE_PRODUCTS_WEB + 1,
     }).catch((error): null => {
       console.error('Failed to load products on sale:', error);
       return null;
     }),
   ]);
+  const hasMoreSale = (saleProducts?.length ?? 0) > HOME_SALE_PRODUCTS_WEB;
   const initialSearch = results ? { term: searchTerm, results } : null;
   const initialBrand =
     brandId && brandProducts ? { brandId, products: brandProducts } : null;
@@ -310,7 +314,8 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       initialSearch,
       brands,
       initialBrand,
-      saleProducts,
+      saleProducts: saleProducts?.slice(0, HOME_SALE_PRODUCTS_WEB) ?? null,
+      hasMoreSale,
     },
   };
 }) satisfies GetServerSideProps<{
@@ -322,6 +327,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
   brands: HomeBrand[];
   initialBrand: { brandId: string; products: ExtendedProduct[] } | null;
   saleProducts: ExtendedProduct[] | null;
+  hasMoreSale: boolean;
 }>;
 
 /** A mobile section's title row, with its way on to the full catalog. */
@@ -351,39 +357,51 @@ function MobileSectionHead({ title, href }: { title: string; href?: string }) {
 /** The products on sale, set apart on a tinted panel. */
 function SaleSection({
   products,
+  hasMore,
   platform,
 }: {
   products: Product[];
+  /** Whether more are on sale than were fetched, so there's more to view. */
+  hasMore: boolean;
   platform: 'web' | 'mobile';
 }) {
   const t = useTranslations();
   const sale = homePageClasses.sale;
+  // Phones show fewer cards than were fetched for desktop.
+  const cap =
+    platform === 'web' ? HOME_SALE_PRODUCTS_WEB : HOME_SALE_PRODUCTS_MOBILE;
+  const shown = products.slice(0, cap);
+  const showViewAll = hasMore || products.length > cap;
   return (
     <Box component="section" className={sale.panel[platform]}>
-      <Box className={sale.head}>
-        <Box className={sale.icon[platform]} aria-hidden>
-          <Flame className={sale.flame} />
-        </Box>
-        <Box className="flex-1 min-w-0">
-          <Typography
-            component="h2"
-            className={`${fontClassName.className} ${sale.title[platform]}`}
-          >
-            {t('onSaleProducts')}
-          </Typography>
-          <Typography
-            className={`${fontClassName.className} ${sale.subtitle[platform]}`}
-          >
-            {t('saleHint')}
-          </Typography>
-        </Box>
-        <Link
-          href={SALE_LISTING_HREF}
-          className={`${fontClassName.className} ${sale.viewAll[platform]}`}
-        >
-          {t('viewAll')}
-          <ArrowRight size={platform === 'web' ? 16 : 14} />
+      <Box className={sale.headRow}>
+        <Link href={SALE_LISTING_HREF} className={sale.head}>
+          <Box className={sale.icon[platform]} aria-hidden>
+            <Flame className={sale.flame} />
+          </Box>
+          <Box className="min-w-0">
+            <Typography
+              component="h2"
+              className={`${fontClassName.className} ${sale.title[platform]}`}
+            >
+              {t('onSaleProducts')}
+            </Typography>
+            <Typography
+              className={`${fontClassName.className} ${sale.subtitle[platform]}`}
+            >
+              {t('saleHint')}
+            </Typography>
+          </Box>
         </Link>
+        {showViewAll && (
+          <Link
+            href={SALE_LISTING_HREF}
+            className={`${fontClassName.className} ${sale.viewAll[platform]}`}
+          >
+            {t('viewAll')}
+            <ArrowRight size={platform === 'web' ? 16 : 14} />
+          </Link>
+        )}
       </Box>
       <Box
         className={
@@ -392,7 +410,7 @@ function SaleSection({
             : homePageClasses.newProductsBox.mobile
         }
       >
-        {products.map((product) => (
+        {shown.map((product) => (
           <ProductCard
             product={product}
             key={product.id}
@@ -441,6 +459,7 @@ export default function Home({
   brands,
   initialBrand,
   saleProducts,
+  hasMoreSale,
 }: InferGetServerSidePropsType<typeof getServerSideProps>) {
   const router = useRouter();
   const platform = usePlatform();
@@ -731,7 +750,11 @@ export default function Home({
           )}
 
           {onSale.length > 0 && (
-            <SaleSection products={onSale} platform={platform} />
+            <SaleSection
+              products={onSale}
+              hasMore={hasMoreSale}
+              platform={platform}
+            />
           )}
 
           {/* new arrivals grid */}
@@ -870,7 +893,11 @@ export default function Home({
             </Box>
           )}
           {!search.isSearching && !selectedBrand && onSale.length > 0 && (
-            <SaleSection products={onSale} platform={platform} />
+            <SaleSection
+              products={onSale}
+              hasMore={hasMoreSale}
+              platform={platform}
+            />
           )}
           {/* A picked brand is the whole feed: New products would bury it. */}
           {(search.isSearching || !selectedBrand) && (

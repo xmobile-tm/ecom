@@ -64,8 +64,10 @@ test.describe('Products on sale', () => {
     });
     await expectSaleOn(productCard(section));
 
-    await section.locator('a', { hasText: VIEW_ALL }).click();
-    await expect(page).toHaveURL(/\/sale$/, { timeout: 60_000 });
+    // The one sale product fits on home, so there is nothing more to view.
+    await expect(section.locator('a', { hasText: VIEW_ALL })).toHaveCount(0);
+
+    await page.goto('/sale', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1', { hasText: SALE_TITLE })).toBeVisible();
     await expectSaleOn(productCard(page));
   });
