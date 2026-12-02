@@ -4,6 +4,7 @@ import {
   downloadImage,
   ImageDownloadError,
   isAllowedImageUrl,
+  isUnreachableChatGptImageUrl,
   MAX_IMAGE_DOWNLOAD_BYTES,
 } from '@/lib/mcp/imageDownload';
 
@@ -28,14 +29,6 @@ describe('isAllowedImageUrl', () => {
   });
 
   it.each([
-    'sdmntprnortheu.oaiusercontent.com',
-    'sdmntpritalynorth.oaiusercontent.com',
-    'sdmntprdenmarkeast.oaiusercontent.com',
-  ])('accepts ChatGPT regional file host %s', (host) => {
-    expect(isAllowedImageUrl(`https://${host}/x`)).toBe(true);
-  });
-
-  it.each([
     ['plain http', 'http://oaisdmntprseasia.blob.core.windows.net/x'],
     ['another storage account', 'https://evil.blob.core.windows.net/x'],
     [
@@ -50,19 +43,33 @@ describe('isAllowedImageUrl', () => {
     ['an internal host', 'https://127.0.0.1/x'],
     ['the metadata service', 'http://169.254.169.254/latest/meta-data'],
     ['the OpenAI CDN', 'https://files.oaiusercontent.com/x'],
-    ['a regional host over http', 'http://sdmntprnortheu.oaiusercontent.com/x'],
-    [
-      'a regional host look-alike suffix',
-      'https://sdmntprnortheu.oaiusercontent.com.evil.com/x',
-    ],
-    ['another oaiusercontent subdomain', 'https://evil.oaiusercontent.com/x'],
-    [
-      'a regional host with a port',
-      'https://sdmntprnortheu.oaiusercontent.com:8443/x',
-    ],
+    ['a regional ChatGPT host', 'https://sdmntprnortheu.oaiusercontent.com/x'],
     ['not a URL', 'file:///etc/passwd'],
   ])('refuses %s', (_label, url) => {
     expect(isAllowedImageUrl(url)).toBe(false);
+  });
+});
+
+describe('isUnreachableChatGptImageUrl', () => {
+  it.each([
+    'sdmntprnortheu.oaiusercontent.com',
+    'sdmntpritalynorth.oaiusercontent.com',
+    'sdmntprdenmarkeast.oaiusercontent.com',
+  ])('matches ChatGPT regional file host %s', (host) => {
+    expect(isUnreachableChatGptImageUrl(`https://${host}/x`)).toBe(true);
+  });
+
+  it.each([
+    ['plain http', 'http://sdmntprnortheu.oaiusercontent.com/x'],
+    [
+      'a look-alike suffix',
+      'https://sdmntprnortheu.oaiusercontent.com.evil.com/x',
+    ],
+    ['another subdomain', 'https://evil.oaiusercontent.com/x'],
+    ['an explicit port', 'https://sdmntprnortheu.oaiusercontent.com:8443/x'],
+    ['the Azure storage', GOOD_URL],
+  ])('does not match %s', (_label, url) => {
+    expect(isUnreachableChatGptImageUrl(url)).toBe(false);
   });
 });
 
@@ -79,6 +86,21 @@ describe('downloadImage', () => {
     );
     expect(error).toBeInstanceOf(ImageDownloadError);
     expect((error as ImageDownloadError).refusedHost).toBe('example.com');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends an unreachable ChatGPT host to the admin panel', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const error = await downloadImage(
+      'https://sdmntprnortheu.oaiusercontent.com/files/a?sig=x',
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ImageDownloadError);
+    expect((error as ImageDownloadError).message).toMatch(/admin panel/);
+    expect((error as ImageDownloadError).unreachableHost).toBe(
+      'sdmntprnortheu.oaiusercontent.com',
+    );
+    expect((error as ImageDownloadError).refusedHost).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

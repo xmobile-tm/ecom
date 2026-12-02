@@ -8,18 +8,20 @@ import { urlHost } from './config';
 
 /**
  * ChatGPT's file links are on its Azure storage accounts, e.g.
- * `oaisdmntprseasia.blob.core.windows.net`, or on OpenAI's own regional hosts,
- * e.g. `sdmntprnortheu.oaiusercontent.com` (seen for European accounts). A
- * storage account anyone registers with the Azure prefix would pass too; that
- * only lets them hand over an image, which anyone can already do by pasting
- * one into the chat, and nothing internal is reachable through it.
- * `oaiusercontent.com` is OpenAI's own domain, so nobody else can add hosts
- * under it.
+ * `oaisdmntprseasia.blob.core.windows.net`. A storage account anyone
+ * registers with this prefix would pass too; that only lets them hand over an
+ * image, which anyone can already do by pasting one into the chat, and
+ * nothing internal is reachable through it.
  */
-const ALLOWED_HOSTS = [
-  /^oaisdmntpr[a-z0-9]{1,14}\.blob\.core\.windows\.net$/,
-  /^sdmntpr[a-z0-9]{1,20}\.oaiusercontent\.com$/,
-];
+const ALLOWED_HOST = /^oaisdmntpr[a-z0-9]{1,14}\.blob\.core\.windows\.net$/;
+
+/**
+ * Some ChatGPT accounts (seen for European ones) get links on OpenAI's own
+ * regional hosts, e.g. `sdmntprnortheu.oaiusercontent.com`. The VM can't
+ * connect to these from Turkmenistan, so they are not fetched; the caller is
+ * told to use the admin panel instead.
+ */
+const UNREACHABLE_CHATGPT_HOST = /^sdmntpr[a-z0-9]{1,20}\.oaiusercontent\.com$/;
 
 export const MAX_IMAGE_DOWNLOAD_BYTES = 10 * 1024 * 1024;
 /** Covers the whole transfer, body included. The VM's link is slow. */
@@ -30,12 +32,15 @@ export class ImageDownloadError extends Error {
     message: string,
     /** Set when the URL itself was refused, as opposed to a failed transfer. */
     public readonly refusedHost: string | null = null,
+    /** Set for a genuine ChatGPT link on a host the VM can't reach. */
+    public readonly unreachableHost: string | null = null,
   ) {
     super(message);
   }
 }
 
-export function isAllowedImageUrl(raw: string): boolean {
+/** https, default port, no credentials, and a hostname matching `host`. */
+function isStrictHttpsUrl(raw: string, host: RegExp): boolean {
   try {
     const url = new URL(raw);
     return (
@@ -43,14 +48,29 @@ export function isAllowedImageUrl(raw: string): boolean {
       url.username === '' &&
       url.password === '' &&
       url.port === '' &&
-      ALLOWED_HOSTS.some((host) => host.test(url.hostname.toLowerCase()))
+      host.test(url.hostname.toLowerCase())
     );
   } catch {
     return false;
   }
 }
 
+export function isAllowedImageUrl(raw: string): boolean {
+  return isStrictHttpsUrl(raw, ALLOWED_HOST);
+}
+
+export function isUnreachableChatGptImageUrl(raw: string): boolean {
+  return isStrictHttpsUrl(raw, UNREACHABLE_CHATGPT_HOST);
+}
+
 export async function downloadImage(rawUrl: string): Promise<Buffer> {
+  if (isUnreachableChatGptImageUrl(rawUrl)) {
+    throw new ImageDownloadError(
+      'This ChatGPT account stores its files on servers the xmobile server cannot reach from Turkmenistan, so the image was not downloaded. Add this image in the xmobile admin panel instead.',
+      null,
+      urlHost(rawUrl),
+    );
+  }
   if (!isAllowedImageUrl(rawUrl)) {
     throw new ImageDownloadError(
       'This image link is not from ChatGPT, so it was not downloaded. Attach or generate the image in ChatGPT and pass it as the image argument.',

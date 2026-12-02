@@ -270,6 +270,13 @@ async function fetchAndStore(
     buffer = await downloadImage(download.download_url);
   } catch (error) {
     if (error instanceof ImageDownloadError) {
+      if (error.unreachableHost != null) {
+        // A known ChatGPT host the VM can't connect to: expected, not an alert.
+        console.warn(
+          '[mcp] ChatGPT image link on a host the VM cannot reach',
+          error.unreachableHost,
+        );
+      }
       if (error.refusedHost != null) {
         // Reaches Slack in production: either ChatGPT moved its file storage,
         // and the allowlist needs the new host, or someone is probing.
