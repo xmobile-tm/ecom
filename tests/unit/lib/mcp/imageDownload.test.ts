@@ -28,6 +28,14 @@ describe('isAllowedImageUrl', () => {
   });
 
   it.each([
+    'sdmntprnortheu.oaiusercontent.com',
+    'sdmntpritalynorth.oaiusercontent.com',
+    'sdmntprdenmarkeast.oaiusercontent.com',
+  ])('accepts ChatGPT regional file host %s', (host) => {
+    expect(isAllowedImageUrl(`https://${host}/x`)).toBe(true);
+  });
+
+  it.each([
     ['plain http', 'http://oaisdmntprseasia.blob.core.windows.net/x'],
     ['another storage account', 'https://evil.blob.core.windows.net/x'],
     [
@@ -42,6 +50,16 @@ describe('isAllowedImageUrl', () => {
     ['an internal host', 'https://127.0.0.1/x'],
     ['the metadata service', 'http://169.254.169.254/latest/meta-data'],
     ['the OpenAI CDN', 'https://files.oaiusercontent.com/x'],
+    ['a regional host over http', 'http://sdmntprnortheu.oaiusercontent.com/x'],
+    [
+      'a regional host look-alike suffix',
+      'https://sdmntprnortheu.oaiusercontent.com.evil.com/x',
+    ],
+    ['another oaiusercontent subdomain', 'https://evil.oaiusercontent.com/x'],
+    [
+      'a regional host with a port',
+      'https://sdmntprnortheu.oaiusercontent.com:8443/x',
+    ],
     ['not a URL', 'file:///etc/passwd'],
   ])('refuses %s', (_label, url) => {
     expect(isAllowedImageUrl(url)).toBe(false);

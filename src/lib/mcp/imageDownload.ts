@@ -8,12 +8,18 @@ import { urlHost } from './config';
 
 /**
  * ChatGPT's file links are on its Azure storage accounts, e.g.
- * `oaisdmntprseasia.blob.core.windows.net`. A storage account anyone
- * registers with this prefix would pass too; that only lets them hand over an
- * image, which anyone can already do by pasting one into the chat, and
- * nothing internal is reachable through it.
+ * `oaisdmntprseasia.blob.core.windows.net`, or on OpenAI's own regional hosts,
+ * e.g. `sdmntprnortheu.oaiusercontent.com` (seen for European accounts). A
+ * storage account anyone registers with the Azure prefix would pass too; that
+ * only lets them hand over an image, which anyone can already do by pasting
+ * one into the chat, and nothing internal is reachable through it.
+ * `oaiusercontent.com` is OpenAI's own domain, so nobody else can add hosts
+ * under it.
  */
-const ALLOWED_HOST = /^oaisdmntpr[a-z0-9]{1,14}\.blob\.core\.windows\.net$/;
+const ALLOWED_HOSTS = [
+  /^oaisdmntpr[a-z0-9]{1,14}\.blob\.core\.windows\.net$/,
+  /^sdmntpr[a-z0-9]{1,20}\.oaiusercontent\.com$/,
+];
 
 export const MAX_IMAGE_DOWNLOAD_BYTES = 10 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 15_000;
@@ -36,7 +42,7 @@ export function isAllowedImageUrl(raw: string): boolean {
       url.username === '' &&
       url.password === '' &&
       url.port === '' &&
-      ALLOWED_HOST.test(url.hostname.toLowerCase())
+      ALLOWED_HOSTS.some((host) => host.test(url.hostname.toLowerCase()))
     );
   } catch {
     return false;
