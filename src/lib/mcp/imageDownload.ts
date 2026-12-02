@@ -15,20 +15,40 @@ import { urlHost } from './config';
  */
 const ALLOWED_HOST = /^oaisdmntpr[a-z0-9]{1,14}\.blob\.core\.windows\.net$/;
 
+/**
+ * Some ChatGPT accounts (seen for European ones) get links on OpenAI's own
+ * regional hosts, e.g. `sdmntprnortheu.oaiusercontent.com`. They are tried,
+ * but the VM couldn't connect to them from Turkmenistan when this was
+ * written, so a failed connection tells the caller to use the admin panel.
+ * `oaiusercontent.com` is OpenAI's own domain, so nobody else can add hosts
+ * under it.
+ */
+const REGIONAL_CHATGPT_HOST = /^sdmntpr[a-z0-9]{1,20}\.oaiusercontent\.com$/;
+
+/**
+ * Other developers report ChatGPT file links on `chatgpt.com` itself. Like the
+ * regional hosts it is OpenAI's own, and gets the same admin panel fallback.
+ */
+const CHATGPT_HOST = /^chatgpt\.com$/;
+
 export const MAX_IMAGE_DOWNLOAD_BYTES = 10 * 1024 * 1024;
-const DOWNLOAD_TIMEOUT_MS = 15_000;
+/** Covers the whole transfer, body included. The VM's link is slow. */
+const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 export class ImageDownloadError extends Error {
   constructor(
     message: string,
     /** Set when the URL itself was refused, as opposed to a failed transfer. */
     public readonly refusedHost: string | null = null,
+    /** Set when one of OpenAI's own hosts couldn't be reached from the VM. */
+    public readonly unreachableHost: string | null = null,
   ) {
     super(message);
   }
 }
 
-export function isAllowedImageUrl(raw: string): boolean {
+/** https, default port, no credentials, and a hostname matching `host`. */
+function isStrictHttpsUrl(raw: string, host: RegExp): boolean {
   try {
     const url = new URL(raw);
     return (
@@ -36,11 +56,23 @@ export function isAllowedImageUrl(raw: string): boolean {
       url.username === '' &&
       url.password === '' &&
       url.port === '' &&
-      ALLOWED_HOST.test(url.hostname.toLowerCase())
+      host.test(url.hostname.toLowerCase())
     );
   } catch {
     return false;
   }
+}
+
+/** A link on one of OpenAI's own hosts, which the VM may not reach. */
+export function isOpenAiHostedImageUrl(raw: string): boolean {
+  return (
+    isStrictHttpsUrl(raw, REGIONAL_CHATGPT_HOST) ||
+    isStrictHttpsUrl(raw, CHATGPT_HOST)
+  );
+}
+
+export function isAllowedImageUrl(raw: string): boolean {
+  return isStrictHttpsUrl(raw, ALLOWED_HOST) || isOpenAiHostedImageUrl(raw);
 }
 
 export async function downloadImage(rawUrl: string): Promise<Buffer> {
@@ -60,6 +92,13 @@ export async function downloadImage(rawUrl: string): Promise<Buffer> {
       headers: { Accept: 'image/*' },
     });
   } catch {
+    if (isOpenAiHostedImageUrl(rawUrl)) {
+      throw new ImageDownloadError(
+        'This ChatGPT account stores its files on servers the xmobile server could not reach from Turkmenistan, so the image was not downloaded. Add this image in the xmobile admin panel instead.',
+        null,
+        urlHost(rawUrl),
+      );
+    }
     throw new ImageDownloadError(
       'Could not reach ChatGPT file storage from the xmobile server. Try again in a minute.',
     );
