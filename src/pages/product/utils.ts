@@ -188,7 +188,9 @@ export const parseOrderVariant = (raw: string): VariantDisplay => {
  * handler, so the two have to agree on one definition of "editable".
  */
 export const isEditablePriceCell = (cellIndex: number): boolean =>
-  cellIndex === PRICE_NAME_IDX || cellIndex === PRICE_NEW_IDX;
+  cellIndex === PRICE_NAME_IDX ||
+  cellIndex === PRICE_OLD_IDX ||
+  cellIndex === PRICE_NEW_IDX;
 
 export interface VariantStockChoice {
   specText: string;
@@ -305,14 +307,18 @@ export const applyPendingEdits = (
     if (edit.displayPriceTmt != null) {
       const newPrice = parsePrice(edit.displayPriceTmt);
       next[PRICE_NEW_IDX] = newPrice;
-      // A rate move leaves the old price alone, as on the server.
-      if (!('dollarRateId' in edit)) {
+      // A rate move leaves the old price alone, as on the server. So does an
+      // Old price typed by hand, which is applied just below.
+      if (!('dollarRateId' in edit) && !('oldPriceTmt' in edit)) {
         next[PRICE_OLD_IDX] = previewOldPrice(
           row[PRICE_NEW_IDX] as number,
           row[PRICE_OLD_IDX] as number,
           newPrice,
         );
       }
+    }
+    if (edit.oldPriceTmt != null) {
+      next[PRICE_OLD_IDX] = parsePrice(edit.oldPriceTmt);
     }
     // Keyed on presence, not null-ness: clearing a category is a legitimate
     // edit whose value is null, which a `!= null` guard would silently drop.
@@ -435,6 +441,18 @@ export const mergePriceEdit = (
     Number(next.displayPriceTmt) === parsePrice(regularPriceOf(saved))
   ) {
     delete next.displayPriceTmt;
+  }
+  // Typing back the Old price the table already showed is no change, unless the
+  // current price is changing too: then the server would follow it, so the typed
+  // figure has to stay as a deliberate choice.
+  if (
+    next.oldPriceTmt != null &&
+    next.price == null &&
+    next.priceInTmt == null &&
+    next.displayPriceTmt == null &&
+    Number(next.oldPriceTmt) === shownOldTmt(saved)
+  ) {
+    delete next.oldPriceTmt;
   }
   if (next.markChecked !== true) delete next.markChecked;
   if (next.name === saved.name) delete next.name;

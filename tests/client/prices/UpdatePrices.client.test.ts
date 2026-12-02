@@ -549,15 +549,15 @@ describe('update-prices old and new price', { timeout: 20_000 }, () => {
     });
   });
 
-  // The editable boxes of a row, in column order. Old price is read-only.
+  // The editable boxes of a row, in column order: Name, Old price, New price.
   const boxesOf = (name: string) => {
-    const [, newPrice] = Array.from(
+    const [, oldPrice, newPrice] = Array.from(
       screen
         .getByText(name)
         .closest('tr')!
         .querySelectorAll<HTMLElement>('[contenteditable]'),
     );
-    return { newPrice };
+    return { oldPrice, newPrice };
   };
 
   // The text of a row's Old price cell (column 2 of the table).
@@ -674,6 +674,46 @@ describe('update-prices old and new price', { timeout: 20_000 }, () => {
     expect(sentWith('PUT')?.body.pricePairs).toEqual([
       { id: 'p1', displayPriceTmt: '160' },
     ]);
+  });
+
+  it('saves an Old price typed by hand and shows the new discount', async () => {
+    await renderPage();
+
+    typeInto(boxesOf('iPhone').oldPrice, '400');
+
+    expect(oldOf('iPhone')).toBe('400');
+    expect(screen.getByText('-50%')).toBeTruthy();
+    await save();
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+    expect(sentWith('PUT')?.body.pricePairs).toEqual([
+      { id: 'p1', oldPriceTmt: '400' },
+    ]);
+  });
+
+  it('keeps a typed Old price when New is edited afterwards', async () => {
+    await renderPage();
+
+    typeInto(boxesOf('iPhone').oldPrice, '400');
+    typeInto(boxesOf('iPhone').newPrice, '300');
+
+    expect(oldOf('iPhone')).toBe('400');
+    await save();
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+    expect(sentWith('PUT')?.body.pricePairs).toEqual([
+      { id: 'p1', oldPriceTmt: '400', displayPriceTmt: '300' },
+    ]);
+  });
+
+  it('refuses an Old price that is not above zero', async () => {
+    await renderPage();
+
+    typeInto(boxesOf('iPhone').oldPrice, '0');
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Invalid price value',
+    );
+    expect(screen.queryByText(/unsaved changes/)).toBeNull();
+    expect(sentWith('PUT')).toBeUndefined();
   });
 
   it('does not resend a stored old price when another cell is edited', async () => {

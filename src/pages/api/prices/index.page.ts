@@ -304,6 +304,21 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         return res.status(409).json({ success: false, message: rejected });
       }
 
+      // A typed old price has to be a real amount (or null to clear it).
+      const badOld = pricePairs.find(
+        (price) =>
+          price.oldPriceTmt != null &&
+          !(
+            Number.isFinite(Number(price.oldPriceTmt)) &&
+            Number(price.oldPriceTmt) > 0
+          ),
+      );
+      if (badOld != null) {
+        return res
+          .status(400)
+          .json({ success: false, message: 'Invalid old price' });
+      }
+
       // Only read when a pair actually moves rate, which most saves do not.
       const rates = pricePairs.some(
         (price) => 'dollarRateId' in price || 'displayPriceTmt' in price,
@@ -422,7 +437,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           submittedTmt != null &&
           Number(submittedTmt) === Number(rateDerivedTmt) &&
           !('displayPriceTmt' in price);
-        if (!followsRate) {
+        if ('oldPriceTmt' in price) {
+          // Typed by the admin: kept as is, and the auto rule stays out of it.
+          data.oldPriceTmt = price.oldPriceTmt ?? null;
+          after.oldPriceTmt = data.oldPriceTmt;
+        } else if (!followsRate) {
           const previous = Number(regularPriceOf(before));
           const next = Number(
             regularPriceOf({

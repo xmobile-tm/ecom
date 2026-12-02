@@ -389,7 +389,9 @@ export default function UpdatePrices() {
             rates,
           )?.rate ?? 0;
 
-        const needsRate = cellIndex === PRICE_NEW_IDX && currency === 'USD';
+        const isMoneyCell =
+          cellIndex === PRICE_NEW_IDX || cellIndex === PRICE_OLD_IDX;
+        const needsRate = isMoneyCell && currency === 'USD';
         if (needsRate && !(rowRate > 0)) {
           setSnackbarOpen(true);
           setSnackbarMessage({
@@ -399,16 +401,13 @@ export default function UpdatePrices() {
           return;
         }
 
-        // The New price is typed in the column's currency; it is stored in manat.
-        const value =
-          cellIndex === PRICE_NEW_IDX
-            ? typedPriceToTmt(rawValue, currency, rowRate)
-            : rawValue;
+        // Old and New prices are typed in their column's currency; they are
+        // stored in manat.
+        const value = isMoneyCell
+          ? typedPriceToTmt(rawValue, currency, rowRate)
+          : rawValue;
         // A price has to be above zero.
-        if (
-          value == null ||
-          (cellIndex === PRICE_NEW_IDX && !(parseFloat(value) > 0))
-        ) {
+        if (value == null || (isMoneyCell && !(parseFloat(value) > 0))) {
           setSnackbarOpen(true);
           setSnackbarMessage({
             message: 'invalidPrice',
@@ -424,6 +423,9 @@ export default function UpdatePrices() {
           // Only this field: pinning what is shown must not disturb the dollar
           // price the business actually prices in.
           currPrice.displayPriceTmt = value;
+        } else if (cellIndex === PRICE_OLD_IDX) {
+          // Typed by hand, so it stays as typed instead of following New.
+          currPrice.oldPriceTmt = value;
         } else if (cellIndex === PRICE_NAME_IDX) {
           currPrice.name = value;
         }
@@ -431,13 +433,18 @@ export default function UpdatePrices() {
         const saved = allPricesRef.current.find((p) => p.id === priceId);
         // The saved row, to work out the Old price this edit leaves.
         const savedRow = saved != null ? processPrices([saved])[1] : null;
+        // An Old price typed earlier is not moved by a later New price edit,
+        // as on the server.
+        const oldTypedByHand =
+          cellIndex === PRICE_OLD_IDX ||
+          'oldPriceTmt' in (updatedPricesRef.current[priceId] ?? {});
 
         recordEdit(priceId, currPrice);
 
         // The Old price that follows this New price (the same rule the server
         // applies on save).
         const oldTmt =
-          cellIndex === PRICE_NEW_IDX && savedRow != null
+          cellIndex === PRICE_NEW_IDX && savedRow != null && !oldTypedByHand
             ? previewOldPrice(
                 savedRow[PRICE_NEW_IDX] as number,
                 savedRow[PRICE_OLD_IDX] as number,
@@ -1167,10 +1174,13 @@ export default function UpdatePrices() {
                                   <>
                                     <EditableText
                                       value={
-                                        cellIndex === PRICE_NEW_IDX
+                                        cellIndex === PRICE_NEW_IDX ||
+                                        cellIndex === PRICE_OLD_IDX
                                           ? shownPriceAmount(
                                               Number(cell),
-                                              newCurrency,
+                                              cellIndex === PRICE_OLD_IDX
+                                                ? oldCurrency
+                                                : newCurrency,
                                               rowRateOf(row),
                                             )
                                           : (cell as string | number | null)
@@ -1180,7 +1190,9 @@ export default function UpdatePrices() {
                                           text,
                                           cellIndex,
                                           row,
-                                          newCurrency,
+                                          cellIndex === PRICE_OLD_IDX
+                                            ? oldCurrency
+                                            : newCurrency,
                                         )
                                       }
                                       onCommit={handlePriceUpdate.flush}
@@ -1191,14 +1203,6 @@ export default function UpdatePrices() {
                                       />
                                     )}
                                   </>
-                                );
-                              }
-                              if (cellIndex === PRICE_OLD_IDX) {
-                                // Read-only: it only ever follows New edits.
-                                return shownPriceAmount(
-                                  Number(cell),
-                                  oldCurrency,
-                                  rowRateOf(row),
                                 );
                               }
                               if (cellIndex === PRICE_CATEGORY_IDX) {

@@ -915,12 +915,12 @@ describe('pickVariantColorForSpec', () => {
 });
 
 describe('isEditablePriceCell', () => {
-  it('accepts the two text columns the admin types into', () => {
+  it('accepts the text columns the admin types into', () => {
     expect(isEditablePriceCell(PRICE_NAME_IDX)).toBe(true);
     // The new price is pinned by typing over it, so it edits like the rest.
     expect(isEditablePriceCell(PRICE_NEW_IDX)).toBe(true);
-    // The old price only ever follows the new one.
-    expect(isEditablePriceCell(PRICE_OLD_IDX)).toBe(false);
+    // The old price can be typed over too, instead of only following the new.
+    expect(isEditablePriceCell(PRICE_OLD_IDX)).toBe(true);
   });
 
   // The out-of-stock cell holds a real checkbox whose native input event
