@@ -21,6 +21,11 @@ vi.mock('@/lib/homeBrands', () => ({
   getHomeBrands: () => getHomeBrands(),
 }));
 
+const getHomeNewProductCategoryIds = vi.fn();
+vi.mock('@/lib/homeNewProducts', () => ({
+  getHomeNewProductCategoryIds: () => getHomeNewProductCategoryIds(),
+}));
+
 vi.mock('geoip-lite', () => ({ default: { lookup: vi.fn() } }));
 
 // Only the server half runs here, and these pull in the whole UI.
@@ -105,6 +110,8 @@ describe('home getServerSideProps', () => {
     fetchProducts.mockReset();
     getHomeBrands.mockReset();
     getHomeBrands.mockResolvedValue(brands);
+    getHomeNewProductCategoryIds.mockReset();
+    getHomeNewProductCategoryIds.mockResolvedValue([]);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -144,6 +151,65 @@ describe('home getServerSideProps', () => {
     expect(props.initialProducts).toEqual(newest);
     expect(props.initialSearch).toBeNull();
     expect(fetchProducts).toHaveBeenCalledTimes(3);
+  });
+
+  it('seeds the newest of each popular category, in their order', async () => {
+    mockFetches({});
+    getHomeNewProductCategoryIds.mockResolvedValue(['phones', 'laptops']);
+    const groups: Record<string, { id: string }[]> = {
+      phones: [{ id: 'phone-1' }],
+      laptops: [{ id: 'laptop-1' }],
+    };
+    const fallback = fetchProducts.getMockImplementation()!;
+    fetchProducts.mockImplementation(
+      async (args: { categoryIds?: string[] }) =>
+        args.categoryIds ? groups[args.categoryIds[0]] : fallback(args),
+    );
+
+    const props = await loadHome({});
+
+    expect(props.newProductGroups).toEqual([
+      [{ id: 'phone-1' }],
+      [{ id: 'laptop-1' }],
+    ]);
+    expect(props.initialProducts).toEqual(newest);
+    expect(fetchProducts).toHaveBeenCalledWith({
+      page: 1,
+      locale: 'en',
+      categoryIds: ['phones'],
+      inStock: true,
+      recommended: false,
+      sortBy: 'newest',
+      limit: 4,
+    });
+  });
+
+  it('keeps the other categories when one category’s fetch fails', async () => {
+    mockFetches({});
+    getHomeNewProductCategoryIds.mockResolvedValue(['phones', 'laptops']);
+    const fallback = fetchProducts.getMockImplementation()!;
+    fetchProducts.mockImplementation(
+      async (args: { categoryIds?: string[] }) => {
+        if (!args.categoryIds) return fallback(args);
+        if (args.categoryIds[0] === 'phones') throw new Error('phones down');
+        return [{ id: 'laptop-1' }];
+      },
+    );
+
+    const props = await loadHome({});
+
+    expect(props.newProductGroups).toEqual([[], [{ id: 'laptop-1' }]]);
+  });
+
+  it('keeps the plain newest row when the categories fail', async () => {
+    mockFetches({});
+    getHomeNewProductCategoryIds.mockRejectedValue(new Error('db down'));
+
+    const props = await loadHome({});
+
+    expect(props.newProductGroups).toEqual([]);
+    expect(props.initialProducts).toEqual(newest);
+    expect(props.brands).toEqual(brands);
   });
 
   it('seeds the products on sale, biggest discount first', async () => {
@@ -302,6 +368,8 @@ describe('home getServerSideProps GeoIP fallback', () => {
     fetchProducts.mockReset();
     getHomeBrands.mockReset();
     getHomeBrands.mockResolvedValue(brands);
+    getHomeNewProductCategoryIds.mockReset();
+    getHomeNewProductCategoryIds.mockResolvedValue([]);
     mockFetches({});
     lookup.mockReset();
     lookup.mockReturnValue({ country: 'TR' } as ReturnType<
