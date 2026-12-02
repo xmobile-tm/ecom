@@ -22,7 +22,8 @@ const ALLOWED_HOSTS = [
 ];
 
 export const MAX_IMAGE_DOWNLOAD_BYTES = 10 * 1024 * 1024;
-const DOWNLOAD_TIMEOUT_MS = 15_000;
+/** Covers the whole transfer, body included. The VM's link is slow. */
+const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 export class ImageDownloadError extends Error {
   constructor(
