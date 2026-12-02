@@ -4,7 +4,7 @@ import {
   downloadImage,
   ImageDownloadError,
   isAllowedImageUrl,
-  isUnreachableChatGptImageUrl,
+  isRegionalChatGptImageUrl,
   MAX_IMAGE_DOWNLOAD_BYTES,
 } from '@/lib/mcp/imageDownload';
 
@@ -43,20 +43,20 @@ describe('isAllowedImageUrl', () => {
     ['an internal host', 'https://127.0.0.1/x'],
     ['the metadata service', 'http://169.254.169.254/latest/meta-data'],
     ['the OpenAI CDN', 'https://files.oaiusercontent.com/x'],
-    ['a regional ChatGPT host', 'https://sdmntprnortheu.oaiusercontent.com/x'],
     ['not a URL', 'file:///etc/passwd'],
   ])('refuses %s', (_label, url) => {
     expect(isAllowedImageUrl(url)).toBe(false);
   });
 });
 
-describe('isUnreachableChatGptImageUrl', () => {
+describe('isRegionalChatGptImageUrl', () => {
   it.each([
     'sdmntprnortheu.oaiusercontent.com',
     'sdmntpritalynorth.oaiusercontent.com',
     'sdmntprdenmarkeast.oaiusercontent.com',
-  ])('matches ChatGPT regional file host %s', (host) => {
-    expect(isUnreachableChatGptImageUrl(`https://${host}/x`)).toBe(true);
+  ])('matches and allows ChatGPT regional file host %s', (host) => {
+    expect(isRegionalChatGptImageUrl(`https://${host}/x`)).toBe(true);
+    expect(isAllowedImageUrl(`https://${host}/x`)).toBe(true);
   });
 
   it.each([
@@ -69,7 +69,7 @@ describe('isUnreachableChatGptImageUrl', () => {
     ['an explicit port', 'https://sdmntprnortheu.oaiusercontent.com:8443/x'],
     ['the Azure storage', GOOD_URL],
   ])('does not match %s', (_label, url) => {
-    expect(isUnreachableChatGptImageUrl(url)).toBe(false);
+    expect(isRegionalChatGptImageUrl(url)).toBe(false);
   });
 });
 
@@ -89,19 +89,34 @@ describe('downloadImage', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('sends an unreachable ChatGPT host to the admin panel', async () => {
-    const fetchMock = vi.fn();
+  it('tries a regional host, then points to the admin panel', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
     vi.stubGlobal('fetch', fetchMock);
     const error = await downloadImage(
       'https://sdmntprnortheu.oaiusercontent.com/files/a?sig=x',
     ).catch((e: unknown) => e);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(error).toBeInstanceOf(ImageDownloadError);
     expect((error as ImageDownloadError).message).toMatch(/admin panel/);
     expect((error as ImageDownloadError).unreachableHost).toBe(
       'sdmntprnortheu.oaiusercontent.com',
     );
     expect((error as ImageDownloadError).refusedHost).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('downloads from a regional host when it is reachable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(streamOf([new Uint8Array([7])]), { status: 200 }),
+        ),
+    );
+    const buffer = await downloadImage(
+      'https://sdmntprnortheu.oaiusercontent.com/files/a?sig=x',
+    );
+    expect([...buffer]).toEqual([7]);
   });
 
   it('returns the bytes and does not follow redirects', async () => {
