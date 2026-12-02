@@ -20,16 +20,14 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { priceAmountsChanged } from '@/pages/api/prices/priceCheckedAt';
 import {
-  priceAmountsChanged,
-  saleSetOrChanged,
-} from '@/pages/api/prices/priceCheckedAt';
-import {
+  applyPriceEdit,
   cachedPriceFrom,
   derivedDisplayFrom,
-  PriceRowLike,
-  salePriceOf,
+  regularPriceOf,
   ShownPriceRow,
+  usdFromTmt,
 } from '@/pages/lib/priceDisplay';
 import { ResponseApi } from '@/pages/lib/types';
 import { Prices, Prisma } from '@prisma/client';
@@ -118,19 +116,6 @@ export function pricesWhere(query: {
   return where;
 }
 
-/** Doubles as the i18n key the admin page shows. */
-const SALE_PRICE_INVALID = 'salePriceInvalid';
-
-// A sale price as sent by the client, ready to store: empty or null clears it.
-// Whether the figure is acceptable is salePriceOf's call.
-const requestedSalePrice = (value: unknown): string | null =>
-  String(value ?? '').trim() || null;
-
-// True when storing the row would store a sale price that is not an active sale:
-// not a number above zero and below the row's shown price.
-const hasInvalidSale = (row: PriceRowLike): boolean =>
-  row.salePriceTmt != null && salePriceOf(row) == null;
-
 export async function getPrice(priceId: string): Promise<Prices | null> {
   if (priceId != null) {
     const priceMatch = priceId?.match(squareBracketRegex);
@@ -177,7 +162,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         price,
         priceInTmt,
         displayPriceTmt,
-        salePriceTmt,
         categoryId,
         productId,
         dollarRateId,
@@ -194,13 +178,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         // so a new price would reach the storefront unrounded.
         displayPriceTmt:
           displayPriceTmt ?? derivedDisplayFrom(priceInTmt) ?? priceInTmt,
-        salePriceTmt: requestedSalePrice(salePriceTmt),
+        oldPriceTmt: null as string | null,
       };
-      if (hasInvalidSale(priceFields)) {
-        return res
-          .status(400)
-          .json({ success: false, message: SALE_PRICE_INVALID });
-      }
       // A brand-new price has no owner yet, so it can always take the requested
       // product; an invalid id is caught by the foreign key.
       const newPrice = await dbClient.prices.create({
@@ -296,7 +275,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           price: true,
           priceInTmt: true,
           displayPriceTmt: true,
-          salePriceTmt: true,
+          oldPriceTmt: true,
           dollarRateId: true,
           priceCheckedAt: true,
         },
@@ -326,13 +305,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       }
 
       // Only read when a pair actually moves rate, which most saves do not.
-      const rates = pricePairs.some((price) => 'dollarRateId' in price)
+      const rates = pricePairs.some(
+        (price) => 'dollarRateId' in price || 'displayPriceTmt' in price,
+      )
         ? await dbClient.dollarRate.findMany({ where: { currency: 'TMT' } })
         : [];
 
-      // Each pair's money fields are worked out before anything is written, so a
-      // sale price can be checked against what the row will show after this save
-      // and a rejected one leaves the whole batch unapplied.
+      // Each pair's money fields are worked out before anything is written.
       const planned = pricePairs.map((price) => {
         const before = currentById.get(price.id as string)!;
         const data: any = { name: price.name };
@@ -341,6 +320,30 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         }
         if (price.priceInTmt != null) {
           data.priceInTmt = price.priceInTmt;
+        }
+        // An admin typing the shown (New) price alone: the exact manat price
+        // and the dollar price follow it, so all three columns agree. The
+        // dollars are worked back from the row's rate (the one being chosen in
+        // this save, else the stored one).
+        if (
+          price.displayPriceTmt != null &&
+          price.priceInTmt == null &&
+          price.price == null
+        ) {
+          data.priceInTmt = price.displayPriceTmt;
+          const typed = Number(price.displayPriceTmt);
+          const rate = rateForPrice(
+            {
+              dollarRateId:
+                'dollarRateId' in price
+                  ? price.dollarRateId ?? null
+                  : before.dollarRateId,
+            },
+            rates,
+          )?.rate;
+          if (rate != null && rate > 0 && Number.isFinite(typed)) {
+            data.price = String(usdFromTmt(typed, rate));
+          }
         }
         // Only an edited USD/manat amount counts as the admin re-checking the
         // price. Decided from the submitted figures, before the rate-driven
@@ -391,12 +394,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           }
         }
 
-        // Presence-keyed too: a save that leaves the sale alone must neither
-        // clear it nor be refused because the stored one no longer applies.
-        if ('salePriceTmt' in price) {
-          data.salePriceTmt = requestedSalePrice(price.salePriceTmt);
-        }
-
         // The row's price columns as they will be once this pair is applied.
         const after: ShownPriceRow = {
           priceInTmt: data.priceInTmt ?? before.priceInTmt,
@@ -404,8 +401,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
             'displayPriceTmt' in data
               ? data.displayPriceTmt
               : before.displayPriceTmt,
-          salePriceTmt:
-            'salePriceTmt' in data ? data.salePriceTmt : before.salePriceTmt,
+          oldPriceTmt: before.oldPriceTmt,
           // Only whether it is set matters here; the timestamp that gets
           // stored is decided with the write below.
           outOfStockAt: before.outOfStockAt,
@@ -414,13 +410,50 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           after.outOfStockAt = price.isOutOfStock === true ? new Date() : null;
         }
 
+        // The old price follows an admin's edit of the current price. Judged
+        // from the submitted figures only, so a price that merely follows a
+        // newly chosen rate (a rate move) leaves the old price alone.
+        const submittedTmt =
+          price.priceInTmt != null && price.priceInTmt !== before.priceInTmt
+            ? price.priceInTmt
+            : null;
+        const followsRate =
+          rateDerivedTmt != null &&
+          submittedTmt != null &&
+          Number(submittedTmt) === Number(rateDerivedTmt) &&
+          !('displayPriceTmt' in price);
+        if (!followsRate) {
+          const previous = Number(regularPriceOf(before));
+          const next = Number(
+            regularPriceOf({
+              priceInTmt: submittedTmt ?? before.priceInTmt,
+              displayPriceTmt:
+                'displayPriceTmt' in price
+                  ? price.displayPriceTmt ?? null
+                  : before.displayPriceTmt,
+            }),
+          );
+          if (Number.isFinite(previous) && Number.isFinite(next)) {
+            if (next !== previous) {
+              data.oldPriceTmt = applyPriceEdit({
+                previous,
+                next,
+                storedOld:
+                  before.oldPriceTmt != null &&
+                  Number.isFinite(Number(before.oldPriceTmt))
+                    ? Number(before.oldPriceTmt)
+                    : null,
+              });
+              after.oldPriceTmt = data.oldPriceTmt;
+            }
+          }
+        }
+
         // `markChecked` is the page's refresh icon: the admin confirms the
-        // price as still correct without changing it. A save that does not
-        // send the sale cannot set one, even if it revives a stored sale.
+        // price as still correct without changing it.
         if (
           price.markChecked === true ||
-          priceAmountsChanged(data, before, rateDerivedTmt) ||
-          ('salePriceTmt' in data && saleSetOrChanged(before, after))
+          priceAmountsChanged(data, before, rateDerivedTmt)
         ) {
           data.priceCheckedAt = new Date();
         }
@@ -428,24 +461,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         return { price, data, after };
       });
 
-      if (
-        planned.some(
-          ({ data, after }) => 'salePriceTmt' in data && hasInvalidSale(after),
-        )
-      ) {
-        return res
-          .status(400)
-          .json({ success: false, message: SALE_PRICE_INVALID });
-      }
-
       const updatedPrices = await Promise.all(
         planned.map(async ({ price, data, after }) => {
           if (
             data.priceInTmt != null ||
             'displayPriceTmt' in data ||
-            'salePriceTmt' in data ||
-            // A sale only shows while its row is in stock.
-            ('isOutOfStock' in price && after.salePriceTmt != null)
+            'oldPriceTmt' in data
           ) {
             const shown = cachedPriceFrom(after);
             if (shown != null) {
@@ -542,9 +563,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       // products carrying such a price in a tag are rebuilt too.
       const salePriceIds = updatedPrices
         .filter(
-          ({ id, salePriceTmt }) =>
+          ({ id, oldPriceTmt }) =>
             priceIds.includes(id) &&
-            (salePriceTmt != null || currentById.get(id)!.salePriceTmt != null),
+            (oldPriceTmt != null || currentById.get(id)!.oldPriceTmt != null),
         )
         .map(({ id }) => id);
       revalidateInBackground(res, async () =>
@@ -617,7 +638,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           ...affectedProductIds,
           // A deleted sale also shows on pages of products that only carry
           // the price in a variant tag.
-          ...(deletedPrice.salePriceTmt != null
+          ...(deletedPrice.oldPriceTmt != null
             ? await productIdsWithPriceInTags([deletedPrice.id])
             : []),
         ]),

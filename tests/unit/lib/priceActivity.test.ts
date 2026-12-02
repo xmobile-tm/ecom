@@ -87,12 +87,12 @@ describe('buildPriceUpdateMeta', () => {
   ) => ({
     before: {
       ...price,
-      salePriceTmt: saleBefore,
+      oldPriceTmt: saleBefore,
       priceCheckedAt: new Date('2026-08-01T00:00:00Z'),
     },
     after: {
       ...price,
-      salePriceTmt: saleAfter,
+      oldPriceTmt: saleAfter,
       priceCheckedAt: new Date('2026-11-25T00:00:00Z'),
     },
   });
@@ -104,7 +104,7 @@ describe('buildPriceUpdateMeta', () => {
     const { before, after } = checkedPair(from, to);
     expect(buildPriceUpdateMeta(before, after, noNames)).toEqual({
       name: '128gb Black',
-      changes: { salePriceTmt: { from, to } },
+      changes: { oldPriceTmt: { from, to } },
     });
   });
 
@@ -112,7 +112,7 @@ describe('buildPriceUpdateMeta', () => {
     const { before, after } = checkedPair('6000', null);
     expect(buildPriceUpdateMeta(before, after, noNames)).toMatchObject({
       changes: {
-        salePriceTmt: { from: '6000', to: null },
+        oldPriceTmt: { from: '6000', to: null },
         checked: { to: '2026-11-25T00:00:00.000Z' },
       },
     });

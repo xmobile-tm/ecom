@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  applyPriceEdit,
   cachedPriceFrom,
   derivedDisplayFrom,
   DISPLAY_PRICE_STEP,
@@ -9,10 +10,9 @@ import {
   displayTmtFromUsd,
   pricesFromUsd,
   pricesPinned,
-  regularPriceOf,
   roundToDisplayTmt,
+  oldPriceOf,
   salePercentOf,
-  salePriceOf,
   tmtFromUsd,
 } from '@/pages/lib/priceDisplay';
 
@@ -69,7 +69,7 @@ describe('displayPriceOf', () => {
       displayPriceOf({
         priceInTmt: '1282',
         displayPriceTmt: '1290',
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBe('1290');
@@ -81,7 +81,7 @@ describe('displayPriceOf', () => {
       displayPriceOf({
         priceInTmt: '1282',
         displayPriceTmt: '1290.00',
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBe('1290.00');
@@ -89,7 +89,7 @@ describe('displayPriceOf', () => {
       displayPriceOf({
         priceInTmt: '1282',
         displayPriceTmt: ' 1290 ',
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBe('1290');
@@ -111,7 +111,7 @@ describe('displayPriceOf', () => {
         displayPriceOf({
           priceInTmt: '1282',
           displayPriceTmt: stored,
-          salePriceTmt: null,
+          oldPriceTmt: null,
           outOfStockAt: null,
         }),
       ).toBe('1282');
@@ -130,7 +130,7 @@ describe('displayPriceOrNull', () => {
       displayPriceOrNull({
         priceInTmt: '1282',
         displayPriceTmt: '1290',
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBe('1290');
@@ -157,7 +157,7 @@ describe('write helpers', () => {
     expect(
       displayPriceOf({
         ...pricesPinned('1283'),
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBe('1283');
@@ -170,7 +170,7 @@ describe('cachedPriceFrom', () => {
       cachedPriceFrom({
         priceInTmt: '1283',
         displayPriceTmt: '1290',
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBe(1290);
@@ -181,7 +181,7 @@ describe('cachedPriceFrom', () => {
       cachedPriceFrom({
         priceInTmt: '1283',
         displayPriceTmt: null,
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBe(1283);
@@ -194,7 +194,7 @@ describe('cachedPriceFrom', () => {
       cachedPriceFrom({
         priceInTmt: 'not-a-price',
         displayPriceTmt: null,
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
       }),
     ).toBeNull();
@@ -220,23 +220,24 @@ describe('derivedDisplayFrom', () => {
   });
 });
 
-describe('sale prices', () => {
+describe('sales from the old price', () => {
   const row = (
-    salePriceTmt: string | null,
+    oldPriceTmt: string | null,
     displayPriceTmt: string | null = '1000',
     priceInTmt = '995',
   ) => ({
     priceInTmt,
     displayPriceTmt,
-    salePriceTmt,
+    oldPriceTmt,
     outOfStockAt: null as Date | null,
   });
 
-  it('is active below the regular price and returned as stored', () => {
-    expect(salePriceOf(row('900.00'))).toBe('900.00');
-    expect(salePriceOf(row(' 900 '))).toBe('900');
-    expect(displayPriceOf(row('900.00'))).toBe('900.00');
-    expect(regularPriceOf(row('900.00'))).toBe('1000');
+  it('is active above the current price and returned as stored', () => {
+    expect(oldPriceOf(row('1250.00'))).toBe('1250.00');
+    expect(oldPriceOf(row(' 1250 '))).toBe('1250');
+    // The customer always pays the current price.
+    expect(displayPriceOf(row('1250.00'))).toBe('1000');
+    expect(cachedPriceFrom(row('1250'))).toBe(1000);
   });
 
   it.each([
@@ -245,51 +246,101 @@ describe('sale prices', () => {
     ['zero', '0'],
     ['negative', '-5'],
     ['non-numeric', 'abc'],
-    ['exponent notation', '1e2'],
-    ['a decimal comma', '90,5'],
-    ['equal to the regular price', '1000'],
-    ['above the regular price', '1001'],
+    ['exponent notation', '1e4'],
+    ['a decimal comma', '1250,5'],
+    ['equal to the current price', '1000'],
+    ['below the current price', '900'],
   ])('is no sale when %s', (_label, stored) => {
-    expect(salePriceOf(row(stored))).toBeNull();
+    expect(oldPriceOf(row(stored))).toBeNull();
     expect(salePercentOf(row(stored))).toBeNull();
     expect(displayPriceOf(row(stored))).toBe('1000');
   });
 
-  it('is not shown or cached while the row is sold out', () => {
-    const soldOut = { ...row('900'), outOfStockAt: new Date() };
+  it('is no sale while the row is sold out', () => {
+    const soldOut = { ...row('1250'), outOfStockAt: new Date() };
+    expect(oldPriceOf(soldOut)).toBeNull();
+    expect(salePercentOf(soldOut)).toBeNull();
     expect(displayPriceOf(soldOut)).toBe('1000');
-    expect(cachedPriceFrom(soldOut)).toBe(1000);
-    // The stored sale stays valid, so admins can still edit it.
-    expect(salePriceOf(soldOut)).toBe('900');
   });
 
   it('compares against priceInTmt when no display price is stored', () => {
-    expect(salePriceOf(row('994', null))).toBe('994');
-    expect(salePriceOf(row('995', null))).toBeNull();
+    expect(oldPriceOf(row('996', null))).toBe('996');
+    expect(oldPriceOf(row('995', null))).toBeNull();
   });
 
-  it('is no sale when the regular price is not a number', () => {
-    expect(salePriceOf(row('5', null, 'call'))).toBeNull();
+  it('is no sale when the current price is not a number', () => {
+    expect(oldPriceOf(row('5', null, 'call'))).toBeNull();
   });
 
   it.each([
-    ['900', 10],
+    ['1250', 20],
     // (100 - 71) / 100 is 28.999999999999996 in floating point.
-    ['710', 29],
-    ['895', 10],
-    ['999', 1],
-    ['0.5', 99],
-  ])('shows %s off 1000 as %s percent', (sale, percent) => {
-    expect(salePercentOf(row(sale))).toBe(percent);
+    ['1000', null],
+    ['1111.12', 10],
+    ['1010', 1],
+    ['200000', 99],
+  ])('shows old %s over 1000 as %s percent', (old, percent) => {
+    expect(salePercentOf(row(old))).toBe(percent);
   });
 
-  it('is cached in place of the regular price', () => {
-    expect(cachedPriceFrom(row('900'))).toBe(900);
-    expect(cachedPriceFrom(row('1100'))).toBe(1000);
+  it('floors without floating point drift', () => {
+    // 100 -> 71 is exactly 29 percent off, not 28.
+    expect(salePercentOf({ ...row('100', '71'), priceInTmt: '71' })).toBe(29);
   });
 
   it('is left alone by the write helpers', () => {
-    expect(pricesFromUsd(50, 19.6)).not.toHaveProperty('salePriceTmt');
-    expect(pricesPinned('1000')).not.toHaveProperty('salePriceTmt');
+    expect(pricesFromUsd(50, 19.6)).not.toHaveProperty('oldPriceTmt');
+    expect(pricesPinned('1000')).not.toHaveProperty('oldPriceTmt');
+  });
+});
+
+describe('applyPriceEdit', () => {
+  it('first edit down from no old price makes the previous price the old one', () => {
+    expect(applyPriceEdit({ previous: 1000, next: 900, storedOld: null })).toBe(
+      '1000',
+    );
+  });
+
+  it('raising the price makes the new price the old one too, ending the sale', () => {
+    expect(
+      applyPriceEdit({ previous: 1000, next: 1100, storedOld: null }),
+    ).toBe('1100');
+  });
+
+  it('lowering again keeps the original old price', () => {
+    expect(applyPriceEdit({ previous: 900, next: 800, storedOld: 1000 })).toBe(
+      '1000',
+    );
+  });
+
+  it('raising above the old price ends the sale', () => {
+    // old becomes the new price 1100, so there is no sale.
+    expect(applyPriceEdit({ previous: 900, next: 1100, storedOld: 1000 })).toBe(
+      '1100',
+    );
+  });
+
+  it('raising but staying below the old price keeps the sale', () => {
+    expect(applyPriceEdit({ previous: 800, next: 950, storedOld: 1000 })).toBe(
+      '1000',
+    );
+  });
+
+  it('an equal price leaves no sale without an old price', () => {
+    expect(
+      applyPriceEdit({ previous: 1000, next: 1000, storedOld: null }),
+    ).toBe('1000');
+  });
+
+  it('an equal price keeps an existing sale', () => {
+    expect(applyPriceEdit({ previous: 900, next: 900, storedOld: 1000 })).toBe(
+      '1000',
+    );
+  });
+
+  it('returns null when there is no usable price at all', () => {
+    expect(
+      applyPriceEdit({ previous: 0, next: 50, storedOld: null }),
+    ).toBeNull();
   });
 });

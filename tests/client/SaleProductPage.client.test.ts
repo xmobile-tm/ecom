@@ -71,17 +71,17 @@ vi.mock('@/pages/components/AddToCart', () => ({
     }),
 }));
 
-const row = (id: string, tmt: string, salePriceTmt?: string) => ({
+const row = (id: string, tmt: string, oldPriceTmt?: string) => ({
   id,
   priceInTmt: tmt,
   displayPriceTmt: tmt,
-  salePriceTmt,
+  oldPriceTmt,
   outOfStockAt: null as Date | null,
 });
 
 const rows: Record<string, ReturnType<typeof row>> = {
   p1: row('p1', '1000'),
-  p2: row('p2', '2000', '1500'),
+  p2: row('p2', '1500', '2000'),
 };
 
 const makeProduct = (id = 'prod-1') =>

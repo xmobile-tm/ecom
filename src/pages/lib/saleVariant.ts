@@ -1,13 +1,13 @@
 import { squareBracketRegex } from '@/pages/lib/constants';
 import {
-  regularPriceOf,
+  oldPriceOf,
   salePercentOf,
   ShownPriceRow,
 } from '@/pages/lib/priceDisplay';
 import { ProductSale } from '@/pages/lib/types';
 import { parseVariantTag } from '@/pages/product/utils';
 
-// The same shape as the base price's sale: the normal price and the percent off.
+// The same shape as the base price's sale: the old price and the percent off.
 export type VariantSale = NonNullable<ProductSale['base']>;
 
 export interface SaleVariantChoice {
@@ -22,7 +22,7 @@ export const variantSaleOf = (
 ): VariantSale | null => {
   if (row == null || row.outOfStockAt != null) return null;
   const percent = salePercentOf(row);
-  return percent == null ? null : { oldPrice: regularPriceOf(row), percent };
+  return percent == null ? null : { oldPrice: oldPriceOf(row)!, percent };
 };
 
 /** The price id a stored product price ("[id]{value}") points at. */

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { BIG_SALE_PERCENT } from '@/lib/saleConfig';
 import ProductCard from '@/pages/components/ProductCard';
 import { useNetworkContext } from '@/pages/lib/NetworkContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
@@ -210,6 +211,50 @@ describe('ProductCard', () => {
     expect(oldPrice.tagName).toBe('DEL');
     expect(screen.getByText('800').closest('del')).toBeNull();
     expect(screen.getByText('-20%')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /Another model/ })).toBeNull();
+  });
+
+  it('gives a sale at exactly the big threshold the big badge', async () => {
+    renderCard(
+      makeProduct({
+        price: '950',
+        sale: {
+          bestPercent: BIG_SALE_PERCENT,
+          base: { oldPrice: '1000', percent: BIG_SALE_PERCENT },
+        },
+      }),
+    );
+
+    const badge = await screen.findByText(`-${BIG_SALE_PERCENT}%`);
+    expect(badge.className).toContain('animate-sale-shine');
+    expect(screen.queryByTestId('small-sale-sign')).toBeNull();
+  });
+
+  it('gives a sale just under the threshold the calm sign', async () => {
+    const percent = BIG_SALE_PERCENT - 1;
+    renderCard(
+      makeProduct({
+        price: '960',
+        sale: { bestPercent: percent, base: { oldPrice: '1000', percent } },
+      }),
+    );
+
+    const sign = await screen.findByTestId('small-sale-sign');
+    expect(sign).toHaveTextContent(`-${percent}%`);
+    expect(sign.querySelector('svg')).not.toBeNull();
+    expect(sign.className).not.toContain('animate-sale-shine');
+    expect(sign.className).not.toContain('bg-red');
+    expect(screen.getByText('1000').tagName).toBe('DEL');
+  });
+
+  it('shows a small sale on another model as the calm sign', async () => {
+    renderCard(
+      makeProduct({ price: '900', sale: { bestPercent: 3, base: null } }),
+    );
+
+    expect(await screen.findByTestId('small-sale-sign')).toHaveTextContent(
+      '-3%',
+    );
     expect(screen.queryByRole('img', { name: /Another model/ })).toBeNull();
   });
 

@@ -64,7 +64,7 @@ const price = (
   price: '10',
   priceInTmt: '200',
   displayPriceTmt: '200',
-  salePriceTmt: null as string | null,
+  oldPriceTmt: null as string | null,
   categoryId,
   productId: null as string | null,
   dollarRateId: 1,
@@ -378,25 +378,6 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     expect(screen.queryByText(/unsaved changes/)).toBeNull();
   });
 
-  it('restores the linked prices when a dollar price is typed back', async () => {
-    await renderPage();
-    const dollars = screen.getAllByText('10')[0];
-
-    dollars.textContent = '12';
-    fireEvent.input(dollars);
-    await screen.findByText(/^1 unsaved changes/);
-    expect(screen.getAllByText('240')).toHaveLength(2);
-
-    dollars.textContent = '10';
-    fireEvent.input(dollars);
-    await waitFor(() =>
-      expect(screen.queryByText(/unsaved changes/)).toBeNull(),
-    );
-    expect(screen.queryByText('240')).toBeNull();
-    // Manat and display, on both rows.
-    expect(screen.getAllByText('200')).toHaveLength(4);
-  });
-
   it('shows the days since the price was checked, oldest first', async () => {
     await renderPage();
 
@@ -544,9 +525,9 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
   });
 });
 
-describe('update-prices sale price', { timeout: 20_000 }, () => {
-  // iPhone has no sale; Cable is already on sale.
-  const saleRows = [prices[0], { ...prices[1], salePriceTmt: '150' }];
+describe('update-prices old and new price', { timeout: 20_000 }, () => {
+  // iPhone has no sale (200); Cable is on sale: new 200 against old 250.
+  const saleRows = [prices[0], { ...prices[1], oldPriceTmt: '250' }];
   let putResponse: { success: boolean; message?: string };
 
   beforeEach(() => {
@@ -568,16 +549,20 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
     });
   });
 
-  // The editable boxes of a row, in column order.
+  // The editable boxes of a row, in column order. Old price is read-only.
   const boxesOf = (name: string) => {
-    const [, dollars, , display, sale] = Array.from(
+    const [, newPrice] = Array.from(
       screen
         .getByText(name)
         .closest('tr')!
         .querySelectorAll<HTMLElement>('[contenteditable]'),
     );
-    return { dollars, display, sale };
+    return { newPrice };
   };
+
+  // The text of a row's Old price cell (column 2 of the table).
+  const oldOf = (name: string) =>
+    screen.getByText(name).closest('tr')!.querySelectorAll('td')[2].textContent;
 
   // Types over a box and leaves it, which records the edit right away.
   const typeInto = (box: HTMLElement, text: string) => {
@@ -588,33 +573,113 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
 
   const save = () => userEvent.setup().click(saveChangesButton());
 
-  it('sends a typed sale price on its own and shows the discount', async () => {
+  it('starts a sale when New goes below the price and shows the discount', async () => {
     await renderPage();
 
-    typeInto(boxesOf('iPhone').sale, '150');
+    typeInto(boxesOf('iPhone').newPrice, '150');
 
-    expect(boxesOf('iPhone').sale.textContent).toBe('150');
-    // One chip for the typed sale, one for the stored one.
-    expect(screen.getAllByText('-25%')).toHaveLength(2);
+    expect(boxesOf('iPhone').newPrice.textContent).toBe('150');
+    expect(oldOf('iPhone')).toBe('200');
+    expect(screen.getByText('-25%')).toBeTruthy();
     await save();
     await waitFor(() => expect(sentWith('PUT')).toBeDefined());
     expect(sentWith('PUT')?.body.pricePairs).toEqual([
-      { id: 'p1', salePriceTmt: '150' },
+      { id: 'p1', displayPriceTmt: '150' },
     ]);
   });
 
-  it('recomputes the discount from a pending display price', async () => {
+  it('ends the sale when New goes above Old, Old following the new New', async () => {
     await renderPage();
+    expect(screen.getByText('-20%')).toBeTruthy();
+    expect(oldOf('Cable')).toBe('250');
 
-    typeInto(boxesOf('Cable').display, '300');
+    typeInto(boxesOf('Cable').newPrice, '300');
 
-    expect(screen.getByText('-50%')).toBeTruthy();
+    expect(oldOf('Cable')).toBe('300');
+    expect(screen.queryByText(/^-\d+%$/)).toBeNull();
+    await save();
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+    expect(sentWith('PUT')?.body.pricePairs).toEqual([
+      { id: 'p2', displayPriceTmt: '300' },
+    ]);
   });
 
-  it('does not resend a stored sale when another cell is edited', async () => {
+  it('keeps Old and recomputes the discount when New stays below it', async () => {
     await renderPage();
 
-    typeInto(boxesOf('Cable').display, '300');
+    typeInto(boxesOf('Cable').newPrice, '150');
+
+    expect(oldOf('Cable')).toBe('250');
+    expect(screen.getByText('-40%')).toBeTruthy();
+    await save();
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+    expect(sentWith('PUT')?.body.pricePairs).toEqual([
+      { id: 'p2', displayPriceTmt: '150' },
+    ]);
+  });
+
+  it('drops a New price typed back to the saved one', async () => {
+    await renderPage();
+
+    typeInto(boxesOf('Cable').newPrice, '150');
+    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
+    typeInto(boxesOf('Cable').newPrice, '200');
+
+    expect(screen.queryByText(/unsaved changes/)).toBeNull();
+    expect(oldOf('Cable')).toBe('250');
+  });
+
+  it('restores the saved New and Old prices on discard', async () => {
+    await renderPage();
+
+    typeInto(boxesOf('Cable').newPrice, '300');
+    expect(oldOf('Cable')).toBe('300');
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Discard' }));
+
+    expect(boxesOf('Cable').newPrice.textContent).toBe('200');
+    expect(oldOf('Cable')).toBe('250');
+  });
+
+  it('refuses a New price that is not above zero', async () => {
+    await renderPage();
+
+    typeInto(boxesOf('iPhone').newPrice, '0');
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Invalid price value',
+    );
+    expect(screen.queryByText(/unsaved changes/)).toBeNull();
+    expect(sentWith('PUT')).toBeUndefined();
+  });
+
+  it('reads and types the New price in dollars when the column is switched', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    // Header cells: Name, Rate, Old, New, ...
+    const newHeader = screen.getAllByRole('columnheader')[3];
+    await user.click(within(newHeader).getByRole('combobox'));
+    await user.click(within(screen.getByRole('listbox')).getByText('Dollars'));
+
+    // 200 manat at rate 20.
+    expect(boxesOf('iPhone').newPrice.textContent).toBe('10');
+    typeInto(boxesOf('iPhone').newPrice, '8');
+
+    expect(oldOf('iPhone')).toBe('200');
+    await save();
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+    // Stored in manat: 8 dollars at rate 20.
+    expect(sentWith('PUT')?.body.pricePairs).toEqual([
+      { id: 'p1', displayPriceTmt: '160' },
+    ]);
+  });
+
+  it('does not resend a stored old price when another cell is edited', async () => {
+    await renderPage();
+
+    typeInto(boxesOf('Cable').newPrice, '300');
     await save();
 
     await waitFor(() => expect(sentWith('PUT')).toBeDefined());
@@ -623,73 +688,7 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
     ]);
   });
 
-  it('sends null for an emptied sale cell and keeps it empty', async () => {
-    await renderPage();
-
-    typeInto(boxesOf('Cable').sale, '');
-
-    expect(boxesOf('Cable').sale.textContent).toBe('');
-    expect(screen.queryByText('-25%')).toBeNull();
-    await save();
-    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
-    expect(sentWith('PUT')?.body.pricePairs).toEqual([
-      { id: 'p2', salePriceTmt: null },
-    ]);
-  });
-
-  it('drops a sale price typed back to the saved one', async () => {
-    await renderPage();
-
-    typeInto(boxesOf('Cable').sale, '120');
-    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
-    typeInto(boxesOf('Cable').sale, '150');
-
-    expect(screen.queryByText(/unsaved changes/)).toBeNull();
-  });
-
-  it('restores the saved sale price on discard', async () => {
-    await renderPage();
-
-    typeInto(boxesOf('Cable').sale, '120');
-    await userEvent
-      .setup()
-      .click(screen.getByRole('button', { name: 'Discard' }));
-
-    expect(boxesOf('Cable').sale.textContent).toBe('150');
-  });
-
-  it('flags an invalid sale price and refuses to save it', async () => {
-    await renderPage();
-
-    typeInto(boxesOf('iPhone').sale, '200');
-
-    expect(screen.getByTestId('ErrorOutlineIcon')).toBeTruthy();
-    await save();
-    // The snackbar; the error icon carries the same text as its title.
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'Sale price must be above 0 and lower than the normal price',
-    );
-    expect(sentWith('PUT')).toBeUndefined();
-    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
-  });
-
-  it('translates a refused sale price and keeps the edit', async () => {
-    putResponse = { success: false, message: 'salePriceInvalid' };
-    await renderPage();
-
-    typeInto(boxesOf('iPhone').sale, '150');
-    await save();
-
-    expect(
-      await screen.findByText(
-        'Sale price must be above 0 and lower than the normal price',
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
-    expect(boxesOf('iPhone').sale.textContent).toBe('150');
-  });
-
-  it('does not turn the sale price into the display price on a rate revert', async () => {
+  it('does not turn the old price into the New price on a rate revert', async () => {
     const user = userEvent.setup();
     await renderPage();
     // A rate cell is plain text until clicked.
@@ -701,10 +700,11 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
     };
 
     await pickRate('Manat (20)', 'Bazar (25)');
-    expect(boxesOf('Cable').display.textContent).toBe('250');
+    expect(boxesOf('Cable').newPrice.textContent).toBe('250');
     await pickRate('Bazar (25)', 'Manat (20)');
 
-    expect(boxesOf('Cable').display.textContent).toBe('200');
+    expect(boxesOf('Cable').newPrice.textContent).toBe('200');
+    expect(oldOf('Cable')).toBe('250');
     expect(screen.queryByText(/unsaved changes/)).toBeNull();
   });
 

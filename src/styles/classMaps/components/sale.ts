@@ -20,10 +20,22 @@ export const saleClasses = {
       detailMobile:
         'text-[16px] font-semibold leading-none text-muted line-through',
     },
+    // Mild sale on a card: the old price is smaller, the new one looks regular.
+    oldMild: {
+      cardWeb: 'text-[12px] font-medium leading-none text-muted line-through',
+      cardMobile:
+        'text-[10px] font-medium leading-none text-muted line-through',
+      tile: 'text-[12px] font-medium leading-none text-muted line-through',
+      detailWeb:
+        'text-[19px] font-semibold leading-none text-muted line-through',
+      detailMobile:
+        'text-[16px] font-semibold leading-none text-muted line-through',
+    },
+    mildColor: 'text-[#20166E]',
     current: 'flex flex-row items-baseline whitespace-nowrap',
     amount: {
-      cardWeb: 'font-bold text-[24px] leading-none',
-      cardMobile: 'font-bold text-[15px] leading-none',
+      cardWeb: 'font-bold text-[26px] leading-none',
+      cardMobile: 'font-bold text-[16px] leading-none',
       tile: 'font-bold text-[18px] leading-none',
       detailWeb: 'font-[800] text-[32px] leading-none tracking-[-0.02em]',
       detailMobile: 'font-bold text-[26px] leading-none',
@@ -56,6 +68,28 @@ export const saleClasses = {
       web: 'text-[12px] px-2 py-[5px]',
       mobile: 'text-[10px] px-[6px] py-[3px]',
       chip: 'text-[11px] px-[6px] py-[3px]',
+    },
+  },
+  // Product card, big sale: larger, with a light streak sweeping over the red.
+  // Reduced motion keeps the plain red.
+  bigBadge: {
+    base: 'inline-flex items-center shrink-0 rounded-full bg-red text-white font-extrabold leading-none whitespace-nowrap shadow-[0_2px_8px_rgba(228,30,43,0.45)] motion-safe:bg-[linear-gradient(110deg,#E41E2B_35%,#FF7A59_50%,#E41E2B_65%)] motion-safe:bg-[length:200%_100%] motion-safe:animate-sale-shine',
+    size: {
+      web: 'text-[15px] px-3 py-[7px]',
+      mobile: 'text-[12px] px-2 py-[4px]',
+      chip: 'text-[13px] px-2 py-[4px]',
+    },
+  },
+  // Product card, small sale: a calm "value dropped" sign.
+  smallSign: {
+    base: 'inline-flex items-center rounded-full bg-white/90 border border-solid border-[#ECECF1] text-[#1E9E5A] font-semibold leading-none whitespace-nowrap',
+    size: {
+      web: 'gap-[2px] text-[11px] px-2 py-[3px]',
+      mobile: 'gap-[1px] text-[10px] px-[6px] py-[2px]',
+    },
+    icon: {
+      web: 'w-3 h-3 shrink-0',
+      mobile: 'w-[10px] h-[10px] shrink-0',
     },
   },
   // Outlined, so it can't be read as a discount on the price shown beside it.

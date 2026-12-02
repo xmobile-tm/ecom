@@ -55,7 +55,7 @@ async function listFavorites(userId: string, locale: unknown) {
       id: true,
       priceInTmt: true,
       displayPriceTmt: true,
-      salePriceTmt: true,
+      oldPriceTmt: true,
       outOfStockAt: true,
     },
   });

@@ -91,7 +91,7 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   price: 'activityFieldPrice',
   priceInTmt: 'activityFieldPriceInTmt',
   displayPriceTmt: 'activityFieldDisplayPriceTmt',
-  salePriceTmt: 'activityFieldSalePriceTmt',
+  oldPriceTmt: 'activityFieldOldPriceTmt',
   outOfStock: 'activityFieldOutOfStock',
   checked: 'activityFieldChecked',
   category: 'activityFieldCategory',
@@ -188,7 +188,7 @@ function formatValue(field: string, value: unknown, t: Translate): string {
   const manatFields = [
     'priceInTmt',
     'displayPriceTmt',
-    'salePriceTmt',
+    'oldPriceTmt',
     'deliveryPrice',
   ];
   if (manatFields.includes(field)) return `${value} TMT`;

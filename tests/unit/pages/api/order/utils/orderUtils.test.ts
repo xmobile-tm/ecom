@@ -80,7 +80,7 @@ describe('calculateTotalPrice', () => {
     vi.mocked(getPrice).mockResolvedValue({
       priceInTmt: '1283',
       displayPriceTmt: '1290',
-      salePriceTmt: null,
+      oldPriceTmt: null,
       outOfStockAt: null,
     } as Prices);
 
@@ -93,7 +93,7 @@ describe('calculateTotalPrice', () => {
     vi.mocked(getPrice).mockResolvedValue({
       priceInTmt: '10.50',
       displayPriceTmt: null,
-      salePriceTmt: null,
+      oldPriceTmt: null,
       outOfStockAt: null,
     } as Prices);
 
@@ -106,7 +106,7 @@ describe('calculateTotalPrice', () => {
     vi.mocked(getPrice).mockResolvedValue({
       priceInTmt: '1283',
       displayPriceTmt: '0',
-      salePriceTmt: null,
+      oldPriceTmt: null,
       outOfStockAt: null,
     } as Prices);
 
@@ -124,21 +124,21 @@ describe('calculateTotalPrice', () => {
       {
         priceInTmt: '1283',
         displayPriceTmt: '1290',
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
         quantity: 2,
       },
       {
         priceInTmt: '47',
         displayPriceTmt: null,
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
         quantity: 1,
       }, // not computed
       {
         priceInTmt: '1290',
         displayPriceTmt: '1290',
-        salePriceTmt: null,
+        oldPriceTmt: null,
         outOfStockAt: null,
         quantity: 3,
       }, // pinned
@@ -162,11 +162,11 @@ describe('calculateTotalPrice', () => {
     expect(total).toBe('6497.00');
   });
 
-  it('charges the sale price while one is active', async () => {
+  it('charges the current price, not the old one, while a sale is active', async () => {
     vi.mocked(getPrice).mockResolvedValue({
-      priceInTmt: '1283',
-      displayPriceTmt: '1290',
-      salePriceTmt: '1100',
+      priceInTmt: '1083',
+      displayPriceTmt: '1100',
+      oldPriceTmt: '1290',
       outOfStockAt: null,
     } as Prices);
 

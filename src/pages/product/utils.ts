@@ -1,7 +1,4 @@
-import {
-  priceAmountsChanged,
-  saleSetOrChanged,
-} from '@/pages/api/prices/priceCheckedAt';
+import { priceAmountsChanged } from '@/pages/api/prices/priceCheckedAt';
 import {
   RateLike,
   rateForPrice,
@@ -9,12 +6,14 @@ import {
 } from '@/lib/dollarRates';
 import { curlyBracketRegex, squareBracketRegex } from '@/pages/lib/constants';
 import {
+  applyPriceEdit,
   displayPriceOf,
   displayPriceOrNull,
+  oldPriceOf,
   parsePrice,
   regularPriceOf,
   salePercentOf,
-  salePriceOf,
+  tmtFromUsd,
 } from '@/pages/lib/priceDisplay';
 import { ExtendedCategory, FetchWithCredsType } from '@/pages/lib/types';
 import { Color, Prices, Product } from '@prisma/client';
@@ -25,22 +24,19 @@ import * as XLSX from 'xlsx';
 const regex = /(".*?"|[^",]+|(?<=,)(?=,)|(?<=,)$|^,)/g;
 export type TableData = (string | number | boolean | null)[][];
 // Column order for the update-prices table: the name and the rate it converts
-// at lead, then the four figures being edited, then the row's category, stock
-// state and how stale it is.
-// The id
+// at lead, then the figures (the read-only old price and the editable new
+// price), then the row's category, stock state and how stale it is. The id
 // trails every data row as the stable edit key but is never drawn — the table
 // renders `row.slice(0, PRICE_ID_IDX)`, which is why the header row is exactly
 // one cell shorter than a data row.
 export const PRICE_NAME_IDX = 0;
 export const PRICE_RATE_IDX = 1;
-export const PRICE_DOLLAR_IDX = 2;
-export const PRICE_MANAT_IDX = 3;
-export const PRICE_DISPLAY_IDX = 4;
-export const PRICE_SALE_IDX = 5;
-export const PRICE_CATEGORY_IDX = 6;
-export const PRICE_OUT_OF_STOCK_IDX = 7;
-export const PRICE_UPDATED_IDX = 8;
-export const PRICE_ID_IDX = 9;
+export const PRICE_OLD_IDX = 2;
+export const PRICE_NEW_IDX = 3;
+export const PRICE_CATEGORY_IDX = 4;
+export const PRICE_OUT_OF_STOCK_IDX = 5;
+export const PRICE_UPDATED_IDX = 6;
+export const PRICE_ID_IDX = 7;
 
 export const handleFileUpload = (
   event: ChangeEvent<HTMLInputElement>,
@@ -92,6 +88,37 @@ export const handleFileUpload = (
 // Re-exported because the rest of the app imports them from here, and that
 // module must stay free of the papaparse/xlsx imports above.
 export { parsePrice, tmtFromUsd } from '@/pages/lib/priceDisplay';
+
+// The currency an Old or New price column is shown in. Stored amounts are
+// always manat; USD is a view over them at the row's own rate.
+export type PriceCurrency = 'TMT' | 'USD';
+
+// The amount a cell shows in `currency`. Null when dollars are asked for but the
+// row has no usable rate, so nothing wrong is drawn.
+export const shownPriceAmount = (
+  tmt: number,
+  currency: PriceCurrency,
+  rate: number,
+): number | null => {
+  if (currency === 'TMT') return tmt;
+  if (!(rate > 0)) return null;
+  return parsePrice((tmt / rate).toString());
+};
+
+// What was typed into a price box, back as the stored manat figure. Dollars
+// follow the one USD -> TMT rule (whole manat, rounded up). Null when the text
+// is not a number or dollars have no usable rate.
+export const typedPriceToTmt = (
+  text: string,
+  currency: PriceCurrency,
+  rate: number,
+): string | null => {
+  const amount = parseFloat(text);
+  if (Number.isNaN(amount)) return null;
+  if (currency === 'TMT') return text;
+  if (!(rate > 0)) return null;
+  return tmtFromUsd(amount, rate).toString();
+};
 
 export interface ParsedVariantTag {
   specText: string; // tag text with [..] and {..} stripped, e.g. "128gb storage 12gb ram"
@@ -155,17 +182,13 @@ export const parseOrderVariant = (raw: string): VariantDisplay => {
 /**
  * Whether a price-table column accepts typed text.
  *
- * The row's `onInput` handler is bound to every cell, but only these five are
+ * The row's `onInput` handler is bound to every cell, but only these two are
  * `contentEditable`. The rest render widgets — a category select, an
  * out-of-stock checkbox — whose own native events bubble up to that same
  * handler, so the two have to agree on one definition of "editable".
  */
 export const isEditablePriceCell = (cellIndex: number): boolean =>
-  cellIndex === PRICE_NAME_IDX ||
-  cellIndex === PRICE_DOLLAR_IDX ||
-  cellIndex === PRICE_MANAT_IDX ||
-  cellIndex === PRICE_DISPLAY_IDX ||
-  cellIndex === PRICE_SALE_IDX;
+  cellIndex === PRICE_NAME_IDX || cellIndex === PRICE_NEW_IDX;
 
 export interface VariantStockChoice {
   specText: string;
@@ -201,14 +224,36 @@ export const pickVariantColorForSpec = (
   return (current ?? forSpec[0])?.colorId;
 };
 
+// The old price an admin sees: the stored one while it is above the current
+// price, otherwise the current price itself (no sale). Stock is ignored, since
+// the table is where a sold-out price's sale still gets fixed.
+const shownOldTmt = (price: Prices): number =>
+  parsePrice(
+    oldPriceOf({ ...price, outOfStockAt: null }) ?? regularPriceOf(price),
+  );
+
+// What the Old price becomes when the current price moves from `current` to
+// `next` while the table shows `old`: the same rule the server applies.
+export const previewOldPrice = (
+  current: number,
+  old: number,
+  next: number,
+): number => {
+  if (next === current) return old;
+  const result = applyPriceEdit({
+    previous: current,
+    next,
+    storedOld: old > current ? old : null,
+  });
+  return result == null ? next : parsePrice(result);
+};
+
 export const processPrices = (prices: Prices[]): TableData => {
   const processedPrices = prices.map((row) => [
     row.name,
     row.dollarRateId ?? null,
-    row.price,
-    parsePrice(row.priceInTmt),
+    shownOldTmt(row),
     parsePrice(regularPriceOf(row)),
-    row.salePriceTmt ?? null,
     row.categoryId,
     row.outOfStockAt != null,
     row.priceCheckedAt != null
@@ -221,10 +266,8 @@ export const processPrices = (prices: Prices[]): TableData => {
     [
       'Name',
       'Rate',
-      'Dollars',
-      'Manat',
-      'Display',
-      'Sale price',
+      'Old price',
+      'New price',
       'Category',
       'Out of stock',
       'Checked',
@@ -259,14 +302,18 @@ export const applyPendingEdits = (
     if (edit == null) return row;
     const next = [...row];
     if (edit.name != null) next[PRICE_NAME_IDX] = edit.name;
-    if (edit.price != null) next[PRICE_DOLLAR_IDX] = edit.price;
-    if (edit.priceInTmt != null)
-      next[PRICE_MANAT_IDX] = parsePrice(edit.priceInTmt);
-    if (edit.displayPriceTmt != null)
-      next[PRICE_DISPLAY_IDX] = parsePrice(edit.displayPriceTmt);
-    // Presence-keyed: a null sale price is the admin ending the sale.
-    if ('salePriceTmt' in edit)
-      next[PRICE_SALE_IDX] = edit.salePriceTmt ?? null;
+    if (edit.displayPriceTmt != null) {
+      const newPrice = parsePrice(edit.displayPriceTmt);
+      next[PRICE_NEW_IDX] = newPrice;
+      // A rate move leaves the old price alone, as on the server.
+      if (!('dollarRateId' in edit)) {
+        next[PRICE_OLD_IDX] = previewOldPrice(
+          row[PRICE_NEW_IDX] as number,
+          row[PRICE_OLD_IDX] as number,
+          newPrice,
+        );
+      }
+    }
     // Keyed on presence, not null-ness: clearing a category is a legitimate
     // edit whose value is null, which a `!= null` guard would silently drop.
     if ('categoryId' in edit)
@@ -302,7 +349,7 @@ const rateDerivedTmt = (
 
 // Whether saving `edit` will count as the admin re-checking `price`, which
 // clears its stale warning. Mirrors the server: the refresh icon, a changed
-// dollar or manat figure, or a new or changed sale price. A manat figure that
+// dollar or manat figure, or a new price. A manat figure that
 // merely follows a rate change does not count.
 export const editChecksPrice = (
   price: Prices,
@@ -310,12 +357,6 @@ export const editChecksPrice = (
   rates: RateLike[] = [],
 ): boolean => {
   if (edit.markChecked === true) return true;
-  if (
-    'salePriceTmt' in edit &&
-    saleSetOrChanged(price, { ...price, ...edit })
-  ) {
-    return true;
-  }
   return priceAmountsChanged(edit, price, rateDerivedTmt(price, edit, rates));
 };
 
@@ -328,6 +369,25 @@ export const foldSavedEdit = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { isOutOfStock, markChecked, ...columns } = edit;
   const folded = { ...price, ...columns };
+  // The old price follows an edit of the current price, as on the server.
+  const previous = Number(regularPriceOf(price));
+  const next = Number(regularPriceOf(folded));
+  if (
+    Number.isFinite(previous) &&
+    Number.isFinite(next) &&
+    next !== previous &&
+    !('oldPriceTmt' in columns)
+  ) {
+    const storedOld = Number(price.oldPriceTmt);
+    folded.oldPriceTmt = applyPriceEdit({
+      previous,
+      next,
+      storedOld:
+        price.oldPriceTmt != null && Number.isFinite(storedOld)
+          ? storedOld
+          : null,
+    });
+  }
   if (editChecksPrice(price, edit, rates)) folded.priceCheckedAt = new Date();
   if (isOutOfStock == null) return folded;
   return {
@@ -336,57 +396,16 @@ export const foldSavedEdit = (
   };
 };
 
-// Whether the text typed into the dollar or manat box is the saved value again,
-// compared as numbers so "25" and "25.00" match.
-export const isMoneyRevert = (
-  saved: Prices,
-  cellIndex: number,
-  value: string,
-): boolean => {
-  if (cellIndex === PRICE_DOLLAR_IDX) {
-    return Number(value) === Number(saved.price);
-  }
-  if (cellIndex === PRICE_MANAT_IDX) {
-    return Number(value) === parsePrice(saved.priceInTmt);
-  }
-  return false;
-};
-
-// Whether two sale prices mean the same thing, compared as numbers like the
-// other money cells. Null is "no sale".
-const isSameSale = (a: string | null, b: string | null): boolean =>
-  a === b || (a != null && b != null && Number(a) === Number(b));
-
 /**
- * What the sale cell of a table row should say: the percent off the row's
- * current (pending included) normal price, or a null percent when the sale
- * price typed or stored there is not an active sale. Null for an empty cell.
+ * The percent off a table row shows under its New price: the current (pending
+ * included) New price against the Old price. Null when it is not a sale.
  */
-export const saleFeedbackOf = (
-  row: TableData[number],
-): { percent: number | null } | null => {
-  const sale = row[PRICE_SALE_IDX];
-  if (sale == null || sale === '') return null;
-  return {
-    percent: salePercentOf({
-      priceInTmt: String(row[PRICE_MANAT_IDX]),
-      displayPriceTmt: String(row[PRICE_DISPLAY_IDX]),
-      salePriceTmt: String(sale),
-    }),
-  };
-};
-
-// Whether any pending sale price would be refused by the server: not above zero
-// and below what the row will show after the save. An edit whose price is not in
-// the list (searched away) is left for the server to judge.
-export const hasInvalidSaleEdit = (
-  prices: Prices[],
-  edits: Record<string, PriceEdit>,
-): boolean =>
-  prices.some((price) => {
-    const edit = edits[price.id];
-    if (edit?.salePriceTmt == null) return false;
-    return salePriceOf(foldSavedEdit(price, edit)) == null;
+export const salePercentOfRow = (row: TableData[number]): number | null =>
+  salePercentOf({
+    priceInTmt: String(row[PRICE_NEW_IDX]),
+    displayPriceTmt: String(row[PRICE_NEW_IDX]),
+    oldPriceTmt: String(row[PRICE_OLD_IDX]),
+    outOfStockAt: null,
   });
 
 // Adds a change to a price's pending edit, then drops whatever now matches the
@@ -395,16 +414,9 @@ export const mergePriceEdit = (
   saved: Prices,
   pending: PriceEdit | undefined,
   change: PriceEdit,
-  moneyReverted = false,
 ): PriceEdit | null => {
   const next: PriceEdit = { ...pending, ...change };
 
-  // Dollars, manat and display move together, so they are reverted together.
-  if (moneyReverted) {
-    delete next.price;
-    delete next.priceInTmt;
-    delete next.displayPriceTmt;
-  }
   // A rate change carries manat figures re-derived from the dollars. Switching
   // back to the saved rate restores the saved manat, which is no change while
   // the dollar price itself is not changing.
@@ -423,12 +435,6 @@ export const mergePriceEdit = (
     Number(next.displayPriceTmt) === parsePrice(regularPriceOf(saved))
   ) {
     delete next.displayPriceTmt;
-  }
-  if (
-    'salePriceTmt' in next &&
-    isSameSale(next.salePriceTmt ?? null, saved.salePriceTmt ?? null)
-  ) {
-    delete next.salePriceTmt;
   }
   if (next.markChecked !== true) delete next.markChecked;
   if (next.name === saved.name) delete next.name;
@@ -567,10 +573,9 @@ export const filterPricesWithoutProduct = (prices: Prices[]): Prices[] =>
 export const filterPricesOutOfStock = (prices: Prices[]): Prices[] =>
   prices.filter((p) => p.outOfStockAt != null);
 
-// Prices with a stored sale price, active or not, so one the normal price has
-// dropped under can still be found and fixed. Backs the "on sale" toggle.
+// Prices whose old price is above the current one. Backs the "on sale" toggle.
 export const filterPricesOnSale = (prices: Prices[]): Prices[] =>
-  prices.filter((p) => Boolean(p.salePriceTmt));
+  prices.filter((p) => shownOldTmt(p) > parsePrice(regularPriceOf(p)));
 
 // Collects a category id plus all descendant ids from the nested category tree
 // (as returned by /api/category). Used to make a category filter include the

@@ -63,7 +63,7 @@ const repriceMatching = async (
 ): Promise<number> => {
   const prices = await db.prices.findMany({
     where,
-    select: { id: true, price: true, salePriceTmt: true, outOfStockAt: true },
+    select: { id: true, price: true, oldPriceTmt: true, outOfStockAt: true },
   });
 
   const repriced = prices.flatMap(({ id, price, ...kept }) => {
@@ -84,8 +84,8 @@ const repriceMatching = async (
   // they belong in.
   await Promise.all(
     repriced.map(({ id, fields, kept }) => {
-      // The sale price survives a rate change, and may start or stop applying
-      // because of it.
+      // The old price survives a rate change untouched; the sale may start or
+      // stop applying because of it.
       const shown = cachedPriceFrom({ ...fields, ...kept });
       if (shown == null) return null;
       return db.product.updateMany({

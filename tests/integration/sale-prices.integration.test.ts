@@ -67,9 +67,10 @@ describe('products on sale (integration)', () => {
       body: { pricePairs },
     });
 
+  // `current` is what the customer pays; `oldPriceTmt` the crossed-out price.
   const newPrice = (
-    regular: string,
-    salePriceTmt: string | null = null,
+    current: string,
+    oldPriceTmt: string | null = null,
     extra: { outOfStockAt?: Date; usd?: string; dollarRateId?: number } = {},
   ) => {
     seq += 1;
@@ -77,9 +78,9 @@ describe('products on sale (integration)', () => {
       data: {
         name: `${PREFIX} price ${seq}`,
         price: extra.usd ?? '1',
-        priceInTmt: regular,
-        displayPriceTmt: regular,
-        salePriceTmt,
+        priceInTmt: current,
+        displayPriceTmt: current,
+        oldPriceTmt,
         outOfStockAt: extra.outOfStockAt,
         dollarRateId: extra.dollarRateId,
       },
@@ -113,8 +114,8 @@ describe('products on sale (integration)', () => {
   const cachedPriceOf = async (id: string) =>
     (await prisma.product.findUniqueOrThrow({ where: { id } })).cachedPrice;
 
-  const salePriceOf = async (id: string) =>
-    (await prisma.prices.findUniqueOrThrow({ where: { id } })).salePriceTmt;
+  const oldPriceOf = async (id: string) =>
+    (await prisma.prices.findUniqueOrThrow({ where: { id } })).oldPriceTmt;
 
   beforeAll(async () => {
     const { databaseUrl, catalog } = await prepareIntegrationWorker();
@@ -154,16 +155,17 @@ describe('products on sale (integration)', () => {
     // base: 10% off its base price. variant: only a tag price is on sale (30%).
     // legacy: a bare-id base price (20%). The rest must not count.
     const seed = async () => {
-      const base = await newPrice('1000', '900');
+      const base = await newPrice('900', '1000');
       const plain = await newPrice('1000');
-      const variant = await newPrice('1000', '700');
-      const bare = await newPrice('1000', '800');
-      const soldOutPrice = await newPrice('1000', '100', {
+      const variant = await newPrice('700', '1000');
+      const bare = await newPrice('800', '1000');
+      const soldOutPrice = await newPrice('100', '1000', {
         outOfStockAt: new Date(),
       });
-      const soldOutProductPrice = await newPrice('1000', '100');
-      const deletedPrice = await newPrice('1000', '100');
-      const staleSale = await newPrice('1000', '1200');
+      const soldOutProductPrice = await newPrice('100', '1000');
+      const deletedPrice = await newPrice('100', '1000');
+      // An old price at or below the current one is no sale.
+      const staleSale = await newPrice('1000', '800');
 
       return {
         base: await newProduct('base', { price: `[${base.id}]` }),
@@ -303,8 +305,8 @@ describe('products on sale (integration)', () => {
 
     it('sortBy=discount pages by biggest discount, then newest', async () => {
       const day = (n: number) => new Date(Date.UTC(2026, 0, n));
-      const withSaleAt = async (slug: string, sale: string, n: number) => {
-        const price = await newPrice('1000', sale);
+      const withSaleAt = async (slug: string, current: string, n: number) => {
+        const price = await newPrice(current, '1000');
         return newProduct(slug, {
           price: `[${price.id}]`,
           createdAt: day(n),
@@ -333,153 +335,132 @@ describe('products on sale (integration)', () => {
   });
 
   describe('PUT /api/prices', () => {
-    it('sets and clears a sale, moving cachedPrice with it', async () => {
+    it('starts a sale on the first lower edit, moving cachedPrice with it', async () => {
       const price = await newPrice('1000');
       const product = await newProduct('cached', {
         price: `[${price.id}]`,
         cachedPrice: 1000,
       });
 
-      const set = await putPrices([{ id: price.id, salePriceTmt: ' 850 ' }]);
-      expect(set.status).toBe(200);
-      expect(await salePriceOf(price.id)).toBe('850');
-      expect(await cachedPriceOf(product.id)).toBe(850);
+      const lowered = await putPrices([
+        { id: price.id, displayPriceTmt: '900' },
+      ]);
+      expect(lowered.status).toBe(200);
+      expect(await oldPriceOf(price.id)).toBe('1000');
+      expect(await cachedPriceOf(product.id)).toBe(900);
 
       await vi.waitFor(async () => {
         const logged = await prisma.adminActivity.findFirst({
           where: { entityId: price.id },
         });
         expect(logged?.meta).toMatchObject({
-          changes: { salePriceTmt: { from: null, to: '850' } },
+          changes: { oldPriceTmt: { from: null, to: '1000' } },
         });
       });
 
-      // A save that doesn't mention the sale keeps it.
+      // A save that leaves the current price alone keeps the old price.
       await putPrices([{ id: price.id, name: price.name }]);
-      expect(await salePriceOf(price.id)).toBe('850');
-
-      await putPrices([{ id: price.id, salePriceTmt: '' }]);
-      expect(await salePriceOf(price.id)).toBeNull();
-      expect(await cachedPriceOf(product.id)).toBe(1000);
-
-      await putPrices([{ id: price.id, salePriceTmt: '850' }]);
-      await putPrices([{ id: price.id, salePriceTmt: null }]);
-      expect(await salePriceOf(price.id)).toBeNull();
+      expect(await oldPriceOf(price.id)).toBe('1000');
+      await putPrices([{ id: price.id, displayPriceTmt: '900' }]);
+      expect(await oldPriceOf(price.id)).toBe('1000');
     });
 
-    it('drops a sale from cachedPrice while its row is sold out', async () => {
-      const price = await newPrice('1000', '900');
-      const product = await newProduct('sold-out-sale', {
+    it('keeps the old price while the price moves below it', async () => {
+      const price = await newPrice('1000');
+      await putPrices([{ id: price.id, displayPriceTmt: '900' }]);
+      await putPrices([{ id: price.id, displayPriceTmt: '800' }]);
+      expect(await oldPriceOf(price.id)).toBe('1000');
+
+      await putPrices([{ id: price.id, displayPriceTmt: '950' }]);
+      expect(await oldPriceOf(price.id)).toBe('1000');
+    });
+
+    it('ends the sale when the price is raised', async () => {
+      const price = await newPrice('1000');
+      const product = await newProduct('raised', {
         price: `[${price.id}]`,
-        cachedPrice: 900,
+        cachedPrice: 1000,
       });
 
-      await putPrices([{ id: price.id, isOutOfStock: true }]);
-      expect(await cachedPriceOf(product.id)).toBe(1000);
+      await putPrices([{ id: price.id, displayPriceTmt: '1200' }]);
 
-      // A sale typed onto a sold-out row is stored but not shown yet.
-      await putPrices([{ id: price.id, salePriceTmt: '800' }]);
-      expect(await cachedPriceOf(product.id)).toBe(1000);
-
-      await putPrices([{ id: price.id, isOutOfStock: false }]);
-      expect(await cachedPriceOf(product.id)).toBe(800);
+      // The new price is also the old price, so there is no sale.
+      expect(await oldPriceOf(price.id)).toBe('1200');
+      expect(await cachedPriceOf(product.id)).toBe(1200);
     });
 
-    it.each(['0', '-1', 'abc', '1e2', '1000', '1500'])(
-      'rejects the sale price %s without writing any pair',
-      async (salePriceTmt) => {
-        const first = await newPrice('1000');
-        const second = await newPrice('1000');
+    it('ends the sale when the price goes back above the old price', async () => {
+      const price = await newPrice('1000');
+      await putPrices([{ id: price.id, displayPriceTmt: '800' }]);
+      expect(await oldPriceOf(price.id)).toBe('1000');
 
-        const res = await putPrices([
-          { id: first.id, salePriceTmt: '500' },
-          { id: second.id, salePriceTmt },
-        ]);
+      await putPrices([{ id: price.id, displayPriceTmt: '1100' }]);
+      expect(await oldPriceOf(price.id)).toBe('1100');
+    });
 
-        expect(res.status).toBe(400);
-        expect(res.json.message).toBe('salePriceInvalid');
-        expect(await salePriceOf(first.id)).toBeNull();
-        expect(await salePriceOf(second.id)).toBeNull();
-      },
-    );
+    it('moves the exact manat price and the dollar price with a typed New price', async () => {
+      const rate = await prisma.dollarRate.create({
+        data: { name: `${PREFIX} typed`, rate: 20, currency: 'TMT' },
+      });
+      const price = await newPrice('1000', null, {
+        usd: '50',
+        dollarRateId: rate.id,
+      });
 
-    it('checks the sale against the price this same save leaves', async () => {
-      const raised = await newPrice('1000');
-      expect(
-        (
-          await putPrices([
-            { id: raised.id, displayPriceTmt: '2000', salePriceTmt: '1500' },
-          ])
-        ).status,
-      ).toBe(200);
+      await putPrices([{ id: price.id, displayPriceTmt: '900' }]);
 
-      const lowered = await newPrice('1000');
-      expect(
-        (
-          await putPrices([
-            { id: lowered.id, displayPriceTmt: '800', salePriceTmt: '900' },
-          ])
-        ).status,
-      ).toBe(400);
+      const saved = await prisma.prices.findUniqueOrThrow({
+        where: { id: price.id },
+      });
+      expect(saved.displayPriceTmt).toBe('900');
+      expect(saved.priceInTmt).toBe('900');
+      expect(saved.price).toBe('45');
+    });
 
-      // 100 USD at 5 is 500 manat, so 900 is no longer below the price.
+    it('leaves the old price alone when only the rate is switched', async () => {
+      // 100 USD at 5 is 500 manat, which the rate move writes by itself.
       const rate = await prisma.dollarRate.create({
         data: { name: `${PREFIX} low`, rate: 5, currency: 'TMT' },
       });
-      const repriced = await newPrice('1000', null, { usd: '100' });
-      expect(
-        (
-          await putPrices([
-            { id: repriced.id, dollarRateId: rate.id, salePriceTmt: '900' },
-          ])
-        ).status,
-      ).toBe(400);
-      expect(
-        (
-          await putPrices([
-            { id: repriced.id, dollarRateId: rate.id, salePriceTmt: '400' },
-          ])
-        ).status,
-      ).toBe(200);
+      const price = await newPrice('1000', null, { usd: '100' });
+
+      await putPrices([{ id: price.id, dollarRateId: rate.id }]);
+
+      expect(await oldPriceOf(price.id)).toBeNull();
     });
 
-    it('never refuses a save over a stored sale that no longer applies', async () => {
-      const price = await newPrice('1000', '900');
-      const product = await newProduct('stale-save', {
-        price: `[${price.id}]`,
-      });
+    it('does not take a sale price from the client', async () => {
+      const price = await newPrice('1000');
 
-      const res = await putPrices([{ id: price.id, displayPriceTmt: '800' }]);
+      const res = await putPrices([{ id: price.id, salePriceTmt: '500' }]);
 
       expect(res.status).toBe(200);
-      expect(await salePriceOf(price.id)).toBe('900');
-      expect(await cachedPriceOf(product.id)).toBe(800);
+      expect(await oldPriceOf(price.id)).toBeNull();
     });
   });
 
-  it('keeps the sale through a rate change and caches the effective price', async () => {
+  it('keeps the old price through a rate change and caches the current price', async () => {
     const rate = await prisma.dollarRate.create({
       data: { name: `${PREFIX} rate`, rate: 10, currency: 'TMT' },
     });
-    const price = await newPrice('1000', '900', {
+    const price = await newPrice('1000', '1200', {
       usd: '100',
       dollarRateId: rate.id,
     });
     const product = await newProduct('rate', { price: `[${price.id}]` });
 
     await updateRate(prisma, { id: rate.id, rate: 12 });
-    expect(await salePriceOf(price.id)).toBe('900');
-    expect(await cachedPriceOf(product.id)).toBe(900);
+    expect(await oldPriceOf(price.id)).toBe('1200');
+    expect(await cachedPriceOf(product.id)).toBe(1200);
 
-    // Below the sale price: the regular price takes over, the sale is kept.
     await updateRate(prisma, { id: rate.id, rate: 8 });
-    expect(await salePriceOf(price.id)).toBe('900');
+    expect(await oldPriceOf(price.id)).toBe('1200');
     expect(await cachedPriceOf(product.id)).toBe(800);
   });
 
-  it('follows the stock of a product in the cached sale price', async () => {
+  it('keeps the cached price at the current price through stock changes', async () => {
     const product = await newProduct('product-stock', { cachedPrice: 900 });
-    const price = await newPrice('1000', '900');
+    const price = await newPrice('900', '1000');
     await prisma.prices.update({
       where: { id: price.id },
       data: { productId: product.id },
@@ -491,15 +472,15 @@ describe('products on sale (integration)', () => {
 
     const { setProductOutOfStock } = await import('@/lib/outOfStock');
     await setProductOutOfStock(product.id, true);
-    expect(await cachedPriceOf(product.id)).toBe(1000);
+    expect(await cachedPriceOf(product.id)).toBe(900);
 
     await setProductOutOfStock(product.id, false);
     expect(await cachedPriceOf(product.id)).toBe(900);
   });
 
-  it('charges the sale price on an order', async () => {
-    const base = await newPrice('1000', '900');
-    const variant = await newPrice('2000', '1500');
+  it('charges the current price on an order', async () => {
+    const base = await newPrice('900', '1000');
+    const variant = await newPrice('1500', '2000');
     const tag = `256gb [${variant.id}]`;
     const plainLine = await newProduct('order-base', {
       price: `[${base.id}]`,
@@ -546,24 +527,23 @@ describe('products on sale (integration)', () => {
   });
 
   it('backfill_prices.sql caches what displayPriceOf shows', async () => {
-    const cases: [string, string | null, string | null, number | null][] = [
-      ['1000', '1000', '900', 900],
-      ['1000', null, '900', 900],
-      ['1000', '0', '1100', 1000],
-      ['1000', '1000', 'abc', 1000],
-      ['1000', '1000', '0', 1000],
-      ['call', '1000', '900', 900],
-      ['call', null, '900', null],
+    const cases: [string, string | null, number | null][] = [
+      ['1000', '1000', 1000],
+      ['1000', null, 1000],
+      ['1000', '0', 1000],
+      ['1000', '900', 900],
+      ['call', '1000', 1000],
+      ['call', null, null],
     ];
     const products = await Promise.all(
-      cases.map(async ([priceInTmt, displayPriceTmt, salePriceTmt], index) => {
+      cases.map(async ([priceInTmt, displayPriceTmt], index) => {
         const price = await prisma.prices.create({
           data: {
             name: `${PREFIX} backfill ${index}`,
             price: '1',
             priceInTmt,
             displayPriceTmt,
-            salePriceTmt,
+            oldPriceTmt: '1500',
           },
         });
         return newProduct(`backfill-${index}`, {
@@ -572,7 +552,7 @@ describe('products on sale (integration)', () => {
         });
       }),
     );
-    const soldOut = await newPrice('1000', '900', {
+    const soldOut = await newPrice('900', '1000', {
       outOfStockAt: new Date(),
     });
     products.push(
@@ -609,9 +589,6 @@ describe('products on sale (integration)', () => {
       }),
     ).rejects.toBe(rollback);
 
-    expect(cached).toEqual([
-      ...cases.map(([, , , expected]) => expected),
-      1000,
-    ]);
+    expect(cached).toEqual([...cases.map(([, , expected]) => expected), 900]);
   });
 });

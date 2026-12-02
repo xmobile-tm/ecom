@@ -6,8 +6,7 @@ import { Prisma } from '@prisma/client';
  * Refreshes the denormalized cachedPrice on every product whose base price
  * points at one of the matching Prices rows (raw id or [id] format), in a
  * single pass over the table instead of one non-indexable LIKE scan per price.
- * The rows are re-read here because a row's stored sale price and stock state
- * both decide what is shown.
+ * The rows are re-read here because a row's stored prices decide what is shown.
  *
  * Server only.
  */
@@ -18,7 +17,7 @@ export async function syncCachedPrices(where: Prisma.PricesWhereInput) {
       id: true,
       priceInTmt: true,
       displayPriceTmt: true,
-      salePriceTmt: true,
+      oldPriceTmt: true,
       outOfStockAt: true,
     },
   });

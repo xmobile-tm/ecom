@@ -5,7 +5,7 @@ import {
   whereListableProduct,
 } from '@/lib/prismaActiveScope';
 import { productSearchWhere } from '@/lib/productSearchWhere';
-import { getOnSaleProducts } from '@/lib/saleProducts';
+import { getOnSaleProducts, hotDealsOf } from '@/lib/saleProducts';
 import { colorFamilyOf, isColorFamily } from '@/pages/lib/colorFamilies';
 import { Prisma } from '@prisma/client';
 
@@ -23,7 +23,10 @@ export interface ProductFilterQuery {
   maxPrice?: string;
   inStock?: string;
   recommended?: string;
-  /** '1': only products on sale, which implies in stock. */
+  /**
+   * '1': only products on sale, which implies in stock. 'hot': only the Hot
+   * deals (see hotDealsOf), which is a subset.
+   */
   sale?: string;
   /** '1': only products without images. Staff only, see buildProductWhere. */
   imageless?: string;
@@ -148,9 +151,13 @@ export async function buildProductWhere(
 
   // In `AND` rather than on `id`/`outOfStockAt` directly, so it cannot be
   // undone by another filter on the same field.
-  if (sale === '1') {
+  if (sale === '1' || sale === 'hot') {
     const ids =
-      saleProductIds ?? (await getOnSaleProducts()).map(({ id }) => id);
+      saleProductIds ??
+      (sale === 'hot'
+        ? hotDealsOf(await getOnSaleProducts())
+        : await getOnSaleProducts()
+      ).map(({ id }) => id);
     and.push({ id: { in: ids }, outOfStockAt: null });
   }
 

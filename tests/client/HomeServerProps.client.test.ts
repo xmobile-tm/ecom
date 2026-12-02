@@ -155,7 +155,7 @@ describe('home getServerSideProps', () => {
     expect(fetchProducts).toHaveBeenCalledWith({
       page: 1,
       locale: 'en',
-      sale: true,
+      sale: 'hot',
       sortBy: 'discount',
       limit: 16,
     });

@@ -978,7 +978,6 @@
   "priceColumnName": "Ady",
   "priceColumnDollars": "Dollar",
   "priceColumnManat": "Manat",
-  "priceColumnDisplay": "Gorkaziladron",
   "displayLowToHigh": "Gorkaziladron ↑",
   "displayHighToLow": "Gorkaziladron ↓",
   "unsavedChanges": "{count} sohranit edilmadik uytgashmalar",
@@ -993,15 +992,13 @@
   "sale": "Skidkalar",
   "onSaleProducts": "Yanyp duran skidkalar",
   "onSaleOnly": "Skidkadakilar",
-  "salePrice": "Skidkadaki baha",
-  "salePriceInvalid": "Skidka baha 0-dan katta i ozunin bahasyndan pas bolmaly",
   "otherModelOnSale": "Baska modelinde skidka bar",
   "sortBiggestDiscount": "Iň katta skidka birinji",
   "salePageTitle": "{businessName} | Türkmenistanda smartfonlara we elektronika skidkalar",
   "salePageDescription": "{businessName}-da skidkadaky smartfonlar, gadjetlär we elektronika. Zor bahadan çäkli teklipler we Türkmenistan boýunça tez dostawka.",
   "noSaleProducts": "Hazyrlykca skidkada towar ýok",
   "saleHint": "Otdushi bahadan towarlar",
-  "activityFieldSalePriceTmt": "skidka bahasy (TMT)",
+  "activityFieldOldPriceTmt": "prežni baha (TMT)",
   "sortDefault": "Osnownoý",
   "activityFieldListingRank": "görkeziş nomeri",
   "listingOrderTab": "Kategoriýadaky oçerd",
@@ -1134,5 +1131,7 @@
   "aiAppsDisconnectAll": "Hemmesini aýyr",
   "aiAppsDisconnectConfirm": "{client} aýrylsynmy? Ol işlemesini koýady we ony programmanyň özünden täzeden birikdirmeli bolady.",
   "aiAppsDisconnectAllConfirm": "Şu ýerdäki ähli AI programmalary aýrylsynmy? Olaryň her birini täzeden birikdirmeli bolady.",
-  "aiAppsDisconnected": "Aýryldy"
+  "aiAppsDisconnected": "Aýryldy",
+  "oldPrice": "Prežni baha",
+  "newPrice": "Taza baha"
 }

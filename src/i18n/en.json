@@ -976,7 +976,6 @@
   "priceColumnName": "Name",
   "priceColumnDollars": "Dollars",
   "priceColumnManat": "Manat",
-  "priceColumnDisplay": "Display",
   "displayLowToHigh": "Display ↑",
   "displayHighToLow": "Display ↓",
   "unsavedChanges": "{count} unsaved changes",
@@ -991,15 +990,13 @@
   "sale": "Sale",
   "onSaleProducts": "Hot deals",
   "onSaleOnly": "On sale",
-  "salePrice": "Sale price",
-  "salePriceInvalid": "Sale price must be above 0 and lower than the normal price",
   "otherModelOnSale": "Another model is on sale",
   "sortBiggestDiscount": "Biggest discount",
   "salePageTitle": "{businessName} | Deals on Smartphones & Electronics in Turkmenistan",
   "salePageDescription": "Smartphones, gadgets, and electronics on sale at {businessName}. Limited offers at better prices with fast delivery across Turkmenistan.",
   "noSaleProducts": "No products are on sale right now",
   "saleHint": "Limited offers at better prices",
-  "activityFieldSalePriceTmt": "sale price (TMT)",
+  "activityFieldOldPriceTmt": "old price (TMT)",
   "sortDefault": "Default",
   "activityFieldListingRank": "listing number",
   "listingOrderTab": "Category order",
@@ -1132,5 +1129,7 @@
   "aiAppsDisconnectAll": "Disconnect all",
   "aiAppsDisconnectConfirm": "Disconnect {client}? It stops working and has to be connected again from the app itself.",
   "aiAppsDisconnectAllConfirm": "Disconnect every AI app shown here? Each one has to be connected again.",
-  "aiAppsDisconnected": "Disconnected"
+  "aiAppsDisconnected": "Disconnected",
+  "oldPrice": "Old price",
+  "newPrice": "New price"
 }

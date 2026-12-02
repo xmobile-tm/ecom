@@ -978,7 +978,6 @@
   "priceColumnName": "Название",
   "priceColumnDollars": "Доллары",
   "priceColumnManat": "Манат",
-  "priceColumnDisplay": "Отображаемая",
   "displayLowToHigh": "Отображаемая ↑",
   "displayHighToLow": "Отображаемая ↓",
   "unsavedChanges": "Несохранённых изменений: {count}",
@@ -993,15 +992,13 @@
   "sale": "Скидки",
   "onSaleProducts": "Горячие предложения",
   "onSaleOnly": "Со скидкой",
-  "salePrice": "Цена со скидкой",
-  "salePriceInvalid": "Цена со скидкой должна быть больше 0 и ниже обычной цены",
   "otherModelOnSale": "Скидка на другую модель",
   "sortBiggestDiscount": "Самые большие скидки",
   "salePageTitle": "{businessName} | Скидки на смартфоны и электронику в Туркменистане",
   "salePageDescription": "Смартфоны, гаджеты и электроника со скидкой в {businessName}. Ограниченные предложения по выгодным ценам и быстрая доставка по всему Туркменистану.",
   "noSaleProducts": "Сейчас нет товаров со скидкой",
   "saleHint": "Ограниченные предложения по выгодным ценам",
-  "activityFieldSalePriceTmt": "цена со скидкой (TMT)",
+  "activityFieldOldPriceTmt": "старая цена (TMT)",
   "sortDefault": "По умолчанию",
   "activityFieldListingRank": "номер в порядке показа",
   "listingOrderTab": "Порядок в категориях",
@@ -1134,5 +1131,7 @@
   "aiAppsDisconnectAll": "Отключить все",
   "aiAppsDisconnectConfirm": "Отключить {client}? Оно перестанет работать, и подключать его придётся заново из самого приложения.",
   "aiAppsDisconnectAllConfirm": "Отключить все показанные здесь ИИ-приложения? Каждое придётся подключать заново.",
-  "aiAppsDisconnected": "Отключено"
+  "aiAppsDisconnected": "Отключено",
+  "oldPrice": "Старая цена",
+  "newPrice": "Новая цена"
 }

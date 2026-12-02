@@ -39,7 +39,7 @@ export interface ProductSale {
   bestPercent: number;
   /**
    * Set only when the base price itself is on sale and in stock. `oldPrice` is
-   * its normal manat price; `product.price` already carries the sale one.
+   * its stored old manat price; `product.price` is the current (paid) one.
    */
   base: { oldPrice: string; percent: number } | null;
 }

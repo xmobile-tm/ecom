@@ -4,12 +4,15 @@ import { fontClassName } from '@/styles/theme';
 interface SaleBadgeProps {
   percent: number;
   size: keyof typeof saleClasses.percent.size;
+  /** The shiny, larger product-card look for a big sale. */
+  big?: boolean;
 }
 
-export default function SaleBadge({ percent, size }: SaleBadgeProps) {
+export default function SaleBadge({ percent, size, big }: SaleBadgeProps) {
+  const classes = big ? saleClasses.bigBadge : saleClasses.percent;
   return (
     <span
-      className={`${fontClassName.className} ${saleClasses.percent.base} ${saleClasses.percent.size[size]}`}
+      className={`${fontClassName.className} ${classes.base} ${classes.size[size]}`}
     >
       {`-${percent}%`}
     </span>

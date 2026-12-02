@@ -1,9 +1,6 @@
 // Decides whether a price write counts as an admin "re-checking" the price.
-// A changed USD `price` or manat `priceInTmt` does, and so does adding a sale or
-// changing its amount; display-only edits, renames, category/rate moves, stock
-// changes and ending a sale do not.
-import { PriceRowLike, salePriceOf } from '@/pages/lib/priceDisplay';
-
+// A changed USD `price` or manat `priceInTmt` does; display-only edits, renames,
+// category/rate moves and stock changes do not.
 type PriceAmounts = {
   price?: string | null;
   priceInTmt?: string | null;
@@ -49,14 +46,17 @@ export function priceAmountsChanged(
   );
 }
 
-// True when the row ends up with an active sale it did not have before: a newly
-// added one or a different amount. Removing a sale is not such a change.
+// Kept only for the activity log (src/lib/priceActivity.ts): true when the row
+// ends up with an old price it did not have, or a different one. The price
+// write itself no longer asks this; an edit of the amounts is what counts as a
+// re-check.
 export function saleSetOrChanged(
-  before: PriceRowLike,
-  after: PriceRowLike,
+  before: { oldPriceTmt: string | null },
+  after: { oldPriceTmt: string | null },
 ): boolean {
-  const next = salePriceOf(after);
-  if (next == null) return false;
-  const prev = salePriceOf(before);
-  return prev == null || Number(prev) !== Number(next);
+  if (after.oldPriceTmt == null) return false;
+  return (
+    before.oldPriceTmt == null ||
+    Number(before.oldPriceTmt) !== Number(after.oldPriceTmt)
+  );
 }

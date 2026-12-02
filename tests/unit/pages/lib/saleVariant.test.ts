@@ -154,12 +154,12 @@ describe('variantSaleOf', () => {
   const row = {
     priceInTmt: '995',
     displayPriceTmt: '1000',
-    salePriceTmt: '800',
+    oldPriceTmt: '1250',
     outOfStockAt: null as Date | null,
   };
 
   it('gives the normal price and the percent off', () => {
-    expect(variantSaleOf(row)).toEqual({ oldPrice: '1000', percent: 20 });
+    expect(variantSaleOf(row)).toEqual({ oldPrice: '1250', percent: 20 });
   });
 
   it('is null for a sold-out row', () => {
@@ -168,9 +168,9 @@ describe('variantSaleOf', () => {
 
   it('is null without an active sale', () => {
     expect(
-      variantSaleOf({ ...row, salePriceTmt: null, outOfStockAt: null }),
+      variantSaleOf({ ...row, oldPriceTmt: null, outOfStockAt: null }),
     ).toBeNull();
-    expect(variantSaleOf({ ...row, salePriceTmt: '1000' })).toBeNull();
+    expect(variantSaleOf({ ...row, oldPriceTmt: '1000' })).toBeNull();
     expect(variantSaleOf(null)).toBeNull();
   });
 });

@@ -131,7 +131,7 @@ export default async function handler(
               id: true,
               priceInTmt: true,
               displayPriceTmt: true,
-              salePriceTmt: true,
+              oldPriceTmt: true,
               outOfStockAt: true,
             },
           })

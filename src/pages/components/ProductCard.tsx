@@ -1,7 +1,9 @@
+import { BIG_SALE_PERCENT } from '@/lib/saleConfig';
 import FavoriteButton from '@/pages/components/FavoriteButton';
 import OtherModelSaleBadge from '@/pages/components/sale/OtherModelSaleBadge';
 import SaleBadge from '@/pages/components/sale/SaleBadge';
 import SalePrice from '@/pages/components/sale/SalePrice';
+import SmallSaleSign from '@/pages/components/sale/SmallSaleSign';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import {
   PRODUCT_IMAGE_FALLBACK,
@@ -112,13 +114,23 @@ export default function ProductCard({
   // Sold-out cards show nothing about sales.
   const sale = product?.outOfStockAt == null ? product?.sale : null;
 
+  // Big sales get the loud shiny badge, small ones a calm "value dropped" sign.
   let saleBadge = null;
-  if (sale?.base != null) {
-    saleBadge = <SaleBadge percent={sale.base.percent} size={platform} />;
-  } else if (sale != null) {
-    saleBadge = (
-      <OtherModelSaleBadge percent={sale.bestPercent} platform={platform} />
-    );
+  if (sale != null) {
+    const percent = sale.base != null ? sale.base.percent : sale.bestPercent;
+    if (percent < BIG_SALE_PERCENT) {
+      saleBadge = (
+        <SmallSaleSign
+          percent={percent}
+          platform={platform}
+          title={sale.base == null ? t('otherModelOnSale') : undefined}
+        />
+      );
+    } else if (sale.base != null) {
+      saleBadge = <SaleBadge percent={percent} size={platform} big />;
+    } else {
+      saleBadge = <OtherModelSaleBadge percent={percent} platform={platform} />;
+    }
   }
 
   // Out-of-stock products show no price; the badge on the image carries the
@@ -136,8 +148,9 @@ export default function ProductCard({
         <Box className={productCardClasses.salePrice[platform]}>
           <SalePrice
             price={product.price}
-            oldPrice={sale.base.oldPrice}
+            oldPrice={String(Math.ceil(Number(sale.base.oldPrice) / 10) * 10)}
             size={platform === 'web' ? 'cardWeb' : 'cardMobile'}
+            mild={sale.base.percent < BIG_SALE_PERCENT}
           />
         </Box>
       );

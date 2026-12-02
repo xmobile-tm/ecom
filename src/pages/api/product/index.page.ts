@@ -38,7 +38,7 @@ import {
   deleteUnusedProductImageFiles,
 } from '@/lib/productImages';
 import { revalidateInBackground } from '@/lib/revalidate';
-import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
+import { getOnSaleProducts, hotDealsOf, withSale } from '@/lib/saleProducts';
 import {
   categoryListingPaths,
   productRevalidationPaths,
@@ -515,14 +515,18 @@ async function handleGetProduct(
   // sortBy=discount has an order only for products on sale, so it implies
   // sale=1.
   const sortByDiscount = sortBy === SORT_OPTIONS.DISCOUNT;
-  const saleOnly = sortByDiscount || query.sale === '1';
+  const hotOnly = query.sale === 'hot';
+  const saleOnly = sortByDiscount || query.sale === '1' || hotOnly;
   // Ranked biggest discount first, then newest.
   const onSaleIds = saleOnly
-    ? (await getOnSaleProducts()).map(({ id }) => id)
+    ? (hotOnly
+        ? hotDealsOf(await getOnSaleProducts())
+        : await getOnSaleProducts()
+      ).map(({ id }) => id)
     : undefined;
 
   const where = await buildProductWhere(
-    saleOnly ? { ...query, sale: '1' } : query,
+    saleOnly ? { ...query, sale: hotOnly ? 'hot' : '1' } : query,
     { ...whereOptions, saleProductIds: onSaleIds },
   );
   if (where == null) {

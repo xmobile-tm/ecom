@@ -21,37 +21,31 @@ import {
   filterPricesWithoutProduct,
   editChecksPrice,
   foldSavedEdit,
-  hasInvalidSaleEdit,
   isEditablePriceCell,
-  isMoneyRevert,
   mergePriceEdit,
   NO_CATEGORY_FILTER,
   NO_PRODUCT_FILTER,
   parsePrice,
   PRICE_CATEGORY_IDX,
-  PRICE_DISPLAY_IDX,
-  PRICE_DOLLAR_IDX,
+  PRICE_NEW_IDX,
+  PRICE_OLD_IDX,
   PRICE_ID_IDX,
-  PRICE_MANAT_IDX,
   PRICE_NAME_IDX,
   PRICE_OUT_OF_STOCK_IDX,
   PRICE_RATE_IDX,
-  PRICE_SALE_IDX,
   PRICE_UPDATED_IDX,
+  PriceCurrency,
   PriceEdit,
+  previewOldPrice,
   PriceSortKey,
   processPrices,
-  saleFeedbackOf,
+  salePercentOfRow,
+  shownPriceAmount,
   sortPrices,
   TableData,
-  tmtFromUsd,
+  typedPriceToTmt,
 } from '@/pages/product/utils';
-import {
-  displayTmtFromUsd,
-  pricesFromUsd,
-  regularPriceOf,
-  roundToDisplayTmt,
-} from '@/pages/lib/priceDisplay';
+import { pricesFromUsd, regularPriceOf } from '@/pages/lib/priceDisplay';
 import { findDefaultRate, rateForPrice } from '@/lib/dollarRates';
 import { daysSince, staleTierFor } from '@/lib/priceStaleness';
 import {
@@ -120,10 +114,8 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 const PRICE_HEADER_KEYS = [
   'priceColumnName',
   'rate',
-  'priceColumnDollars',
-  'priceColumnManat',
-  'priceColumnDisplay',
-  'salePrice',
+  'oldPrice',
+  'newPrice',
   'category',
   'outOfStock',
   'updatedAt',
@@ -139,6 +131,9 @@ const EDITOR_PADDING = 16;
 // the floating chat button moves above the bar (which is at most 88px tall).
 const MOBILE_SAVE_BAR_BOTTOM = mobileBottomNavHeight + 8;
 const MOBILE_CHAT_BOTTOM_ABOVE_SAVE_BAR = MOBILE_SAVE_BAR_BOTTOM + 96;
+
+// Columns that offer a currency dropdown in their header.
+const CURRENCY_COLUMNS = [PRICE_OLD_IDX, PRICE_NEW_IDX];
 
 const pricesPath = (keyword: string) =>
   keyword === ''
@@ -201,6 +196,10 @@ export default function UpdatePrices() {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [outOfStockOnly, setOutOfStockOnly] = useState(false);
   const [onSaleOnly, setOnSaleOnly] = useState(false);
+  // Currency each of the Old and New columns is shown in. A view only: stored
+  // amounts stay manat.
+  const [oldCurrency, setOldCurrency] = useState<PriceCurrency>('TMT');
+  const [newCurrency, setNewCurrency] = useState<PriceCurrency>('TMT');
   const { user, accessToken } = useUserContext();
   const { refresh: refreshStalePrices } = useStalePrices();
   const { categories } = useCategoryContext();
@@ -341,152 +340,132 @@ export default function UpdatePrices() {
 
   // Records a change in the pending map, or removes it again once the price is
   // back to its saved values.
-  const recordEdit = useCallback(
-    (priceId: string, change: PriceEdit, moneyReverted = false) => {
-      setUpdatedPrices((prevPrices) => {
-        const saved = allPricesRef.current.find((p) => p.id === priceId);
-        const edit = { id: priceId, ...change };
-        const merged =
-          saved == null
-            ? { ...prevPrices[priceId], ...edit }
-            : mergePriceEdit(saved, prevPrices[priceId], edit, moneyReverted);
-        const next = { ...prevPrices };
-        if (merged == null) delete next[priceId];
-        else next[priceId] = merged;
-        updatedPricesRef.current = next;
-        return next;
-      });
-    },
-    [],
-  );
+  const recordEdit = useCallback((priceId: string, change: PriceEdit) => {
+    setUpdatedPrices((prevPrices) => {
+      const saved = allPricesRef.current.find((p) => p.id === priceId);
+      const edit = { id: priceId, ...change };
+      const merged =
+        saved == null
+          ? { ...prevPrices[priceId], ...edit }
+          : mergePriceEdit(saved, prevPrices[priceId], edit);
+      const next = { ...prevPrices };
+      if (merged == null) delete next[priceId];
+      else next[priceId] = merged;
+      updatedPricesRef.current = next;
+      return next;
+    });
+  }, []);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const handlePriceUpdate = useCallback(
-    debounce((value: string | null, cellIndex: number, row: any[]) => {
-      // Emptying the sale box is a real edit (it ends the sale), and a bad
-      // value is kept so the cell can flag it and Save can refuse it.
-      if (cellIndex === PRICE_SALE_IDX) {
+    debounce(
+      (
+        rawValue: string | null,
+        cellIndex: number,
+        row: any[],
+        currency: PriceCurrency = 'TMT',
+      ) => {
+        // A cleared box is just the admin mid-edit (e.g. holding Backspace):
+        // ignore it quietly. The cell restores the last value on blur.
+        if (rawValue == null || rawValue.trim() === '') return;
+
+        if (
+          cellIndex !== PRICE_NAME_IDX &&
+          Number.isNaN(parseFloat(rawValue))
+        ) {
+          setSnackbarOpen(true);
+          setSnackbarMessage({
+            message: 'invalidPrice',
+            severity: 'error',
+          });
+          return;
+        }
+
+        // Each row converts at its own rate, so a price filed under "Bazar"
+        // shows Bazar manat the moment it is typed rather than the default's.
+        const rowRate =
+          rateForPrice(
+            { dollarRateId: (row[PRICE_RATE_IDX] as number | null) ?? null },
+            rates,
+          )?.rate ?? 0;
+
+        const needsRate = cellIndex === PRICE_NEW_IDX && currency === 'USD';
+        if (needsRate && !(rowRate > 0)) {
+          setSnackbarOpen(true);
+          setSnackbarMessage({
+            message: 'dollarRateNotLoaded',
+            severity: 'error',
+          });
+          return;
+        }
+
+        // The New price is typed in the column's currency; it is stored in manat.
+        const value =
+          cellIndex === PRICE_NEW_IDX
+            ? typedPriceToTmt(rawValue, currency, rowRate)
+            : rawValue;
+        // A price has to be above zero.
+        if (
+          value == null ||
+          (cellIndex === PRICE_NEW_IDX && !(parseFloat(value) > 0))
+        ) {
+          setSnackbarOpen(true);
+          setSnackbarMessage({
+            message: 'invalidPrice',
+            severity: 'error',
+          });
+          return;
+        }
+
         const priceId = row[PRICE_ID_IDX] as string;
-        const salePriceTmt = value?.trim() || null;
-        recordEdit(priceId, { salePriceTmt });
-        setTableData((prevData) =>
-          prevData.map((prevRow, index) =>
-            index > 0 && prevRow[PRICE_ID_IDX] === priceId
-              ? prevRow.map((cell, idx) =>
-                  idx === PRICE_SALE_IDX ? salePriceTmt : cell,
-                )
-              : prevRow,
-          ),
-        );
-        return;
-      }
+        const currPrice: Partial<Prices> = { id: priceId };
 
-      // A cleared box is just the admin mid-edit (e.g. holding Backspace):
-      // ignore it quietly. The cell restores the last value on blur.
-      if (value == null || value.trim() === '') return;
+        if (cellIndex === PRICE_NEW_IDX) {
+          // Only this field: pinning what is shown must not disturb the dollar
+          // price the business actually prices in.
+          currPrice.displayPriceTmt = value;
+        } else if (cellIndex === PRICE_NAME_IDX) {
+          currPrice.name = value;
+        }
 
-      if (cellIndex !== PRICE_NAME_IDX && Number.isNaN(parseFloat(value))) {
-        setSnackbarOpen(true);
-        setSnackbarMessage({
-          message: 'invalidPrice',
-          severity: 'error',
+        const saved = allPricesRef.current.find((p) => p.id === priceId);
+        // The saved row, to work out the Old price this edit leaves.
+        const savedRow = saved != null ? processPrices([saved])[1] : null;
+
+        recordEdit(priceId, currPrice);
+
+        // The Old price that follows this New price (the same rule the server
+        // applies on save).
+        const oldTmt =
+          cellIndex === PRICE_NEW_IDX && savedRow != null
+            ? previewOldPrice(
+                savedRow[PRICE_NEW_IDX] as number,
+                savedRow[PRICE_OLD_IDX] as number,
+                parsePrice(value),
+              )
+            : null;
+
+        // Find the row by its price id, not its position: this runs after the
+        // debounce delay, and a re-sort or filter in that window would put a
+        // different price at the position the admin typed into.
+        setTableData((prevData) => {
+          const newData = prevData.map((prevRow, index) => {
+            if (index > 0 && prevRow[PRICE_ID_IDX] === priceId) {
+              return prevRow.map((cell, idx) => {
+                if (idx === PRICE_OLD_IDX && oldTmt != null) return oldTmt;
+                // The cell being typed in keeps what was typed, so the table
+                // data matches the screen and a re-render never reverts it.
+                if (idx === cellIndex) return value;
+                return cell;
+              });
+            }
+            return prevRow;
+          });
+          return newData;
         });
-        return;
-      }
-
-      // Each row converts at its own rate, so a price filed under "Bazar"
-      // shows Bazar manat the moment it is typed rather than the default's.
-      const rowRate =
-        rateForPrice(
-          { dollarRateId: (row[PRICE_RATE_IDX] as number | null) ?? null },
-          rates,
-        )?.rate ?? 0;
-
-      if (
-        (cellIndex === PRICE_DOLLAR_IDX || cellIndex === PRICE_MANAT_IDX) &&
-        !(rowRate > 0)
-      ) {
-        setSnackbarOpen(true);
-        setSnackbarMessage({
-          message: 'dollarRateNotLoaded',
-          severity: 'error',
-        });
-        return;
-      }
-
-      const priceId = row[PRICE_ID_IDX] as string;
-      const currPrice: Partial<Prices> = { id: priceId };
-
-      if (cellIndex === PRICE_MANAT_IDX) {
-        // An admin who wants a different shown price types it into the
-        // Display column instead.
-        currPrice.priceInTmt = value;
-        currPrice.displayPriceTmt = roundToDisplayTmt(
-          parseFloat(value),
-        ).toString();
-        currPrice.price = parsePrice(
-          (parseFloat(value) / rowRate).toString(),
-        ).toString();
-      } else if (cellIndex === PRICE_DOLLAR_IDX) {
-        currPrice.price = value;
-        Object.assign(currPrice, pricesFromUsd(parseFloat(value), rowRate));
-      } else if (cellIndex === PRICE_DISPLAY_IDX) {
-        // Only this field: pinning what is shown must not disturb the dollar
-        // price the business actually prices in.
-        currPrice.displayPriceTmt = value;
-      } else if (cellIndex === PRICE_NAME_IDX) {
-        currPrice.name = value;
-      }
-
-      const saved = allPricesRef.current.find((p) => p.id === priceId);
-      const moneyReverted =
-        saved != null && isMoneyRevert(saved, cellIndex, value);
-      // The saved row, to put the linked price cells back on a revert.
-      const savedRow = moneyReverted ? processPrices([saved])[1] : null;
-
-      recordEdit(priceId, currPrice, moneyReverted);
-
-      // Find the row by its price id, not its position: this runs after the
-      // debounce delay, and a re-sort or filter in that window would put a
-      // different price at the position the admin typed into.
-      setTableData((prevData) => {
-        const newData = prevData.map((prevRow, index) => {
-          if (index > 0 && prevRow[PRICE_ID_IDX] === priceId) {
-            return prevRow.map((cell, idx) => {
-              if (
-                savedRow != null &&
-                idx !== cellIndex &&
-                (idx === PRICE_DOLLAR_IDX ||
-                  idx === PRICE_MANAT_IDX ||
-                  idx === PRICE_DISPLAY_IDX)
-              ) {
-                return savedRow[idx];
-              }
-              if (cellIndex === PRICE_DOLLAR_IDX && idx === PRICE_MANAT_IDX) {
-                return parsePrice(
-                  tmtFromUsd(parseFloat(value), rowRate).toString(),
-                );
-              }
-              if (cellIndex === PRICE_MANAT_IDX && idx === PRICE_DOLLAR_IDX) {
-                return parsePrice((parseFloat(value) / rowRate).toString());
-              }
-              if (cellIndex === PRICE_DOLLAR_IDX && idx === PRICE_DISPLAY_IDX) {
-                return displayTmtFromUsd(parseFloat(value), rowRate);
-              }
-              if (cellIndex === PRICE_MANAT_IDX && idx === PRICE_DISPLAY_IDX) {
-                return roundToDisplayTmt(parseFloat(value));
-              }
-              // The cell being typed in keeps what was typed, so the table
-              // data matches the screen and a re-render never reverts it.
-              if (idx === cellIndex) return value;
-              return cell;
-            });
-          }
-          return prevRow;
-        });
-        return newData;
-      });
-    }, 500),
+      },
+      500,
+    ),
     [rates],
   );
 
@@ -566,13 +545,7 @@ export default function UpdatePrices() {
           index > 0 && row[PRICE_ID_IDX] === priceId
             ? row.map((cell, idx) => {
                 if (idx === PRICE_RATE_IDX) return dollarRateId;
-                if (idx === PRICE_MANAT_IDX && change.priceInTmt != null) {
-                  return parsePrice(change.priceInTmt);
-                }
-                if (
-                  idx === PRICE_DISPLAY_IDX &&
-                  change.displayPriceTmt != null
-                ) {
+                if (idx === PRICE_NEW_IDX && change.displayPriceTmt != null) {
                   return parsePrice(change.displayPriceTmt);
                 }
                 return cell;
@@ -677,6 +650,13 @@ export default function UpdatePrices() {
     [accessToken],
   );
 
+  // The rate a row converts dollars at: its own, or the default.
+  const rowRateOf = (row: TableData[number]): number =>
+    rateForPrice(
+      { dollarRateId: (row[PRICE_RATE_IDX] as number | null) ?? null },
+      rates,
+    )?.rate ?? 0;
+
   const pendingCount = Object.keys(updatedPrices).length;
   // One clock reading per render, shared by every row's age.
   const now = new Date();
@@ -727,14 +707,9 @@ export default function UpdatePrices() {
   );
 
   const handleSave = async () => {
-    if (hasInvalidSaleEdit(allPrices, updatedPrices)) {
-      setSnackbarOpen(true);
-      setSnackbarMessage({ message: 'salePriceInvalid', severity: 'error' });
-      return;
-    }
     setIsSaving(true);
     try {
-      const { success, message } = await fetchWithCreds<Prices[]>({
+      const { success } = await fetchWithCreds<Prices[]>({
         accessToken,
         path: `/api/prices`,
         method: 'PUT',
@@ -761,8 +736,7 @@ export default function UpdatePrices() {
       } else {
         setSnackbarOpen(true);
         setSnackbarMessage({
-          message:
-            message === 'salePriceInvalid' ? message : 'updatePricesError',
+          message: 'updatePricesError',
           severity: 'error',
         });
       }
@@ -1051,6 +1025,30 @@ export default function UpdatePrices() {
                             translated here, where the locale is known. */}
                           {t(PRICE_HEADER_KEYS[index])}
                         </Typography>
+                        {CURRENCY_COLUMNS.includes(index) && (
+                          <Select
+                            size="small"
+                            variant="standard"
+                            value={
+                              index === PRICE_OLD_IDX
+                                ? oldCurrency
+                                : newCurrency
+                            }
+                            onChange={(e) => {
+                              const next = e.target.value as PriceCurrency;
+                              if (index === PRICE_OLD_IDX) setOldCurrency(next);
+                              else setNewCurrency(next);
+                            }}
+                            sx={{ fontSize: 13 }}
+                          >
+                            <MenuItem value="USD">
+                              {t('priceColumnDollars')}
+                            </MenuItem>
+                            <MenuItem value="TMT">
+                              {t('priceColumnManat')}
+                            </MenuItem>
+                          </Select>
+                        )}
                       </TableCell>
                     ))}
                     {/* Room for the per-row refresh icon. */}
@@ -1168,19 +1166,39 @@ export default function UpdatePrices() {
                                 return (
                                   <>
                                     <EditableText
-                                      value={cell as string | number | null}
+                                      value={
+                                        cellIndex === PRICE_NEW_IDX
+                                          ? shownPriceAmount(
+                                              Number(cell),
+                                              newCurrency,
+                                              rowRateOf(row),
+                                            )
+                                          : (cell as string | number | null)
+                                      }
                                       onTextChange={(text) =>
-                                        handlePriceUpdate(text, cellIndex, row)
+                                        handlePriceUpdate(
+                                          text,
+                                          cellIndex,
+                                          row,
+                                          newCurrency,
+                                        )
                                       }
                                       onCommit={handlePriceUpdate.flush}
                                     />
-                                    {cellIndex === PRICE_SALE_IDX && (
+                                    {cellIndex === PRICE_NEW_IDX && (
                                       <SaleFeedback
-                                        feedback={saleFeedbackOf(row)}
-                                        errorText={t('salePriceInvalid')}
+                                        percent={salePercentOfRow(row)}
                                       />
                                     )}
                                   </>
+                                );
+                              }
+                              if (cellIndex === PRICE_OLD_IDX) {
+                                // Read-only: it only ever follows New edits.
+                                return shownPriceAmount(
+                                  Number(cell),
+                                  oldCurrency,
+                                  rowRateOf(row),
                                 );
                               }
                               if (cellIndex === PRICE_CATEGORY_IDX) {

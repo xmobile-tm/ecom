@@ -978,7 +978,6 @@
   "priceColumnName": "Ady",
   "priceColumnDollars": "Dollar",
   "priceColumnManat": "Manat",
-  "priceColumnDisplay": "Görkezilýän",
   "displayLowToHigh": "Görkezilýän ↑",
   "displayHighToLow": "Görkezilýän ↓",
   "unsavedChanges": "Ýatda saklanmadyk üýtgeşmeler: {count}",
@@ -993,15 +992,13 @@
   "sale": "Arzanladyşlar",
   "onSaleProducts": "Gyzgyn teklipler",
   "onSaleOnly": "Arzanladyşdakylar",
-  "salePrice": "Arzanladyş bahasy",
-  "salePriceInvalid": "Arzanladyş bahasy 0-dan uly we adaty bahadan pes bolmaly",
   "otherModelOnSale": "Başga modelinde arzanladyş bar",
   "sortBiggestDiscount": "Iň uly arzanladyş",
   "salePageTitle": "{businessName} | Türkmenistanda smartfonlara we elektronika arzanladyşlar",
   "salePageDescription": "{businessName}-da arzanladyşdaky smartfonlar, gadjetler we elektronika. Amatly bahadan çäkli teklipler we Türkmenistan boýunça çalt eltip bermek.",
   "noSaleProducts": "Häzir arzanladyşdaky haryt ýok",
   "saleHint": "Amatly bahadan çäkli teklipler",
-  "activityFieldSalePriceTmt": "arzanladyş bahasy (TMT)",
+  "activityFieldOldPriceTmt": "öňki baha (TMT)",
   "sortDefault": "Adaty",
   "activityFieldListingRank": "görkeziş belgisi",
   "listingOrderTab": "Kategoriýadaky tertip",
@@ -1134,5 +1131,7 @@
   "aiAppsDisconnectAll": "Ählisini aýyr",
   "aiAppsDisconnectConfirm": "{client} aýrylsynmy? Ol işlemesini bes eder we ony programmanyň özünden täzeden birikdirmeli bolar.",
   "aiAppsDisconnectAllConfirm": "Şu ýerdäki ähli AI programmalary aýrylsynmy? Olaryň her birini täzeden birikdirmeli bolar.",
-  "aiAppsDisconnected": "Aýryldy"
+  "aiAppsDisconnected": "Aýryldy",
+  "oldPrice": "Köne baha",
+  "newPrice": "Täze baha"
 }

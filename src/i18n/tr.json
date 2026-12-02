@@ -976,7 +976,6 @@
   "priceColumnName": "Ad",
   "priceColumnDollars": "Dolar",
   "priceColumnManat": "Manat",
-  "priceColumnDisplay": "Gösterilen",
   "displayLowToHigh": "Gösterilen ↑",
   "displayHighToLow": "Gösterilen ↓",
   "unsavedChanges": "{count} kaydedilmemiş değişiklik",
@@ -991,15 +990,13 @@
   "sale": "İndirimler",
   "onSaleProducts": "Sıcak fırsatlar",
   "onSaleOnly": "İndirimdekiler",
-  "salePrice": "İndirimli fiyat",
-  "salePriceInvalid": "İndirimli fiyat 0'dan büyük ve normal fiyattan düşük olmalıdır",
   "otherModelOnSale": "Başka bir model indirimde",
   "sortBiggestDiscount": "En büyük indirim",
   "salePageTitle": "{businessName} | Türkmenistan'da Akıllı Telefon ve Elektronik İndirimleri",
   "salePageDescription": "{businessName}'da indirimli akıllı telefon, gadget ve elektronik ürünler. Daha iyi fiyatlarla sınırlı fırsatlar ve Türkmenistan genelinde hızlı teslimat.",
   "noSaleProducts": "Şu anda indirimde ürün yok",
   "saleHint": "Daha iyi fiyatlarla sınırlı fırsatlar",
-  "activityFieldSalePriceTmt": "indirimli fiyat (TMT)",
+  "activityFieldOldPriceTmt": "eski fiyat (TMT)",
   "sortDefault": "Varsayılan",
   "activityFieldListingRank": "sıralama numarası",
   "listingOrderTab": "Kategori sırası",
@@ -1132,5 +1129,7 @@
   "aiAppsDisconnectAll": "Tümünün bağlantısını kes",
   "aiAppsDisconnectConfirm": "{client} bağlantısı kesilsin mi? Çalışmayı bırakır ve uygulamanın kendisinden yeniden bağlanması gerekir.",
   "aiAppsDisconnectAllConfirm": "Burada gösterilen tüm yapay zeka uygulamalarının bağlantısı kesilsin mi? Her birinin yeniden bağlanması gerekir.",
-  "aiAppsDisconnected": "Bağlantı kesildi"
+  "aiAppsDisconnected": "Bağlantı kesildi",
+  "oldPrice": "Eski fiyat",
+  "newPrice": "Yeni fiyat"
 }

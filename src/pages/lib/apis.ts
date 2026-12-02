@@ -63,8 +63,8 @@ export const fetchProducts = async ({
   maxPrice?: string;
   sortBy?: string;
   inStock?: boolean;
-  /** Only products on sale, which implies in stock. */
-  sale?: boolean;
+  /** Only products on sale (true), or only Hot deals ('hot'). Implies in stock. */
+  sale?: boolean | 'hot';
   searchKeyword?: string;
   productId?: string;
   productSlug?: string;
@@ -112,7 +112,8 @@ export const fetchProducts = async ({
   appendParam('sortBy', sortBy);
   appendParam('locale', locale);
   appendParam('inStock', inStock ? '1' : undefined);
-  appendParam('sale', sale ? '1' : undefined);
+  if (sale === 'hot') appendParam('sale', 'hot');
+  else if (sale) appendParam('sale', '1');
   if (recommended != null) appendParam('recommended', recommended ? '1' : '0');
   appendParam('limit', limit);
   appendParam('imageless', imageless ? '1' : undefined);

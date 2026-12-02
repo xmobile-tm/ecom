@@ -14,6 +14,8 @@ interface SalePriceProps {
   size: SalePriceSize;
   /** Adds a "-N%" badge after the prices. */
   percent?: number;
+  /** Mild sale: regular price colour and size, no shine or sparkle. */
+  mild?: boolean;
 }
 
 export default function SalePrice({
@@ -21,22 +23,33 @@ export default function SalePrice({
   oldPrice,
   size,
   percent,
+  mild = false,
 }: SalePriceProps) {
   const t = useTranslations();
   const classes = saleClasses.price;
 
   return (
     <div className={`${fontClassName.className} ${classes.root[size]}`}>
-      <del className={classes.old[size]}>{oldPrice}</del>
+      <del className={mild ? classes.oldMild[size] : classes.old[size]}>
+        {oldPrice}
+      </del>
       <span className={classes.current}>
-        <span className={`${classes.amount[size]} ${saleClasses.shine}`}>
+        <span
+          className={
+            mild
+              ? `${classes.amount[size]} ${classes.mildColor}`
+              : `${classes.amount[size]} ${saleClasses.shine}`
+          }
+        >
           {price}
         </span>
         <span className={classes.unit[size]}>{t('manat')}</span>
-        <Sparkle
-          aria-hidden
-          className={`${classes.sparkleBase} ${classes.sparkle[size]}`}
-        />
+        {!mild && (
+          <Sparkle
+            aria-hidden
+            className={`${classes.sparkleBase} ${classes.sparkle[size]}`}
+          />
+        )}
       </span>
       {percent != null && (
         <SaleBadge

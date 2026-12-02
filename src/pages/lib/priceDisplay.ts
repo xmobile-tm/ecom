@@ -26,13 +26,13 @@ export const roundToDisplayTmt = (tmt: number): number =>
 export const displayTmtFromUsd = (usd: number, rate: number): number =>
   roundToDisplayTmt(tmtFromUsd(usd, rate));
 
-// displayPriceTmt and salePriceTmt are required-and-nullable rather than
+// displayPriceTmt and oldPriceTmt are required-and-nullable rather than
 // optional on purpose: a Prisma `select` that forgets a column is then a type
 // error instead of a silent fallback to a different price.
 export interface PriceRowLike {
   priceInTmt: string;
   displayPriceTmt: string | null;
-  salePriceTmt: string | null;
+  oldPriceTmt: string | null;
 }
 
 // What deciding the shown price needs: a sold-out row's sale is not on offer.
@@ -61,38 +61,62 @@ export const regularPriceOf = (
 // scripts/backfill_prices.sql applies the same pattern.
 const PLAIN_AMOUNT = /^[0-9]+(\.[0-9]+)?$/;
 
-// The sale price when it is active: a number above zero and strictly below the
-// regular price. Anything else, including a sale the regular price has since
-// dropped under, is no sale. The stored value is kept either way, so it becomes
-// active again if the regular price goes back up.
-export const salePriceOf = (price: PriceRowLike): string | null => {
-  const sale = price.salePriceTmt?.trim();
-  if (!sale || !PLAIN_AMOUNT.test(sale)) return null;
+// The stored old price when a sale is active: the row is in stock and the old
+// price is a plain amount strictly above the current (regular) price. Anything
+// else is no sale. The stored value is kept either way.
+export const oldPriceOf = (price: ShownPriceRow): string | null => {
+  if (price.outOfStockAt != null) return null;
 
-  const amount = Number(sale);
-  if (!(amount > 0 && amount < Number(regularPriceOf(price)))) return null;
+  const old = price.oldPriceTmt?.trim();
+  if (!old || !PLAIN_AMOUNT.test(old)) return null;
 
-  return sale;
+  const current = Number(regularPriceOf(price));
+  if (!(Number.isFinite(current) && Number(old) > current)) return null;
+
+  return old;
 };
 
 // Whole percent off, rounded down and kept within 1..99, so an active sale
 // always has a badge to show. The toFixed is the same IEEE-754 guard as in
 // tmtFromUsd: 29 off 100 must not floor to 28.
-export const salePercentOf = (price: PriceRowLike): number | null => {
-  const sale = salePriceOf(price);
-  if (sale == null) return null;
+export const salePercentOf = (price: ShownPriceRow): number | null => {
+  const old = oldPriceOf(price);
+  if (old == null) return null;
 
-  const regular = Number(regularPriceOf(price));
+  const oldAmount = Number(old);
+  const current = Number(regularPriceOf(price));
   const percent = Math.floor(
-    parseFloat((((regular - Number(sale)) / regular) * 100).toFixed(6)),
+    parseFloat((((oldAmount - current) / oldAmount) * 100).toFixed(6)),
   );
   return Math.min(99, Math.max(1, percent));
 };
 
-// What the customer pays: the sale price while one is active and the row is in
-// stock, else the regular price.
+// The dollar price that converts back to the given manat price at this rate.
+// Rounded down to 4 places so tmtFromUsd (which rounds up) lands on the same
+// manat figure again instead of one above it.
+export const usdFromTmt = (tmt: number, rate: number): number =>
+  Math.floor(parseFloat(((tmt / rate) * 10000).toFixed(6))) / 10000;
+
+// The new oldPriceTmt after an admin edits the current price. base is the
+// highest price the product has been offered at since the old price was set.
+// Going below it keeps (or starts) a sale against base; going to or above it
+// sets the old price to the new price itself, which ends the sale.
+export const applyPriceEdit = ({
+  previous,
+  next,
+  storedOld,
+}: {
+  previous: number;
+  next: number;
+  storedOld: number | null;
+}): string | null => {
+  const base = Math.max(storedOld ?? 0, previous);
+  if (!(base > 0)) return null;
+  return String(next < base ? base : next);
+};
+
+// What the customer pays: always the current price.
 export const displayPriceOf = (price: ShownPriceRow): string =>
-  (price.outOfStockAt == null ? salePriceOf(price) : null) ??
   regularPriceOf(price);
 
 export const displayPriceOrNull = (
@@ -115,7 +139,7 @@ export const cachedPriceFrom = (
 };
 
 // Every write path starting from dollars goes through this, so the pair cannot
-// drift apart. The sale price is not part of the pair: a rate change keeps it.
+// drift apart. The old price is not part of the pair: a rate change keeps it.
 export const pricesFromUsd = (
   usd: number,
   rate: number,

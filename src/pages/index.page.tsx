@@ -286,11 +286,11 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
         })
       : null,
     // Products on sale stay in the rows below too. null (failed) is told
-    // apart from [] (nothing on sale), which hides the header's sale link.
+    // apart from [] (no Hot deals).
     fetchProducts({
       page: 1,
       locale: productLocale,
-      sale: true,
+      sale: 'hot',
       sortBy: SORT_OPTIONS.DISCOUNT,
       // One past the section, to learn whether there is more to view.
       limit: HOME_SALE_PRODUCTS_WEB + 1,
@@ -469,10 +469,10 @@ export default function Home({
   const products: Product[] = initialProducts ?? [];
   const recommended: Product[] = recommendedProducts ?? [];
   const onSale: Product[] = saleProducts ?? [];
-  // Home already knows whether anything is on sale; share it so the header
-  // needn't ask.
+  // Hot deals are only part of what is on sale, so they can say yes but never
+  // no; the header asks for itself when there are none.
   useEffect(() => {
-    if (saleProducts) reportSaleAvailability(saleProducts.length > 0);
+    if (saleProducts && saleProducts.length > 0) reportSaleAvailability(true);
   }, [saleProducts]);
   // A header search on home stays on home: the results replace the banner and
   // sections, and clearing the field brings them back. The term is read from

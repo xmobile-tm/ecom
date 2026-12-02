@@ -5,7 +5,7 @@ import {
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
 import { squareBracketRegex } from '@/pages/lib/constants';
-import { regularPriceOf, salePercentOf } from '@/pages/lib/priceDisplay';
+import { oldPriceOf, salePercentOf } from '@/pages/lib/priceDisplay';
 import { ProductSale } from '@/pages/lib/types';
 import { Prices, Prisma } from '@prisma/client';
 
@@ -14,7 +14,7 @@ import { Prices, Prisma } from '@prisma/client';
  * out from the price rows at query time, so no write path can leave it stale.
  *
  * A product is on sale when it is in stock and any price it references, the base
- * `price` or a variant tag "[priceId]", is in stock with an active sale. What
+ * `price` or a variant tag "[priceId]", is in stock with an active sale (old price above the current one). What
  * counts as active is decided by salePercentOf alone; the queries here only
  * narrow the candidates.
  *
@@ -23,7 +23,7 @@ import { Prices, Prisma } from '@prisma/client';
 
 type SalePriceRow = Pick<
   Prices,
-  'id' | 'priceInTmt' | 'displayPriceTmt' | 'salePriceTmt'
+  'id' | 'priceInTmt' | 'displayPriceTmt' | 'oldPriceTmt' | 'outOfStockAt'
 >;
 
 export interface OnSaleProduct {
@@ -43,7 +43,7 @@ export async function getOnSaleProducts(): Promise<OnSaleProduct[]> {
     (SalePriceRow & { productId: string; createdAt: Date })[]
   >(Prisma.sql`
     SELECT p."id" AS "productId", p."createdAt", pr."id",
-      pr."priceInTmt", pr."displayPriceTmt", pr."salePriceTmt"
+      pr."priceInTmt", pr."displayPriceTmt", pr."oldPriceTmt", pr."outOfStockAt"
     FROM "Product" p
     CROSS JOIN LATERAL (
       SELECT COALESCE(substring(p."price" from '\\[([^]]+)\\]'), p."price") AS id
@@ -53,7 +53,7 @@ export async function getOnSaleProducts(): Promise<OnSaleProduct[]> {
     JOIN "Prices" pr ON pr."id" = ref.id
     WHERE p."deletedAt" IS NULL
       AND p."outOfStockAt" IS NULL
-      AND pr."salePriceTmt" IS NOT NULL
+      AND pr."oldPriceTmt" IS NOT NULL
       AND pr."outOfStockAt" IS NULL`);
 
   const best = new Map<string, { bestPercent: number; createdAt: Date }>();
@@ -117,7 +117,7 @@ function saleOf(
     bestPercent: Math.max(...percents),
     base:
       baseRow != null && basePercent != null
-        ? { oldPrice: regularPriceOf(baseRow), percent: basePercent }
+        ? { oldPrice: oldPriceOf(baseRow)!, percent: basePercent }
         : null,
   };
 }
@@ -141,14 +141,15 @@ export async function withSale<T extends SaleCandidate>(
       ? await dbClient.prices.findMany({
           where: {
             id: { in: ids },
-            salePriceTmt: { not: null },
+            oldPriceTmt: { not: null },
             outOfStockAt: null,
           },
           select: {
             id: true,
             priceInTmt: true,
             displayPriceTmt: true,
-            salePriceTmt: true,
+            oldPriceTmt: true,
+            outOfStockAt: true,
           },
         })
       : [];
@@ -161,13 +162,13 @@ export async function withSale<T extends SaleCandidate>(
 }
 
 /**
- * Cached pages of every product carrying a price with a stored sale. A rate
+ * Cached pages of every product carrying a price with a stored old price. A rate
  * change moves normal prices, which can start or stop a sale, so these are the
  * pages whose sale styling may have gone stale.
  */
 export async function saleRevalidationPaths(): Promise<string[]> {
   const rows = await dbClient.prices.findMany({
-    where: { salePriceTmt: { not: null } },
+    where: { oldPriceTmt: { not: null } },
     select: { id: true },
   });
   const ids = rows.map((row) => row.id);
@@ -177,3 +178,5 @@ export async function saleRevalidationPaths(): Promise<string[]> {
     ...(await productIdsWithPriceInTags(ids)),
   ]);
 }
+
+export { hasHotDeals, hotDealsOf } from '@/pages/lib/hotDeals';

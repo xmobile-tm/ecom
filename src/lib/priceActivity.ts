@@ -17,7 +17,7 @@ export type PriceSnapshot = Pick<
   | 'price'
   | 'priceInTmt'
   | 'displayPriceTmt'
-  | 'salePriceTmt'
+  | 'oldPriceTmt'
   | 'productId'
   | 'categoryId'
   | 'dollarRateId'
@@ -52,7 +52,7 @@ function scalarChanges(
     'price',
     'priceInTmt',
     'displayPriceTmt',
-    'salePriceTmt',
+    'oldPriceTmt',
   ]);
   const wasOut = before.outOfStockAt != null;
   const isOut = after.outOfStockAt != null;
@@ -69,7 +69,7 @@ function scalarChanges(
     checkedBefore !== checkedAfter &&
     !('price' in changes) &&
     !('priceInTmt' in changes) &&
-    !('salePriceTmt' in changes && saleSetOrChanged(before, after))
+    !('oldPriceTmt' in changes && saleSetOrChanged(before, after))
   ) {
     changes.checked = {
       from: before.priceCheckedAt!.toISOString(),

@@ -108,7 +108,7 @@ const snapshotSelect = {
   price: true,
   priceInTmt: true,
   displayPriceTmt: true,
-  salePriceTmt: true,
+  oldPriceTmt: true,
   productId: true,
   categoryId: true,
   dollarRateId: true,

@@ -251,7 +251,8 @@ describe.each(['web', 'mobile'] as const)('home sections on %s', (platform) => {
     expect(
       screen.queryByRole('heading', { name: 'Hot deals' }),
     ).not.toBeInTheDocument();
-    expect(reportSaleAvailability).toHaveBeenCalledWith(false);
+    // Hot deals are only part of the sales, so home never says "no sale".
+    expect(reportSaleAvailability).not.toHaveBeenCalled();
   });
 
   it('reports nothing when the sale fetch failed', () => {
