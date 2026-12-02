@@ -4,7 +4,7 @@ import {
   downloadImage,
   ImageDownloadError,
   isAllowedImageUrl,
-  isRegionalChatGptImageUrl,
+  isOpenAiHostedImageUrl,
   MAX_IMAGE_DOWNLOAD_BYTES,
 } from '@/lib/mcp/imageDownload';
 
@@ -49,13 +49,14 @@ describe('isAllowedImageUrl', () => {
   });
 });
 
-describe('isRegionalChatGptImageUrl', () => {
+describe('isOpenAiHostedImageUrl', () => {
   it.each([
     'sdmntprnortheu.oaiusercontent.com',
     'sdmntpritalynorth.oaiusercontent.com',
     'sdmntprdenmarkeast.oaiusercontent.com',
-  ])('matches and allows ChatGPT regional file host %s', (host) => {
-    expect(isRegionalChatGptImageUrl(`https://${host}/x`)).toBe(true);
+    'chatgpt.com',
+  ])('matches and allows OpenAI file host %s', (host) => {
+    expect(isOpenAiHostedImageUrl(`https://${host}/x`)).toBe(true);
     expect(isAllowedImageUrl(`https://${host}/x`)).toBe(true);
   });
 
@@ -68,8 +69,11 @@ describe('isRegionalChatGptImageUrl', () => {
     ['another subdomain', 'https://evil.oaiusercontent.com/x'],
     ['an explicit port', 'https://sdmntprnortheu.oaiusercontent.com:8443/x'],
     ['the Azure storage', GOOD_URL],
+    ['chatgpt.com over http', 'http://chatgpt.com/x'],
+    ['a chatgpt.com subdomain', 'https://evil.chatgpt.com/x'],
+    ['a chatgpt.com look-alike', 'https://chatgpt.com.evil.com/x'],
   ])('does not match %s', (_label, url) => {
-    expect(isRegionalChatGptImageUrl(url)).toBe(false);
+    expect(isOpenAiHostedImageUrl(url)).toBe(false);
   });
 });
 
