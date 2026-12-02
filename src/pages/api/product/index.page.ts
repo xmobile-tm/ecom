@@ -18,6 +18,8 @@ import {
 } from '@/lib/recommendedProducts';
 import {
   hasPriceLinkConflict,
+  mergePriceChanges,
+  movePricesToProductCategory,
   PRICE_TAKEN_MESSAGE,
   PriceLinkConflictError,
   reconcileProductPriceLinks,
@@ -123,7 +125,7 @@ interface CreateProductReturnType {
   previousCategoryId?: string | null;
   /** Edit only. The row as it was before the edit, for the activity log. */
   previous?: Product;
-  /** Prices whose owner the save moved, for the activity log. */
+  /** Prices whose owner or category the save moved, for the activity log. */
   priceLinkChanges?: PriceLinkChange[];
   /** Edit only. How the save moved the product on the recommended list. */
   recommendedChange?: RecommendedChange | null;
@@ -847,16 +849,27 @@ async function handleEditProduct(
                 where: { id: updated.id },
               });
             }
-            return [
-              updated,
-              priceLinksTouched
-                ? await reconcileProductPriceLinks(
+            const linkChanges = priceLinksTouched
+              ? await reconcileProductPriceLinks(
+                  tx,
+                  updated.id,
+                  previousPriceIds,
+                  nextPriceIds,
+                )
+              : [];
+            // After the reconcile, so the prices this save claims move along
+            // and the ones it releases stay where they were.
+            const categoryMoves =
+              updated.categoryId !== currProduct.categoryId
+                ? await movePricesToProductCategory(
                     tx,
                     updated.id,
-                    previousPriceIds,
-                    nextPriceIds,
+                    updated.categoryId,
                   )
-                : [],
+                : [];
+            return [
+              updated,
+              mergePriceChanges(linkChanges, categoryMoves),
               movedOnList,
             ];
           });
@@ -874,15 +887,19 @@ async function handleEditProduct(
         return;
       }
 
+      // A price that only changed category says nothing about stock.
+      const ownerMoved = priceLinkChanges.some(
+        ({ before, after }) => before.productId !== after.productId,
+      );
       // Runs after the reconcile, so a cascade reaches exactly the prices the
       // product owns once this save lands. Without one, a change of ownership
       // re-derives the product the same way PUT /api/prices does.
       if (outOfStockUpdate != null) {
         await setProductOutOfStock(product.id, outOfStockUpdate);
-      } else if (priceLinkChanges.length > 0) {
+      } else if (ownerMoved) {
         await syncProductOutOfStockFromPrices(product.id);
       }
-      if (outOfStockUpdate != null || priceLinkChanges.length > 0) {
+      if (outOfStockUpdate != null || ownerMoved) {
         // Re-read so the response carries the flag and timestamp the cascade
         // settled on rather than the pre-cascade row.
         product = await dbClient.product.findUniqueOrThrow({
