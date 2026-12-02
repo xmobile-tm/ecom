@@ -87,9 +87,7 @@ async function main() {
       categories.map((c) => [c.id, bareName(c.name)]),
     );
     const nameOf = (id: string | null) =>
-      id == null
-        ? '(no category)'
-        : categoryNames.get(id) ?? `<unknown ${id}>`;
+      id == null ? '(no category)' : categoryNames.get(id) ?? `<unknown ${id}>`;
 
     const moves = planPriceCategoryMoves(rows);
 
