@@ -195,6 +195,9 @@ export const RECOMMENDED_FULL_MESSAGE = 'recommendedListFull';
 // the usual five-column laptop width. Recommended gets more room since admins
 // curate it; 20 is also the API's page-size cap, so it stays one request.
 export const HOME_NEW_PRODUCTS = 10;
+// New products take turns between home's popular categories, this many from
+// each (issue #529), so one busy category can't fill the row.
+export const HOME_NEW_PER_CATEGORY = 2;
 export const HOME_RECOMMENDED_PRODUCTS = 20;
 // Sale cards on home: three five-column rows on desktop, fewer on phones.
 export const HOME_SALE_PRODUCTS_WEB = 15;

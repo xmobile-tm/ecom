@@ -72,6 +72,7 @@ describe('Products without images (integration)', () => {
           imgUrls,
           tags: [],
           videoUrls: [],
+          price: '10',
           cachedPrice: 10,
         },
       });

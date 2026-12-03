@@ -54,7 +54,41 @@ export function protectedResourceMetadataUrl(origin: string): string {
   return `${origin}/.well-known/oauth-protected-resource${MCP_PATH}`;
 }
 
-export const MCP_SCOPE = 'catalog.images';
+/**
+ * What a connection may change, one scope per kind of change. The admin who
+ * approves a connection ticks the ones it gets on the consent page; the tools
+ * that only read need none of them. `catalog.images` was the only scope at
+ * first, so connections made then hold just that one.
+ */
+export const MCP_SCOPES = [
+  'catalog.images',
+  'catalog.products.create',
+  'catalog.products.edit',
+  'catalog.products.description',
+  'catalog.products.category',
+  'catalog.prices.create',
+  'catalog.prices.edit',
+  'catalog.prices.delete',
+  'catalog.categories.create',
+  'catalog.subcategories.create',
+  'catalog.categories.rename',
+] as const;
+export type McpScope = (typeof MCP_SCOPES)[number];
+
+export function isMcpScope(value: string): value is McpScope {
+  return (MCP_SCOPES as readonly string[]).includes(value);
+}
+
+/**
+ * The known scopes in a space-separated scope string (RFC 6749 §3.3), in
+ * `MCP_SCOPES` order, without repeats. Unknown ones are dropped: a grant's
+ * stored scope only ever holds known ones, and a scope removed from the list
+ * must stop granting anything.
+ */
+export function parseScopes(raw: string | null | undefined): McpScope[] {
+  const words = new Set((raw ?? '').split(' ').filter(Boolean));
+  return MCP_SCOPES.filter((scope) => words.has(scope));
+}
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;

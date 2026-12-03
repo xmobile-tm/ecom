@@ -1,49 +1,23 @@
-import { syncFallbackPrices } from '@/lib/cachedPriceSync';
 import { AnalyticsRequest, trackSearch } from '@/lib/analytics/server';
 import dbClient from '@/lib/dbClient';
 import { syncBrandProductCount } from '@/lib/brandProductCount';
-import {
-  initialOutOfStockFields,
-  outOfStockCascade,
-  setProductOutOfStock,
-  syncProductOutOfStockFromPrices,
-} from '@/lib/outOfStock';
-import { recordPricesUpdated } from '@/lib/priceActivity';
 import { byListingRank, inStockFirst } from '@/lib/prismaActiveScope';
-import {
-  lockRecommendedList,
-  RecommendedChange,
-  RecommendedListFullError,
-  recommendedListIsFull,
-  setProductRecommended,
-} from '@/lib/recommendedProducts';
-import {
-  hasPriceLinkConflict,
-  PRICE_TAKEN_MESSAGE,
-  PriceLinkConflictError,
-  reconcileProductPriceLinks,
-  ownedPriceIds,
-} from '@/lib/productPriceLinks';
-import {
-  recordProductCreated,
-  recordProductDeleted,
-  recordProductUpdated,
-} from '@/lib/productActivity';
+import { recordProductDeleted } from '@/lib/productActivity';
 import {
   applyImageOrder,
   fileToken,
   parseImageOrder,
 } from '@/lib/productImageOrder';
+import { createCompressedImg } from '@/lib/productImages';
 import {
-  createCompressedImg,
-  deleteUnusedProductImageFiles,
-} from '@/lib/productImages';
+  createProduct as createProductRecord,
+  editProduct,
+  ProductEdit,
+  ProductWriteResult,
+} from '@/lib/productWrites';
 import { revalidateInBackground } from '@/lib/revalidate';
 import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
-import {
-  categoryListingPaths,
-  productRevalidationPaths,
-} from '@/lib/revalidateTargets';
+import { productRevalidationPaths } from '@/lib/revalidateTargets';
 import { getPrice } from '@/pages/api/prices/index.page';
 import {
   buildProductWhere,
@@ -57,23 +31,16 @@ import {
 } from '@/pages/api/utils/staffAuth';
 import {
   PRODUCTS_PER_PAGE,
-  RECOMMENDED_FULL_MESSAGE,
   SORT_OPTIONS,
   localeOptions,
 } from '@/pages/lib/constants';
 import { ExtendedProduct, ResponseApi, SortOption } from '@/pages/lib/types';
-import {
-  baseCachedPriceFrom,
-  displayPriceOf,
-  displayPriceOrNull,
-} from '@/pages/lib/priceDisplay';
-import { parseVariantTag } from '@/pages/product/utils';
+import { displayPriceOf, displayPriceOrNull } from '@/pages/lib/priceDisplay';
 import {
   sanitizeProductLocale,
   sanitizeProductsLocale,
-  slugify,
 } from '@/pages/lib/utils';
-import { Prisma, Product } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import multiparty from 'multiparty';
 import { NextApiRequest, NextApiResponse } from 'next';
 
@@ -86,49 +53,9 @@ export const config = {
 const filepath = 'src/pages/api/product/index.page.ts';
 const productsPerPage = PRODUCTS_PER_PAGE;
 
-// Derives the colors filter column from variant tags (referenced colorIds).
-export function deriveVariantColumns(tags: string[]): { colors: string[] } {
-  const colors = new Set<string>();
-  tags.forEach((tag) => {
-    const { colorId } = parseVariantTag(tag);
-    if (colorId) colors.add(colorId);
-  });
-  return { colors: [...colors] };
-}
-
-async function brandFieldError(
-  brandId: string | undefined,
-): Promise<'brandRequired' | 'brandNotFound' | null> {
-  if (!brandId) return 'brandRequired';
-  const brand = await dbClient.brand.findUnique({
-    where: { id: brandId },
-    select: { id: true },
-  });
-  return brand ? null : 'brandNotFound';
-}
-
-type PriceLinkChange = Awaited<
-  ReturnType<typeof reconcileProductPriceLinks>
->[number];
-
-interface CreateProductReturnType {
-  success: boolean;
-  message?: string;
-  status: number;
-  data?: Product;
-  /**
-   * Edit only. The category the product sat in before the edit — moving a
-   * product between categories changes the listing page it left as well as the
-   * one it joined, and only the form parser still has the pre-update row.
-   */
-  previousCategoryId?: string | null;
-  /** Edit only. The row as it was before the edit, for the activity log. */
-  previous?: Product;
-  /** Prices whose owner the save moved, for the activity log. */
-  priceLinkChanges?: PriceLinkChange[];
-  /** Edit only. How the save moved the product on the recommended list. */
-  recommendedChange?: RecommendedChange | null;
-}
+// The create/edit logic is in `@/lib/productWrites`, shared with the MCP
+// tools. `deriveVariantColumns` stays importable from here for the bulk route.
+export { deriveVariantColumns } from '@/lib/productWrites';
 
 // Kept images, then pasted URLs, then uploads, rearranged by the admin's
 // `imageOrder`. Uploads arrive as `imageUrl<N>` fields; the client refers to
@@ -158,12 +85,14 @@ function orderedImgUrls(
 
 async function createProduct(
   req: NextApiRequest,
-): Promise<CreateProductReturnType> {
+  res: NextApiResponse,
+  userId: string | undefined,
+): Promise<ProductWriteResult> {
   const form = new multiparty.Form({
     uploadDir: process.env.PRODUCT_IMAGES_DIR,
     maxFilesSize: 1024 * 1024 * 10, // 10MB max size
   });
-  const promise: Promise<CreateProductReturnType> = new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     form.parse(req, async (err, fields, files) => {
       if (err) {
         console.error(filepath, err);
@@ -179,176 +108,34 @@ async function createProduct(
         await createCompressedImg(imgUrl, 'good');
       });
 
-      const categoryOk = await dbClient.category.findFirst({
-        where: { id: fields.categoryId[0], deletedAt: null },
-      });
-      if (!categoryOk) {
-        resolve({
-          success: false,
-          message: 'Category not found',
-          status: 404,
-        });
-        return;
-      }
-
-      const brandError = await brandFieldError(fields.brandId?.[0]);
-      if (brandError) {
-        resolve({ success: false, message: brandError, status: 400 });
-        return;
-      }
-
-      const parsedName = JSON.parse(fields.name?.[0] ?? '{}');
-      const productEnglishName = parsedName?.en;
-
-      if (!productEnglishName || productEnglishName.trim() === '') {
-        resolve({
-          success: false,
-          message: 'englishNameRequired',
-          status: 400,
-        });
-        return;
-      }
-
-      const productSlug = slugify(productEnglishName);
-      if (!productSlug) {
-        resolve({
-          success: false,
-          message: 'invalidSlugError',
-          status: 400,
-        });
-        return;
-      }
-
-      if (productSlug.length > 80) {
-        resolve({
-          success: false,
-          message: 'slugTooLongError',
-          status: 400,
-        });
-        return;
-      }
-
-      const existingProduct = await dbClient.product.findUnique({
-        where: { slug: productSlug },
-      });
-      if (existingProduct) {
-        resolve({
-          success: false,
-          message: 'duplicateProductError',
-          status: 400,
-        });
-        return;
-      }
-
-      // The form always posts `price`, empty when no base price was picked.
-      const basePrice = fields.price?.[0] || null;
-      const basePriceRow = await getPrice(basePrice);
-      const cachedPrice = baseCachedPriceFrom(basePrice, basePriceRow);
-      const productTags: string[] = fields.tags
-        ? JSON.parse(fields.tags[0])
-        : [];
-      const variantColumns = deriveVariantColumns(productTags);
-
-      const linkedPriceIds = ownedPriceIds(basePrice, productTags);
-      if (await hasPriceLinkConflict(dbClient, null, [], linkedPriceIds)) {
-        resolve({ success: false, message: PRICE_TAKEN_MESSAGE, status: 409 });
-        return;
-      }
-
-      const wantsRecommended = fields.isRecommended?.[0] === 'true';
-      if (wantsRecommended && (await recommendedListIsFull(dbClient))) {
-        resolve({
-          success: false,
-          message: RECOMMENDED_FULL_MESSAGE,
-          status: 400,
-        });
-        return;
-      }
-
-      let product: Product;
-      let priceLinkChanges: PriceLinkChange[];
       try {
-        [product, priceLinkChanges] = await dbClient.$transaction(
-          async (tx) => {
-            if (wantsRecommended) await lockRecommendedList(tx);
-            let created = await tx.product.create({
-              data: {
-                name: fields.name[0],
-                slug: productSlug,
-                categoryId: fields.categoryId[0],
-                brandId: fields.brandId[0],
-                description: fields.description?.[0],
-                tags: productTags,
-                colors: {
-                  connect: variantColumns.colors.map((id) => ({ id })),
-                },
-                videoUrls: fields.videoUrls
-                  ? JSON.parse(fields.videoUrls[0])
-                  : [],
-                imgUrls: orderedImgUrls([], fields, files),
-                price: basePrice,
-                cachedPrice,
-                // A product can be created already sold out. The timestamp
-                // travels with the flag so the retention job, which ignores
-                // rows without one, can see it from day one.
-                ...initialOutOfStockFields(fields.isOutOfStock?.[0] === 'true'),
-              },
-            });
-            if (wantsRecommended) {
-              await setProductRecommended(tx, created.id, true);
-              created = await tx.product.findUniqueOrThrow({
-                where: { id: created.id },
-              });
-            }
-            return [
-              created,
-              await reconcileProductPriceLinks(
-                tx,
-                created.id,
-                [],
-                linkedPriceIds,
-              ),
-            ];
-          },
+        resolve(
+          await createProductRecord(
+            { userId },
+            {
+              name: fields.name?.[0] ?? '{}',
+              categoryId: fields.categoryId?.[0],
+              brandId: fields.brandId?.[0],
+              description: fields.description?.[0],
+              tags: fields.tags ? JSON.parse(fields.tags[0]) : [],
+              videoUrls: fields.videoUrls
+                ? JSON.parse(fields.videoUrls[0])
+                : [],
+              imgUrls: orderedImgUrls([], fields, files),
+              // The form always posts `price`, empty when no base price was
+              // picked.
+              price: fields.price?.[0] || null,
+              isOutOfStock: fields.isOutOfStock?.[0] === 'true',
+              isRecommended: fields.isRecommended?.[0] === 'true',
+            },
+            res,
+          ),
         );
       } catch (error) {
-        if (error instanceof RecommendedListFullError) {
-          resolve({
-            success: false,
-            message: RECOMMENDED_FULL_MESSAGE,
-            status: 400,
-          });
-          return;
-        }
-        if (!(error instanceof PriceLinkConflictError)) throw error;
-        resolve({ success: false, message: PRICE_TAKEN_MESSAGE, status: 409 });
-        return;
+        reject(error);
       }
-
-      await syncFallbackPrices();
-
-      // The claimed prices start out with their own stock state. A product
-      // created sold out pushes its state down onto them; otherwise its state
-      // is derived from them, as for any other change of ownership.
-      if (priceLinkChanges.length > 0) {
-        if (product.outOfStockAt != null) {
-          await setProductOutOfStock(product.id, true);
-        } else {
-          await syncProductOutOfStockFromPrices(product.id);
-        }
-        product = await dbClient.product.findUniqueOrThrow({
-          where: { id: product.id },
-        });
-      }
-
-      if (product.brandId) {
-        await syncBrandProductCount(product.brandId);
-      }
-      resolve({ success: true, data: product, status: 200, priceLinkChanges });
     });
   });
-  const res = await promise;
-  return res;
 }
 
 async function getProduct(
@@ -660,147 +447,21 @@ async function handleGetProduct(
 
 async function handleEditProduct(
   req: NextApiRequest,
-): Promise<CreateProductReturnType> {
+  res: NextApiResponse,
+  userId: string | undefined,
+): Promise<ProductWriteResult> {
   const { productId } = req.query;
   const form = new multiparty.Form({
     uploadDir: process.env.PRODUCT_IMAGES_DIR,
     maxFilesSize: 1024 * 1024 * 10, // 10MB max size
   });
-  const promise: Promise<CreateProductReturnType> = new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     form.parse(req, async (err, fields, files) => {
       if (err) {
         console.error(filepath, err);
         resolve({ success: false, message: err.message, status: 500 });
-      }
-
-      const data: Partial<Product> = { imgUrls: [] };
-      let colorsUpdate: Prisma.ProductUpdateInput['colors'];
-      if (fields.categoryId?.[0]) {
-        data.categoryId = fields.categoryId[0];
-      }
-      if (fields.name?.length > 0) {
-        data.name = fields.name[0];
-      }
-      if (fields.description?.length > 0) {
-        data.description = fields.description[0];
-      }
-      if (fields.price?.length > 0) {
-        // Empty clears the base price; the form always posts the field.
-        data.price = fields.price[0] || null;
-        const basePriceRow = await getPrice(data.price);
-        data.cachedPrice = baseCachedPriceFrom(data.price, basePriceRow);
-      }
-      if (fields.brandId?.length > 0) {
-        const brandError = await brandFieldError(fields.brandId[0]);
-        if (brandError) {
-          resolve({ success: false, message: brandError, status: 400 });
-          return;
-        }
-        data.brandId = fields.brandId[0];
-      }
-      if (fields.tags?.length > 0) {
-        const editTags: string[] = JSON.parse(fields.tags[0]);
-        data.tags = editTags;
-        colorsUpdate = {
-          set: deriveVariantColumns(editTags).colors.map((id) => ({ id })),
-        };
-      }
-      if (fields.videoUrls?.length > 0) {
-        data.videoUrls = JSON.parse(fields.videoUrls[0]);
-      }
-      // Not folded into `data`: out-of-stock has to cascade to the product's
-      // connected prices and stamp `outOfStockAt` only on a real transition,
-      // both of which setProductOutOfStock owns. Applied after the main update,
-      // and only when the flag really moved — the form posts this field on
-      // every save, so its presence says nothing about the admin's intent.
-      let requestedOutOfStock: boolean | undefined;
-      if (fields.isOutOfStock?.length > 0) {
-        requestedOutOfStock = fields.isOutOfStock[0] === 'true';
-      }
-      // Optional, unlike the stock flag: the form only posts it when the admin
-      // flipped the switch, so a stale prefill can't undo a change made on the
-      // recommended screen in the meantime.
-      let requestedRecommended: boolean | undefined;
-      if (fields.isRecommended?.length > 0) {
-        requestedRecommended = fields.isRecommended[0] === 'true';
-      }
-
-      const currProduct = await dbClient.product.findFirst({
-        where: {
-          id: productId as string,
-          deletedAt: null,
-        },
-      });
-      if (currProduct == null) {
-        console.error(
-          filepath,
-          'Product not found',
-          `Method: PUT`,
-          `productId: ${productId}`,
-        );
-        resolve({ success: false, message: 'Product not found', status: 404 });
         return;
       }
-
-      const outOfStockUpdate = outOfStockCascade(
-        requestedOutOfStock,
-        currProduct.outOfStockAt != null,
-      );
-
-      // Checked before anything is written; the transaction re-checks under
-      // the list lock.
-      if (
-        requestedRecommended === true &&
-        currProduct.recommendedOrder == null &&
-        (await recommendedListIsFull(dbClient))
-      ) {
-        resolve({
-          success: false,
-          message: RECOMMENDED_FULL_MESSAGE,
-          status: 400,
-        });
-        return;
-      }
-
-      // Ownership is only reconciled when the save carries the references it
-      // follows. The products overview posts category/brand/stock alone, and
-      // must not release prices on a product whose references it never saw.
-      const priceLinksTouched = data.price !== undefined || data.tags != null;
-      const previousPriceIds = ownedPriceIds(
-        currProduct.price,
-        currProduct.tags,
-      );
-      const nextPriceIds = ownedPriceIds(
-        data.price !== undefined ? data.price : currProduct.price,
-        data.tags ?? currProduct.tags,
-      );
-      // Checked before anything is written.
-      if (
-        priceLinksTouched &&
-        (await hasPriceLinkConflict(
-          dbClient,
-          currProduct.id,
-          previousPriceIds,
-          nextPriceIds,
-        ))
-      ) {
-        resolve({ success: false, message: PRICE_TAKEN_MESSAGE, status: 409 });
-        return;
-      }
-
-      const deleteImageUrls = fields.deleteImageUrls
-        ? JSON.parse(fields.deleteImageUrls[0])
-        : [];
-      // Their files go once the save has landed (below), not before: a failed
-      // save can't bring deleted files back.
-      const removedImgUrls: string[] = [];
-      currProduct?.imgUrls.forEach((imgUrl: string) => {
-        if (deleteImageUrls.includes(imgUrl)) {
-          removedImgUrls.push(imgUrl);
-        } else {
-          data.imgUrls!.push(imgUrl);
-        }
-      });
 
       const fileKeys = Object.keys(files);
       fileKeys.forEach(async (key) => {
@@ -809,116 +470,48 @@ async function handleEditProduct(
         await createCompressedImg(imgUrl, 'good');
       });
 
-      data.imgUrls = orderedImgUrls(data.imgUrls!, fields, files);
-
-      if (data.categoryId) {
-        const catOk = await dbClient.category.findFirst({
-          where: { id: data.categoryId, deletedAt: null },
-        });
-        if (!catOk) {
-          resolve({
-            success: false,
-            message: 'Category not found',
-            status: 404,
-          });
-          return;
-        }
-      }
-
-      let product: Product;
-      let priceLinkChanges: PriceLinkChange[];
-      let recommendedChange: RecommendedChange | null;
       try {
-        [product, priceLinkChanges, recommendedChange] =
-          await dbClient.$transaction(async (tx) => {
-            if (requestedRecommended != null) await lockRecommendedList(tx);
-            let updated = await tx.product.update({
-              where: {
-                id: productId as string,
-              },
-              data: { ...data, ...(colorsUpdate && { colors: colorsUpdate }) },
-            });
-            const movedOnList =
-              requestedRecommended == null
-                ? null
-                : await setProductRecommended(
-                    tx,
-                    updated.id,
-                    requestedRecommended,
-                  );
-            if (movedOnList != null) {
-              updated = await tx.product.findUniqueOrThrow({
-                where: { id: updated.id },
-              });
-            }
-            return [
-              updated,
-              priceLinksTouched
-                ? await reconcileProductPriceLinks(
-                    tx,
-                    updated.id,
-                    previousPriceIds,
-                    nextPriceIds,
-                  )
-                : [],
-              movedOnList,
-            ];
-          });
-      } catch (error) {
-        if (error instanceof RecommendedListFullError) {
-          resolve({
-            success: false,
-            message: RECOMMENDED_FULL_MESSAGE,
-            status: 400,
-          });
-          return;
+        const edit: ProductEdit = {
+          images: (current) => {
+            const deleteImageUrls: string[] = fields.deleteImageUrls
+              ? JSON.parse(fields.deleteImageUrls[0])
+              : [];
+            const kept = current.filter(
+              (imgUrl) => !deleteImageUrls.includes(imgUrl),
+            );
+            return {
+              imgUrls: orderedImgUrls(kept, fields, files),
+              removed: current.filter((imgUrl) =>
+                deleteImageUrls.includes(imgUrl),
+              ),
+            };
+          },
+        };
+        if (fields.categoryId?.[0]) edit.categoryId = fields.categoryId[0];
+        if (fields.name?.length > 0) edit.name = fields.name[0];
+        if (fields.description?.length > 0) {
+          // Empty clears the description.
+          edit.description = fields.description[0] || null;
         }
-        if (!(error instanceof PriceLinkConflictError)) throw error;
-        resolve({ success: false, message: PRICE_TAKEN_MESSAGE, status: 409 });
-        return;
+        // Empty clears the base price; the form always posts the field.
+        if (fields.price?.length > 0) edit.price = fields.price[0] || null;
+        if (fields.brandId?.length > 0) edit.brandId = fields.brandId[0];
+        if (fields.tags?.length > 0) edit.tags = JSON.parse(fields.tags[0]);
+        if (fields.videoUrls?.length > 0) {
+          edit.videoUrls = JSON.parse(fields.videoUrls[0]);
+        }
+        if (fields.isOutOfStock?.length > 0) {
+          edit.isOutOfStock = fields.isOutOfStock[0] === 'true';
+        }
+        if (fields.isRecommended?.length > 0) {
+          edit.isRecommended = fields.isRecommended[0] === 'true';
+        }
+        resolve(await editProduct({ userId }, productId as string, edit, res));
+      } catch (error) {
+        reject(error);
       }
-
-      // Runs after the reconcile, so a cascade reaches exactly the prices the
-      // product owns once this save lands. Without one, a change of ownership
-      // re-derives the product the same way PUT /api/prices does.
-      if (outOfStockUpdate != null) {
-        await setProductOutOfStock(product.id, outOfStockUpdate);
-      } else if (priceLinkChanges.length > 0) {
-        await syncProductOutOfStockFromPrices(product.id);
-      }
-      if (outOfStockUpdate != null || priceLinkChanges.length > 0) {
-        // Re-read so the response carries the flag and timestamp the cascade
-        // settled on rather than the pre-cascade row.
-        product = await dbClient.product.findUniqueOrThrow({
-          where: { id: product.id },
-        });
-      }
-
-      await syncFallbackPrices();
-
-      if (currProduct.brandId) {
-        await syncBrandProductCount(currProduct.brandId);
-      }
-      if (product.brandId && product.brandId !== currProduct.brandId) {
-        await syncBrandProductCount(product.brandId);
-      }
-
-      // Kept while another product still shows the same file.
-      await Promise.all(removedImgUrls.map(deleteUnusedProductImageFiles));
-
-      resolve({
-        success: true,
-        data: product,
-        status: 200,
-        previousCategoryId: currProduct.categoryId,
-        previous: currProduct,
-        priceLinkChanges,
-        recommendedChange,
-      });
     });
   });
-  const res = await promise;
-  return res;
 }
 
 export default async function handler(
@@ -931,19 +524,7 @@ export default async function handler(
     const actor = await requireStaffBearerAuth(req, res);
     if (!actor) return undefined;
     try {
-      const { priceLinkChanges, ...retData } = await createProduct(req);
-      if (retData.success && retData.data != null) {
-        // Captured outside the thunk: the `!= null` narrowing above doesn't
-        // survive into a deferred callback.
-        const created = retData.data;
-        recordProductCreated(actor.userId, created).catch(() => undefined);
-        recordPricesUpdated(actor.userId, priceLinkChanges ?? []).catch(
-          () => undefined,
-        );
-        revalidateInBackground(res, () =>
-          productRevalidationPaths([created.id]),
-        );
-      }
+      const retData = await createProduct(req, res, actor.userId);
       return res.status(retData.status).json(retData);
     } catch (error) {
       console.error(filepath, error);
@@ -1051,29 +632,7 @@ export default async function handler(
     }
 
     try {
-      const { priceLinkChanges, recommendedChange, ...retData } =
-        await handleEditProduct(req);
-      if (retData.success && retData.data != null) {
-        if (retData.previous != null) {
-          recordProductUpdated(
-            actor.userId,
-            retData.previous,
-            retData.data,
-            recommendedChange ?? undefined,
-          ).catch(() => undefined);
-        }
-        recordPricesUpdated(actor.userId, priceLinkChanges ?? []).catch(
-          () => undefined,
-        );
-        // Both categories: the listing the product left loses a card, the one
-        // it joined gains one. `previousCategoryId` is deduped away when the
-        // product didn't move.
-        const edited = retData.data;
-        revalidateInBackground(res, async () => [
-          ...(await productRevalidationPaths([edited.id])),
-          ...(await categoryListingPaths([retData.previousCategoryId])),
-        ]);
-      }
+      const retData = await handleEditProduct(req, res, actor.userId);
       return res.status(retData.status).json(retData);
     } catch (error) {
       console.error(filepath, error);

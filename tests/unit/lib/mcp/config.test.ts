@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { allowedRedirectHosts, isAllowedRedirectUri } from '@/lib/mcp/config';
+import {
+  allowedRedirectHosts,
+  isAllowedRedirectUri,
+  parseScopes,
+} from '@/lib/mcp/config';
 
 describe('MCP config', () => {
   afterEach(() => {
@@ -35,5 +39,15 @@ describe('MCP config', () => {
     ).toBe(true);
     expect(isAllowedRedirectUri('https://evil.example/cb')).toBe(false);
     expect(isAllowedRedirectUri('https://claude.ai:8443/cb')).toBe(false);
+  });
+
+  it('reads a scope string in a fixed order, dropping unknown and repeated scopes', () => {
+    expect(
+      parseScopes(
+        'catalog.prices.delete  catalog.images admin.all catalog.images',
+      ),
+    ).toEqual(['catalog.images', 'catalog.prices.delete']);
+    expect(parseScopes('')).toEqual([]);
+    expect(parseScopes(null)).toEqual([]);
   });
 });

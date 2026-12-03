@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { priceAmountsChanged } from '@/pages/api/prices/priceCheckedAt';
+import { priceAmountsChanged } from '@/lib/priceCheckedAt';
 
 const stored = { price: '10', priceInTmt: '350' };
 

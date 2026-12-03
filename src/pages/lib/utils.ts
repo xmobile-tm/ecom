@@ -520,8 +520,13 @@ export async function addEditProduct({
   newFormData.append('categoryId', categoryId);
   if (brandId) newFormData.append('brandId', brandId);
 
-  if (Object.keys(productDescriptions).length > 0)
-    newFormData.append('description', JSON.stringify(productDescriptions));
+  // Sent even when empty, so that erasing every box clears the description.
+  newFormData.append(
+    'description',
+    Object.keys(productDescriptions).length > 0
+      ? JSON.stringify(productDescriptions)
+      : '',
+  );
   // Sent even when empty, like `tags` below: the server takes an omitted field
   // as "leave it alone", so a cleared base price would otherwise never save,
   // and these two fields are what decides which prices the product owns.

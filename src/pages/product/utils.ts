@@ -3,10 +3,7 @@ import {
   ExtendedCategory,
   FetchWithCredsType,
 } from '@/pages/lib/types';
-import {
-  priceAmountsChanged,
-  saleSetOrChanged,
-} from '@/pages/api/prices/priceCheckedAt';
+import { priceAmountsChanged, saleSetOrChanged } from '@/lib/priceCheckedAt';
 import {
   RateLike,
   rateForPrice,
@@ -21,7 +18,6 @@ import {
   salePercentOf,
   salePriceOf,
 } from '@/pages/lib/priceDisplay';
-
 import { Color, Prices, Product } from '@prisma/client';
 import Papa, { ParseResult } from 'papaparse';
 import { ChangeEvent, Dispatch, SetStateAction } from 'react';

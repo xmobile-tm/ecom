@@ -7,7 +7,7 @@ import {
 } from '@/lib/adminActivity';
 import { categoryLabel } from '@/lib/categoryActivity';
 import dbClient from '@/lib/dbClient';
-import { saleSetOrChanged } from '@/pages/api/prices/priceCheckedAt';
+import { saleSetOrChanged } from '@/lib/priceCheckedAt';
 import type { Prisma, Prices } from '@prisma/client';
 
 export type PriceSnapshot = Pick<
@@ -184,6 +184,8 @@ async function resolveNames(
 export async function recordPricesUpdated(
   userId: string | undefined,
   pairs: { before: PriceSnapshot; after: PriceSnapshot }[],
+  /** Added to every entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const changed = pairs.filter(
     ({ before, after }) =>
@@ -208,7 +210,7 @@ export async function recordPricesUpdated(
       entity: 'PRICE',
       action: 'UPDATE',
       entityId: null,
-      meta: { count: changed.length, fields: [...fields] },
+      meta: { count: changed.length, fields: [...fields], ...extraMeta },
     });
     return;
   }
@@ -219,7 +221,13 @@ export async function recordPricesUpdated(
       const meta = buildPriceUpdateMeta(before, after, names);
       if (meta == null) return [];
       return [
-        { userId, entity: 'PRICE', action: 'UPDATE', entityId: after.id, meta },
+        {
+          userId,
+          entity: 'PRICE',
+          action: 'UPDATE',
+          entityId: after.id,
+          meta: { ...meta, ...extraMeta },
+        },
       ];
     }),
   );
@@ -228,6 +236,7 @@ export async function recordPricesUpdated(
 export async function recordPriceCreated(
   userId: string | undefined,
   created: Pick<Prices, 'id' | 'name' | 'price' | 'productId'>,
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const names = await resolveNames([
     {
@@ -245,6 +254,7 @@ export async function recordPriceCreated(
       name: created.name,
       price: created.price,
       ...(product != null ? { product } : {}),
+      ...extraMeta,
     },
   });
 }
@@ -252,13 +262,14 @@ export async function recordPriceCreated(
 export function recordPriceDeleted(
   userId: string | undefined,
   deleted: Pick<Prices, 'id' | 'name' | 'price'>,
+  extraMeta?: Prisma.InputJsonObject,
 ): void {
   logAdminActivity({
     userId,
     entity: 'PRICE',
     action: 'DELETE',
     entityId: deleted.id,
-    meta: { name: deleted.name, price: deleted.price },
+    meta: { name: deleted.name, price: deleted.price, ...extraMeta },
   });
 }
 

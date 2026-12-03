@@ -1,4 +1,5 @@
 import type { McpClientConfig } from '@/lib/mcp/clients';
+import { MCP_SCOPES, McpScope } from '@/lib/mcp/config';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/dbClient', () => ({ default: {} }));
@@ -18,11 +19,28 @@ const claude: McpClientConfig = {
   redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
 };
 
+/** A connection whose admin ticked only images, like every one made before scopes. */
 const ctx = {
-  principal: { grantId: 'g', userId: 'u', client: chatgpt },
+  principal: {
+    grantId: 'g',
+    userId: 'u',
+    client: chatgpt,
+    scopes: ['catalog.images'] as McpScope[],
+  },
   origin: 'https://xmobile.example',
   res: {} as never,
 };
+
+const READ_TOOLS = [
+  'get_product',
+  'get_product_images',
+  'list_brands',
+  'list_categories',
+  'list_dollar_rates',
+  'list_products_without_images',
+  'search_prices',
+  'search_products',
+];
 const claudeCtx = {
   ...ctx,
   principal: { ...ctx.principal, client: claude },
@@ -39,12 +57,9 @@ describe('MCP protocol', () => {
       })) as { result: { tools: { name: string }[] } };
       return reply.result.tools.map((tool) => tool.name).sort();
     };
-    expect(await names(claudeCtx)).toEqual([
-      'get_product_images',
-      'remove_product_image',
-      'reorder_product_images',
-      'search_products',
-    ]);
+    expect(await names(claudeCtx)).toEqual(
+      [...READ_TOOLS, 'remove_product_image', 'reorder_product_images'].sort(),
+    );
     expect(await names(ctx)).toContain('add_product_image');
     const call = await handleMessage(claudeCtx, {
       jsonrpc: '2.0',
@@ -123,7 +138,56 @@ describe('MCP protocol', () => {
     ).toMatchObject({ id: 5, error: { code: -32602 } });
   });
 
-  it('lists the six tools with honest hints', async () => {
+  it('lists only the tools the grant allows, and refuses the rest readably', async () => {
+    const { handleMessage } = await import('@/lib/mcp/protocol');
+    const list = async (scopes: McpScope[]) => {
+      const reply = (await handleMessage(
+        { ...ctx, principal: { ...ctx.principal, scopes } },
+        { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      )) as { result: { tools: { name: string }[] } };
+      return reply.result.tools.map((tool) => tool.name).sort();
+    };
+    expect(await list(['catalog.prices.delete'])).toEqual(
+      [...READ_TOOLS, 'delete_price'].sort(),
+    );
+    const everything = await list([...MCP_SCOPES]);
+    expect(everything).toEqual(
+      expect.arrayContaining([
+        'create_product',
+        'update_product',
+        'update_product_description',
+        'change_product_category',
+        'create_price',
+        'update_price',
+        'delete_price',
+        'create_category',
+        'add_subcategory',
+        'rename_category',
+      ]),
+    );
+    expect(everything).toHaveLength(READ_TOOLS.length + 4 + 10);
+
+    const refused = await handleMessage(ctx, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'delete_price', arguments: { priceId: 'x' } },
+    });
+    expect(refused).toMatchObject({
+      id: 2,
+      result: {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: expect.stringContaining('catalog.prices.delete'),
+          },
+        ],
+      },
+    });
+  });
+
+  it('lists the image tools with honest hints', async () => {
     const { handleMessage } = await import('@/lib/mcp/protocol');
     const reply = (await handleMessage(ctx, {
       jsonrpc: '2.0',
@@ -140,14 +204,18 @@ describe('MCP protocol', () => {
       };
     };
     const tools = new Map(reply.result.tools.map((tool) => [tool.name, tool]));
-    expect([...tools.keys()].sort()).toEqual([
-      'add_product_image',
-      'get_product_images',
-      'remove_product_image',
-      'reorder_product_images',
-      'replace_product_image',
-      'search_products',
-    ]);
+    expect([...tools.keys()].sort()).toEqual(
+      [
+        ...READ_TOOLS,
+        'add_product_image',
+        'remove_product_image',
+        'reorder_product_images',
+        'replace_product_image',
+      ].sort(),
+    );
+    READ_TOOLS.forEach((name) => {
+      expect(tools.get(name)!.annotations.readOnlyHint).toBe(true);
+    });
     expect(tools.get('search_products')!.annotations.readOnlyHint).toBe(true);
     expect(tools.get('get_product_images')!.annotations.readOnlyHint).toBe(
       true,
