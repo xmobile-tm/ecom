@@ -703,7 +703,10 @@ export const computeProductPrice = async ({
   accessToken,
   fetchWithCreds,
   product,
+  mainPriceOnly = false,
 }: {
+  /** Staff cards: show a missing main price as missing, not a variant's. */
+  mainPriceOnly?: boolean;
   product: Product;
   accessToken: string;
   fetchWithCreds: FetchWithCredsType;
@@ -718,7 +721,13 @@ export const computeProductPrice = async ({
   }
 
   // A legacy literal price is a usable value, so it is left exactly as stored.
-  if (priceMatchId == null) return processedProduct;
+  if (priceMatchId == null) {
+    // Junk such as "null{undefined}" holds no amount at all.
+    if (product.price != null && !/\d/.test(product.price)) {
+      processedProduct.price = '';
+    }
+    return processedProduct;
+  }
 
   const resolved = await computePrice({
     priceId: priceMatchId[1],
@@ -727,6 +736,11 @@ export const computeProductPrice = async ({
   });
   if (resolved != null) {
     processedProduct.price = resolved;
+    return processedProduct;
+  }
+
+  if (mainPriceOnly) {
+    processedProduct.price = '';
     return processedProduct;
   }
 

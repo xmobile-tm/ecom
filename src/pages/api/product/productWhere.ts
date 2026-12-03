@@ -1,4 +1,5 @@
 import { categorySiblingOrderBy } from '@/lib/categoryHierarchy';
+import { productsWithoutMainPrice } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
 import {
   whereActiveProduct,
@@ -27,7 +28,7 @@ export interface ProductFilterQuery {
   sale?: string;
   /** '1': only products without images. Staff only, see buildProductWhere. */
   imageless?: string;
-  /** '1': only products without a price. Staff only, like `imageless`. */
+  /** '1': only products without a main price. Staff only, like `imageless`. */
   priceless?: string;
 }
 
@@ -159,9 +160,11 @@ export async function buildProductWhere(
     and.push({ id: { in: ids }, outOfStockAt: null });
   }
 
-  // In `AND` so a price bound on `cachedPrice` cannot overwrite it.
+  // By the main price, not `cachedPrice`: that one holds a variant's price
+  // when the main one is missing, to keep the product on sale.
   if (priceless === '1') {
-    and.push({ OR: [{ cachedPrice: null }, { cachedPrice: { lte: 0 } }] });
+    const unpriced = await productsWithoutMainPrice();
+    and.push({ id: { in: unpriced.map(({ id }) => id) } });
   }
 
   if (searchKeyword || and.length > 0) where.AND = and;

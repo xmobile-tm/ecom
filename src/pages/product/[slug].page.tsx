@@ -373,7 +373,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Selectable variants derived from the product's tags ("<spec> [priceId]{colorId}")
-  const [variants, setVariants] = useState<
+  const [allVariants, setVariants] = useState<
     {
       raw: string;
       specText: string;
@@ -458,8 +458,9 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
       // Open on a discounted variant if one can be bought, else on the first
       // buyable one, else on the first. The shopper's own pick wins for as long
       // as it still exists.
+      const priced = resolved.filter((v) => v.priceTmt != null);
       const opened = pickDefaultVariant(
-        resolved,
+        priced.length > 0 ? priced : resolved,
         basePriceIdOf(initialProduct.price),
       );
       const keepPick = pickedProductId.current === initialProduct.id;
@@ -479,6 +480,14 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
     };
     // accessToken intentionally omitted: prices are public
   }, [initialProduct]);
+
+  // Staff see every variant; shoppers only those with a price.
+  const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
+  const variants = useMemo(
+    () =>
+      isStaff ? allVariants : allVariants.filter((v) => v.priceTmt != null),
+    [allVariants, isStaff],
+  );
 
   // Distinct spec options (variant chips), in first-seen order
   const specOptions = useMemo(

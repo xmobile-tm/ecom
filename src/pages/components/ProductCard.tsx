@@ -65,7 +65,8 @@ export default function ProductCard({
   const router = useRouter();
   const { setSelectedProduct, colorsMap } = useProductContext();
   const [product, setProduct] = useState(initialProduct);
-  const { accessToken } = useUserContext();
+  const { user, accessToken } = useUserContext();
+  const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
   const platform = usePlatform();
   const { staleByProductId } = useStalePrices();
@@ -101,13 +102,14 @@ export default function ProductCard({
         product: initialProduct,
         accessToken,
         fetchWithCreds,
+        mainPriceOnly: isStaff,
       });
       if (!cancelled) setProduct(priced);
     })();
     return () => {
       cancelled = true;
     };
-  }, [initialProduct]);
+  }, [initialProduct, isStaff]);
 
   // Sold-out cards show nothing about sales.
   const sale = product?.outOfStockAt == null ? product?.sale : null;
@@ -124,7 +126,7 @@ export default function ProductCard({
   // Out-of-stock products show no price; the badge on the image carries the
   // state instead.
   let priceNode = null;
-  if (product != null && product.outOfStockAt == null) {
+  if (product != null && product.outOfStockAt == null && product.price) {
     if (product.price?.includes('[')) {
       priceNode = (
         <CircularProgress
@@ -161,6 +163,8 @@ export default function ProductCard({
     product != null &&
     cartProps.cartAction === 'add' &&
     product.outOfStockAt == null &&
+    // Nothing to charge, so nothing to add.
+    product.price !== '' &&
     (saleBasePrice == null ||
       canQuickAddAtPrice(product.tags, saleBasePrice)) ? (
       // Rendered outside the card's anchors, but keep the click contained so a

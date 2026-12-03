@@ -1,3 +1,4 @@
+import { syncFallbackPrices } from '@/lib/cachedPriceSync';
 import { DollarRate, Prisma, PrismaClient } from '@prisma/client';
 
 import { cachedPriceFrom } from '@/pages/lib/priceDisplay';
@@ -97,6 +98,7 @@ const repriceMatching = async (
       });
     }),
   );
+  await syncFallbackPrices(db);
 
   return repriced.length;
 };

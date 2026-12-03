@@ -1,5 +1,5 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
-import { clearCachedPrices } from '@/lib/cachedPriceSync';
+import { syncFallbackPrices } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
 import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
 import {
@@ -493,6 +493,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         }),
       );
 
+      await syncFallbackPrices();
+
       recordPricesUpdated(
         userId,
         updatedPrices.map((after) => ({
@@ -590,7 +592,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       }
       // A failure must not turn the already-done delete into a 500.
       try {
-        await clearCachedPrices(deletedPrice.id);
+        await syncFallbackPrices();
       } catch (error) {
         console.error(
           `${filepath}: failed to clear cached prices after price delete`,

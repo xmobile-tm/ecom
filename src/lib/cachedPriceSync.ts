@@ -1,7 +1,7 @@
 import dbClient from '@/lib/dbClient';
 import { squareBracketRegex } from '@/pages/lib/constants';
-import { cachedPriceFrom } from '@/pages/lib/priceDisplay';
-import { Prisma } from '@prisma/client';
+import { baseCachedPriceFrom, cachedPriceFrom } from '@/pages/lib/priceDisplay';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 /**
  * Refreshes the denormalized cachedPrice on every product whose base price
@@ -46,34 +46,72 @@ export async function syncCachedPrices(where: Prisma.PricesWhereInput) {
 }
 
 /**
- * After a price row is deleted: empties cachedPrice on the products that used it
- * as their base price, which takes them off the storefront. A product that still
- * has a priced variant keeps its value, because it can still be bought.
+ * The active products whose main price is unusable: none picked, junk, or
+ * pointing at a row that is gone or holds no amount. Each comes with what
+ * shoppers pay instead: its cheapest priced variant (in-stock ones first), or
+ * null when no variant has a price.
  *
  * Server only.
  */
-export async function clearCachedPrices(priceId: string) {
-  const products = await dbClient.product.findMany({
-    where: {
-      OR: [{ price: priceId }, { price: { contains: `[${priceId}]` } }],
+export async function productsWithoutMainPrice(
+  db: Pick<PrismaClient, 'product' | 'prices'> = dbClient,
+) {
+  const products = await db.product.findMany({
+    where: { deletedAt: null },
+    select: { id: true, price: true, tags: true, cachedPrice: true },
+  });
+  const rows = await db.prices.findMany({
+    select: {
+      id: true,
+      priceInTmt: true,
+      displayPriceTmt: true,
+      salePriceTmt: true,
+      outOfStockAt: true,
     },
-    select: { id: true, tags: true },
   });
-  if (products.length === 0) return;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const rowOf = (value: string) =>
+    byId.get(value.match(squareBracketRegex)?.[1] ?? value);
 
-  const tagPriceIds = (tags: string[]) =>
-    tags.flatMap((tag) => tag.match(squareBracketRegex)?.[1] ?? []);
-  const rows = await dbClient.prices.findMany({
-    where: { id: { in: products.flatMap(({ tags }) => tagPriceIds(tags)) } },
-    select: { id: true },
+  return products.flatMap(({ id, price, tags, cachedPrice }) => {
+    const main = baseCachedPriceFrom(price, price ? rowOf(price) : null);
+    if (main != null && main > 0) return [];
+
+    const variants = tags.flatMap((tag) => {
+      const priceId = tag.match(squareBracketRegex)?.[1];
+      const row = priceId == null ? undefined : byId.get(priceId);
+      const shown = cachedPriceFrom(row);
+      return row == null || shown == null || shown <= 0
+        ? []
+        : [{ shown, inStock: row.outOfStockAt == null }];
+    });
+    const inStock = variants.filter((variant) => variant.inStock);
+    const pool = inStock.length > 0 ? inStock : variants;
+    const fallback =
+      pool.length > 0 ? Math.min(...pool.map(({ shown }) => shown)) : null;
+    return [{ id, cachedPrice, fallback }];
   });
-  const existing = new Set(rows.map(({ id }) => id));
-  const unpriced = products.filter(
-    ({ tags }) => !tagPriceIds(tags).some((id) => existing.has(id)),
+}
+
+/**
+ * Keeps cachedPrice on those products equal to their cheapest priced variant,
+ * so shoppers still find them. Run after any write to prices or to a product's
+ * price or variants.
+ *
+ * Server only.
+ */
+export async function syncFallbackPrices(
+  db: Pick<PrismaClient, 'product' | 'prices'> = dbClient,
+) {
+  const stale = (await productsWithoutMainPrice(db)).filter(
+    ({ cachedPrice, fallback }) => cachedPrice !== fallback,
   );
-
-  await dbClient.product.updateMany({
-    where: { id: { in: unpriced.map(({ id }) => id) } },
-    data: { cachedPrice: null },
-  });
+  await Promise.all(
+    stale.map(({ id, fallback }) =>
+      db.product.updateMany({
+        where: { id },
+        data: { cachedPrice: fallback },
+      }),
+    ),
+  );
 }

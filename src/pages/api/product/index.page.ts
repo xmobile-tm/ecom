@@ -1,3 +1,4 @@
+import { syncFallbackPrices } from '@/lib/cachedPriceSync';
 import { AnalyticsRequest, trackSearch } from '@/lib/analytics/server';
 import dbClient from '@/lib/dbClient';
 import { syncBrandProductCount } from '@/lib/brandProductCount';
@@ -323,6 +324,8 @@ async function createProduct(
         resolve({ success: false, message: PRICE_TAKEN_MESSAGE, status: 409 });
         return;
       }
+
+      await syncFallbackPrices();
 
       // The claimed prices start out with their own stock state. A product
       // created sold out pushes its state down onto them; otherwise its state
@@ -890,6 +893,8 @@ async function handleEditProduct(
           where: { id: product.id },
         });
       }
+
+      await syncFallbackPrices();
 
       if (currProduct.brandId) {
         await syncBrandProductCount(currProduct.brandId);
