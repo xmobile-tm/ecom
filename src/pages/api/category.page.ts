@@ -1,15 +1,16 @@
 import { syncBrandProductCount } from '@/lib/brandProductCount';
 import { writeCategoryWebp } from '@/lib/categoryImage';
-import {
-  recordCategoryCreated,
-  recordCategoryDeleted,
-  recordCategoryUpdated,
-} from '@/lib/categoryActivity';
+import { recordCategoryDeleted } from '@/lib/categoryActivity';
 import {
   categorySiblingOrderBy,
   collectActiveSubtreeCategoryIds,
-  nextSiblingSortOrder,
 } from '@/lib/categoryHierarchy';
+import {
+  CategoryEdit,
+  CategoryWriteResult,
+  createCategory,
+  editCategory,
+} from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
 import { whereActiveCategory } from '@/lib/prismaActiveScope';
 import { revalidateInBackground } from '@/lib/revalidate';
@@ -21,15 +22,10 @@ import {
 import { getPrice } from '@/pages/api/prices/index.page';
 import addCors from '@/pages/api/utils/addCors';
 import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
-import {
-  POPULAR_CATEGORIES_SECTION_MAX,
-  POPULAR_ROOT_LIMIT_CODE,
-} from '@/pages/lib/popularCategoriesLayout';
 import { localeOptions } from '@/pages/lib/constants';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { ExtendedCategory, ResponseApi } from '@/pages/lib/types';
-import { sanitizeCategoryLocale, slugify } from '@/pages/lib/utils';
-import { Category } from '@prisma/client';
+import { sanitizeCategoryLocale } from '@/pages/lib/utils';
 import fs from 'fs';
 import multiparty from 'multiparty';
 import { NextApiRequest, NextApiResponse } from 'next';
@@ -180,233 +176,84 @@ async function handleGetCategory(query: {
   };
 }
 
-async function handlePostCategory(req: NextApiRequest) {
+function handlePostCategory(
+  req: NextApiRequest,
+  res: NextApiResponse,
+  userId: string | undefined,
+): Promise<CategoryWriteResult> {
   const form = new multiparty.Form({
     uploadDir: process.env.CATEGORY_IMAGES_DIR,
   });
-
-  const promise: Promise<{
-    success: boolean;
-    message?: string;
-    status: number;
-    data?: Category;
-  }> = new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     form.parse(req, async (err, fields, files) => {
       if (err) {
         console.error(filepath, err);
         resolve({ success: false, message: err.message, status: 500 });
         return;
       }
-      const predId = fields.predecessorId?.[0];
-      if (predId) {
-        const parent = await dbClient.category.findFirst({
-          where: { id: predId, deletedAt: null },
-        });
-        if (!parent) {
-          resolve({
-            success: false,
-            message: 'Parent category not found',
-            status: 404,
-          });
-          return;
-        }
-      }
-
-      const parsedName = JSON.parse(fields.name?.[0] ?? '{}');
-      const categoryEnglishName = parsedName?.en;
-
-      if (!categoryEnglishName || categoryEnglishName.trim() === '') {
-        resolve({
-          success: false,
-          message: 'englishNameRequired',
-          status: 400,
-        });
-        return;
-      }
-
-      const categorySlug = slugify(categoryEnglishName);
-      if (!categorySlug) {
-        resolve({
-          success: false,
-          message: 'invalidSlugError',
-          status: 400,
-        });
-        return;
-      }
-
-      if (categorySlug.length > 80) {
-        resolve({
-          success: false,
-          message: 'slugTooLongError',
-          status: 400,
-        });
-        return;
-      }
-
-      const existingCategory = await dbClient.category.findUnique({
-        where: { slug: categorySlug },
-      });
-      if (existingCategory) {
-        resolve({
-          success: false,
-          message:
-            'A category with a similar name creates a duplicate URL. Please try another name.',
-          status: 400,
-        });
-        return;
-      }
-
-      const predecessorKey = predId != null && predId !== '' ? predId : null;
-      const popular = parsePopularField(fields);
-
-      if (predecessorKey === null && popular === true) {
-        const count = await dbClient.category.count({
-          where: {
-            predecessorId: null,
-            deletedAt: null,
-            popular: true,
-          },
-        });
-        if (count >= POPULAR_CATEGORIES_SECTION_MAX) {
-          resolve({
-            success: false,
-            message: POPULAR_ROOT_LIMIT_CODE,
-            status: 400,
-          });
-          return;
-        }
-      }
-
-      const sortOrder = await nextSiblingSortOrder(predecessorKey);
       const uploadPath = files.imageUrl?.[0].path;
-
-      const category = await dbClient.category.create({
-        data: {
-          name: fields.name[0],
-          slug: categorySlug,
-          predecessorId: predecessorKey,
-          sortOrder,
-          imgUrl:
-            uploadPath != null
-              ? await storeCategoryImage(uploadPath)
-              : fields.imageUrl?.[0],
-          popular: popular ?? false,
-        },
-      });
-      resolve({ success: true, data: category, status: 200 });
+      try {
+        resolve(
+          await createCategory(
+            { userId },
+            {
+              name: fields.name?.[0] ?? '{}',
+              predecessorId: fields.predecessorId?.[0],
+              popular: parsePopularField(fields),
+              image: async () =>
+                uploadPath != null
+                  ? storeCategoryImage(uploadPath)
+                  : fields.imageUrl?.[0],
+            },
+            res,
+          ),
+        );
+      } catch (error) {
+        reject(error);
+      }
     });
   });
-  const res = await promise;
-  return res;
 }
 
-async function handleEditCategory(req: NextApiRequest) {
+function handleEditCategory(
+  req: NextApiRequest,
+  res: NextApiResponse,
+  userId: string | undefined,
+): Promise<CategoryWriteResult> {
   const { categoryId } = req.query;
   const form = new multiparty.Form({
     uploadDir: process.env.CATEGORY_IMAGES_DIR,
   });
-
-  const promise: Promise<{
-    success: boolean;
-    message?: string;
-    status: number;
-    data?: Category;
-    /**
-     * The parent before the edit. Reparenting changes the subcategory grid of
-     * the parent it left as well as the one it joined, and only the form parser
-     * still holds the pre-update row.
-     */
-    previousPredecessorId?: string | null;
-    previous?: Category;
-  }> = new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     form.parse(req, async (err, fields, files) => {
       if (err) {
         console.error(filepath, err);
         resolve({ success: false, message: err.message, status: 500 });
         return;
       }
-
-      const existingCat = await dbClient.category.findFirst({
-        where: { id: categoryId as string, deletedAt: null },
-      });
-      if (!existingCat) {
-        resolve({
-          success: false,
-          message: 'Category not found',
-          status: 404,
-        });
-        return;
-      }
-
-      const popular = parsePopularField(fields);
-      const predId = fields.predecessorId?.[0];
-
-      let isBecomingPopularAtRoot = false;
-      if (popular === true) {
-        const willBeAtRoot =
-          predId !== undefined
-            ? predId === ''
-            : existingCat.predecessorId === null;
-        if (willBeAtRoot) {
-          isBecomingPopularAtRoot = popular === true;
-        }
-      }
-
-      if (isBecomingPopularAtRoot) {
-        const count = await dbClient.category.count({
-          where: {
-            predecessorId: null,
-            deletedAt: null,
-            popular: true,
-            NOT: { id: categoryId as string },
+      try {
+        const edit: CategoryEdit = {
+          popular: parsePopularField(fields),
+          predecessorId: fields.predecessorId?.[0],
+          image: async (existing) => {
+            if (files.imageUrl?.length > 0) {
+              if (existing.imgUrl != null && fs.existsSync(existing.imgUrl)) {
+                fs.unlinkSync(existing.imgUrl);
+              }
+              return storeCategoryImage(files.imageUrl[0].path);
+            }
+            return fields.imageUrl?.length > 0 ? fields.imageUrl[0] : undefined;
           },
-        });
-        if (count >= POPULAR_CATEGORIES_SECTION_MAX) {
-          resolve({
-            success: false,
-            message: POPULAR_ROOT_LIMIT_CODE,
-            status: 400,
-          });
-          return;
-        }
+        };
+        if (fields.name?.length > 0) edit.name = fields.name[0];
+        resolve(
+          await editCategory({ userId }, categoryId as string, edit, res),
+        );
+      } catch (error) {
+        reject(error);
       }
-
-      const data: Partial<Category> = {};
-      if (fields.name?.length > 0) data.name = fields.name[0];
-      if (popular !== undefined) data.popular = popular;
-
-      if (predId !== undefined) {
-        const predecessorKey = predId !== '' ? predId : null;
-        if (predecessorKey !== existingCat.predecessorId) {
-          data.predecessorId = predecessorKey;
-          data.sortOrder = await nextSiblingSortOrder(predecessorKey);
-        }
-      }
-
-      if (files.imageUrl?.length > 0) {
-        if (existingCat.imgUrl != null && fs.existsSync(existingCat.imgUrl)) {
-          fs.unlinkSync(existingCat.imgUrl);
-        }
-        data.imgUrl = await storeCategoryImage(files.imageUrl[0].path);
-      } else if (fields.imageUrl?.length > 0) data.imgUrl = fields.imageUrl[0];
-
-      const category = await dbClient.category.update({
-        where: {
-          id: categoryId as string,
-        },
-        data,
-      });
-      resolve({
-        success: true,
-        data: category,
-        status: 200,
-        previousPredecessorId: existingCat.predecessorId,
-        previous: existingCat,
-      });
     });
   });
-  const res = await promise;
-  return res;
 }
 
 export default async function handler(
@@ -431,22 +278,14 @@ export default async function handler(
       return undefined;
     }
     try {
-      const { status, success, data, message } = await handlePostCategory(req);
+      const { status, success, data, message } = await handlePostCategory(
+        req,
+        res,
+        actor.userId,
+      );
       const retData: any = { success };
       if (message) retData.message = message;
       if (data) retData.data = data;
-      if (success && data) {
-        recordCategoryCreated(actor.userId, data).catch(() => undefined);
-        // The parent's subcategory grid gained an entry. The new category's own
-        // pages are included too: anything that probed this slug before the
-        // category existed left behind a `notFound` entry, which both catalog
-        // pages now cache for 600s. `unstable_onlyGenerated` skips the slug when
-        // no such entry exists, so this costs nothing in the common case.
-        const created = data;
-        revalidateInBackground(res, () =>
-          categoryRevalidationPaths([created.id, created.predecessorId]),
-        );
-      }
       return res.status(status).json(retData);
     } catch (error) {
       console.error(filepath, error);
@@ -467,35 +306,14 @@ export default async function handler(
         .json({ success: false, message: 'Category ID not provided' });
     }
     try {
-      const {
-        status,
-        success,
-        data,
-        message,
-        previousPredecessorId,
-        previous,
-      } = await handleEditCategory(req);
+      const { status, success, data, message } = await handleEditCategory(
+        req,
+        res,
+        actor.userId,
+      );
       const retData: any = { success };
       if (message) retData.message = message;
       if (data) retData.data = data;
-      if (success && data) {
-        if (previous) {
-          recordCategoryUpdated(actor.userId, previous, data).catch(
-            () => undefined,
-          );
-        }
-        // Own pages, plus both parents' grids — deduped when nothing moved.
-        // Product pages under this category carry its name in their breadcrumb
-        // too, but that cascade is left to the TTL rather than fanned out here.
-        const edited = data;
-        revalidateInBackground(res, () =>
-          categoryRevalidationPaths([
-            edited.id,
-            edited.predecessorId,
-            previousPredecessorId,
-          ]),
-        );
-      }
       return res.status(status).json(retData);
     } catch (error) {
       console.error(filepath, error);

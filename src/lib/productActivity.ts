@@ -119,6 +119,8 @@ async function brandNameById(
 export async function recordProductCreated(
   userId: string | undefined,
   product: Pick<Product, 'id' | 'name' | 'categoryId' | 'imgUrls'>,
+  /** Added to the entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const category = await categoryNameById(product.categoryId);
   logAdminActivity({
@@ -130,6 +132,7 @@ export async function recordProductCreated(
       name: categoryLabel(product.name),
       ...(category != null ? { category } : {}),
       images: product.imgUrls.length,
+      ...extraMeta,
     },
   });
 }
@@ -139,6 +142,7 @@ export async function recordProductUpdated(
   before: ProductSnapshot,
   after: ProductSnapshot,
   recommended?: RecommendedChange,
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const categoryMoved = before.categoryId !== after.categoryId;
   const brandMoved = before.brandId !== after.brandId;
@@ -163,7 +167,7 @@ export async function recordProductUpdated(
     entity: 'PRODUCT',
     action: activity.action,
     entityId: after.id,
-    meta: activity.meta,
+    meta: { ...activity.meta, ...extraMeta },
   });
 }
 

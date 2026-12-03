@@ -1,7 +1,4 @@
-import {
-  priceAmountsChanged,
-  saleSetOrChanged,
-} from '@/pages/api/prices/priceCheckedAt';
+import { priceAmountsChanged, saleSetOrChanged } from '@/lib/priceCheckedAt';
 import {
   RateLike,
   rateForPrice,
