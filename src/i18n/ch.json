@@ -1138,5 +1138,5 @@
   "pricelessProducts": "Bahasy ýok towarlar",
   "pricelessProductsHint": "Bu bölümi diňe adminler göredi. Bu towarlaryň osnownoý bahasy ýok. Polzowateller olary diňe wariantyň bahasy bar bolsa göredi.",
   "mainPriceBroken": "Osnownoý baha nädogry",
-  "mainPriceBrokenHint": "Osnownoý baha ýok ýa-da öçürilen, şoň üçin wariantyň bahasy görkezilotran. Tazasyny saýlaň."
+  "mainPriceBrokenHint": "Osnownoý baha ýok ýa-da öçürilen, şoň üçin polzowateller wariantyň bahasyny göredi. Düzätmäk üçin:\n1. Galam (üýtgätmäk) knopkasyna basyň.\n2. «Bahasy» polýasynda bahany saýlaň, köplänç osnownoý wariantyň bahasyny.\n3. Aşakdaky «Tapşyr» knopkasyna basyň.\nGäräk baha spisokda ýok bolsa, ilki ony bahalary tazalaýan stranisada ýasaň."
 }

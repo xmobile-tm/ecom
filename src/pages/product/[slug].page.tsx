@@ -509,7 +509,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
     (product as ExtendedProduct | null)?.mainPriceBroken && (
       <Typography
         role="alert"
-        className={`${fontClassName.className} ${productCardClasses.brokenPrice}`}
+        className={`${fontClassName.className} ${productCardClasses.brokenPriceHint}`}
       >
         {t('mainPriceBrokenHint')}
       </Typography>

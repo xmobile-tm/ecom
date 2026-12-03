@@ -1138,5 +1138,5 @@
   "pricelessProducts": "Bahasy ýok harytlar",
   "pricelessProductsHint": "Bu bölümi diňe işgärler görýär. Bu harytlaryň esasy bahasy ýok. Müşderiler olary diňe wariantyň bahasy bar bolsa görýär.",
   "mainPriceBroken": "Esasy baha nädogry",
-  "mainPriceBrokenHint": "Esasy baha görkezilmedik ýa-da pozulan, şonuň üçin wariantyň bahasy görkezilýär. Täzesini saýlaň."
+  "mainPriceBrokenHint": "Esasy baha görkezilmedik ýa-da pozulan, şonuň üçin müşderiler wariantyň bahasyny görýär. Düzetmek üçin:\n1. Galam (üýtgetmek) düwmesine basyň.\n2. «Bahasy» meýdanynda bahany saýlaň, adatça esasy wariantyň bahasyny.\n3. Aşakdaky «Tabşyr» düwmesine basyň.\nGerekli baha sanawda ýok bolsa, ilki ony bahalary täzelemek sahypasynda dörediň."
 }
