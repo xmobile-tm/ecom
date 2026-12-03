@@ -43,6 +43,7 @@ describe('Recommended products (integration)', () => {
           categoryId,
           brandId,
           imgUrls: [`/media/rec-${i}.webp`],
+          cachedPrice: 1000,
           tags: [],
           videoUrls: [],
           createdAt: new Date(Date.UTC(2001, 0, 1 + i)),

@@ -71,6 +71,7 @@ describe('Listing rank (integration)', () => {
           categoryId,
           brandId,
           imgUrls: [`/media/lr-${key}.webp`],
+          cachedPrice: 1000,
           tags: [],
           videoUrls: [],
           createdAt: new Date(Date.UTC(2002, 0, 1 + i)),

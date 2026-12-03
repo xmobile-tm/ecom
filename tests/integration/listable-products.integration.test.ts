@@ -213,6 +213,36 @@ describe('Products without images (integration)', () => {
     expect(ids).not.toContain(noImageId);
   });
 
+  it('leaves unpriced products out, even under a max price', async () => {
+    const unpriced = await Promise.all(
+      [null, 0].map((cachedPrice, index) =>
+        prisma.product.create({
+          data: {
+            slug: `listable-unpriced-${index}-${Date.now()}`,
+            name: '{"en":"unpriced"}',
+            categoryId,
+            brandId,
+            imgUrls: ['/media/listable.webp'],
+            cachedPrice,
+          },
+        }),
+      ),
+    );
+    try {
+      for (const query of [{ categoryId }, { categoryId, maxPrice: '100' }]) {
+        // eslint-disable-next-line no-await-in-loop
+        const list = await call(productApi, '/api/product', { query });
+        expect(list.json.data.map(({ id }: { id: string }) => id)).toEqual([
+          withImageId,
+        ]);
+      }
+    } finally {
+      await prisma.product.deleteMany({
+        where: { id: { in: unpriced.map(({ id }) => id) } },
+      });
+    }
+  });
+
   it('still opens them at their own URL', async () => {
     const { status, json } = await call(productApi, '/api/product', {
       query: { productSlug: noImageSlug },

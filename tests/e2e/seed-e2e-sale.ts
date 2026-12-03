@@ -62,6 +62,7 @@ export const seedE2eSale = () =>
         categoryId: E2E_SALE.categoryId,
         price: `[${E2E_SALE.priceId}]`,
         imgUrls: ['e2e-sale-product.webp'],
+        cachedPrice: 1000,
         tags: [],
         videoUrls: [],
         // Old, so it never counts as one of the newest products.

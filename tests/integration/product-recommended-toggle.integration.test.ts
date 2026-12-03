@@ -74,6 +74,7 @@ describe('Recommended flag on the product form (integration)', () => {
         categoryId,
         brandId,
         imgUrls: [`/media/rec-toggle-${label}.webp`],
+        cachedPrice: 1000,
         tags: [],
         videoUrls: [],
         recommendedOrder,

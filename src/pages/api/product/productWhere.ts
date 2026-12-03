@@ -177,6 +177,8 @@ export async function buildProductWhere(
   const maxTmt = maxPrice ? parseFloat(maxPrice) : NaN;
   if (!Number.isNaN(minTmt) || !Number.isNaN(maxTmt)) {
     where.cachedPrice = {
+      // Keeps an upper bound alone from letting unpriced (0) products back in.
+      ...(includeImageless ? {} : { gt: 0 }),
       ...(Number.isNaN(minTmt) ? {} : { gte: minTmt }),
       ...(Number.isNaN(maxTmt) ? {} : { lte: maxTmt }),
     };
