@@ -278,7 +278,7 @@ async function createProduct(
                 slug: productSlug,
                 categoryId: fields.categoryId[0],
                 brandId: fields.brandId[0],
-                description: fields.description?.[0],
+                description: fields.description?.[0] || null,
                 tags: productTags,
                 colors: {
                   connect: variantColumns.colors.map((id) => ({ id })),
@@ -680,7 +680,8 @@ async function handleEditProduct(
         data.name = fields.name[0];
       }
       if (fields.description?.length > 0) {
-        data.description = fields.description[0];
+        // Empty clears the description.
+        data.description = fields.description[0] || null;
       }
       if (fields.price?.length > 0) {
         // Empty clears the base price; the form always posts the field.

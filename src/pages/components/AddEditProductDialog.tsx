@@ -976,7 +976,9 @@ export default function AddEditProductDialog({
               className={
                 addEditProductDialogClasses.textField.description[platform]
               }
-              defaultValue={parsedProductDescription.ru ?? defaultProductDescRu}
+              placeholder={defaultProductDescRu}
+              InputLabelProps={{ shrink: true }}
+              defaultValue={parsedProductDescription.ru}
             />
             <TextField
               label={t('inTurkmen')}
@@ -987,7 +989,9 @@ export default function AddEditProductDialog({
               className={
                 addEditProductDialogClasses.textField.description[platform]
               }
-              defaultValue={parsedProductDescription.tk ?? defaultProductDescTk}
+              placeholder={defaultProductDescTk}
+              InputLabelProps={{ shrink: true }}
+              defaultValue={parsedProductDescription.tk}
             />
             <TextField
               label={t('inTurkish')}
@@ -998,7 +1002,9 @@ export default function AddEditProductDialog({
               className={
                 addEditProductDialogClasses.textField.description[platform]
               }
-              defaultValue={parsedProductDescription.tr ?? defaultProductDescTr}
+              placeholder={defaultProductDescTr}
+              InputLabelProps={{ shrink: true }}
+              defaultValue={parsedProductDescription.tr}
             />
             <TextField
               label={t('inCharjov')}
@@ -1009,7 +1015,9 @@ export default function AddEditProductDialog({
               className={
                 addEditProductDialogClasses.textField.description[platform]
               }
-              defaultValue={parsedProductDescription.ch ?? defaultProductDescCh}
+              placeholder={defaultProductDescCh}
+              InputLabelProps={{ shrink: true }}
+              defaultValue={parsedProductDescription.ch}
             />
             <TextField
               label={t('inEnglish')}
@@ -1020,7 +1028,9 @@ export default function AddEditProductDialog({
               className={
                 addEditProductDialogClasses.textField.description[platform]
               }
-              defaultValue={parsedProductDescription.en ?? defaultProductDescEn}
+              placeholder={defaultProductDescEn}
+              InputLabelProps={{ shrink: true }}
+              defaultValue={parsedProductDescription.en}
             />
           </Box>
           <ProductImagesEditor
