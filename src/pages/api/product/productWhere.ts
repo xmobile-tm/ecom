@@ -27,6 +27,8 @@ export interface ProductFilterQuery {
   sale?: string;
   /** '1': only products without images. Staff only, see buildProductWhere. */
   imageless?: string;
+  /** '1': only products without a price. Staff only, like `imageless`. */
+  priceless?: string;
 }
 
 export function toArray(value?: QueryValue): string[] | undefined {
@@ -65,8 +67,8 @@ async function getRecursiveCategoryIds(
 
 export interface ProductWhereOptions {
   /**
-   * Also match products without images. Only for staff: shoppers never see
-   * them as cards, but an admin has to find one to give it a photo.
+   * Also match products without images or a price. Only for staff: shoppers
+   * never see them as cards, but an admin has to find one to fix it.
    */
   includeImageless?: boolean;
   /**
@@ -96,11 +98,14 @@ export async function buildProductWhere(
     inStock,
     recommended,
     imageless,
+    priceless,
     sale,
   } = query;
-  // Asked for by staff only (home's "without photos" section). Anyone else
-  // gets nothing rather than a hint of which products those are.
-  if (imageless === '1' && !includeImageless) return null;
+  // Asked for by staff only (home's "without photos / price" sections). Anyone
+  // else gets nothing rather than a hint of which products those are.
+  if ((imageless === '1' || priceless === '1') && !includeImageless) {
+    return null;
+  }
   const where: Prisma.ProductWhereInput = includeImageless
     ? { ...whereActiveProduct }
     : { ...whereListableProduct };
@@ -152,6 +157,11 @@ export async function buildProductWhere(
     const ids =
       saleProductIds ?? (await getOnSaleProducts()).map(({ id }) => id);
     and.push({ id: { in: ids }, outOfStockAt: null });
+  }
+
+  // In `AND` so a price bound on `cachedPrice` cannot overwrite it.
+  if (priceless === '1') {
+    and.push({ OR: [{ cachedPrice: null }, { cachedPrice: { lte: 0 } }] });
   }
 
   if (searchKeyword || and.length > 0) where.AND = and;

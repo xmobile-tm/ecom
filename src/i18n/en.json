@@ -1132,5 +1132,7 @@
   "aiAppsDisconnectAll": "Disconnect all",
   "aiAppsDisconnectConfirm": "Disconnect {client}? It stops working and has to be connected again from the app itself.",
   "aiAppsDisconnectAllConfirm": "Disconnect every AI app shown here? Each one has to be connected again.",
-  "aiAppsDisconnected": "Disconnected"
+  "aiAppsDisconnected": "Disconnected",
+  "pricelessProducts": "Products without a price",
+  "pricelessProductsHint": "Only staff see this section. Shoppers don't see these products until a price is added."
 }

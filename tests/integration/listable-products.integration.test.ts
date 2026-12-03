@@ -243,6 +243,35 @@ describe('Products without images (integration)', () => {
     }
   });
 
+  it('lists only unpriced ones with priceless=1, for staff only', async () => {
+    const unpriced = await prisma.product.create({
+      data: {
+        slug: `listable-priceless-${Date.now()}`,
+        name: '{"en":"priceless"}',
+        categoryId,
+        brandId,
+        imgUrls: ['/media/listable.webp'],
+      },
+    });
+    const staff = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const query = { categoryId, priceless: '1' };
+    try {
+      const list = await call(productApi, '/api/product', {
+        query,
+        token: staff.accessToken,
+      });
+      expect(list.json.data.map(({ id }: { id: string }) => id)).toEqual([
+        unpriced.id,
+      ]);
+
+      const denied = await call(productApi, '/api/product', { query });
+      expect(denied.json.data).toEqual([]);
+    } finally {
+      await prisma.product.delete({ where: { id: unpriced.id } });
+      await prisma.user.deleteMany({ where: { id: staff.userId } });
+    }
+  });
+
   it('empties the saved price when the base price is deleted', async () => {
     const price = await prisma.prices.create({
       data: { name: `listable ${Date.now()}`, price: '1', priceInTmt: '20' },

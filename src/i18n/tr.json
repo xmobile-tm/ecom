@@ -1132,5 +1132,7 @@
   "aiAppsDisconnectAll": "Tümünün bağlantısını kes",
   "aiAppsDisconnectConfirm": "{client} bağlantısı kesilsin mi? Çalışmayı bırakır ve uygulamanın kendisinden yeniden bağlanması gerekir.",
   "aiAppsDisconnectAllConfirm": "Burada gösterilen tüm yapay zeka uygulamalarının bağlantısı kesilsin mi? Her birinin yeniden bağlanması gerekir.",
-  "aiAppsDisconnected": "Bağlantı kesildi"
+  "aiAppsDisconnected": "Bağlantı kesildi",
+  "pricelessProducts": "Fiyatı olmayan ürünler",
+  "pricelessProductsHint": "Bu bölümü yalnızca personel görür. Fiyat eklenene kadar müşteriler bu ürünleri görmez."
 }

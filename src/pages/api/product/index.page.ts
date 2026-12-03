@@ -413,6 +413,7 @@ const LISTING_FILTER_KEYS = [
   'recommended',
   'sale',
   'imageless',
+  'priceless',
 ] as const satisfies readonly (keyof ProductFilterQuery)[];
 
 function hasListingFilters(query: ProductFilterQuery): boolean {

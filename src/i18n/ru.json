@@ -1134,5 +1134,7 @@
   "aiAppsDisconnectAll": "Отключить все",
   "aiAppsDisconnectConfirm": "Отключить {client}? Оно перестанет работать, и подключать его придётся заново из самого приложения.",
   "aiAppsDisconnectAllConfirm": "Отключить все показанные здесь ИИ-приложения? Каждое придётся подключать заново.",
-  "aiAppsDisconnected": "Отключено"
+  "aiAppsDisconnected": "Отключено",
+  "pricelessProducts": "Товары без цены",
+  "pricelessProductsHint": "Этот раздел видят только сотрудники. Покупатели не видят эти товары, пока для них не укажут цену."
 }

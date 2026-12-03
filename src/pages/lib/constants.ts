@@ -207,6 +207,8 @@ export const HOME_BRAND_MIN_PRODUCTS = 10;
 // Staff-only home section of products still missing a photo. The heading
 // carries the full count and "view all" lists the rest.
 export const HOME_IMAGELESS_PRODUCTS = 10;
+/** Same, for the products without a price. */
+export const HOME_PRICELESS_PRODUCTS = 10;
 
 /**
  * Thrown by the order service and matched by the checkout page when the cart

@@ -1134,5 +1134,7 @@
   "aiAppsDisconnectAll": "Ählisini aýyr",
   "aiAppsDisconnectConfirm": "{client} aýrylsynmy? Ol işlemesini bes eder we ony programmanyň özünden täzeden birikdirmeli bolar.",
   "aiAppsDisconnectAllConfirm": "Şu ýerdäki ähli AI programmalary aýrylsynmy? Olaryň her birini täzeden birikdirmeli bolar.",
-  "aiAppsDisconnected": "Aýryldy"
+  "aiAppsDisconnected": "Aýryldy",
+  "pricelessProducts": "Bahasy ýok harytlar",
+  "pricelessProductsHint": "Bu bölümi diňe işgärler görýär. Baha goşulýança müşderiler bu harytlary görmeýär."
 }

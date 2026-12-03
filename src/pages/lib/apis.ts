@@ -53,6 +53,7 @@ export const fetchProducts = async ({
   recommended,
   limit,
   imageless,
+  priceless,
   staffToken,
 }: {
   categoryIds?: string[];
@@ -78,6 +79,8 @@ export const fetchProducts = async ({
   limit?: number;
   /** Only products without images; needs a staff `staffToken`. */
   imageless?: boolean;
+  /** Only products without a price; needs a staff `staffToken`. */
+  priceless?: boolean;
   /** See {@link staffInit}. */
   staffToken?: string;
   /**
@@ -116,6 +119,7 @@ export const fetchProducts = async ({
   if (recommended != null) appendParam('recommended', recommended ? '1' : '0');
   appendParam('limit', limit);
   appendParam('imageless', imageless ? '1' : undefined);
+  appendParam('priceless', priceless ? '1' : undefined);
 
   const { success, data, message }: ResponseApi<ExtendedProduct[]> = await (
     await fetch(url, staffInit(staffToken))
@@ -138,6 +142,7 @@ export const fetchProductsCount = async ({
   sale,
   recommended,
   imageless,
+  priceless,
   staffToken,
 }: {
   categoryIds?: string[];
@@ -154,6 +159,8 @@ export const fetchProductsCount = async ({
   recommended?: boolean;
   /** Only products without images; needs a staff `staffToken`. */
   imageless?: boolean;
+  /** Only products without a price; needs a staff `staffToken`. */
+  priceless?: boolean;
   /** See {@link staffInit}. */
   staffToken?: string;
 }): Promise<number> => {
@@ -171,6 +178,7 @@ export const fetchProductsCount = async ({
   appendParam('sale', sale ? '1' : undefined);
   appendParam('recommended', recommended ? '1' : undefined);
   appendParam('imageless', imageless ? '1' : undefined);
+  appendParam('priceless', priceless ? '1' : undefined);
 
   const { success, data }: ResponseApi<number> = await (
     await fetch(url, staffInit(staffToken))
@@ -390,6 +398,7 @@ export const fetchProductFilterOptions = async ({
   sale,
   recommended,
   imageless,
+  priceless,
   staffToken,
 }: {
   categoryIds?: string[];
@@ -405,6 +414,8 @@ export const fetchProductFilterOptions = async ({
   recommended?: boolean;
   /** Only products without images; needs a staff `staffToken`. */
   imageless?: boolean;
+  /** Only products without a price; needs a staff `staffToken`. */
+  priceless?: boolean;
   /** See {@link staffInit}. */
   staffToken?: string;
 }): Promise<ProductFilterOptions> => {
@@ -419,6 +430,7 @@ export const fetchProductFilterOptions = async ({
   if (sale) params.set('sale', '1');
   if (recommended) params.set('recommended', '1');
   if (imageless) params.set('imageless', '1');
+  if (priceless) params.set('priceless', '1');
 
   const { success, data, message }: ResponseApi<ProductFilterOptions> = await (
     await fetch(

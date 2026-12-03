@@ -22,6 +22,8 @@ export interface FilterScope {
   recommended?: boolean;
   /** The staff-only listing of products without images. */
   imageless?: boolean;
+  /** The staff-only listing of products without a price. */
+  priceless?: boolean;
   /** The sale page: only products on sale, whatever the filters say. */
   sale?: boolean;
   /**
@@ -61,6 +63,7 @@ export function useFilterOptions(
     sale: scope.sale || filters.sale || undefined,
     recommended: scope.recommended,
     imageless: scope.imageless,
+    priceless: scope.priceless,
     // Whether, not which: becoming staff changes the answer, a refresh doesn't.
     asStaff: scope.staffToken != null,
   };
