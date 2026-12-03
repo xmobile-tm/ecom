@@ -1148,5 +1148,9 @@
   "aiAppsDisconnectAll": "Tümünün bağlantısını kes",
   "aiAppsDisconnectConfirm": "{client} bağlantısı kesilsin mi? Çalışmayı bırakır ve uygulamanın kendisinden yeniden bağlanması gerekir.",
   "aiAppsDisconnectAllConfirm": "Burada gösterilen tüm yapay zeka uygulamalarının bağlantısı kesilsin mi? Her birinin yeniden bağlanması gerekir.",
-  "aiAppsDisconnected": "Bağlantı kesildi"
+  "aiAppsDisconnected": "Bağlantı kesildi",
+  "pricelessProducts": "Fiyatı olmayan ürünler",
+  "pricelessProductsHint": "Bu bölümü yalnızca personel görür. Bu ürünlerin ana fiyatı yok. Müşteriler onları yalnızca bir varyantın fiyatı varsa görür.",
+  "mainPriceBroken": "Ana fiyat hatalı",
+  "mainPriceBrokenHint": "Ana fiyat eksik veya silinmiş, bu yüzden müşteriler bir varyant fiyatı görüyor. Düzeltmek için:\n1. Kalem (düzenle) düğmesine basın.\n2. \"Fiyat\" alanında bir fiyat seçin, genellikle ana varyantın fiyatını.\n3. Alttaki \"Gönder\" düğmesine basın.\nGereken fiyat listede yoksa önce fiyat güncelleme sayfasında oluşturun."
 }

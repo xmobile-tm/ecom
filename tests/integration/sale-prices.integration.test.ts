@@ -104,6 +104,7 @@ describe('products on sale (integration)', () => {
         categoryId,
         brandId,
         imgUrls: ['/media/sale.webp'],
+        cachedPrice: 1000,
         videoUrls: [],
         tags: [],
         ...data,

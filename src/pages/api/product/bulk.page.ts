@@ -1,5 +1,5 @@
+import { syncFallbackPrices, syncCachedPrices } from '@/lib/cachedPriceSync';
 import { syncBrandProductCount } from '@/lib/brandProductCount';
-import { syncCachedPrices } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
 import { movePricesToProductCategory } from '@/lib/productPriceLinks';
 import {
@@ -1531,6 +1531,8 @@ async function handleImport(
   if (repricedIds.size > 0) {
     await syncCachedPrices({ id: { in: [...repricedIds] } });
   }
+
+  await syncFallbackPrices();
 
   await Promise.all(
     [...brandsToSync].map((brandId) => syncBrandProductCount(brandId)),

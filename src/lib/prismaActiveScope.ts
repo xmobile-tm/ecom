@@ -4,13 +4,15 @@ import { Prisma } from '@prisma/client';
 export const whereActiveProduct: Prisma.ProductWhereInput = { deletedAt: null };
 
 /**
- * Products the storefront lists (home, catalog, search, favorites): active and
- * with at least one image. One without stays reachable at its own URL and in
- * carts; it just isn't shown as a card until an admin adds a photo.
+ * Products the storefront lists (home, catalog, search, favorites): active,
+ * priced and with at least one image. One missing either stays reachable at its
+ * own URL and in carts; it just isn't shown as a card until an admin fixes it.
+ * `cachedPrice` is null or 0 when there is no price to show.
  */
 export const whereListableProduct: Prisma.ProductWhereInput = {
   ...whereActiveProduct,
   imgUrls: { isEmpty: false },
+  cachedPrice: { gt: 0 },
 };
 
 // In-stock first. `nulls: 'first'` is required: Postgres sorts ASC as NULLS

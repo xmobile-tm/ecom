@@ -1,4 +1,5 @@
 import { categorySiblingOrderBy } from '@/lib/categoryHierarchy';
+import { productsWithoutMainPrice } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
 import {
   whereActiveProduct,
@@ -27,6 +28,8 @@ export interface ProductFilterQuery {
   sale?: string;
   /** '1': only products without images. Staff only, see buildProductWhere. */
   imageless?: string;
+  /** '1': only products without a usable main price. Staff only, like `imageless`. */
+  priceless?: string;
 }
 
 export function toArray(value?: QueryValue): string[] | undefined {
@@ -65,8 +68,8 @@ async function getRecursiveCategoryIds(
 
 export interface ProductWhereOptions {
   /**
-   * Also match products without images. Only for staff: shoppers never see
-   * them as cards, but an admin has to find one to give it a photo.
+   * Also match products without images or a price. Only for staff: shoppers
+   * never see them as cards, but an admin has to find one to fix it.
    */
   includeImageless?: boolean;
   /**
@@ -96,11 +99,14 @@ export async function buildProductWhere(
     inStock,
     recommended,
     imageless,
+    priceless,
     sale,
   } = query;
-  // Asked for by staff only (home's "without photos" section). Anyone else
-  // gets nothing rather than a hint of which products those are.
-  if (imageless === '1' && !includeImageless) return null;
+  // Asked for by staff only (home's "without photos / price" sections). Anyone
+  // else gets nothing rather than a hint of which products those are.
+  if ((imageless === '1' || priceless === '1') && !includeImageless) {
+    return null;
+  }
   const where: Prisma.ProductWhereInput = includeImageless
     ? { ...whereActiveProduct }
     : { ...whereListableProduct };
@@ -154,6 +160,12 @@ export async function buildProductWhere(
     and.push({ id: { in: ids }, outOfStockAt: null });
   }
 
+  // Includes those still sold at a variant price: their main one needs fixing.
+  if (priceless === '1') {
+    const unpriced = await productsWithoutMainPrice();
+    and.push({ id: { in: unpriced.map(({ id }) => id) } });
+  }
+
   if (searchKeyword || and.length > 0) where.AND = and;
 
   if (imageless === '1') {
@@ -177,6 +189,8 @@ export async function buildProductWhere(
   const maxTmt = maxPrice ? parseFloat(maxPrice) : NaN;
   if (!Number.isNaN(minTmt) || !Number.isNaN(maxTmt)) {
     where.cachedPrice = {
+      // Keeps an upper bound alone from letting unpriced (0) products back in.
+      ...(includeImageless ? {} : { gt: 0 }),
       ...(Number.isNaN(minTmt) ? {} : { gte: minTmt }),
       ...(Number.isNaN(maxTmt) ? {} : { lte: maxTmt }),
     };

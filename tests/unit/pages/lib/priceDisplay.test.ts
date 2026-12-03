@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  baseCachedPriceFrom,
   cachedPriceFrom,
   derivedDisplayFrom,
   DISPLAY_PRICE_STEP,
@@ -291,5 +292,17 @@ describe('sale prices', () => {
   it('is left alone by the write helpers', () => {
     expect(pricesFromUsd(50, 19.6)).not.toHaveProperty('salePriceTmt');
     expect(pricesPinned('1000')).not.toHaveProperty('salePriceTmt');
+  });
+});
+
+describe('baseCachedPriceFrom without a price row', () => {
+  it('keeps a hand-typed amount', () => {
+    expect(baseCachedPriceFrom('1500', null)).toBe(1500);
+  });
+
+  it('is null for a missing reference or no price', () => {
+    ['[1a2b-3c]', '1a2b-3c', '', null].forEach((basePrice) => {
+      expect(baseCachedPriceFrom(basePrice, null)).toBeNull();
+    });
   });
 });

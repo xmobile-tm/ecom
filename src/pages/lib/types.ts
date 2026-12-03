@@ -48,6 +48,8 @@ export interface ExtendedProduct extends Product {
   brand?: Brand | null;
   /** Null when sold out or nothing is on sale. */
   sale?: ProductSale | null;
+  /** The shown price is a variant's, because the main one is unusable. */
+  mainPriceBroken?: boolean;
 }
 
 export interface ProtectedUser extends Omit<User, 'password'> {}

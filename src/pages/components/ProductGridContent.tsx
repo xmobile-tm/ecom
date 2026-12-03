@@ -135,11 +135,12 @@ export default function ProductGridContent({
     accessToken != null;
   const staffTokenRef = useRef<string>();
   staffTokenRef.current = isStaffViewer ? accessToken : undefined;
-  // Home's "view all" for products without photos. Kept in the URL like the
+  // Home's "view all" for products without photos or a price. Kept in the URL like the
   // search term, so rail filters narrow it. Staff only: the API answers
   // anyone else with nothing, so the query waits until the session is known.
   const imagelessOnly = router.query.imageless === '1';
-  const waitForStaff = imagelessOnly && isUserLoading;
+  const pricelessOnly = router.query.priceless === '1';
+  const waitForStaff = (imagelessOnly || pricelessOnly) && isUserLoading;
   // Home's recommended "view all": only the admin's picks, rail filters on top.
   const recommendedOnly = router.query.recommended === '1';
   const [snackbarOpen, setSnackbarOpen] = useState(false);
@@ -374,6 +375,7 @@ export default function ProductGridContent({
       searchKeyword,
       recommended: recommendedOnly || undefined,
       imageless: imagelessOnly || undefined,
+      priceless: pricelessOnly || undefined,
       sale: saleOnly || undefined,
       staffToken: isStaffViewer ? accessToken : undefined,
     }),
@@ -382,6 +384,7 @@ export default function ProductGridContent({
       searchKeyword,
       recommendedOnly,
       imagelessOnly,
+      pricelessOnly,
       saleOnly,
       isStaffViewer,
       accessToken,
@@ -448,6 +451,7 @@ export default function ProductGridContent({
           sale: saleScope,
           recommended: recommendedOnly || undefined,
           imageless: imagelessOnly || undefined,
+          priceless: pricelessOnly || undefined,
           staffToken: staffTokenRef.current,
         };
 
@@ -511,6 +515,7 @@ export default function ProductGridContent({
     isStaffViewer,
     recommendedOnly,
     imagelessOnly,
+    pricelessOnly,
     saleOnly,
     waitForStaff,
     setProducts,
@@ -544,6 +549,7 @@ export default function ProductGridContent({
         sale: saleScope,
         recommended: recommendedOnly || undefined,
         imageless: imagelessOnly || undefined,
+        priceless: pricelessOnly || undefined,
         staffToken: staffTokenRef.current,
       };
 
@@ -609,6 +615,8 @@ export default function ProductGridContent({
     titleText = t('searchResultsFor', { keyword: searchKeyword });
   } else if (imagelessOnly) {
     titleText = t('imagelessProducts');
+  } else if (pricelessOnly) {
+    titleText = t('pricelessProducts');
   } else if (recommendedOnly) {
     titleText = t('recommendedProducts');
   } else if (saleOnly) {

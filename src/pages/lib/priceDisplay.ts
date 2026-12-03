@@ -114,6 +114,18 @@ export const cachedPriceFrom = (
   return Number.isFinite(shown) ? shown : null;
 };
 
+// cachedPrice for a product's base `price`. Without a matching row the value may
+// be a legacy hand-typed amount, which is itself the price.
+export const baseCachedPriceFrom = (
+  basePrice: string | null | undefined,
+  row: ShownPriceRow | null | undefined,
+): number | null => {
+  if (row != null) return cachedPriceFrom(row);
+  return basePrice != null && PLAIN_AMOUNT.test(basePrice)
+    ? Number(basePrice)
+    : null;
+};
+
 // Every write path starting from dollars goes through this, so the pair cannot
 // drift apart. The sale price is not part of the pair: a rate change keeps it.
 export const pricesFromUsd = (

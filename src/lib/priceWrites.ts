@@ -1,3 +1,4 @@
+import { syncFallbackPrices } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
 import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
 import {
@@ -456,6 +457,8 @@ export async function updatePrices(
     }),
   );
 
+  await syncFallbackPrices();
+
   recordPricesUpdated(
     userId,
     updatedPrices.map((after) => ({
@@ -575,6 +578,15 @@ export async function deletePrice(
   } catch (error) {
     console.error(
       `${filepath}: failed to mark products out of stock after price delete`,
+      error,
+    );
+  }
+  // A failure must not turn the already-done delete into a 500.
+  try {
+    await syncFallbackPrices();
+  } catch (error) {
+    console.error(
+      `${filepath}: failed to clear cached prices after price delete`,
       error,
     );
   }

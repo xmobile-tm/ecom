@@ -4,6 +4,7 @@ import Home from '@/pages/index.page';
 import { useBrandProducts } from '@/pages/lib/hooks/useBrandProducts';
 import { useHomeSearch } from '@/pages/lib/hooks/useHomeSearch';
 import { useImagelessProducts } from '@/pages/lib/hooks/useImagelessProducts';
+import { usePricelessProducts } from '@/pages/lib/hooks/usePricelessProducts';
 import { reportSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { fireEvent, screen, within } from '@testing-library/react';
@@ -23,6 +24,10 @@ vi.mock('@/pages/lib/hooks/useBrandProducts', () => ({
 
 vi.mock('@/pages/lib/hooks/useImagelessProducts', () => ({
   useImagelessProducts: vi.fn(() => null),
+}));
+
+vi.mock('@/pages/lib/hooks/usePricelessProducts', () => ({
+  usePricelessProducts: vi.fn(() => null),
 }));
 
 vi.mock('@/pages/lib/hooks/useSaleAvailability', () => ({
@@ -280,6 +285,20 @@ describe.each(['web', 'mobile'] as const)('home sections on %s', (platform) => {
     );
     expect(cardNames(sectionOf(title))).toEqual(['Bare 0', 'Bare 1']);
     expect(viewAllHrefs()[0]).toBe('/product?imageless=1');
+  });
+
+  it('shows staff the products without a price', () => {
+    vi.mocked(usePricelessProducts).mockReturnValueOnce({
+      products: products('Free', 2),
+      total: 4,
+    } as never);
+    renderHome(platform);
+
+    expect(cardNames(sectionOf('Products without a price (4)'))).toEqual([
+      'Free 0',
+      'Free 1',
+    ]);
+    expect(viewAllHrefs()[0]).toBe('/product?priceless=1&inStock=1');
   });
 
   it('has no products-without-photos section for everyone else', () => {

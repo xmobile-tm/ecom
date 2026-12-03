@@ -76,6 +76,7 @@ describe('Favorites API (integration)', () => {
         name: `{"en":"${slug}"}`,
         categoryId,
         imgUrls: ['/media/integration-phone.webp'],
+        cachedPrice: 1000,
         tags: [],
         videoUrls: [],
       },

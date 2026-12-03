@@ -35,6 +35,7 @@ import {
 import { useBrandProducts } from '@/pages/lib/hooks/useBrandProducts';
 import { useHomeSearch } from '@/pages/lib/hooks/useHomeSearch';
 import { useImagelessProducts } from '@/pages/lib/hooks/useImagelessProducts';
+import { usePricelessProducts } from '@/pages/lib/hooks/usePricelessProducts';
 import { reportSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { readSearchKeyword } from '@/pages/lib/productSearch';
@@ -96,6 +97,7 @@ const NEWEST_LISTING_HREF = `/product?sortBy=${SORT_OPTIONS.NEWEST}`;
 const SALE_LISTING_HREF = '/sale';
 // Staff only; see ProductGridContent.
 const IMAGELESS_LISTING_HREF = '/product?imageless=1';
+const PRICELESS_LISTING_HREF = '/product?priceless=1&inStock=1';
 
 /** GeoIP's locale for the visitor's address, or null if it can't tell. */
 function localeFromIp(req: GetServerSidePropsContext['req']): Locale | null {
@@ -510,10 +512,24 @@ export default function Home({
   // home's URL (see HOME_PATHNAME), so back from a product restores them.
   const searchTerm = readSearchKeyword(router.query);
   const search = useHomeSearch(searchTerm, router.locale, initialSearch);
-  // Staff only: what still needs a photo, above the picks (null for others).
+  // Staff only: what still needs a photo or a price, above the picks (null for others).
   const imageless = useImagelessProducts(router.locale);
-  const imagelessTitle =
-    imageless && `${t('imagelessProducts')} (${imageless.total})`;
+  const priceless = usePricelessProducts(router.locale);
+  // Staff-only sections, in the order they appear.
+  const staffSections = [
+    {
+      list: imageless,
+      title: imageless && `${t('imagelessProducts')} (${imageless.total})`,
+      hint: t('imagelessProductsHint'),
+      href: IMAGELESS_LISTING_HREF,
+    },
+    {
+      list: priceless,
+      title: priceless && `${t('pricelessProducts')} (${priceless.total})`,
+      hint: t('pricelessProductsHint'),
+      href: PRICELESS_LISTING_HREF,
+    },
+  ].filter(({ list }) => list != null && list.products.length > 0);
   const searchTitle = t('searchResultsFor', { keyword: searchTerm });
   const searchFailure = (
     <LoadFailure onRetry={search.retry} platform={platform} />
@@ -731,16 +747,16 @@ export default function Home({
             </Box>
           )}
 
-          {imageless && imageless.products.length > 0 && (
-            <Box component="section" className={web.sectionGap}>
+          {staffSections.map(({ list, title, hint, href }) => (
+            <Box component="section" className={web.sectionGap} key={href}>
               <Box className={web.sectionHead}>
                 <Typography
                   component="h2"
                   className={`${fontClassName.className} ${web.sectionTitle}`}
                 >
-                  {imagelessTitle}
+                  {title}
                 </Typography>
-                <Link href={IMAGELESS_LISTING_HREF} className={web.viewAll}>
+                <Link href={href} className={web.viewAll}>
                   {t('viewAll')}
                   <ArrowRight size={16} />
                 </Link>
@@ -748,10 +764,10 @@ export default function Home({
               <Typography
                 className={`${fontClassName.className} ${homePageClasses.staffHint}`}
               >
-                {t('imagelessProductsHint')}
+                {hint}
               </Typography>
               <Box className={web.productGrid}>
-                {imageless.products.map((product) => (
+                {list!.products.map((product) => (
                   <ProductCard
                     product={product}
                     key={product.id}
@@ -760,7 +776,7 @@ export default function Home({
                 ))}
               </Box>
             </Box>
-          )}
+          ))}
 
           {/* admin-picked products, in their order — the design's
               "Recommended for you" slot (spec 1383-1390) */}
@@ -859,23 +875,20 @@ export default function Home({
       <Box className="flex flex-row gap-6 w-full">
         <Box className={homePageClasses.main[platform]}>
           {!search.isSearching &&
-            imageless &&
-            imageless.products.length > 0 && (
+            staffSections.map(({ list, title, hint, href }) => (
               <Box
                 component="section"
                 className={homePageClasses.mobileSection}
+                key={href}
               >
-                <MobileSectionHead
-                  title={imagelessTitle ?? ''}
-                  href={IMAGELESS_LISTING_HREF}
-                />
+                <MobileSectionHead title={title ?? ''} href={href} />
                 <Typography
                   className={`${fontClassName.className} ${homePageClasses.staffHint}`}
                 >
-                  {t('imagelessProductsHint')}
+                  {hint}
                 </Typography>
                 <Box className={homePageClasses.newProductsBox[platform]}>
-                  {imageless.products.map((product) => (
+                  {list!.products.map((product) => (
                     <ProductCard
                       product={product}
                       key={product.id}
@@ -884,7 +897,7 @@ export default function Home({
                   ))}
                 </Box>
               </Box>
-            )}
+            ))}
           {!search.isSearching && selectedBrand && (
             <Box component="section" className={homePageClasses.mobileSection}>
               <MobileSectionHead

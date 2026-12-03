@@ -1,4 +1,5 @@
 import { syncBrandProductCount } from '@/lib/brandProductCount';
+import { syncFallbackPrices } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
 import {
   initialOutOfStockFields,
@@ -35,7 +36,7 @@ import {
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
 import { RECOMMENDED_FULL_MESSAGE } from '@/pages/lib/constants';
-import { cachedPriceFrom } from '@/pages/lib/priceDisplay';
+import { baseCachedPriceFrom } from '@/pages/lib/priceDisplay';
 import { slugify } from '@/pages/lib/utils';
 import { parseVariantTag } from '@/pages/product/utils';
 import { Prisma, Product } from '@prisma/client';
@@ -158,7 +159,7 @@ export async function createProduct(
 
   const basePrice = input.price || null;
   const basePriceRow = await getPrice(basePrice);
-  const cachedPrice = cachedPriceFrom(basePriceRow);
+  const cachedPrice = baseCachedPriceFrom(basePrice, basePriceRow);
   const productTags = input.tags;
   const variantColumns = deriveVariantColumns(productTags);
 
@@ -217,6 +218,8 @@ export async function createProduct(
     if (!(error instanceof PriceLinkConflictError)) throw error;
     return refuse(PRICE_TAKEN_MESSAGE, 409);
   }
+
+  await syncFallbackPrices();
 
   // The claimed prices start out with their own stock state. A product
   // created sold out pushes its state down onto them; otherwise its state
@@ -293,7 +296,7 @@ export async function editProduct(
     // Empty clears the base price; the form always posts the field.
     data.price = edit.price || null;
     const basePriceRow = await getPrice(data.price);
-    data.cachedPrice = cachedPriceFrom(basePriceRow);
+    data.cachedPrice = baseCachedPriceFrom(data.price, basePriceRow);
   }
   if (edit.brandId !== undefined) {
     const brandError = await brandFieldError(edit.brandId);
@@ -466,6 +469,8 @@ export async function editProduct(
       where: { id: product.id },
     });
   }
+
+  await syncFallbackPrices();
 
   // The count only follows which brand a product is under (and its soft
   // delete, which an edit never touches), so only a brand change moves it.

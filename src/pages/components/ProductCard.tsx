@@ -65,7 +65,8 @@ export default function ProductCard({
   const router = useRouter();
   const { setSelectedProduct, colorsMap } = useProductContext();
   const [product, setProduct] = useState(initialProduct);
-  const { accessToken } = useUserContext();
+  const { user, accessToken } = useUserContext();
+  const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
   const platform = usePlatform();
   const { staleByProductId } = useStalePrices();
@@ -124,7 +125,7 @@ export default function ProductCard({
   // Out-of-stock products show no price; the badge on the image carries the
   // state instead.
   let priceNode = null;
-  if (product != null && product.outOfStockAt == null) {
+  if (product != null && product.outOfStockAt == null && product.price) {
     if (product.price?.includes('[')) {
       priceNode = (
         <CircularProgress
@@ -161,6 +162,10 @@ export default function ProductCard({
     product != null &&
     cartProps.cartAction === 'add' &&
     product.outOfStockAt == null &&
+    // Nothing to charge, so nothing to add.
+    product.price !== '' &&
+    // The shown price is the cheapest variant's, not necessarily the one added.
+    !product.mainPriceBroken &&
     (saleBasePrice == null ||
       canQuickAddAtPrice(product.tags, saleBasePrice)) ? (
       // Rendered outside the card's anchors, but keep the click contained so a
@@ -265,6 +270,13 @@ export default function ProductCard({
             {/* With no image box to sit on, the badge leads the details. */}
             {cardImageSrc == null && saleBadge != null && (
               <Box className="flex mb-1">{saleBadge}</Box>
+            )}
+            {isStaff && product.mainPriceBroken && (
+              <Typography
+                className={`${fontClassName.className} ${productCardClasses.brokenPrice}`}
+              >
+                {t('mainPriceBroken')}
+              </Typography>
             )}
             {product.brand?.name != null && (
               <Typography

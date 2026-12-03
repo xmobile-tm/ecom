@@ -1148,5 +1148,9 @@
   "aiAppsDisconnectAll": "Disconnect all",
   "aiAppsDisconnectConfirm": "Disconnect {client}? It stops working and has to be connected again from the app itself.",
   "aiAppsDisconnectAllConfirm": "Disconnect every AI app shown here? Each one has to be connected again.",
-  "aiAppsDisconnected": "Disconnected"
+  "aiAppsDisconnected": "Disconnected",
+  "pricelessProducts": "Products without a price",
+  "pricelessProductsHint": "Only staff see this section. These products have no main price. Shoppers see them only if a variant has a price.",
+  "mainPriceBroken": "Main price broken",
+  "mainPriceBrokenHint": "The main price is missing or deleted, so shoppers see a variant price. To fix it:\n1. Press the pencil (edit) button.\n2. In the \"Price\" field, pick a price, usually the one your main variant uses.\n3. Press \"Submit\" at the bottom.\nIf the price you need is not in the list, create it on the price update page first."
 }

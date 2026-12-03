@@ -52,6 +52,7 @@ export async function seedE2eCatalog(prisma: PrismaClient): Promise<void> {
       // The storefront only lists products with an image; the file needn't
       // exist for that.
       imgUrls: ['e2e-catalog-product.webp'],
+      cachedPrice: 1000,
       tags: [],
       videoUrls: [],
       price: `[${price.id}]`,
@@ -85,6 +86,7 @@ export async function seedE2eCatalog(prisma: PrismaClient): Promise<void> {
       name: name(E2E_VARIANT_PRODUCT.name),
       categoryId: sub.id,
       imgUrls: ['e2e-variant-product.webp'],
+      cachedPrice: 1000,
       videoUrls: [],
       tags: [
         `${E2E_VARIANT_PRODUCT.specText} [${variantPrice.id}]{${variantColor.id}}`,
