@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import dbClient from '@/lib/dbClient';
 import { sealAuthCode, openAuthCode } from '@/lib/mcp/authCode';
 import {
+  clientCanSendFiles,
   clientRotatesRefreshTokens,
   findClient,
   McpClientConfig,
@@ -13,8 +14,11 @@ import {
   AUTHORIZE_PARAM_NAMES,
   GRANT_MAX_AGE_SECONDS,
   isAllowedRedirectUri,
-  MCP_SCOPE,
+  isMcpScope,
+  MCP_SCOPES,
+  McpScope,
   mcpResourceUrl,
+  parseScopes,
   urlHost,
   REFRESH_TOKEN_TTL_SECONDS,
 } from '@/lib/mcp/config';
@@ -82,7 +86,11 @@ export type ValidAuthorizeRequest = {
   redirectHost: string;
   codeChallenge: string;
   state: string | null;
-  scope: string;
+  /**
+   * The scopes the client asked for, or every scope when it named none. The
+   * admin grants some or all of these on the consent page.
+   */
+  scopes: McpScope[];
 };
 
 function sameResource(requested: string, expected: string): boolean {
@@ -153,9 +161,10 @@ export async function validateAuthorizeRequest(
   ) {
     fail('invalid_request', 'PKCE with S256 is required');
   }
-  const scopes = (params.scope ?? '').split(' ').filter(Boolean);
-  if (scopes.some((scope) => scope !== MCP_SCOPE)) {
-    fail('invalid_scope', `Only the ${MCP_SCOPE} scope exists`);
+  const requested = (params.scope ?? '').split(' ').filter(Boolean);
+  const unknown = requested.find((scope) => !isMcpScope(scope));
+  if (unknown != null) {
+    fail('invalid_scope', `Unknown scope ${unknown.slice(0, 100)}`);
   }
   if (
     params.resource != null &&
@@ -170,7 +179,8 @@ export async function validateAuthorizeRequest(
     redirectHost: new URL(redirectUri).hostname,
     codeChallenge: params.code_challenge,
     state,
-    scope: MCP_SCOPE,
+    scopes:
+      requested.length > 0 ? parseScopes(requested.join(' ')) : [...MCP_SCOPES],
   };
 }
 
@@ -178,22 +188,52 @@ export async function validateAuthorizeRequest(
  * Seals a staff member's approval into a code (see `authCode.ts`) and returns
  * the URL to send them back to. Nothing is written until the code is traded.
  * `actor` is who the approve route authenticated, with the grade it just read
- * from the database.
+ * from the database. `granted` is what the admin ticked on the consent page:
+ * at least one scope, and only ones the client asked for. A bad selection
+ * goes back to the page, where the admin can fix it. None at all (null) is a
+ * consent page from before permissions could be ticked, still open across a
+ * deploy: that goes back to the app as `invalid_scope`, so it can start over
+ * on the current page instead of leaving the admin stuck.
  */
 export function approveAuthorization(
   origin: string,
   actor: { userId: string; grade: UserRole | undefined },
   request: ValidAuthorizeRequest,
+  granted: string | null,
 ): string {
   if (!canUseMcp(actor.grade)) {
     throw new OAuthError('access_denied', 'Only staff can connect', 403);
   }
+  if (granted == null) {
+    const description =
+      'The consent page was out of date. Connect again to choose permissions.';
+    throw new OAuthError(
+      'invalid_scope',
+      description,
+      400,
+      buildRedirect(origin, request, {
+        error: 'invalid_scope',
+        error_description: description,
+      }),
+    );
+  }
+  const words = granted.split(' ').filter(Boolean);
+  if (
+    words.length === 0 ||
+    words.some((word) => !request.scopes.includes(word as McpScope))
+  ) {
+    throw new OAuthError(
+      'invalid_scope',
+      'Choose at least one of the permissions the app asked for',
+    );
+  }
+  const scopes = parseScopes(granted);
   const code = sealAuthCode({
     clientId: request.clientId,
     userId: actor.userId,
     redirectUri: request.redirectUri,
     codeChallenge: request.codeChallenge,
-    scope: request.scope,
+    scope: scopes.join(' '),
     expiresAt: Date.now() + secondsToMs(AUTH_CODE_TTL_SECONDS),
   });
   return buildRedirect(origin, request, { code });
@@ -210,6 +250,30 @@ export async function revokeGrant(
   const { count } = await dbClient.mcpGrant.updateMany({
     where: { id: grantId, revokedAt: null, userId: ownerId },
     data: { revokedAt: new Date() },
+  });
+  return count === 1;
+}
+
+/**
+ * Changes what a connection may do, without the AI app connecting again. It
+ * holds from the app's next request: every request reads the grant's scope,
+ * and a refreshed token reports it. With `ownerId`, only a connection that
+ * user approved, as for `revokeGrant`. False when no live connection matched.
+ *
+ * Any known scope may be given, not only the ones the app asked for when it
+ * connected (which the grant doesn't record). That is the point: connections
+ * made when `catalog.images` was the only scope asked for just that one, and
+ * the admin who approved them is the one widening them here.
+ */
+export async function setGrantScopes(
+  grantId: string,
+  scopes: McpScope[],
+  ownerId?: string,
+): Promise<boolean> {
+  const { count } = await dbClient.mcpGrant.updateMany({
+    where: { id: grantId, revokedAt: null, userId: ownerId },
+    // In MCP_SCOPES order, without repeats, like every stored scope.
+    data: { scope: MCP_SCOPES.filter((s) => scopes.includes(s)).join(' ') },
   });
   return count === 1;
 }
@@ -647,6 +711,8 @@ export type McpPrincipal = {
   grantId: string;
   userId: string;
   client: McpClientConfig;
+  /** What the admin allowed this connection to change. */
+  scopes: McpScope[];
 };
 
 const LAST_USED_RESOLUTION_MS = 60_000;
@@ -705,7 +771,12 @@ export async function verifyAccessToken(
       .update({ where: { id: grant.id }, data: { lastUsedAt: new Date(now) } })
       .catch(() => undefined);
   }
-  return { grantId: grant.id, userId: grant.userId, client };
+  return {
+    grantId: grant.id,
+    userId: grant.userId,
+    client,
+    scopes: parseScopes(grant.scope),
+  };
 }
 
 /**
@@ -730,6 +801,7 @@ export async function listActiveGrants(ownerId?: string) {
     select: {
       id: true,
       clientId: true,
+      scope: true,
       createdAt: true,
       lastUsedAt: true,
       refreshExpiresAt: true,
@@ -748,8 +820,11 @@ export async function listActiveGrants(ownerId?: string) {
       clientId: grant.clientId,
       clientName: client?.name ?? null,
       clientHost: urlHost(client?.redirectUris[0]),
+      /** Whether its app can hand over images (see `clientCanSendFiles`). */
+      canUpload: clientCanSendFiles(client),
       userId: grant.user.id,
       userName: grant.user.name,
+      scopes: parseScopes(grant.scope),
       createdAt: grant.createdAt,
       lastUsedAt: grant.lastUsedAt,
       refreshExpiresAt: grant.refreshExpiresAt,

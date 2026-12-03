@@ -1,4 +1,4 @@
-import { MCP_SCOPE, mcpResourceUrl } from '@/lib/mcp/config';
+import { MCP_SCOPES, mcpResourceUrl } from '@/lib/mcp/config';
 import { beginOAuthRoute } from '@/lib/mcp/oauthHttp';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -13,7 +13,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   res.status(200).json({
     resource: mcpResourceUrl(origin),
     authorization_servers: [origin],
-    scopes_supported: [MCP_SCOPE],
+    scopes_supported: [...MCP_SCOPES],
     bearer_methods_supported: ['header'],
     resource_name: 'xmobile',
   });

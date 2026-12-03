@@ -1,5 +1,12 @@
 import { clientCanSendFiles } from '@/lib/mcp/clients';
-import { callTool, hasTool, listTools, ToolContext } from '@/lib/mcp/tools';
+import {
+  callTool,
+  listTools,
+  ToolAudience,
+  ToolContext,
+  toolAccess,
+  toolScope,
+} from '@/lib/mcp/tools';
 
 /**
  * The slice of the Model Context Protocol this server needs: stateless
@@ -19,10 +26,20 @@ const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
 
 const SERVER_INFO = { name: 'xmobile', title: 'xmobile', version: '1.0.0' };
 
-const INSTRUCTIONS_WITH_FILES =
-  'Tools for xmobile.com.tm product images. Find the product with search_products, look at its current images with get_product_images, then add, replace, reorder or remove images. Changes go live on the public site. Image arguments must be images from this conversation.';
-const INSTRUCTIONS_WITHOUT_FILES =
-  'Tools for xmobile.com.tm product images. Find the product with search_products, look at its current images with get_product_images, then reorder or remove images. Changes go live on the public site. Adding or replacing an image needs ChatGPT, which can hand an image from the chat to the server; this app cannot.';
+/**
+ * Told to the AI once per session. Only the tools the admin allowed are
+ * listed, so this says how they fit together rather than what exists.
+ */
+function instructions({ canSendFiles }: ToolAudience): string {
+  return [
+    'Tools for the xmobile.com.tm catalog. Find products with search_products (or list_products_without_images), read one with get_product and get_product_images, and look up ids with list_categories, list_brands, search_prices and list_dollar_rates.',
+    'Changes go live on the public site at once. Only the changes the admin allowed for this app are offered; the admin can allow more on the Connected AI apps page in the xmobile admin, and they show up in a new chat.',
+    'Names and descriptions are given per language: en, ru, tk, tr, and ch, which is the Chärjew dialect of Turkmen, not Chinese.',
+    canSendFiles
+      ? 'Image arguments must be images from this conversation.'
+      : 'Adding or replacing an image needs ChatGPT, which can hand an image from the chat to the server; this app cannot.',
+  ].join(' ');
+}
 
 type JsonRpcId = string | number;
 
@@ -100,7 +117,10 @@ export async function handleMessage(
   if (message.id === undefined) return null;
   const { id } = message;
   const params = message.params ?? {};
-  const canSendFiles = clientCanSendFiles(ctx.principal.client);
+  const audience: ToolAudience = {
+    canSendFiles: clientCanSendFiles(ctx.principal.client),
+    scopes: ctx.principal.scopes,
+  };
 
   switch (message.method) {
     case 'initialize': {
@@ -117,25 +137,42 @@ export async function handleMessage(
           protocolVersion,
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: canSendFiles
-            ? INSTRUCTIONS_WITH_FILES
-            : INSTRUCTIONS_WITHOUT_FILES,
+          instructions: instructions(audience),
         },
       };
     }
     case 'ping':
       return { jsonrpc: '2.0', id, result: {} };
     case 'tools/list':
-      return { jsonrpc: '2.0', id, result: { tools: listTools(canSendFiles) } };
+      return { jsonrpc: '2.0', id, result: { tools: listTools(audience) } };
     case 'tools/call': {
       const { name } = params;
-      if (typeof name !== 'string' || !hasTool(name, canSendFiles)) {
+      const access =
+        typeof name === 'string' ? toolAccess(name, audience) : 'unknown';
+      if (access === 'unknown') {
         return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(name)}`);
+      }
+      if (access === 'not_granted') {
+        // A tool error rather than a protocol one, so the AI reads why and
+        // can tell the user what to do.
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: `This connection isn't allowed to use ${String(name)} (it needs the ${toolScope(String(name))} permission). An admin can allow it on the Connected AI apps page in the xmobile admin (Account → Connected AI apps → Permissions); it then works on the next try, and shows up as a tool in a new chat.`,
+              },
+            ],
+            isError: true,
+          },
+        };
       }
       return {
         jsonrpc: '2.0',
         id,
-        result: await callTool(ctx, name, params.arguments),
+        result: await callTool(ctx, name as string, params.arguments),
       };
     }
     // Not offered, but some clients list them regardless; empty beats an error.

@@ -23,7 +23,8 @@ export const config = {
  * Without that, anyone could have this route sign an `access_denied` for any
  * client and `state`. Both re-check the whole request: nothing the page sends
  * is trusted. Answers `{ redirectTo }`, the client's callback with a code or
- * an error.
+ * an error. An approval carries `granted_scope`, the scopes the admin ticked,
+ * space-separated; one without it came from an out-of-date page.
  */
 export default async function handler(
   req: NextApiRequest,
@@ -52,6 +53,7 @@ export default async function handler(
             origin,
             { ...actor, userId: actor.userId },
             request,
+            field(req.body, 'granted_scope') ?? null,
           )
         : buildRedirect(origin, request, { error: 'access_denied' }),
     });

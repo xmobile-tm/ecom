@@ -1,3 +1,5 @@
+import { MCP_SCOPES, McpScope } from '@/lib/mcp/config';
+import { scopeLabelKey } from '@/lib/mcp/scopeLabels';
 import { verifyToken } from '@/pages/api/utils/authMiddleware';
 import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
 import Layout from '@/pages/components/Layout';
@@ -15,11 +17,15 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
+  DialogTitle,
   Divider,
+  FormControlLabel,
+  FormGroup,
   Paper,
   Snackbar,
   Typography,
@@ -37,8 +43,11 @@ type Grant = {
   id: string;
   clientName: string | null;
   clientHost: string | null;
+  /** Whether its app can hand over images (ChatGPT only). */
+  canUpload: boolean;
   userId: string;
   userName: string;
+  scopes: McpScope[];
   createdAt: string;
   lastUsedAt: string | null;
   active: boolean;
@@ -85,6 +94,9 @@ export default function AiAppsAdminPage() {
   const [serverOff, setServerOff] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  // The connection whose permissions are being changed, and the ticks so far.
+  const [editing, setEditing] = useState<Grant | null>(null);
+  const [chosen, setChosen] = useState<McpScope[]>([]);
   const [busy, setBusy] = useState(false);
   const [snackbar, setSnackbar] = useState<{
     message: string;
@@ -161,6 +173,34 @@ export default function AiAppsAdminPage() {
     await load(accessToken);
   };
 
+  const openPermissions = (grant: Grant) => {
+    setChosen(grant.scopes);
+    setEditing(grant);
+  };
+
+  const savePermissions = async () => {
+    if (editing == null || accessToken == null) return;
+    setBusy(true);
+    try {
+      const response = await fetchWithCreds({
+        accessToken,
+        path: `/api/mcp/grants?grantId=${encodeURIComponent(editing.id)}`,
+        method: 'PATCH',
+        body: { scopes: chosen },
+      });
+      setSnackbar(
+        response.success
+          ? { message: t('aiAppsPermissionsSaved'), severity: 'success' }
+          : { message: t('serverError'), severity: 'error' },
+      );
+    } catch {
+      setSnackbar({ message: t('serverError'), severity: 'error' });
+    }
+    setEditing(null);
+    setBusy(false);
+    await load(accessToken);
+  };
+
   const textSize = isMdUp ? 14 : 13;
   let content: JSX.Element;
   if (grants == null && !loadFailed) {
@@ -217,6 +257,13 @@ export default function AiAppsAdminPage() {
                     })
                   : t('aiAppsNeverUsed')}
               </Typography>
+              <Typography fontSize={textSize}>
+                {t('aiAppsAllowed', {
+                  list: grant.scopes
+                    .map((scope) => t(scopeLabelKey(scope, grant.canUpload)))
+                    .join(', '),
+                })}
+              </Typography>
               {!grant.active && (
                 <Typography color="error" fontSize={textSize}>
                   {t(
@@ -227,15 +274,25 @@ export default function AiAppsAdminPage() {
                 </Typography>
               )}
             </Box>
-            <Button
-              variant="outlined"
-              color="error"
-              disabled={busy}
-              onClick={() => setPending({ kind: 'one', grant })}
-              sx={{ textTransform: 'none', flexShrink: 0, alignSelf: 'start' }}
-            >
-              {t('aiAppsDisconnect')}
-            </Button>
+            <Box className="flex flex-row gap-2 shrink-0 self-start">
+              <Button
+                variant="outlined"
+                disabled={busy}
+                onClick={() => openPermissions(grant)}
+                sx={{ textTransform: 'none' }}
+              >
+                {t('aiAppsPermissions')}
+              </Button>
+              <Button
+                variant="outlined"
+                color="error"
+                disabled={busy}
+                onClick={() => setPending({ kind: 'one', grant })}
+                sx={{ textTransform: 'none' }}
+              >
+                {t('aiAppsDisconnect')}
+              </Button>
+            </Box>
           </Paper>
         ))}
       </Box>
@@ -322,6 +379,64 @@ export default function AiAppsAdminPage() {
                 ? 'aiAppsDisconnectAll'
                 : 'aiAppsDisconnect',
             )}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={editing != null}
+        onClose={() => !busy && setEditing(null)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle className={fontClassName.className}>
+          {editing != null &&
+            t('aiAppsPermissionsTitle', { client: clientLabel(editing) })}
+        </DialogTitle>
+        <DialogContent>
+          <Typography color="text.secondary" fontSize={textSize} sx={{ mb: 1 }}>
+            {t('aiAppsPermissionsHint')}
+          </Typography>
+          <FormGroup>
+            {MCP_SCOPES.map((scope) => (
+              <FormControlLabel
+                key={scope}
+                control={
+                  <Checkbox
+                    checked={chosen.includes(scope)}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setChosen((current) =>
+                        event.target.checked
+                          ? [...current, scope]
+                          : current.filter((item) => item !== scope),
+                      )
+                    }
+                  />
+                }
+                label={t(scopeLabelKey(scope, editing?.canUpload ?? false))}
+              />
+            ))}
+          </FormGroup>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            disabled={busy}
+            onClick={() => setEditing(null)}
+            sx={{ textTransform: 'none' }}
+          >
+            {t('cancel')}
+          </Button>
+          <Button
+            variant="contained"
+            disabled={busy || chosen.length === 0}
+            onClick={savePermissions}
+            sx={{ textTransform: 'none' }}
+            startIcon={
+              busy ? <CircularProgress size={16} color="inherit" /> : null
+            }
+          >
+            {t('save')}
           </Button>
         </DialogActions>
       </Dialog>
