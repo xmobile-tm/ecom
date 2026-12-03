@@ -4,7 +4,18 @@ import { logAdminActivity } from '@/lib/adminActivity';
 import { categoryLabel } from '@/lib/categoryActivity';
 import dbClient from '@/lib/dbClient';
 import { downloadImage, ImageDownloadError } from '@/lib/mcp/imageDownload';
-import type { McpPrincipal } from '@/lib/mcp/oauthStore';
+import { catalogTools } from '@/lib/mcp/catalogTools';
+import type { McpScope } from '@/lib/mcp/config';
+import {
+  Content,
+  jsonResult,
+  productIdJson,
+  productIdSchema,
+  ToolContext,
+  ToolDefinition,
+  ToolError,
+  ToolResult,
+} from '@/lib/mcp/toolKit';
 import { whereActiveProduct } from '@/lib/prismaActiveScope';
 import { buildProductUpdateActivity } from '@/lib/productActivity';
 import {
@@ -25,53 +36,14 @@ import {
   isRemoteImageUrl,
 } from '@/pages/lib/mediaUrls';
 import type { Product } from '@prisma/client';
-import type { NextApiResponse } from 'next';
 import { z } from 'zod';
 
-export type ToolContext = {
-  principal: McpPrincipal;
-  origin: string;
-  res: NextApiResponse;
-};
-
-type Content =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mimeType: string };
-
-export type ToolResult = {
-  content: Content[];
-  structuredContent?: Record<string, unknown>;
-  isError?: boolean;
-};
-
-/** A problem the AI should read and act on, as opposed to a server fault. */
-export class ToolError extends Error {}
-
-type ToolDefinition = {
-  name: string;
-  title: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  annotations: {
-    readOnlyHint: boolean;
-    destructiveHint: boolean;
-    idempotentHint: boolean;
-    openWorldHint: boolean;
-  };
-  meta?: Record<string, unknown>;
-  /**
-   * Takes an image from the conversation, which only ChatGPT can hand over
-   * (`openai/fileParams`). Other apps don't see these tools.
-   */
-  needsFiles?: true;
-  parse: (args: unknown) => unknown;
-  run: (ctx: ToolContext, args: never) => Promise<ToolResult>;
-};
+export type { ToolContext, ToolResult } from '@/lib/mcp/toolKit';
+export { ToolError } from '@/lib/mcp/toolKit';
 
 // ---------------------------------------------------------------------------
 // Shared pieces
 
-const productIdSchema = z.string().uuid();
 const imageKeySchema = z.string().min(1).max(2000);
 /** What ChatGPT puts in a parameter listed in `openai/fileParams`. */
 const fileParamSchema = z.object({
@@ -81,10 +53,6 @@ const fileParamSchema = z.object({
   file_name: z.string().max(500).optional(),
 });
 
-const productIdJson = {
-  type: 'string',
-  description: 'The product id from search_products.',
-};
 const imageKeyJson = {
   type: 'string',
   description: 'The image key from get_product_images.',
@@ -325,25 +293,6 @@ async function storeAndSave<T>(
   }
 }
 
-/**
- * A result with `structured` as `structuredContent` and, as the MCP spec
- * asks, also as JSON text after `message`: a client on a protocol version
- * before structured content (2025-03-26 and older), or one that only shows
- * the model text, still gets the ids the other tools need.
- */
-function jsonResult(
-  message: string,
-  structured: Record<string, unknown>,
-): ToolResult {
-  return {
-    content: [
-      { type: 'text', text: message },
-      { type: 'text', text: JSON.stringify(structured) },
-    ],
-    structuredContent: structured,
-  };
-}
-
 function imagesResult(
   origin: string,
   product: ProductRow,
@@ -502,6 +451,7 @@ const definitions: ToolDefinition[] = [
   },
   {
     name: 'add_product_image',
+    scope: 'catalog.images',
     needsFiles: true,
     title: 'Add product image',
     description:
@@ -562,6 +512,7 @@ const definitions: ToolDefinition[] = [
   },
   {
     name: 'reorder_product_images',
+    scope: 'catalog.images',
     title: 'Reorder product images',
     description:
       "Set the display order of a product's images. Pass every current image key exactly once, in the new order; the first becomes the main image.",
@@ -623,6 +574,7 @@ const definitions: ToolDefinition[] = [
   },
   {
     name: 'remove_product_image',
+    scope: 'catalog.images',
     title: 'Remove product image',
     description:
       "Take an image off a product and delete its file from the server, unless another product uses it too. This can't be undone. A product's last image can't be removed; add the new one first.",
@@ -668,6 +620,7 @@ const definitions: ToolDefinition[] = [
   },
   {
     name: 'replace_product_image',
+    scope: 'catalog.images',
     needsFiles: true,
     title: 'Replace product image',
     description:
@@ -724,15 +677,26 @@ const definitions: ToolDefinition[] = [
   },
 ];
 
-const byName = new Map(definitions.map((tool) => [tool.name, tool]));
+const allTools = [...definitions, ...catalogTools];
+const byName = new Map(allTools.map((tool) => [tool.name, tool]));
 
-const offered = (tool: ToolDefinition, canSendFiles: boolean) =>
+/** What a connection sees: its app, and the scopes its admin granted. */
+export type ToolAudience = { canSendFiles: boolean; scopes: McpScope[] };
+
+const fitsApp = (tool: ToolDefinition, { canSendFiles }: ToolAudience) =>
   canSendFiles || tool.needsFiles !== true;
 
-/** The `tools/list` payload, for a client that can or can't send files. */
-export function listTools(canSendFiles: boolean) {
-  return definitions
-    .filter((tool) => offered(tool, canSendFiles))
+const granted = (tool: ToolDefinition, { scopes }: ToolAudience) =>
+  tool.scope == null || scopes.includes(tool.scope);
+
+/**
+ * The `tools/list` payload: the tools the client's app can use and its
+ * grant allows. A tool the admin didn't allow isn't listed, so the AI doesn't
+ * plan around it.
+ */
+export function listTools(audience: ToolAudience) {
+  return allTools
+    .filter((tool) => fitsApp(tool, audience) && granted(tool, audience))
     .map((tool) => ({
       name: tool.name,
       title: tool.title,
@@ -743,9 +707,22 @@ export function listTools(canSendFiles: boolean) {
     }));
 }
 
-export function hasTool(name: string, canSendFiles: boolean): boolean {
+/**
+ * Whether a connection may call a tool: `unknown` for one that doesn't exist
+ * or that its app can't use, `not_granted` for one its admin didn't allow.
+ */
+export function toolAccess(
+  name: string,
+  audience: ToolAudience,
+): 'ok' | 'unknown' | 'not_granted' {
   const tool = byName.get(name);
-  return tool != null && offered(tool, canSendFiles);
+  if (tool == null || !fitsApp(tool, audience)) return 'unknown';
+  return granted(tool, audience) ? 'ok' : 'not_granted';
+}
+
+/** The scope a tool needs, if any. */
+export function toolScope(name: string): McpScope | undefined {
+  return byName.get(name)?.scope;
 }
 
 /**
@@ -788,11 +765,17 @@ export async function callTool(
       };
     }
     console.error('[mcp] tool failed:', name, error);
+    // A tool that changes the site may have failed after its change landed
+    // (a follow-up step, or reading the result back). Saying "nothing was
+    // changed" then invites a retry that makes the change twice.
     return {
       content: [
         {
           type: 'text',
-          text: 'The xmobile server hit an error. Nothing was changed.',
+          text:
+            tool.scope != null
+              ? "The xmobile server hit an error part-way through, so the change may or may not have been saved. Look it up (get_product, get_product_images, search_prices or list_categories) before trying again, so it isn't made twice."
+              : 'The xmobile server hit an error. Nothing was changed.',
         },
       ],
       isError: true,

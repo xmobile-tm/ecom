@@ -1,5 +1,5 @@
 import {
-  MCP_SCOPE,
+  MCP_SCOPES,
   mcpOrigin,
   protectedResourceMetadataUrl,
 } from '@/lib/mcp/config';
@@ -56,7 +56,9 @@ export default async function handler(
   if (principal == null) {
     const challenge = [
       `Bearer resource_metadata="${protectedResourceMetadataUrl(origin)}"`,
-      `scope="${MCP_SCOPE}"`,
+      // Every scope, so a client asks for all of them and the admin picks on
+      // the consent page.
+      `scope="${MCP_SCOPES.join(' ')}"`,
       ...(token != null ? ['error="invalid_token"'] : []),
     ].join(', ');
     res.setHeader('WWW-Authenticate', challenge);
