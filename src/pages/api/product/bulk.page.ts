@@ -1,6 +1,7 @@
 import { syncBrandProductCount } from '@/lib/brandProductCount';
 import { syncCachedPrices } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
+import { movePricesToProductCategory } from '@/lib/productPriceLinks';
 import {
   whereActiveCategory,
   whereActiveProduct,
@@ -1177,6 +1178,16 @@ async function applyProductPlan(
     await db.product.update({ where: { id: target.id }, data });
   }
 
+  // The prices the product owns follow it into its new category. The Variants
+  // sheet's category moves run after every product, so a price the sheet
+  // places under another banner on purpose still ends up there.
+  let movedPrices = 0;
+  if (plan.data?.categoryId != null) {
+    movedPrices = (
+      await movePricesToProductCategory(db, target.id, plan.data.categoryId)
+    ).length;
+  }
+
   // The planner sets data.brandId only when it changed.
   if (plan.data?.brandId != null) {
     if (target.brandId) brandsToSync.add(target.brandId);
@@ -1186,7 +1197,7 @@ async function applyProductPlan(
   // cachedPrice fan-out is deferred: the caller batches every committed product's
   // changed prices into one pass after the run (see syncCachedPrices).
   return {
-    changed: productChanged || updatedPriceIds.length > 0,
+    changed: productChanged || updatedPriceIds.length > 0 || movedPrices > 0,
     updatedPriceIds,
   };
 }

@@ -197,3 +197,56 @@ export async function reconcileProductPriceLinks(
     return { before, after: { ...before, productId: owner } };
   });
 }
+
+/**
+ * Moves the prices a product owns into its category. Called whenever a save
+ * changes `Product.categoryId`, in the same transaction as the product write,
+ * so the price list, the update-prices filters and the bulk sheet banners show
+ * those prices under the category the product now sits in.
+ *
+ * Only owned prices move (`Prices.productId`). A legacy price that the product
+ * merely references while another product owns it stays where its owner is.
+ * Run it after `reconcileProductPriceLinks`, so prices the same save claims
+ * move too and prices it releases stay behind.
+ *
+ * Returns each moved price, for the activity log.
+ */
+export async function movePricesToProductCategory(
+  db: Prisma.TransactionClient,
+  productId: string,
+  categoryId: string,
+): Promise<{ before: PriceSnapshot; after: PriceSnapshot }[]> {
+  // `categoryId: { not }` alone would skip uncategorized prices, since SQL
+  // compares NULL as unknown.
+  const where: Prisma.PricesWhereInput = {
+    productId,
+    OR: [{ categoryId: null }, { categoryId: { not: categoryId } }],
+  };
+  const rows = await db.prices.findMany({ where, select: snapshotSelect });
+  if (rows.length === 0) return [];
+  await db.prices.updateMany({
+    where: { ...where, id: { in: rows.map((row) => row.id) } },
+    data: { categoryId },
+  });
+  return rows.map((before) => ({ before, after: { ...before, categoryId } }));
+}
+
+/**
+ * Folds a second batch of price changes from the same save into the first, so
+ * a price that was both claimed and moved is logged once, from its state before
+ * the save to its state after it.
+ */
+export function mergePriceChanges(
+  first: { before: PriceSnapshot; after: PriceSnapshot }[],
+  second: { before: PriceSnapshot; after: PriceSnapshot }[],
+): { before: PriceSnapshot; after: PriceSnapshot }[] {
+  const merged = new Map(first.map((pair) => [pair.after.id, { ...pair }]));
+  second.forEach((pair) => {
+    const earlier = merged.get(pair.after.id);
+    merged.set(
+      pair.after.id,
+      earlier == null ? pair : { before: earlier.before, after: pair.after },
+    );
+  });
+  return [...merged.values()];
+}

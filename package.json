@@ -34,6 +34,8 @@
     "backfill:price-categories-prod": "dotenv -e .env -- ts-node --project tsconfig.scripts.json scripts/backfill-price-categories.ts",
     "backfill:product-prices-dev": "dotenv -e .env.local -- ts-node --project tsconfig.scripts.json scripts/backfill-product-prices.ts",
     "backfill:product-prices-prod": "dotenv -e .env -- ts-node --project tsconfig.scripts.json scripts/backfill-product-prices.ts",
+    "sync:price-categories-dev": "dotenv -e .env.local -- ts-node --project tsconfig.scripts.json scripts/sync-price-categories.ts",
+    "sync:price-categories-prod": "dotenv -e .env -- ts-node --project tsconfig.scripts.json scripts/sync-price-categories.ts",
     "cleanup:stale-price-links-dev": "dotenv -e .env.local -- ts-node --project tsconfig.scripts.json scripts/release-stale-price-links.ts",
     "cleanup:stale-price-links-prod": "dotenv -e .env -- ts-node --project tsconfig.scripts.json scripts/release-stale-price-links.ts",
     "seed:analytics-dev": "node -e \"require('fs').accessSync('.env.local')\" && dotenv -e .env.local -v NODE_ENV=development -- ts-node --transpile-only -r tsconfig-paths/register --project tsconfig.scripts.json scripts/analytics/seed-analytics.ts",
