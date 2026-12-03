@@ -497,7 +497,7 @@ export default function Home({
   const t = useTranslations();
   const { categories } = useCategoryContext();
   const { setProducts: setContextProducts } = useProductContext();
-  const products: Product[] = initialProducts ?? [];
+  const products: ExtendedProduct[] = initialProducts ?? [];
   const recommended: Product[] = recommendedProducts ?? [];
   const onSale: Product[] = saleProducts ?? [];
   // Home already knows whether anything is on sale; share it so the header
@@ -560,12 +560,12 @@ export default function Home({
   const promoIds = promoProducts.map((product) => product.id);
   // The newest two of each popular category in turn (issue #529), then the
   // plain newest fill what's left, so a thin category never shortens the row.
-  const mixedProducts = mixNewProducts(
+  const mixedProducts = mixNewProducts<ExtendedProduct>(
     newProductGroups ?? [],
     HOME_NEW_PER_CATEGORY,
     promoIds,
   );
-  const gridProducts = mixNewProducts(
+  const gridProducts = mixNewProducts<ExtendedProduct>(
     [[...mixedProducts, ...products]],
     HOME_NEW_PRODUCTS,
     promoIds,
