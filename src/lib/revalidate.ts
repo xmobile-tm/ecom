@@ -27,7 +27,7 @@ const CONCURRENCY = 4;
  * Only the `revalidate` half of `NextApiResponse` is used, so handlers can pass
  * their `res` straight through and tests can pass a stub.
  */
-type Revalidatable = Pick<NextApiResponse, 'revalidate'>;
+export type Revalidatable = Pick<NextApiResponse, 'revalidate'>;
 
 /**
  * One path per locale. The ISR cache key includes the locale, so an unprefixed

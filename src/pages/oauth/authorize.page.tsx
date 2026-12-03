@@ -1,11 +1,15 @@
-import { AUTHORIZE_PARAM_NAMES } from '@/lib/mcp/config';
+import { AUTHORIZE_PARAM_NAMES, McpScope } from '@/lib/mcp/config';
+import { scopeLabelKey } from '@/lib/mcp/scopeLabels';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { fontClassName, navy } from '@/styles/theme';
 import {
   Box,
   Button,
+  Checkbox,
   CircularProgress,
+  FormControlLabel,
+  FormGroup,
   Paper,
   Stack,
   Typography,
@@ -22,6 +26,8 @@ type Props = {
     redirectHost: string;
     /** Whether the client gets the tools that add images (ChatGPT only). */
     canUpload: boolean;
+    /** What the client asked for; the admin ticks which of these it gets. */
+    scopes: McpScope[];
   } | null;
   params: Record<string, string>;
 };
@@ -64,6 +70,7 @@ export const getServerSideProps: GetServerSideProps<Props> = async (ctx) => {
       clientName: valid.clientName,
       redirectHost: valid.redirectHost,
       canUpload: clientCanSendFiles(findClient(valid.clientId)),
+      scopes: valid.scopes,
     };
   } catch (error) {
     // The client and its redirect checked out: the error is the client's to
@@ -90,6 +97,15 @@ export default function AuthorizePage({ request, params }: Props) {
   const fetchWithCreds = useFetchWithCreds();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Images start ticked: that was all a connection could do before there
+  // were other scopes. Anything that writes more has to be ticked on purpose.
+  const [granted, setGranted] = useState<McpScope[]>(() =>
+    (request?.scopes ?? []).filter((scope) => scope === 'catalog.images'),
+  );
+  const toggle = (scope: McpScope, on: boolean) =>
+    setGranted((current) =>
+      on ? [...current, scope] : current.filter((item) => item !== scope),
+    );
 
   const decide = async (decision: 'approve' | 'deny') => {
     setBusy(true);
@@ -99,7 +115,7 @@ export default function AuthorizePage({ request, params }: Props) {
         accessToken: accessToken ?? '',
         path: '/api/mcp/oauth/approve',
         method: 'POST',
-        body: { ...params, decision },
+        body: { ...params, decision, granted_scope: granted.join(' ') },
       })) as unknown as { redirectTo?: string };
       if (typeof result.redirectTo === 'string') {
         window.location.assign(result.redirectTo);
@@ -156,10 +172,23 @@ export default function AuthorizePage({ request, params }: Props) {
           {t('mcpConnectTitle', { client: request.clientName })}
         </Typography>
         <Typography>
-          {t(request.canUpload ? 'mcpConnectBody' : 'mcpConnectBodyNoUploads', {
-            client: request.clientName,
-          })}
+          {t('mcpConnectBody', { client: request.clientName })}
         </Typography>
+        <FormGroup>
+          {request.scopes.map((scope) => (
+            <FormControlLabel
+              key={scope}
+              control={
+                <Checkbox
+                  checked={granted.includes(scope)}
+                  disabled={busy}
+                  onChange={(event) => toggle(scope, event.target.checked)}
+                />
+              }
+              label={t(scopeLabelKey(scope, request.canUpload))}
+            />
+          ))}
+        </FormGroup>
         <Typography variant="body2" color="text.secondary">
           {t('mcpConnectRedirect', { host: request.redirectHost })}
         </Typography>
@@ -173,7 +202,7 @@ export default function AuthorizePage({ request, params }: Props) {
           </Button>
           <Button
             variant="contained"
-            disabled={busy}
+            disabled={busy || granted.length === 0}
             onClick={() => decide('approve')}
           >
             {t('mcpConnectAllow')}

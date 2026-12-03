@@ -1,4 +1,4 @@
-import { MCP_SCOPE } from '@/lib/mcp/config';
+import { MCP_SCOPES } from '@/lib/mcp/config';
 import { beginOAuthRoute } from '@/lib/mcp/oauthHttp';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -25,7 +25,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       'client_secret_post',
       'client_secret_basic',
     ],
-    scopes_supported: [MCP_SCOPE],
+    scopes_supported: [...MCP_SCOPES],
     authorization_response_iss_parameter_supported: true,
   });
 }

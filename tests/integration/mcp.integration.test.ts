@@ -117,6 +117,7 @@ async function tool(
 describe('MCP server and its OAuth flow (integration)', () => {
   let prisma: PrismaClient;
   let categoryId: string;
+  let brandId: string;
   let root: string;
   let superuser: StaffPrincipal;
   let admin: StaffPrincipal;
@@ -139,7 +140,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
   async function authorize(
     principal: StaffPrincipal,
     challenge: string,
-    extra: Record<string, string> = {},
+    extra: Record<string, string | undefined> = {},
   ): Promise<Reply> {
     return call('@/pages/api/mcp/oauth/approve.page', {
       method: 'POST',
@@ -156,6 +157,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
         state: 'state-123',
         resource: `${ORIGIN}/api/mcp`,
         decision: 'approve',
+        granted_scope: 'catalog.images',
         ...extra,
       },
     });
@@ -197,6 +199,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
   beforeAll(async () => {
     const { databaseUrl, catalog } = await prepareIntegrationWorker();
     categoryId = catalog.categoryId;
+    brandId = catalog.brandId;
     prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
     await prisma.$connect();
 
@@ -659,7 +662,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
       const list = await rpc(tokens.access_token, 'tools/list');
       expect(
         (list.json as { result: { tools: unknown[] } }).result.tools,
-      ).toHaveLength(6);
+      ).toHaveLength(12);
     });
 
     it('finds the product and shows its images with previews', async () => {
@@ -904,9 +907,15 @@ describe('MCP server and its OAuth flow (integration)', () => {
         .map((t) => t.name)
         .sort();
       expect(names).toEqual([
+        'get_product',
         'get_product_images',
+        'list_brands',
+        'list_categories',
+        'list_dollar_rates',
+        'list_products_without_images',
         'remove_product_image',
         'reorder_product_images',
+        'search_prices',
         'search_products',
       ]);
       const add = await rpc(live.access_token, 'tools/call', {
@@ -1039,6 +1048,550 @@ describe('MCP server and its OAuth flow (integration)', () => {
       expect(
         (await rpc(again.json.access_token as string, 'ping')).status,
       ).toBe(200);
+    });
+  });
+
+  describe('scopes and catalog tools', () => {
+    const ALL_SCOPES = [
+      'catalog.images',
+      'catalog.products.create',
+      'catalog.products.edit',
+      'catalog.products.description',
+      'catalog.products.category',
+      'catalog.prices.create',
+      'catalog.prices.edit',
+      'catalog.prices.delete',
+      'catalog.categories.create',
+      'catalog.subcategories.create',
+      'catalog.categories.rename',
+    ];
+    const made = {
+      products: [] as string[],
+      prices: [] as string[],
+      categories: [] as string[],
+      rates: [] as number[],
+    };
+
+    async function connectWith(granted: string, requested?: string) {
+      const { verifier, challenge } = pkcePair();
+      const approved = await authorize(superuser, challenge, {
+        granted_scope: granted,
+        ...(requested != null ? { scope: requested } : {}),
+      });
+      expect(approved.status).toBe(200);
+      const code = new URL(approved.json.redirectTo as string).searchParams.get(
+        'code',
+      )!;
+      const exchanged = await exchange(code, verifier);
+      expect(exchanged.status).toBe(200);
+      return exchanged.json as {
+        access_token: string;
+        refresh_token: string;
+        scope: string;
+      };
+    }
+
+    const data = <T>(reply: ToolReply) => {
+      expect(reply.isError, JSON.stringify(reply.content)).toBeUndefined();
+      return reply.structuredContent as unknown as T;
+    };
+
+    afterAll(async () => {
+      await prisma.prices.deleteMany({ where: { id: { in: made.prices } } });
+      await prisma.product.deleteMany({ where: { id: { in: made.products } } });
+      await prisma.category.deleteMany({
+        where: { id: { in: made.categories } },
+      });
+      await prisma.dollarRate.deleteMany({ where: { id: { in: made.rates } } });
+    });
+
+    it('publishes every scope and asks for all of them', async () => {
+      const resource = await call(
+        '@/pages/api/mcp/well-known/protected-resource.page',
+        { method: 'GET' },
+      );
+      expect(resource.json.scopes_supported).toEqual(ALL_SCOPES);
+      const challenged = await rpc(null, 'ping');
+      expect(challenged.headers['www-authenticate']).toContain(
+        `scope="${ALL_SCOPES.join(' ')}"`,
+      );
+    });
+
+    it('grants exactly what the admin ticked, among what the client asked for', async () => {
+      const { challenge } = pkcePair();
+      // A bad selection goes back to the consent page, where the admin can
+      // fix it, rather than ending the app's attempt.
+      const none = await authorize(superuser, challenge, { granted_scope: '' });
+      expect(none.status).toBe(400);
+      expect(none.json.error).toBe('invalid_scope');
+
+      const notAsked = await authorize(superuser, challenge, {
+        scope: 'catalog.images',
+        granted_scope: 'catalog.images catalog.prices.delete',
+      });
+      expect(notAsked.status).toBe(400);
+      expect(notAsked.json.error).toBe('invalid_scope');
+
+      // An approval with no selection at all came from a consent page loaded
+      // before permissions could be ticked: back to the app, to start over.
+      const stale = await authorize(superuser, challenge, {
+        granted_scope: undefined,
+      });
+      expect(stale.status).toBe(200);
+      expect(stale.json.redirectTo).toContain('error=invalid_scope');
+      expect(stale.json.redirectTo).toContain('state=state-123');
+
+      // An unknown scope is the app's mistake, so it goes back to the app.
+      const unknown = await authorize(superuser, challenge, {
+        scope: 'catalog.images admin.everything',
+      });
+      expect(unknown.json.redirectTo).toContain('error=invalid_scope');
+
+      const live = await connectWith(
+        'catalog.prices.delete catalog.images',
+        'catalog.images catalog.prices.delete catalog.prices.edit',
+      );
+      // Stored and answered in the server's order.
+      expect(live.scope).toBe('catalog.images catalog.prices.delete');
+      const listed = await rpc(live.access_token, 'tools/list');
+      const names = (
+        listed.json.result as { tools: { name: string }[] }
+      ).tools.map((t) => t.name);
+      expect(names).toContain('delete_price');
+      expect(names).not.toContain('update_price');
+
+      const grants = await call('@/pages/api/mcp/grants.page', {
+        method: 'GET',
+        headers: { authorization: `Bearer ${superuser.accessToken}` },
+      });
+      const row = (grants.json.data as { id: string; scopes: string[] }[]).find(
+        (grant) => grant.scopes.includes('catalog.prices.delete'),
+      );
+      expect(row?.scopes).toEqual(['catalog.images', 'catalog.prices.delete']);
+    });
+
+    it('refuses a change the grant does not allow, without making it', async () => {
+      const before = await prisma.product.count();
+      const result = await tool(tokens.access_token, 'create_product', {
+        name: { en: 'Not allowed phone' },
+        categoryId,
+        brandId,
+      });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('catalog.products.create');
+      expect(await prisma.product.count()).toBe(before);
+    });
+
+    it('lets the admin change what a connection may do, without reconnecting', async () => {
+      const { verifier, challenge } = pkcePair();
+      const approved = await authorize(admin, challenge, {
+        granted_scope: 'catalog.images',
+      });
+      const code = new URL(approved.json.redirectTo as string).searchParams.get(
+        'code',
+      )!;
+      const live = (await exchange(code, verifier)).json as {
+        access_token: string;
+      };
+      const grantId = (
+        await prisma.mcpGrant.findFirstOrThrow({
+          where: { userId: admin.userId },
+          orderBy: { createdAt: 'desc' },
+        })
+      ).id;
+      const patch = (principal: StaffPrincipal, body: unknown, id = grantId) =>
+        call('@/pages/api/mcp/grants.page', {
+          method: 'PATCH',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${principal.accessToken}`,
+          },
+          query: { grantId: id },
+          body,
+        });
+
+      const refusedBefore = await tool(live.access_token, 'list_brands', {});
+      expect(refusedBefore.isError).toBeUndefined();
+      const before = await tool(live.access_token, 'rename_category', {
+        categoryId,
+        name: { tr: 'x' },
+      });
+      expect(before.content[0].text).toContain('catalog.categories.rename');
+
+      expect((await patch(admin, { scopes: [] })).status).toBe(400);
+      expect((await patch(admin, { scopes: ['admin.all'] })).status).toBe(400);
+      expect(
+        (await patch(admin, { scopes: ['catalog.images'] }, 'not-a-grant'))
+          .status,
+      ).toBe(404);
+      // The superuser's own connection is not the admin's to change.
+      const superusers = await prisma.mcpGrant.findFirstOrThrow({
+        where: { userId: superuser.userId, revokedAt: null },
+      });
+      expect(
+        (
+          await patch(
+            admin,
+            { scopes: ['catalog.prices.delete'] },
+            superusers.id,
+          )
+        ).status,
+      ).toBe(404);
+
+      const changed = await patch(admin, {
+        scopes: ['catalog.products.description', 'catalog.images'],
+      });
+      expect(changed.status).toBe(200);
+      // Same token, new permissions: the next request sees them.
+      const listed = await rpc(live.access_token, 'tools/list');
+      const names = (
+        listed.json.result as { tools: { name: string }[] }
+      ).tools.map((t) => t.name);
+      expect(names).toContain('update_product_description');
+      expect(names).toContain('add_product_image');
+      expect(names).not.toContain('rename_category');
+      const grants = await call('@/pages/api/mcp/grants.page', {
+        method: 'GET',
+        headers: { authorization: `Bearer ${admin.accessToken}` },
+      });
+      expect(
+        (grants.json.data as { id: string; scopes: string[] }[]).find(
+          (grant) => grant.id === grantId,
+        )?.scopes,
+      ).toEqual(['catalog.images', 'catalog.products.description']);
+
+      // A superuser can change anyone's.
+      expect(
+        (await patch(superuser, { scopes: ['catalog.images'] })).status,
+      ).toBe(200);
+    });
+
+    it('lists the products without images, which the shop hides', async () => {
+      const live = await connectWith('catalog.images');
+      const imageless = await prisma.product.create({
+        data: {
+          slug: `mcp-imageless-${Date.now()}`,
+          name: JSON.stringify({ en: 'Imageless Zorbaphone' }),
+          categoryId,
+          brandId,
+          imgUrls: [],
+        },
+      });
+      made.products.push(imageless.id);
+      const listed = data<{
+        total: number;
+        results: { productId: string; name: string; pageUrl: string }[];
+      }>(await tool(live.access_token, 'list_products_without_images', {}));
+      expect(listed.total).toBeGreaterThanOrEqual(1);
+      expect(listed.results[0]).toMatchObject({
+        productId: imageless.id,
+        name: 'Imageless Zorbaphone',
+      });
+      expect(listed.results.map((r) => r.productId)).not.toContain(productId);
+    });
+
+    it('creates and edits products, prices and categories through the admin code paths', async () => {
+      const live = await connectWith(ALL_SCOPES.join(' '));
+      const rate = await prisma.dollarRate.create({
+        data: { name: `MCP test ${Date.now()}`, rate: 20, currency: 'TMT' },
+      });
+      made.rates.push(rate.id);
+
+      const sub = data<{ categoryId: string; path: string; parentId: string }>(
+        await tool(live.access_token, 'add_subcategory', {
+          parentCategoryId: categoryId,
+          name: { en: `MCP Sub ${Date.now()}`, ru: 'Подкатегория' },
+        }),
+      );
+      made.categories.push(sub.categoryId);
+      expect(sub.parentId).toBe(categoryId);
+      expect(sub.path).toContain(' > ');
+      const top = data<{ categoryId: string; parentId: string | null }>(
+        await tool(live.access_token, 'create_category', {
+          name: { en: `MCP Top ${Date.now()}` },
+        }),
+      );
+      made.categories.push(top.categoryId);
+      expect(top.parentId).toBeNull();
+      const categories = data<{ categories: { categoryId: string }[] }>(
+        await tool(live.access_token, 'list_categories', {}),
+      );
+      expect(categories.categories.map((c) => c.categoryId)).toEqual(
+        expect.arrayContaining([sub.categoryId, top.categoryId]),
+      );
+      const { slug: topSlug } = await prisma.category.findUniqueOrThrow({
+        where: { id: top.categoryId },
+      });
+      const renamedTop = data<{ name: Record<string, string> }>(
+        await tool(live.access_token, 'rename_category', {
+          categoryId: top.categoryId,
+          name: { ru: 'Верхняя', tk: 'Ýokarky' },
+        }),
+      );
+      expect(renamedTop.name).toMatchObject({ ru: 'Верхняя', tk: 'Ýokarky' });
+      expect(renamedTop.name.en).toMatch(/^MCP Top /);
+      expect(
+        (
+          await prisma.category.findUniqueOrThrow({
+            where: { id: top.categoryId },
+          })
+        ).slug,
+      ).toBe(topSlug);
+      const noEnglishCategory = await tool(
+        live.access_token,
+        'rename_category',
+        {
+          categoryId: top.categoryId,
+          name: { en: '' },
+        },
+      );
+      expect(noEnglishCategory.isError).toBe(true);
+      const sameName = await tool(live.access_token, 'rename_category', {
+        categoryId: top.categoryId,
+        name: { ru: 'Верхняя' },
+      });
+      expect(sameName.isError).toBeUndefined();
+      expect(sameName.content[0].text).toMatch(/^Nothing to change/);
+      const noLanguage = await tool(live.access_token, 'rename_category', {
+        categoryId: top.categoryId,
+        name: {},
+      });
+      expect(noLanguage.isError).toBe(true);
+
+      const price = data<{ priceId: string; priceTmt: string }>(
+        await tool(live.access_token, 'create_price', {
+          name: 'MCP Zorbaphone 128GB',
+          priceUsd: 100,
+          dollarRateId: rate.id,
+        }),
+      );
+      made.prices.push(price.priceId);
+      expect(Number(price.priceTmt)).toBe(2000);
+
+      const name = `MCP Zorbaphone ${Date.now()}`;
+      const created = data<{
+        productId: string;
+        basePriceId: string;
+        imageCount: number;
+        name: Record<string, string>;
+      }>(
+        await tool(live.access_token, 'create_product', {
+          name: { en: name, ru: 'Зорбафон' },
+          categoryId,
+          brandId,
+          description: { en: 'A phone.' },
+          basePriceId: price.priceId,
+        }),
+      );
+      made.products.push(created.productId);
+      expect(created).toMatchObject({
+        basePriceId: price.priceId,
+        imageCount: 0,
+        name: { en: name, ru: 'Зорбафон' },
+      });
+      // The admin code path claimed the price for the new product.
+      expect(
+        (await prisma.prices.findUnique({ where: { id: price.priceId } }))
+          ?.productId,
+      ).toBe(created.productId);
+      const duplicate = await tool(live.access_token, 'create_product', {
+        name: { en: name },
+        categoryId,
+        brandId,
+      });
+      expect(duplicate.isError).toBe(true);
+      expect(duplicate.content[0].text).toContain('page address');
+
+      const { slug } = await prisma.product.findUniqueOrThrow({
+        where: { id: created.productId },
+      });
+      const renamed = data<{ name: Record<string, string> }>(
+        await tool(live.access_token, 'update_product', {
+          productId: created.productId,
+          name: { ru: '', tk: 'Zorbafon' },
+        }),
+      );
+      expect(renamed.name).toEqual({ en: name, tk: 'Zorbafon' });
+      const noEnglish = await tool(live.access_token, 'update_product', {
+        productId: created.productId,
+        name: { en: '' },
+      });
+      expect(noEnglish.isError).toBe(true);
+      const emptyName = await tool(live.access_token, 'update_product', {
+        productId: created.productId,
+        name: {},
+      });
+      expect(emptyName.isError).toBe(true);
+      const sameProductName = await tool(live.access_token, 'update_product', {
+        productId: created.productId,
+        name: { tk: 'Zorbafon' },
+        brandId,
+      });
+      expect(sameProductName.isError).toBeUndefined();
+      expect(sameProductName.content[0].text).toMatch(/^Nothing to change/);
+      const described = data<{ description: Record<string, string> }>(
+        await tool(live.access_token, 'update_product_description', {
+          productId: created.productId,
+          description: { ru: 'Телефон.' },
+        }),
+      );
+      expect(described.description).toEqual({
+        en: 'A phone.',
+        ru: 'Телефон.',
+      });
+      const moved = data<{ categoryId: string }>(
+        await tool(live.access_token, 'change_product_category', {
+          productId: created.productId,
+          categoryId: sub.categoryId,
+        }),
+      );
+      expect(moved.categoryId).toBe(sub.categoryId);
+      const after = await prisma.product.findUniqueOrThrow({
+        where: { id: created.productId },
+      });
+      expect(after.slug).toBe(slug);
+
+      const repriced = data<{ priceUsd: string; priceTmt: string }>(
+        await tool(live.access_token, 'update_price', {
+          priceId: price.priceId,
+          priceUsd: 150,
+        }),
+      );
+      expect(repriced).toMatchObject({ priceUsd: '150', priceTmt: '3000' });
+
+      // A shown price pinned by hand follows a new dollar amount, and the AI
+      // is told; shownPriceTmt pins one again.
+      await prisma.prices.update({
+        where: { id: price.priceId },
+        data: { displayPriceTmt: '2999' },
+      });
+      const unpinned = await tool(live.access_token, 'update_price', {
+        priceId: price.priceId,
+        priceUsd: 160,
+      });
+      expect(unpinned.content[0].text).toContain('set by hand to 2999');
+      expect(unpinned.structuredContent).toMatchObject({
+        shownPriceTmt: '3200',
+      });
+      const pinned = data<{ shownPriceTmt: string }>(
+        await tool(live.access_token, 'update_price', {
+          priceId: price.priceId,
+          priceUsd: 160,
+          shownPriceTmt: 3199,
+        }),
+      );
+      expect(pinned.shownPriceTmt).toBe('3199');
+
+      // A new price under the running sale must say what happens to it.
+      data(
+        await tool(live.access_token, 'update_price', {
+          priceId: price.priceId,
+          salePriceTmt: 2500,
+        }),
+      );
+      const underSale = await tool(live.access_token, 'update_price', {
+        priceId: price.priceId,
+        priceUsd: 100,
+      });
+      expect(underSale.isError).toBe(true);
+      expect(underSale.content[0].text).toContain('salePriceTmt');
+      expect(
+        (
+          await prisma.prices.findUniqueOrThrow({
+            where: { id: price.priceId },
+          })
+        ).price,
+      ).toBe('160');
+      const saleEnded = data<{ priceUsd: string; salePriceTmt: string | null }>(
+        await tool(live.access_token, 'update_price', {
+          priceId: price.priceId,
+          priceUsd: 150,
+          salePriceTmt: null,
+        }),
+      );
+      expect(saleEnded).toMatchObject({ priceUsd: '150', salePriceTmt: null });
+
+      // Amounts are kept to cents, in plain decimal text.
+      const cents = data<{ priceId: string; priceUsd: string }>(
+        await tool(live.access_token, 'create_price', {
+          name: 'MCP rounding check',
+          priceUsd: 0.1 + 0.2,
+          dollarRateId: rate.id,
+        }),
+      );
+      made.prices.push(cents.priceId);
+      expect(cents.priceUsd).toBe('0.3');
+      expect(
+        (
+          await tool(live.access_token, 'create_price', {
+            name: 'MCP too small',
+            priceUsd: 0.0000001,
+          })
+        ).isError,
+      ).toBe(true);
+      const badSale = await tool(live.access_token, 'update_price', {
+        priceId: price.priceId,
+        salePriceTmt: 999_999,
+      });
+      expect(badSale.isError).toBe(true);
+      expect(badSale.content[0].text).toContain('salePriceTmt');
+
+      const details = data<{
+        basePrice: { priceId: string };
+        prices: { priceId: string }[];
+      }>(
+        await tool(live.access_token, 'get_product', {
+          productId: created.productId,
+        }),
+      );
+      expect(details.basePrice.priceId).toBe(price.priceId);
+      expect(details.prices.map((p) => p.priceId)).toEqual([price.priceId]);
+      const found = data<{ results: { priceId: string }[] }>(
+        await tool(live.access_token, 'search_prices', {
+          productId: created.productId,
+        }),
+      );
+      expect(found.results.map((p) => p.priceId)).toEqual([price.priceId]);
+
+      const deleted = data<{ products: { productId: string }[] }>(
+        await tool(live.access_token, 'delete_price', {
+          priceId: price.priceId,
+        }),
+      );
+      expect(deleted.products.map((p) => p.productId)).toEqual([
+        created.productId,
+      ]);
+      expect(
+        await prisma.prices.findUnique({ where: { id: price.priceId } }),
+      ).toBeNull();
+      // Deleting it again finds it gone, which is what was asked for.
+      const again = await tool(live.access_token, 'delete_price', {
+        priceId: price.priceId,
+      });
+      expect(again.isError).toBeUndefined();
+      expect(again.structuredContent).toMatchObject({ deleted: false });
+
+      // Activity is written in the background, after each answer.
+      await vi.waitFor(async () => {
+        const logged = await prisma.adminActivity.findMany({
+          where: {
+            entityId: {
+              in: [
+                created.productId,
+                price.priceId,
+                sub.categoryId,
+                top.categoryId,
+              ],
+            },
+          },
+        });
+        // Two categories, a price created, edited and deleted, a product
+        // created and edited four times.
+        expect(logged.length).toBeGreaterThanOrEqual(9);
+        logged.forEach((entry) => {
+          expect(entry.meta).toMatchObject({ via: 'mcp' });
+        });
+      });
     });
   });
 

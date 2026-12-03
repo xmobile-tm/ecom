@@ -6,7 +6,7 @@ import {
   whereActiveCategory,
   whereActiveProduct,
 } from '@/lib/prismaActiveScope';
-import { priceAmountsChanged } from '@/pages/api/prices/priceCheckedAt';
+import { priceAmountsChanged } from '@/lib/priceCheckedAt';
 import { deriveVariantColumns } from '@/pages/api/product/index.page';
 import addCors from '@/pages/api/utils/addCors';
 import { requireSuperuserBearerAuth } from '@/pages/api/utils/staffAuth';

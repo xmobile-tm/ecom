@@ -78,6 +78,8 @@ export function buildCategoryUpdateMeta(
 export async function recordCategoryCreated(
   userId: string | undefined,
   category: Pick<Category, 'id' | 'name' | 'predecessorId'>,
+  /** Added to the entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const parent = await categoryNameById(category.predecessorId);
   logAdminActivity({
@@ -88,6 +90,7 @@ export async function recordCategoryCreated(
     meta: {
       name: categoryLabel(category.name),
       ...(parent != null ? { parent } : {}),
+      ...extraMeta,
     },
   });
 }
@@ -96,6 +99,8 @@ export async function recordCategoryUpdated(
   userId: string | undefined,
   before: CategorySnapshot,
   after: CategorySnapshot,
+  /** Added to the entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const moved = before.predecessorId !== after.predecessorId;
   const [from, to] = moved
@@ -111,7 +116,7 @@ export async function recordCategoryUpdated(
     entity: 'CATEGORY',
     action: 'UPDATE',
     entityId: after.id,
-    meta,
+    meta: { ...meta, ...extraMeta },
   });
 }
 
