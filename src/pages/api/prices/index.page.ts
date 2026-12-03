@@ -1,4 +1,5 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
+import { clearCachedPrices } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
 import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
 import {
@@ -586,6 +587,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       recordPriceDeleted(userId, deletedPrice);
       if (deletedPrice.productId != null) {
         await syncProductOutOfStockFromPrices(deletedPrice.productId);
+      }
+      // A failure must not turn the already-done delete into a 500.
+      try {
+        await clearCachedPrices(deletedPrice.id);
+      } catch (error) {
+        console.error(
+          `${filepath}: failed to clear cached prices after price delete`,
+          error,
+        );
       }
       // Runs whether or not the FK was set: a product's `price` string still
       // carries the bracket reference after the row is gone, which is exactly

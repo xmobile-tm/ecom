@@ -62,7 +62,7 @@ import {
 } from '@/pages/lib/constants';
 import { ExtendedProduct, ResponseApi, SortOption } from '@/pages/lib/types';
 import {
-  cachedPriceFrom,
+  baseCachedPriceFrom,
   displayPriceOf,
   displayPriceOrNull,
 } from '@/pages/lib/priceDisplay';
@@ -242,7 +242,7 @@ async function createProduct(
       // The form always posts `price`, empty when no base price was picked.
       const basePrice = fields.price?.[0] || null;
       const basePriceRow = await getPrice(basePrice);
-      const cachedPrice = cachedPriceFrom(basePriceRow);
+      const cachedPrice = baseCachedPriceFrom(basePrice, basePriceRow);
       const productTags: string[] = fields.tags
         ? JSON.parse(fields.tags[0])
         : [];
@@ -684,7 +684,7 @@ async function handleEditProduct(
         // Empty clears the base price; the form always posts the field.
         data.price = fields.price[0] || null;
         const basePriceRow = await getPrice(data.price);
-        data.cachedPrice = cachedPriceFrom(basePriceRow);
+        data.cachedPrice = baseCachedPriceFrom(data.price, basePriceRow);
       }
       if (fields.brandId?.length > 0) {
         const brandError = await brandFieldError(fields.brandId[0]);

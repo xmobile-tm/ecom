@@ -243,6 +243,37 @@ describe('Products without images (integration)', () => {
     }
   });
 
+  it('empties the saved price when the base price is deleted', async () => {
+    const price = await prisma.prices.create({
+      data: { name: `listable ${Date.now()}`, price: '1', priceInTmt: '20' },
+    });
+    const product = await prisma.product.create({
+      data: {
+        slug: `listable-deleted-price-${Date.now()}`,
+        name: '{"en":"deleted price"}',
+        categoryId,
+        brandId,
+        price: `[${price.id}]`,
+        cachedPrice: 20,
+      },
+    });
+    const staff = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    try {
+      await call(() => import('@/pages/api/prices/index.page'), '/api/prices', {
+        method: 'DELETE',
+        query: { id: price.id },
+        token: staff.accessToken,
+      });
+      const after = await prisma.product.findUniqueOrThrow({
+        where: { id: product.id },
+      });
+      expect(after.cachedPrice).toBeNull();
+    } finally {
+      await prisma.product.delete({ where: { id: product.id } });
+      await prisma.user.deleteMany({ where: { id: staff.userId } });
+    }
+  });
+
   it('still opens them at their own URL', async () => {
     const { status, json } = await call(productApi, '/api/product', {
       query: { productSlug: noImageSlug },
