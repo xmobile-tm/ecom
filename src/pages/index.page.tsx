@@ -15,6 +15,7 @@ import {
   COOKIE_EXPIRY_SECONDS,
   DEFAULT_LOCALE,
   HOME_BRAND_QUERY_KEY,
+  HOME_NEW_PER_CATEGORY,
   HOME_NEW_PRODUCTS,
   HOME_RECOMMENDED_PRODUCTS,
   HOME_SALE_PRODUCTS_MOBILE,
@@ -52,6 +53,8 @@ import {
 } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
 import { getHomeBrands, HomeBrand } from '@/lib/homeBrands';
+import { getHomeNewProductCategoryIds } from '@/lib/homeNewProducts';
+import { mixNewProducts } from '@/lib/mixNewProducts';
 import { getStorefrontBanners } from '@/lib/promoBanners';
 import { homePageClasses } from '@/styles/classMaps';
 import { buttonClasses } from '@/styles/classMaps/components/button';
@@ -222,12 +225,18 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
   // The brand in the URL is seeded too, but only if it is one of the chips
   // shown, so a stale or made-up id costs no query. Brands load first because
   // they gate that seed; a failure leaves the strip empty, not the page broken.
-  let brands: HomeBrand[] = [];
-  try {
-    brands = await getHomeBrands();
-  } catch (error) {
-    console.error('Failed to load brands:', error);
-  }
+  // The popular categories load alongside for the same reason: each gets its
+  // own newest fetch below, and a failure leaves the plain newest row.
+  const [brands, newProductCategoryIds] = await Promise.all([
+    getHomeBrands().catch((error): HomeBrand[] => {
+      console.error('Failed to load brands:', error);
+      return [];
+    }),
+    getHomeNewProductCategoryIds().catch((error): string[] => {
+      console.error('Failed to load new products categories:', error);
+      return [];
+    }),
+  ]);
   const rawBrand = context.query[HOME_BRAND_QUERY_KEY];
   const brandParam = Array.isArray(rawBrand) ? rawBrand[0] : rawBrand;
   const brandId = brands.find((brand) => brand.id === brandParam)?.id ?? null;
@@ -239,6 +248,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
     results,
     brandProducts,
     saleProducts,
+    newProductGroups,
   ] = await Promise.all([
     fetchProducts({
       page: 1,
@@ -298,6 +308,24 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       console.error('Failed to load products on sale:', error);
       return null;
     }),
+    // The newest of each popular category, for the new products row to take
+    // turns between. Room for the promo tiles on top, which skip their cards.
+    Promise.all(
+      newProductCategoryIds.map((categoryId) =>
+        fetchProducts({
+          page: 1,
+          locale: productLocale,
+          categoryIds: [categoryId],
+          inStock: true,
+          recommended: false,
+          sortBy: SORT_OPTIONS.NEWEST,
+          limit: HOME_NEW_PER_CATEGORY + HOME_PROMO_TILES,
+        }).catch((error): ExtendedProduct[] => {
+          console.error('Failed to load a category’s new products:', error);
+          return [];
+        }),
+      ),
+    ),
   ]);
   const hasMoreSale = (saleProducts?.length ?? 0) > HOME_SALE_PRODUCTS_WEB;
   const initialSearch = results ? { term: searchTerm, results } : null;
@@ -310,6 +338,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       seoData,
       banners,
       initialProducts,
+      newProductGroups,
       recommendedProducts,
       initialSearch,
       brands,
@@ -322,6 +351,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
   seoData: PageSeoData;
   banners: StorefrontBanner[];
   initialProducts: Product[];
+  newProductGroups: ExtendedProduct[][];
   recommendedProducts: Product[];
   initialSearch: { term: string; results: ExtendedProduct[] } | null;
   brands: HomeBrand[];
@@ -454,6 +484,7 @@ function LoadFailure({
 export default function Home({
   banners,
   initialProducts,
+  newProductGroups,
   recommendedProducts,
   initialSearch,
   brands,
@@ -526,9 +557,19 @@ export default function Home({
   // below instead of showing the same card twice.
   const promoProducts =
     platform === 'web' && products.length >= 6 ? products.slice(0, 2) : [];
-  const gridProducts = products
-    .slice(promoProducts.length)
-    .slice(0, HOME_NEW_PRODUCTS);
+  const promoIds = promoProducts.map((product) => product.id);
+  // The newest two of each popular category in turn (issue #529), then the
+  // plain newest fill what's left, so a thin category never shortens the row.
+  const mixedProducts = mixNewProducts(
+    newProductGroups ?? [],
+    HOME_NEW_PER_CATEGORY,
+    promoIds,
+  );
+  const gridProducts = mixNewProducts(
+    [[...mixedProducts, ...products]],
+    HOME_NEW_PRODUCTS,
+    promoIds,
+  );
 
   const trustItems = [
     {
@@ -780,7 +821,7 @@ export default function Home({
                 />
               ))}
             </Box>
-            {products.length === 0 && (
+            {gridProducts.length === 0 && (
               <Typography
                 className={`${fontClassName.className} ${web.emptyText}`}
               >
@@ -793,9 +834,7 @@ export default function Home({
     );
   }
 
-  const mobileProducts = search.isSearching
-    ? search.results
-    : products.slice(0, HOME_NEW_PRODUCTS);
+  const mobileProducts = search.isSearching ? search.results : gridProducts;
   const mobileLoading = search.isSearching && search.isLoading;
   // Search pages append below the grid, so only its first page gets the
   // full-height skeleton on top.
