@@ -1134,5 +1134,7 @@
   "aiAppsDisconnectAllConfirm": "Burada gösterilen tüm yapay zeka uygulamalarının bağlantısı kesilsin mi? Her birinin yeniden bağlanması gerekir.",
   "aiAppsDisconnected": "Bağlantı kesildi",
   "pricelessProducts": "Fiyatı olmayan ürünler",
-  "pricelessProductsHint": "Bu bölümü yalnızca personel görür. Fiyat eklenene kadar müşteriler bu ürünleri görmez."
+  "pricelessProductsHint": "Bu bölümü yalnızca personel görür. Bu ürünlerin ana fiyatı yok. Müşteriler onları yalnızca bir varyantın fiyatı varsa görür.",
+  "mainPriceBroken": "Ana fiyat hatalı",
+  "mainPriceBrokenHint": "Ana fiyat eksik veya silinmiş, bu yüzden bir varyant fiyatı gösteriliyor. Yenisini seçin."
 }

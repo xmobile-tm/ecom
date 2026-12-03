@@ -1,3 +1,4 @@
+import { productCardClasses } from '@/styles/classMaps/components/productCard';
 import { useProductView } from '@/lib/analytics/client';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
@@ -489,6 +490,31 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
     [allVariants, isStaff],
   );
 
+  // Staff only (shoppers never get these): what has no price to sell at.
+  const unpricedSpecs = new Set(
+    variants
+      .map((v) => v.specText)
+      .filter((spec) =>
+        variants
+          .filter((v) => v.specText === spec)
+          .every((v) => v.priceTmt == null),
+      ),
+  );
+  const unpricedColorIds = new Set(
+    variants
+      .filter((v) => v.specText === selectedSpec && v.priceTmt == null)
+      .map((v) => v.colorId),
+  );
+  const brokenPriceNote = isStaff &&
+    (product as ExtendedProduct | null)?.mainPriceBroken && (
+      <Typography
+        role="alert"
+        className={`${fontClassName.className} ${productCardClasses.brokenPrice}`}
+      >
+        {t('mainPriceBrokenHint')}
+      </Typography>
+    );
+
   // Distinct spec options (variant chips), in first-seen order
   const specOptions = useMemo(
     () => [...new Set(variants.map((v) => v.specText))],
@@ -803,6 +829,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
 
           {/* info — spec 1517 */}
           <Box className={detailPageClasses.boxes.sideInfo.web}>
+            {brokenPriceNote}
             {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
               <Box className="flex flex-row justify-end -mt-2">
                 <IconButton onClick={openEditProductDialog}>
@@ -879,6 +906,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                         sx={chipSx(isSel, !available)}
                       >
                         {color?.name ?? colorId}
+                        {unpricedColorIds.has(colorId) && ` · ${t('noPrice')}`}
                       </Box>
                     );
                   })}
@@ -907,6 +935,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                         sx={chipSx(spec === selectedSpec && !soldOut, soldOut)}
                       >
                         {spec}
+                        {unpricedSpecs.has(spec) && ` · ${t('noPrice')}`}
                         {delta != null && (
                           <Box
                             component="span"
@@ -1071,6 +1100,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
       ) : (
         <>
           <Box className={detailPageClasses.boxes.main.mobile}>
+            {brokenPriceNote}
             {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
               <Box>
                 <IconButton onClick={openEditProductDialog}>
@@ -1214,6 +1244,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                             )}
                           >
                             {spec}
+                            {unpricedSpecs.has(spec) && ` · ${t('noPrice')}`}
                             {salePercent != null && (
                               <SaleBadge percent={salePercent} size="chip" />
                             )}
@@ -1265,6 +1296,8 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                                 />
                               )}
                               {color?.name ?? colorId}
+                              {unpricedColorIds.has(colorId) &&
+                                ` · ${t('noPrice')}`}
                             </Box>
                           );
                         })}

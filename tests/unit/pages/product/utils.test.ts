@@ -1452,3 +1452,25 @@ describe('the Sale price column', () => {
     expect(filterPricesOnSale(rows).map((p) => p.id)).toEqual(['p1']);
   });
 });
+
+describe('computeProductPrice with a broken main price', () => {
+  // The two shapes a deleted main price arrives in: lists and the product page.
+  it.each(['[gone]', '[gone]{undefined}'])(
+    'shows a variant price for %s and says so',
+    async (price) => {
+      const fetchWithCreds = vi.fn(async ({ path }: { path: string }) =>
+        path.endsWith('id=v1')
+          ? { success: true, data: { priceInTmt: '3970' } }
+          : { success: false },
+      );
+
+      const result = await computeProductPrice({
+        product: { price, tags: ['8/256 [v1]'] } as never,
+        accessToken: '',
+        fetchWithCreds: fetchWithCreds as never,
+      });
+
+      expect(result).toMatchObject({ price: '3970', mainPriceBroken: true });
+    },
+  );
+});

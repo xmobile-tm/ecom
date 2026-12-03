@@ -1,4 +1,9 @@
 import {
+  ExtendedProduct,
+  ExtendedCategory,
+  FetchWithCredsType,
+} from '@/pages/lib/types';
+import {
   priceAmountsChanged,
   saleSetOrChanged,
 } from '@/pages/api/prices/priceCheckedAt';
@@ -16,7 +21,7 @@ import {
   salePercentOf,
   salePriceOf,
 } from '@/pages/lib/priceDisplay';
-import { ExtendedCategory, FetchWithCredsType } from '@/pages/lib/types';
+
 import { Color, Prices, Product } from '@prisma/client';
 import Papa, { ParseResult } from 'papaparse';
 import { ChangeEvent, Dispatch, SetStateAction } from 'react';
@@ -703,28 +708,39 @@ export const computeProductPrice = async ({
   accessToken,
   fetchWithCreds,
   product,
-  mainPriceOnly = false,
 }: {
-  /** Staff cards: show a missing main price as missing, not a variant's. */
-  mainPriceOnly?: boolean;
   product: Product;
   accessToken: string;
   fetchWithCreds: FetchWithCredsType;
 }) => {
   const priceMatchId = product.price?.match(squareBracketRegex);
   const priceMatchValue = product.price?.match(curlyBracketRegex);
-  const processedProduct = { ...product };
+  const processedProduct: ExtendedProduct = { ...product };
+  const variantFallback = () =>
+    cheapestSellableVariantPrice({
+      tags: product.tags,
+      accessToken,
+      fetchWithCreds,
+    });
 
-  if (priceMatchValue != null && priceMatchId != null) {
+  // A dangling reference arrives as "[id]{undefined}" from the single-product
+  // API; that is no value, so the id is resolved below like a bare one.
+  if (
+    priceMatchId != null &&
+    priceMatchValue != null &&
+    priceMatchValue[1] !== 'undefined'
+  ) {
     processedProduct.price = priceMatchValue[1];
     return processedProduct;
   }
 
   // A legacy literal price is a usable value, so it is left exactly as stored.
   if (priceMatchId == null) {
-    // Junk such as "null{undefined}" holds no amount at all.
-    if (product.price != null && !/\d/.test(product.price)) {
-      processedProduct.price = '';
+    // None picked, or junk such as "null{undefined}" that holds no amount.
+    if (!/\d/.test(product.price ?? '')) {
+      const cheapest = await variantFallback();
+      processedProduct.price = cheapest ?? '';
+      if (cheapest != null) processedProduct.mainPriceBroken = true;
     }
     return processedProduct;
   }
@@ -739,16 +755,8 @@ export const computeProductPrice = async ({
     return processedProduct;
   }
 
-  if (mainPriceOnly) {
-    processedProduct.price = '';
-    return processedProduct;
-  }
-
-  const fallback = await cheapestSellableVariantPrice({
-    tags: product.tags,
-    accessToken,
-    fetchWithCreds,
-  });
+  const fallback = await variantFallback();
+  if (fallback != null) processedProduct.mainPriceBroken = true;
   processedProduct.price = fallback ?? '';
   // Stamped on the copy only, never persisted: consumers read this column for
   // null-ness alone, so the value just has to be a date, not the real one.

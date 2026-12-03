@@ -1136,5 +1136,7 @@
   "aiAppsDisconnectAllConfirm": "Şu ýerdäki ähli AI programmalary aýrylsynmy? Olaryň her birini täzeden birikdirmeli bolar.",
   "aiAppsDisconnected": "Aýryldy",
   "pricelessProducts": "Bahasy ýok harytlar",
-  "pricelessProductsHint": "Bu bölümi diňe işgärler görýär. Baha goşulýança müşderiler bu harytlary görmeýär."
+  "pricelessProductsHint": "Bu bölümi diňe işgärler görýär. Bu harytlaryň esasy bahasy ýok. Müşderiler olary diňe wariantyň bahasy bar bolsa görýär.",
+  "mainPriceBroken": "Esasy baha nädogry",
+  "mainPriceBrokenHint": "Esasy baha görkezilmedik ýa-da pozulan, şonuň üçin wariantyň bahasy görkezilýär. Täzesini saýlaň."
 }

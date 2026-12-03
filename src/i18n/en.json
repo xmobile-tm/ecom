@@ -1134,5 +1134,7 @@
   "aiAppsDisconnectAllConfirm": "Disconnect every AI app shown here? Each one has to be connected again.",
   "aiAppsDisconnected": "Disconnected",
   "pricelessProducts": "Products without a price",
-  "pricelessProductsHint": "Only staff see this section. Shoppers don't see these products until a price is added."
+  "pricelessProductsHint": "Only staff see this section. These products have no main price. Shoppers see them only if a variant has a price.",
+  "mainPriceBroken": "Main price broken",
+  "mainPriceBrokenHint": "The main price is missing or deleted, so a variant price is shown. Pick a new one."
 }

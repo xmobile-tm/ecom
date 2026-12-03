@@ -102,14 +102,13 @@ export default function ProductCard({
         product: initialProduct,
         accessToken,
         fetchWithCreds,
-        mainPriceOnly: isStaff,
       });
       if (!cancelled) setProduct(priced);
     })();
     return () => {
       cancelled = true;
     };
-  }, [initialProduct, isStaff]);
+  }, [initialProduct]);
 
   // Sold-out cards show nothing about sales.
   const sale = product?.outOfStockAt == null ? product?.sale : null;
@@ -269,6 +268,13 @@ export default function ProductCard({
             {/* With no image box to sit on, the badge leads the details. */}
             {cardImageSrc == null && saleBadge != null && (
               <Box className="flex mb-1">{saleBadge}</Box>
+            )}
+            {isStaff && product.mainPriceBroken && (
+              <Typography
+                className={`${fontClassName.className} ${productCardClasses.brokenPrice}`}
+              >
+                {t('mainPriceBroken')}
+              </Typography>
             )}
             {product.brand?.name != null && (
               <Typography

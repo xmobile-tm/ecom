@@ -28,7 +28,7 @@ export interface ProductFilterQuery {
   sale?: string;
   /** '1': only products without images. Staff only, see buildProductWhere. */
   imageless?: string;
-  /** '1': only products without a main price. Staff only, like `imageless`. */
+  /** '1': only products without a usable main price. Staff only, like `imageless`. */
   priceless?: string;
 }
 
@@ -160,8 +160,7 @@ export async function buildProductWhere(
     and.push({ id: { in: ids }, outOfStockAt: null });
   }
 
-  // By the main price, not `cachedPrice`: that one holds a variant's price
-  // when the main one is missing, to keep the product on sale.
+  // Includes those still sold at a variant price: their main one needs fixing.
   if (priceless === '1') {
     const unpriced = await productsWithoutMainPrice();
     and.push({ id: { in: unpriced.map(({ id }) => id) } });

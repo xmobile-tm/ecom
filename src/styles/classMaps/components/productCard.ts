@@ -11,6 +11,8 @@ export const productCardClasses = {
     orange: '!border-2 !border-solid !border-[#F59E0B]',
     red: '!border-2 !border-solid !border-[#E5484D]',
   },
+  brokenPrice:
+    'self-start rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#92400E]',
   staleBadge: {
     base: {
       web: 'absolute top-2 left-2 z-[1] flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold leading-none text-white shadow-sm',

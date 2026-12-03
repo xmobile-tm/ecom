@@ -1136,5 +1136,7 @@
   "aiAppsDisconnectAllConfirm": "Şu ýerdäki ähli AI programmalary aýrylsynmy? Olaryň her birini täzeden birikdirmeli bolady.",
   "aiAppsDisconnected": "Aýryldy",
   "pricelessProducts": "Bahasy ýok towarlar",
-  "pricelessProductsHint": "Bu bölümi diňe adminler göredi. Bahasy koşulynça polzowateller bu towarlary görüp bilmidi."
+  "pricelessProductsHint": "Bu bölümi diňe adminler göredi. Bu towarlaryň osnownoý bahasy ýok. Polzowateller olary diňe wariantyň bahasy bar bolsa göredi.",
+  "mainPriceBroken": "Osnownoý baha nädogry",
+  "mainPriceBrokenHint": "Osnownoý baha ýok ýa-da öçürilen, şoň üçin wariantyň bahasy görkezilotran. Tazasyny saýlaň."
 }
