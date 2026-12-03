@@ -164,6 +164,8 @@ export default function ProductCard({
     product.outOfStockAt == null &&
     // Nothing to charge, so nothing to add.
     product.price !== '' &&
+    // The shown price is the cheapest variant's, not necessarily the one added.
+    !product.mainPriceBroken &&
     (saleBasePrice == null ||
       canQuickAddAtPrice(product.tags, saleBasePrice)) ? (
       // Rendered outside the card's anchors, but keep the click contained so a
