@@ -281,6 +281,29 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     expect(screen.queryByText('Cable')).toBeNull();
   });
 
+  it('renames a rate without sending a rate value', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Bazar · 25' }));
+
+    await user.click(screen.getByRole('button', { name: 'Rename rate' }));
+    const dialog = screen.getByRole('dialog');
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    // Unchanged or blank names are not saved.
+    expect(save).toBeDisabled();
+    const field = within(dialog).getByLabelText('Rate name');
+    await user.clear(field);
+    expect(save).toBeDisabled();
+    await user.type(field, '  Optom  ');
+    await user.click(save);
+
+    await waitFor(() =>
+      expect(sentWith('PUT')?.body).toEqual({ id: 2, name: 'Optom' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Optom · 25' })).toBeTruthy();
+  });
+
   it('files a new price under the filtered category so it stays visible', async () => {
     const user = userEvent.setup();
     await renderPage();
