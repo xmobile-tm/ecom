@@ -89,7 +89,13 @@ export default function Layout({
   }, []);
 
   return (
-    <Box className={layoutClasses.main[platform]}>
+    <Box
+      className={
+        platform === 'mobile' && showHomeHeader
+          ? layoutClasses.main.mobileHome
+          : layoutClasses.main[platform]
+      }
+    >
       {/* Home has its own app card mid-page (AppDownloadBanner). */}
       {platform === 'mobile' && !showHomeHeader && <AppInstallBar />}
       <CustomAppBar
