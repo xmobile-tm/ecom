@@ -145,7 +145,7 @@ describe('home endless feed', () => {
     expect(screen.getByTestId('endless-feed')).toBeInTheDocument();
     const request = feed.props?.request as ProductFeedRequest;
     expect(request.anchorCategoryId).toBeUndefined();
-    expect(request.brandIds).toBeUndefined();
+    expect(request).not.toHaveProperty('brandIds');
     expect(request.continues).toBeUndefined();
     const shownCards = screen
       .getAllByTestId('card')
@@ -215,15 +215,23 @@ describe('home endless feed', () => {
     expect(feed.props?.request?.excludeIds?.length).toBe(100);
   });
 
-  it('keeps the feed to a picked brand, past its shown products', () => {
+  it('after a picked brand’s row moves on to every other product', () => {
     mockRouter.setCurrentUrl('/?brand=b1');
     brandHook({ products: products('Apple', 4) as never });
     renderHome('mobile', { brands: [{ id: 'b1', name: 'Apple' }] });
 
+    // Not kept to the brand: only the row's own cards are left out.
     expect(feed.props?.request).toEqual({
-      brandIds: ['b1'],
       excludeIds: products('Apple', 4).map(({ id }) => id),
     });
+  });
+
+  it('a picked brand with nothing to show leaves out nothing', () => {
+    mockRouter.setCurrentUrl('/?brand=b1');
+    brandHook({ products: [] as never });
+    renderHome('mobile', { brands: [{ id: 'b1', name: 'Apple' }] });
+
+    expect(feed.props?.request).toEqual({ excludeIds: undefined });
   });
 
   it('waits for the picked brand’s products before starting', () => {

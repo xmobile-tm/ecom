@@ -14,11 +14,7 @@ import {
 import { buildProductWhere, toArray } from '@/pages/api/product/productWhere';
 import addCors from '@/pages/api/utils/addCors';
 import { hasStaffBearer } from '@/pages/api/utils/staffAuth';
-import {
-  localeOptions,
-  PRODUCTS_PER_PAGE,
-  SORT_OPTIONS,
-} from '@/pages/lib/constants';
+import { localeOptions, PRODUCTS_PER_PAGE } from '@/pages/lib/constants';
 import { ExtendedProduct, ResponseApi } from '@/pages/lib/types';
 import { Prisma } from '@prisma/client';
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -43,13 +39,14 @@ const one = (value: Query[string]): string | undefined =>
 /**
  * GET /api/product/feed: one page of the endless "You might also like" feed
  * (issue #533). In-stock products only, walked outward from `anchorCategoryId`
- * (see buildFeedSegments), each segment in the listing's `sortBy` order.
+ * (see buildFeedSegments), each segment in the storefront's default order.
  *
- * The narrowing filters a shopper picked (brandIds, colors, minPrice,
- * maxPrice, sale) carry over. The `x.*` params describe the list the feed
- * continues (`x.categoryIds`, `x.searchKeyword`, `x.sale`, `x.recommended`):
- * whatever that list matched is left out, so no card shows twice. `excludeIds`
- * leaves out cards shown some other way.
+ * Like the marketplaces' "you may also like", the feed ignores the shopper's
+ * filters: it is what comes after them. The `x.*` params describe the list the
+ * feed continues, filters included (`x.categoryIds`, `x.searchKeyword`,
+ * `x.sale`, `x.recommended`, `x.brandIds`, `x.colors`, `x.minPrice`,
+ * `x.maxPrice`): whatever that list matched is left out, so no card shows
+ * twice. `excludeIds` leaves out cards shown some other way.
  */
 export async function getFeedPage(
   query: Query,
@@ -73,19 +70,8 @@ export async function getFeedPage(
   const locale = one(query.locale);
   const activeLocale =
     locale && localeOptions.includes(locale) ? locale : undefined;
-  const sortBy = one(query.sortBy);
 
-  const where = await buildProductWhere(
-    {
-      brandIds: query.brandIds,
-      colors: query.colors,
-      minPrice: one(query.minPrice),
-      maxPrice: one(query.maxPrice),
-      sale: one(query.sale) === '1' ? '1' : undefined,
-      inStock: '1',
-    },
-    { includeImageless },
-  );
+  const where = await buildProductWhere({ inStock: '1' }, { includeImageless });
   const empty: { resp: ResponseApi<ProductFeedPage>; status: number } = {
     resp: { success: true, data: { products: [], nextCursor: null } },
     status: 200,
@@ -97,6 +83,10 @@ export async function getFeedPage(
     searchKeyword: one(query['x.searchKeyword'])?.trim() || undefined,
     sale: one(query['x.sale']) === '1' ? '1' : undefined,
     recommended: one(query['x.recommended']) === '1' ? '1' : undefined,
+    brandIds: query['x.brandIds'],
+    colors: query['x.colors'],
+    minPrice: one(query['x.minPrice']) || undefined,
+    maxPrice: one(query['x.maxPrice']) || undefined,
   };
   const not: Prisma.ProductWhereInput[] = [];
   if (Object.values(continued).some((value) => value != null)) {
@@ -134,11 +124,7 @@ export async function getFeedPage(
     cursor,
     PRODUCTS_PER_PAGE,
   );
-  // The discount order exists only among products on sale; elsewhere the
-  // feed falls back to the default order.
-  const orderBy = listingOrderBy(
-    sortBy === SORT_OPTIONS.DISCOUNT ? undefined : sortBy,
-  );
+  const orderBy = listingOrderBy(undefined);
   const rows = (
     await Promise.all(
       slices.map(({ segment, skip, take }) =>

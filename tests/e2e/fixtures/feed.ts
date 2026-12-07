@@ -16,6 +16,12 @@ export const E2E_FEED = {
   /** In Beta, out of stock: listed there, never in the feed. */
   soldOutSlug: 'e2e-feed-beta-sold-out',
   priceUuid: '99999999-e2e0-4999-b999-999999999999',
+  /** Alpha and Beta 3. */
+  brandOneUuid: '66666666-e2e0-4666-b666-666666666601',
+  brandOneName: 'E2E Feed Brand One',
+  /** Beta 1, Beta 2 and the sold-out one: the brand-filter scenario's list. */
+  brandTwoUuid: '66666666-e2e0-4666-b666-666666666602',
+  brandTwoName: 'E2E Feed Brand Two',
   alphaProductSlug: (i: number) => `e2e-feed-alpha-${i}`,
   betaProductSlug: (i: number) => `e2e-feed-beta-${i}`,
 } as const;

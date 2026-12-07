@@ -112,6 +112,11 @@ describe('ProductCard', () => {
     );
   });
 
+  const priceSpinner = () =>
+    document.querySelector(
+      `.MuiCircularProgress-root.${CSS.escape('w-[24px]')}`,
+    );
+
   function renderCard(
     product: ExtendedProduct,
     cartAction: 'add' | 'delete' | 'detail' = 'add',
@@ -127,6 +132,33 @@ describe('ProductCard', () => {
       ),
     );
   }
+
+  it('shows a listed price on its first render, without a spinner', () => {
+    // The lookup never answers: whatever shows came from the first render.
+    vi.mocked(computeProductPrice).mockImplementation(
+      () =>
+        new Promise(() => {
+          // never settles
+        }),
+    );
+    renderCard(makeProduct({ price: '[p1]{350}' }));
+
+    expect(screen.getByText('350')).toBeInTheDocument();
+    // The price spinner (the cart button's own loader may still show).
+    expect(priceSpinner()).toBeNull();
+  });
+
+  it('still shows the spinner while a bare price reference is looked up', () => {
+    vi.mocked(computeProductPrice).mockImplementation(
+      () =>
+        new Promise(() => {
+          // never settles
+        }),
+    );
+    renderCard(makeProduct({ price: '[p1]' }));
+
+    expect(priceSpinner()).not.toBeNull();
+  });
 
   it('offers the heart on a grid card, outside the card links', async () => {
     renderCard(makeProduct());

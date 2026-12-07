@@ -148,22 +148,22 @@ describe('ProductGridContent endless feed (mobile)', () => {
 
     expect(screen.getByTestId('endless-feed')).toBeInTheDocument();
     expect(feed.props?.endOfResultsText).toBe('That’s all that matched');
-    expect(feed.props?.request).toEqual(
-      expect.objectContaining({
-        anchorCategoryId: 'phones',
-        sortBy: 'default',
+    expect(feed.props?.request).toEqual({
+      anchorCategoryId: 'phones',
+      continues: {
+        categoryIds: ['phones'],
+        searchKeyword: undefined,
         sale: undefined,
-        continues: {
-          categoryIds: ['phones'],
-          searchKeyword: undefined,
-          sale: undefined,
-          recommended: undefined,
-        },
-      }),
-    );
+        recommended: undefined,
+        brandIds: undefined,
+        colors: undefined,
+        minPrice: undefined,
+        maxPrice: undefined,
+      },
+    });
   });
 
-  it('carries the shopper’s narrowing filters and sort into the feed', async () => {
+  it('hands the shopper’s filters over as part of the list the feed leaves out', async () => {
     mockRouter.setCurrentUrl(
       '/product-category/phones?brandIds=b1&brandIds=b2&minPrice=100&maxPrice=900&sale=1&sortBy=price_asc&colors=black',
     );
@@ -171,17 +171,45 @@ describe('ProductGridContent endless feed (mobile)', () => {
     await screen.findByText('Phone a');
     await reachTheEnd();
 
-    expect(feed.props?.request).toEqual(
-      expect.objectContaining({
-        anchorCategoryId: 'phones',
+    // The feed ignores filters and sort: they only say what not to repeat.
+    expect(feed.props?.request).toEqual({
+      anchorCategoryId: 'phones',
+      continues: {
+        categoryIds: ['phones'],
+        searchKeyword: undefined,
+        sale: true,
+        recommended: undefined,
         brandIds: ['b1', 'b2'],
         colors: ['black'],
         minPrice: '100',
         maxPrice: '900',
-        sale: true,
-        sortBy: 'price_asc',
-      }),
+      },
+    });
+    expect(feed.props?.endOfResultsText).toBe(
+      'No more products match your filters',
     );
+  });
+
+  it('the sale toggle alone counts as a filter', async () => {
+    mockRouter.setCurrentUrl('/product-category/phones?sale=1');
+    grid({ landingCategoryId: 'phones' });
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    expect(feed.props?.request?.continues?.sale).toBe(true);
+    expect(feed.props?.endOfResultsText).toBe(
+      'No more products match your filters',
+    );
+  });
+
+  it('a sort alone is not a filter', async () => {
+    mockRouter.setCurrentUrl('/product-category/phones?sortBy=price_asc');
+    grid({ landingCategoryId: 'phones' });
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    expect(feed.props?.endOfResultsText).toBe('That’s all that matched');
+    expect(feed.props?.request).not.toHaveProperty('sortBy');
   });
 
   it('on the sale page continues past the sale instead of filtering by it', async () => {
@@ -191,8 +219,9 @@ describe('ProductGridContent endless feed (mobile)', () => {
     await reachTheEnd();
 
     const request = feed.props?.request;
-    expect(request?.sale).toBeUndefined();
     expect(request?.continues?.sale).toBe(true);
+    // The sale page itself is not a filter the shopper set.
+    expect(feed.props?.endOfResultsText).toBe('That’s all that matched');
     expect(request?.continues?.categoryIds).toBeUndefined();
   });
 
@@ -234,11 +263,11 @@ describe('ProductGridContent endless feed (mobile)', () => {
     await reachTheEnd();
 
     expect(feed.props?.request?.continues?.recommended).toBe(true);
-    expect(feed.props?.request?.sortBy).toBe('recommended');
+    expect(feed.props?.request).not.toHaveProperty('sortBy');
   });
 
-  it('a listing without category, search or page scope just ends', async () => {
-    mockRouter.setCurrentUrl('/product?brandIds=b1');
+  it('a listing without category, search, filter or page scope just ends', async () => {
+    mockRouter.setCurrentUrl('/product');
     grid({});
     await screen.findByText('Phone a');
     await reachTheEnd();
@@ -247,9 +276,42 @@ describe('ProductGridContent endless feed (mobile)', () => {
     expect(screen.getByTestId('feed-end-card')).toBeInTheDocument();
   });
 
-  it('a listing without scope that found nothing shows neither', async () => {
+  it('a filter without a category still gets the feed, of everything else', async () => {
+    mockRouter.setCurrentUrl('/product?brandIds=b1');
+    grid({});
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    expect(screen.getByTestId('endless-feed')).toBeInTheDocument();
+    expect(screen.queryByTestId('feed-end-card')).not.toBeInTheDocument();
+    expect(feed.props?.endOfResultsText).toBe(
+      'No more products match your filters',
+    );
+    expect(feed.props?.request).toEqual(
+      expect.objectContaining({
+        // No category: the top result's stands in.
+        anchorCategoryId: 'phones',
+        continues: expect.objectContaining({
+          categoryIds: undefined,
+          brandIds: ['b1'],
+        }),
+      }),
+    );
+  });
+
+  it('a filter that matched nothing shows the feed without the end line', async () => {
     apis.fetchProducts.mockResolvedValue([]);
     mockRouter.setCurrentUrl('/product?brandIds=b1');
+    grid({});
+
+    expect(await screen.findByTestId('endless-feed')).toBeInTheDocument();
+    expect(feed.props?.endOfResultsText).toBeUndefined();
+    expect(feed.props?.request?.continues?.brandIds).toEqual(['b1']);
+  });
+
+  it('a listing without scope that found nothing shows neither', async () => {
+    apis.fetchProducts.mockResolvedValue([]);
+    mockRouter.setCurrentUrl('/product');
     grid({});
     expect(await screen.findByText('No Products Found!')).toBeInTheDocument();
 

@@ -444,23 +444,23 @@ export const fetchProductFilterOptions = async ({
   return data;
 };
 
-/** What the endless feed continues, and the shopper's filters it keeps. */
+/**
+ * What the endless feed continues. The feed ignores the shopper's filters, so
+ * they are part of `continues`: whatever the list matched is left out.
+ */
 export interface ProductFeedRequest {
   /** The feed walks outward from this category (none: the whole catalog). */
   anchorCategoryId?: string;
-  /** Narrowing filters that carry over into the feed. */
-  brandIds?: string[];
-  colors?: string[];
-  minPrice?: string;
-  maxPrice?: string;
-  sale?: boolean;
-  sortBy?: string;
   /** The list the feed continues; whatever it matched is left out. */
   continues?: {
     categoryIds?: string[];
     searchKeyword?: string;
     sale?: boolean;
     recommended?: boolean;
+    brandIds?: string[];
+    colors?: string[];
+    minPrice?: string;
+    maxPrice?: string;
   };
   /** Products already shown some other way. */
   excludeIds?: string[];
@@ -493,17 +493,15 @@ export const fetchProductFeed = async (
   add('cursor', cursor);
   add('locale', locale);
   add('anchorCategoryId', request.anchorCategoryId);
-  request.brandIds?.forEach((id) => add('brandIds', id));
-  request.colors?.forEach((family) => add('colors', family));
-  add('minPrice', request.minPrice);
-  add('maxPrice', request.maxPrice);
-  add('sale', request.sale ? '1' : undefined);
-  add('sortBy', request.sortBy);
   const { continues } = request;
   continues?.categoryIds?.forEach((id) => add('x.categoryIds', id));
   add('x.searchKeyword', continues?.searchKeyword);
   add('x.sale', continues?.sale ? '1' : undefined);
   add('x.recommended', continues?.recommended ? '1' : undefined);
+  continues?.brandIds?.forEach((id) => add('x.brandIds', id));
+  continues?.colors?.forEach((family) => add('x.colors', family));
+  add('x.minPrice', continues?.minPrice);
+  add('x.maxPrice', continues?.maxPrice);
   request.excludeIds?.forEach((id) => add('excludeIds', id));
 
   const init = staffInit(staffToken);

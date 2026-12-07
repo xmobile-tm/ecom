@@ -16,6 +16,7 @@ test.describe.configure({ mode: 'default' });
 // The suite runs in `ru`.
 const FEED_TITLE = 'Вам может понравиться';
 const END_OF_RESULTS = 'Это все подходящие товары';
+const END_OF_FILTERED_RESULTS = 'Больше нет товаров по вашим фильтрам';
 const SEEN_EVERYTHING = 'Вы посмотрели все товары';
 
 const MOBILE = {
@@ -144,6 +145,50 @@ test.describe('Endless feed on a phone', () => {
     ).toBeAttached();
   });
 
+  test('a filtered category says the filters ran out, then suggests every other brand', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto(
+      `/product-category/${E2E_FEED.betaSlug}?brandIds=${E2E_FEED.brandTwoUuid}`,
+      { waitUntil: 'domcontentloaded' },
+    );
+    await expect(
+      page.locator(`a[href$="/${E2E_FEED.betaProductSlug(1)}"]`).first(),
+    ).toBeVisible({ timeout: 60_000 });
+    // The filtered list leaves Beta 3 (brand One) out.
+    await expect(
+      page.locator(
+        `a[href$="/${E2E_FEED.betaProductSlug(3)}"]:not([data-testid=endless-feed] a)`,
+      ),
+    ).toHaveCount(0);
+
+    await scrollUntilVisible(
+      page,
+      feed(page).getByRole('heading', { name: FEED_TITLE }),
+    );
+    await expect(page.getByTestId('feed-end-of-results')).toHaveText(
+      END_OF_FILTERED_RESULTS,
+    );
+
+    const slugs = await scrollFeedToEnd(page);
+
+    // The filters are dropped: the rest of Beta (another brand) comes first,
+    // then the sibling category, then further out.
+    expect(slugs[0]).toBe(E2E_FEED.betaProductSlug(3));
+    expect(slugs.slice(1, 1 + E2E_FEED.alphaCount).sort()).toEqual(
+      [...alphaSlugs].sort(),
+    );
+    expect(slugs).toContain(E2E_CATALOG.productSlug);
+    // Nothing the filtered list showed, and each card once.
+    [
+      E2E_FEED.betaProductSlug(1),
+      E2E_FEED.betaProductSlug(2),
+      E2E_FEED.soldOutSlug,
+    ].forEach((slug) => expect(slugs).not.toContain(slug));
+    expect(new Set(slugs).size).toBe(slugs.length);
+  });
+
   test('a product page suggests its own category first, without itself', async ({
     page,
   }) => {
@@ -223,14 +268,18 @@ test.describe('Endless feed on a phone', () => {
       await expect(page).toHaveURL(new RegExp(`/product/${slug}$`), {
         timeout: 60_000,
       });
-      // Backgrounding the tab sends the queued events.
-      await page.evaluate(() => {
-        Object.defineProperty(document, 'visibilityState', {
-          configurable: true,
-          get: () => 'hidden',
+      // Backgrounding the tab sends the queued events. The view is queued by
+      // an effect after the route change, maybe after the URL already
+      // matched, so every poll backgrounds the tab again.
+      const sendQueued = () =>
+        page.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            get: () => 'hidden',
+          });
+          document.dispatchEvent(new Event('visibilitychange'));
         });
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
+      await sendQueued();
       const vid = (await page.context().cookies()).find(
         (c) => c.name === 'xa_vid',
       )?.value;
@@ -238,8 +287,9 @@ test.describe('Endless feed on a phone', () => {
 
       await expect
         .poll(
-          async () =>
-            (
+          async () => {
+            await sendQueued();
+            return (
               await prisma.analyticsEvent.findMany({
                 where: {
                   visitorId: vid,
@@ -248,7 +298,8 @@ test.describe('Endless feed on a phone', () => {
                 },
                 select: { props: true },
               })
-            ).map((row) => row.props),
+            ).map((row) => row.props);
+          },
           { timeout: 30_000 },
         )
         .toEqual([{ source: 'feed' }]);
@@ -281,8 +332,21 @@ test.describe('Endless feed on a phone', () => {
       .locator(`a[href$="/${E2E_FEED.alphaProductSlug(1)}"]`)
       .first();
     await card.scrollIntoViewIfNeeded();
-    const before = await page.evaluate(() => window.scrollY);
+    // Where the page was at the tap itself: the click may still scroll the
+    // card clear of the sticky header after a position read here.
+    await page.evaluate(() => {
+      document.addEventListener(
+        'pointerdown',
+        () => {
+          (window as unknown as { tapY: number }).tapY = window.scrollY;
+        },
+        { capture: true, once: true },
+      );
+    });
     await card.click();
+    const before = await page.evaluate(
+      () => (window as unknown as { tapY: number }).tapY,
+    );
     await expect(page).toHaveURL(
       new RegExp(`/product/${E2E_FEED.alphaProductSlug(1)}$`),
       { timeout: 60_000 },
@@ -303,14 +367,19 @@ test.describe('Endless feed on a phone', () => {
     await expect(page).toHaveURL(
       new RegExp(`/product-category/${E2E_FEED.betaSlug}$`),
     );
-    await expect(
-      feed(page)
-        .locator(`a[href$="/${E2E_FEED.alphaProductSlug(1)}"]`)
-        .first(),
-    ).toBeVisible({ timeout: 30_000 });
+    const tapped = feed(page)
+      .locator(`a[href$="/${E2E_FEED.alphaProductSlug(1)}"]`)
+      .first();
+    await expect(tapped).toBeVisible({ timeout: 30_000 });
+    // Back exactly where it was. Cards used to render a taller price spinner
+    // for a frame, so the page shrank after the scroll was restored and came
+    // back hundreds of pixels short.
     await expect
       .poll(() => page.evaluate(() => window.scrollY))
-      .toBeGreaterThan(before - 400);
+      .toBeGreaterThan(before - 50);
+    expect(await page.evaluate(() => window.scrollY)).toBeLessThan(before + 50);
+    // And the tapped card is on screen again.
+    await expect(tapped).toBeInViewport();
     // The restored pages came from memory, not from the API.
     const firstPage = feedRequests.filter(
       (url) => !new URL(url).searchParams.get('cursor'),

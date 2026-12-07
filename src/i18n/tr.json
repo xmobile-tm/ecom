@@ -1156,5 +1156,6 @@
   "youMightAlsoLike": "Bunlar da ilginizi çekebilir",
   "feedEndOfResults": "Eşleşen ürünlerin hepsi bu kadar",
   "feedSeenEverything": "Tüm ürünleri gördünüz",
-  "backToTop": "Başa dön"
+  "backToTop": "Başa dön",
+  "feedEndOfFilteredResults": "Filtrelerinize uyan başka ürün yok"
 }

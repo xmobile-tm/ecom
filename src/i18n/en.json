@@ -1156,5 +1156,6 @@
   "youMightAlsoLike": "You might also like",
   "feedEndOfResults": "That’s all that matched",
   "feedSeenEverything": "You’ve seen everything",
-  "backToTop": "Back to top"
+  "backToTop": "Back to top",
+  "feedEndOfFilteredResults": "No more products match your filters"
 }

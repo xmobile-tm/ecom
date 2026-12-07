@@ -17,6 +17,7 @@ import { useUserContext } from '@/pages/lib/UserContext';
 import { parseName } from '@/pages/lib/utils';
 import {
   computeProductPrice,
+  listedPriceNow,
   resolveVariantDisplay,
 } from '@/pages/product/utils';
 import { productCardClasses } from '@/styles/classMaps/components/productCard';
@@ -68,7 +69,16 @@ export default function ProductCard({
   const t = useTranslations();
   const router = useRouter();
   const { setSelectedProduct, colorsMap } = useProductContext();
-  const [product, setProduct] = useState(initialProduct);
+  // A listed price usually arrives already resolved ("[id]{value}"), so the
+  // card shows it on its first render instead of a spinner. The spinner was
+  // taller than the price, so every card shrank a frame later -- right after
+  // a back-nav had restored the list's scroll position, which then landed
+  // hundreds of pixels short.
+  const [product, setProduct] = useState(() =>
+    initialProduct != null && initialProduct.outOfStockAt == null
+      ? listedPriceNow(initialProduct) ?? initialProduct
+      : initialProduct,
+  );
   const { user, accessToken } = useUserContext();
   const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
   const fetchWithCreds = useFetchWithCreds();

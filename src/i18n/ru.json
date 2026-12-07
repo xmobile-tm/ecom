@@ -1158,5 +1158,6 @@
   "youMightAlsoLike": "Вам может понравиться",
   "feedEndOfResults": "Это все подходящие товары",
   "feedSeenEverything": "Вы посмотрели все товары",
-  "backToTop": "Наверх"
+  "backToTop": "Наверх",
+  "feedEndOfFilteredResults": "Больше нет товаров по вашим фильтрам"
 }

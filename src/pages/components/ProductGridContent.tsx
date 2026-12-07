@@ -598,8 +598,9 @@ export default function ProductGridContent({
 
   // --- Endless feed (issue #533) ---------------------------------------
   // Mobile only: once the list has ended, "You might also like" carries on
-  // with the products around it, keeping the shopper's narrowing filters.
-  // Staff work lists (without photos / price) end where they end.
+  // with the products around it. Like the marketplaces' feeds it ignores the
+  // shopper's filters (they shaped the list above) and never repeats a card
+  // the list showed. Staff work lists (without photos / price) end there.
   const listEnded =
     platform === 'mobile' &&
     hasAnswered &&
@@ -607,13 +608,20 @@ export default function ProductGridContent({
     !isLoading &&
     !imagelessOnly &&
     !pricelessOnly;
-  // Without a category, search or page scope the list already was the whole
-  // (filtered) catalog: there is nothing left to suggest.
+  const filtersApplied =
+    filters.brandIds.length > 0 ||
+    filters.colors.length > 0 ||
+    !!filters.minPrice ||
+    !!filters.maxPrice ||
+    !!filters.sale;
+  // Without a category, search, filter or page scope the list already was
+  // the whole catalog: there is nothing left to suggest.
   const listHasScope =
     effectiveCategoryIds.length > 0 ||
     !!searchKeyword ||
     saleOnly ||
-    recommendedOnly;
+    recommendedOnly ||
+    filtersApplied;
   const feedAnchorCategoryId =
     landingCategoryId ??
     effectiveCategoryIds[0] ??
@@ -624,20 +632,19 @@ export default function ProductGridContent({
       listEnded && listHasScope
         ? {
             anchorCategoryId: feedAnchorCategoryId,
-            brandIds: filters.brandIds,
-            colors: filters.colors,
-            minPrice: filters.minPrice,
-            maxPrice: filters.maxPrice,
-            sale: (!saleOnly && filters.sale) || undefined,
-            sortBy,
             continues: {
               categoryIds:
                 effectiveCategoryIds.length > 0
                   ? effectiveCategoryIds
                   : undefined,
               searchKeyword: searchKeyword || undefined,
-              sale: saleOnly || undefined,
+              sale: saleOnly || filters.sale || undefined,
               recommended: recommendedOnly || undefined,
+              brandIds:
+                filters.brandIds.length > 0 ? filters.brandIds : undefined,
+              colors: filters.colors.length > 0 ? filters.colors : undefined,
+              minPrice: filters.minPrice || undefined,
+              maxPrice: filters.maxPrice || undefined,
             },
           }
         : null,
@@ -651,12 +658,18 @@ export default function ProductGridContent({
       filters.maxPrice,
       filters.sale,
       saleOnly,
-      sortBy,
       effectiveCategoryIds,
       searchKeyword,
       recommendedOnly,
     ],
   );
+  // Where the list ends: say why when filters cut it short.
+  let endOfResultsText: string | undefined;
+  if (products.length > 0) {
+    endOfResultsText = filtersApplied
+      ? t('feedEndOfFilteredResults')
+      : t('feedEndOfResults');
+  }
 
   const handleBackButton = () => {
     if (categoryPath.length > 1) {
@@ -981,9 +994,7 @@ export default function ProductGridContent({
                 (listHasScope ? (
                   <EndlessFeed
                     request={feedRequest}
-                    endOfResultsText={
-                      products.length > 0 ? t('feedEndOfResults') : undefined
-                    }
+                    endOfResultsText={endOfResultsText}
                   />
                 ) : (
                   products.length > 0 && <FeedEndCard />

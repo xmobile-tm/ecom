@@ -590,8 +590,8 @@ export default function Home({
 
   // --- Endless feed (issue #533), mobile only ----------------------------
   // Under the last section: "You might also like" across the whole catalog,
-  // minus the cards home already shows. A picked brand keeps the feed to that
-  // brand; a search continues past its last result.
+  // minus the cards home already shows. After a picked brand's row it moves
+  // on to the other brands; a search continues past its last result.
   // Rebuilt each render: the grid changes with the platform (web takes two
   // cards out for its promo tiles), so it must be read after the switch.
   // Joined into a string so the request below only changes with the ids.
@@ -628,7 +628,6 @@ export default function Home({
     }
     if (!brandLoaded) return null;
     return {
-      brandIds: selectedBrand ? [selectedBrand.id] : undefined,
       // The API takes at most 100; past that a card may show twice.
       excludeIds: shownOnHomeKey
         ? [...new Set(shownOnHomeKey.split(','))].slice(0, 100)
@@ -641,7 +640,6 @@ export default function Home({
     topResultCategoryId,
     searchTerm,
     brandLoaded,
-    selectedBrand,
     shownOnHomeKey,
   ]);
 
