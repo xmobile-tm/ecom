@@ -358,7 +358,15 @@ export default function ProductsOverview() {
   };
 
   return (
-    <Layout mobileBackButton handleHeaderBackButton={() => router.push('/')}>
+    <Layout
+      mobileBackButton
+      mobilePageTitle={
+        ['SUPERUSER', 'ADMIN'].includes(user?.grade ?? '')
+          ? t('products')
+          : undefined
+      }
+      handleHeaderBackButton={() => router.push('/')}
+    >
       <Box
         sx={{
           mt: `${isMdUp ? appBarHeight : mobileAppBarHeight}px`,
@@ -368,7 +376,12 @@ export default function ProductsOverview() {
         {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
           <Box className="flex flex-col gap-2">
             <Box className="flex flex-row items-center justify-between gap-2">
-              <Typography variant="h6">{t('products')}</Typography>
+              <Typography
+                variant="h6"
+                sx={{ display: isMdUp ? undefined : 'none' }}
+              >
+                {t('products')}
+              </Typography>
               <Button
                 variant="contained"
                 startIcon={<AddIcon />}

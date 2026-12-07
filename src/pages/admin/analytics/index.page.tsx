@@ -32,6 +32,7 @@ export default function AdminAnalyticsPage() {
   return (
     <Layout
       mobileBackButton
+      mobilePageTitle={t('analytics')}
       handleHeaderBackButton={() => router.push('/user')}
     >
       <Box
@@ -44,7 +45,10 @@ export default function AdminAnalyticsPage() {
         }}
         className="flex flex-col gap-4 w-full"
       >
-        <Box className="flex flex-row items-center gap-2">
+        <Box
+          className="flex flex-row items-center gap-2"
+          sx={{ display: isMdUp ? 'flex' : 'none' }}
+        >
           <AnalyticsIcon
             sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
           />

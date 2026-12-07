@@ -288,7 +288,7 @@ export default function CustomAppBar({
 
   if (platform === 'mobile') {
     return (
-      <Box className={appbarClasses.appbar.mobile}>
+      <>
         {/* Header: logo, plus the notification bell for signed-in users */}
         <Box className={appbarClasses.boxes.header.mobile}>
           <CardMedia
@@ -321,19 +321,21 @@ export default function CustomAppBar({
           )}
         </Box>
 
-        {/* Search bar with filter */}
-        <SearchBar
-          searchKeyword={localSearchKeyword}
-          searchPlaceholder={t('search')}
-          setSearchKeyword={setLocalSearchKeyword}
-          onSubmit={submitSearch}
-          submitLabel={t('searchSubmit')}
-          showFilter={Boolean(onHomeFilterClick)}
-          onFilterClick={
-            onHomeFilterClick ? () => onHomeFilterClick() : undefined
-          }
-        />
-      </Box>
+        {/* Search bar with filter, pinned to the top while the page scrolls */}
+        <Box className={appbarClasses.appbar.mobile}>
+          <SearchBar
+            searchKeyword={localSearchKeyword}
+            searchPlaceholder={t('search')}
+            setSearchKeyword={setLocalSearchKeyword}
+            onSubmit={submitSearch}
+            submitLabel={t('searchSubmit')}
+            showFilter={Boolean(onHomeFilterClick)}
+            onFilterClick={
+              onHomeFilterClick ? () => onHomeFilterClick() : undefined
+            }
+          />
+        </Box>
+      </>
     );
   }
 

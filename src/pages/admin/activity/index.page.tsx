@@ -260,6 +260,7 @@ export default function AdminActivityPage() {
   return (
     <Layout
       mobileBackButton
+      mobilePageTitle={t('adminActivity')}
       handleHeaderBackButton={() => router.push('/user')}
     >
       <Box
@@ -272,7 +273,10 @@ export default function AdminActivityPage() {
         }}
         className="flex flex-col gap-6 w-full"
       >
-        <Box className="flex flex-row items-center gap-2">
+        <Box
+          className="flex flex-row items-center gap-2"
+          sx={{ display: isMdUp ? 'flex' : 'none' }}
+        >
           <ActivityIcon
             sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
           />

@@ -141,6 +141,7 @@ export default function AppVersionAdminPage({
   return (
     <Layout
       mobileBackButton
+      mobilePageTitle={t('appVersions')}
       handleHeaderBackButton={() => router.push('/user')}
     >
       <Box
@@ -153,7 +154,10 @@ export default function AppVersionAdminPage({
         className="flex flex-col gap-6 w-full"
       >
         {/* Header */}
-        <Box className="flex flex-row items-center gap-2">
+        <Box
+          className="flex flex-row items-center gap-2"
+          sx={{ display: isMdUp ? 'flex' : 'none' }}
+        >
           <SystemUpdateAltIcon
             sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
           />

@@ -236,7 +236,11 @@ export default function BulkEdit() {
   };
 
   return (
-    <Layout mobileBackButton handleHeaderBackButton={() => router.push('/')}>
+    <Layout
+      mobileBackButton
+      mobilePageTitle={t('bulkEditProducts')}
+      handleHeaderBackButton={() => router.push('/')}
+    >
       <Box
         sx={{
           mt: isMdUp
@@ -246,7 +250,11 @@ export default function BulkEdit() {
         }}
         className="flex flex-col gap-4 w-full h-full pb-8"
       >
-        <Typography fontWeight={600} fontSize={isMdUp ? 20 : 18}>
+        <Typography
+          fontWeight={600}
+          fontSize={isMdUp ? 20 : 18}
+          sx={{ display: isMdUp ? undefined : 'none' }}
+        >
           {t('bulkEditProducts')}
         </Typography>
         <Typography fontSize={isMdUp ? 16 : 14}>

@@ -220,6 +220,7 @@ export default function UserOrderDetailPage() {
     return (
       <Layout
         mobileBackButton
+        mobilePageTitle={t('orderDetails')}
         handleHeaderBackButton={() => router.push('/orders/admin')}
       >
         <Box
@@ -242,6 +243,7 @@ export default function UserOrderDetailPage() {
     return (
       <Layout
         mobileBackButton
+        mobilePageTitle={t('orderDetails')}
         handleHeaderBackButton={() => router.push('/orders/admin')}
       >
         <Box
@@ -272,6 +274,7 @@ export default function UserOrderDetailPage() {
   return (
     <Layout
       mobileBackButton
+      mobilePageTitle={t('orderDetails')}
       handleHeaderBackButton={() => router.push('/orders/admin')}
     >
       {['ADMIN', 'SUPERUSER'].includes(user?.grade) && (

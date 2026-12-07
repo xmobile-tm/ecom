@@ -42,10 +42,11 @@ interface LayoutProps {
   handleHeaderBackButton?: () => void;
   /**
    * Also show handleHeaderBackButton on mobile, where the Appbar renders
-   * nothing off the home screen. For pages that don't draw their own mobile
-   * back button (the admin tools); the button sits in the page's top margin.
+   * nothing off the home screen. `mobilePageTitle` places the existing page
+   * title beside it when that screen has one.
    */
   mobileBackButton?: boolean;
+  mobilePageTitle?: string;
   showHomeHeader?: boolean;
   onHomeFilterClick?: () => void;
   mobileChatFabBottom?: number;
@@ -55,6 +56,7 @@ export default function Layout({
   children,
   handleHeaderBackButton,
   mobileBackButton = false,
+  mobilePageTitle,
   showHomeHeader = false,
   onHomeFilterClick,
   mobileChatFabBottom,
@@ -89,7 +91,13 @@ export default function Layout({
   }, []);
 
   return (
-    <Box className={layoutClasses.main[platform]}>
+    <Box
+      className={
+        platform === 'mobile' && showHomeHeader
+          ? layoutClasses.main.mobileHome
+          : layoutClasses.main[platform]
+      }
+    >
       {/* Home has its own app card mid-page (AppDownloadBanner). */}
       {platform === 'mobile' && !showHomeHeader && <AppInstallBar />}
       <CustomAppBar
@@ -107,13 +115,25 @@ export default function Layout({
         {platform === 'mobile' &&
           mobileBackButton &&
           handleHeaderBackButton && (
-            <IconButton
-              aria-label={t('back')}
-              className={`${layoutClasses.mobileBackButton} ${appbarClasses.backButtonCircle.mobile}`}
-              onClick={handleHeaderBackButton}
+            <Box
+              className={layoutClasses.mobileBackButton}
+              data-mobile-page-header
             >
-              <ArrowLeft className={appbarClasses.backIconCircle.mobile} />
-            </IconButton>
+              <IconButton
+                aria-label={t('back')}
+                className={appbarClasses.backButtonCircle.mobile}
+                onClick={handleHeaderBackButton}
+              >
+                <ArrowLeft className={appbarClasses.backIconCircle.mobile} />
+              </IconButton>
+              {mobilePageTitle && (
+                <Typography
+                  className={`${fontClassName.className} ${layoutClasses.mobilePageTitle}`}
+                >
+                  {mobilePageTitle}
+                </Typography>
+              )}
+            </Box>
           )}
         <Box
           className="flex-1 flex flex-col w-full"

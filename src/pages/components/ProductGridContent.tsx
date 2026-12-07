@@ -736,31 +736,31 @@ export default function ProductGridContent({
   };
 
   return (
-    <Box>
-      <Box className={productIndexPageClasses.boxes.appbar[platform]}>
-        {/* Back button — matches the product detail page */}
-        <IconButton
-          aria-label="Back"
-          className={appbarClasses.backButtonCircle[platform]}
-          onClick={handleBackButton}
-        >
-          <ArrowLeft className={appbarClasses.backIconCircle[platform]} />
-        </IconButton>
+    <Layout handleHeaderBackButton={handleBackButton}>
+      <Box>
+        <Box className={productIndexPageClasses.boxes.searchAppbar[platform]}>
+          {/* Back button — matches the product detail page */}
+          <IconButton
+            aria-label="Back"
+            className={appbarClasses.backButtonCircle[platform]}
+            onClick={handleBackButton}
+          >
+            <ArrowLeft className={appbarClasses.backIconCircle[platform]} />
+          </IconButton>
 
-        {platform === 'mobile' && (
-          <Box className="flex-1">
-            <SearchBar
-              searchKeyword={localSearchKeyword}
-              searchPlaceholder={t('search')}
-              setSearchKeyword={setLocalSearchKeyword}
-              showFilter
-              onFilterClick={() => setMobileFilterOpen(true)}
-              formClassName="flex flex-1 items-center gap-2.5"
-            />
-          </Box>
-        )}
-      </Box>
-      <Layout handleHeaderBackButton={handleBackButton}>
+          {platform === 'mobile' && (
+            <Box className="flex-1">
+              <SearchBar
+                searchKeyword={localSearchKeyword}
+                searchPlaceholder={t('search')}
+                setSearchKeyword={setLocalSearchKeyword}
+                showFilter
+                onFilterClick={() => setMobileFilterOpen(true)}
+                formClassName="flex flex-1 items-center gap-2.5"
+              />
+            </Box>
+          )}
+        </Box>
         <FilterSheet
           open={mobileFilterOpen}
           onClose={() => setMobileFilterOpen(false)}
@@ -1103,7 +1103,7 @@ export default function ProductGridContent({
             {snackbarMessage?.message && t(snackbarMessage.message)}
           </Alert>
         </Snackbar>
-      </Layout>
-    </Box>
+      </Box>
+    </Layout>
   );
 }

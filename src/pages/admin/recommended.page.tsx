@@ -263,6 +263,11 @@ export default function RecommendedProductsAdminPage() {
   return (
     <Layout
       mobileBackButton
+      mobilePageTitle={
+        tab === LISTING_ORDER_TAB
+          ? t('listingOrderTab')
+          : t('recommendedProducts')
+      }
       handleHeaderBackButton={() => router.push('/user')}
     >
       <Box
@@ -314,7 +319,10 @@ export default function RecommendedProductsAdminPage() {
           className="flex-col gap-5"
         >
           <Box className="flex flex-row items-center justify-between gap-2 flex-wrap">
-            <Box className="flex flex-row items-center gap-2">
+            <Box
+              className="flex flex-row items-center gap-2"
+              sx={{ display: isMdUp ? 'flex' : 'none' }}
+            >
               <StarOutlineIcon
                 sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
               />
