@@ -23,8 +23,14 @@ const locales: Record<string, Record<string, string>> = {
   ch,
 };
 
+/**
+ * The arguments a message uses, each once: a plural repeats its placeholder
+ * in every branch, and Russian has more branches than Turkmen.
+ */
 const placeholders = (text: string) =>
-  [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+  [
+    ...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1])),
+  ].sort();
 
 const dashboardDir = path.resolve(
   __dirname,
