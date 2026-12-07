@@ -8,11 +8,19 @@ import { useUserContext } from '@/pages/lib/UserContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { computeProductPrice } from '@/pages/product/utils';
 import type { ExtendedProduct } from '@/pages/lib/types';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { createElement, Suspense } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
+
+const { markProductViewSource } = vi.hoisted(() => ({
+  markProductViewSource: vi.fn(),
+}));
+vi.mock('@/lib/analytics/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/analytics/client')>()),
+  markProductViewSource,
+}));
 
 vi.mock('@/pages/lib/ProductContext', () => ({
   useProductContext: vi.fn(),
@@ -104,6 +112,11 @@ describe('ProductCard', () => {
     );
   });
 
+  const priceSpinner = () =>
+    document.querySelector(
+      `.MuiCircularProgress-root.${CSS.escape('w-[24px]')}`,
+    );
+
   function renderCard(
     product: ExtendedProduct,
     cartAction: 'add' | 'delete' | 'detail' = 'add',
@@ -119,6 +132,33 @@ describe('ProductCard', () => {
       ),
     );
   }
+
+  it('shows a listed price on its first render, without a spinner', () => {
+    // The lookup never answers: whatever shows came from the first render.
+    vi.mocked(computeProductPrice).mockImplementation(
+      () =>
+        new Promise(() => {
+          // never settles
+        }),
+    );
+    renderCard(makeProduct({ price: '[p1]{350}' }));
+
+    expect(screen.getByText('350')).toBeInTheDocument();
+    // The price spinner (the cart button's own loader may still show).
+    expect(priceSpinner()).toBeNull();
+  });
+
+  it('still shows the spinner while a bare price reference is looked up', () => {
+    vi.mocked(computeProductPrice).mockImplementation(
+      () =>
+        new Promise(() => {
+          // never settles
+        }),
+    );
+    renderCard(makeProduct({ price: '[p1]' }));
+
+    expect(priceSpinner()).not.toBeNull();
+  });
 
   it('offers the heart on a grid card, outside the card links', async () => {
     renderCard(makeProduct());
@@ -332,6 +372,37 @@ describe('ProductCard', () => {
 
       await screen.findByText('Out of stock');
       expect(screen.queryByTestId('stale-price-badge')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('opened from the endless feed', () => {
+    function renderFeedCard(source?: 'feed') {
+      return renderWithProviders(
+        createElement(
+          Suspense,
+          { fallback: null },
+          createElement(ProductCard, {
+            product: makeProduct(),
+            cartProps: { cartAction: 'add' },
+            source,
+          }),
+        ),
+      );
+    }
+
+    it('tags the product view of a feed card', async () => {
+      renderFeedCard('feed');
+      const [link] = await screen.findAllByRole('link');
+      expect(link).toHaveAttribute('href', '/product/test-product');
+      fireEvent.click(link);
+      expect(markProductViewSource).toHaveBeenCalledWith('prod-1', 'feed');
+    });
+
+    it('leaves other cards untagged', async () => {
+      renderFeedCard();
+      const [link] = await screen.findAllByRole('link');
+      fireEvent.click(link);
+      expect(markProductViewSource).not.toHaveBeenCalled();
     });
   });
 });

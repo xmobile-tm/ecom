@@ -8,6 +8,7 @@ import {
   computePrice,
   computeProductPrice,
   debounce,
+  listedPriceNow,
   filterPricesByCategories,
   filterPricesByRate,
   filterPricesOnSale,
@@ -799,6 +800,35 @@ const productWith = (fields: Partial<Product>): Product =>
     outOfStockAt: null,
     ...fields,
   }) as Product;
+
+describe('listedPriceNow', () => {
+  it('takes the inline {value} at once', () => {
+    const product = productWith({ price: '[p1]{350}' });
+    expect(listedPriceNow(product)?.price).toBe('350');
+    // A copy: the listed row is left as served.
+    expect(product.price).toBe('[p1]{350}');
+  });
+
+  it.each([
+    ['a bare reference', '[p1]'],
+    ['a dangling reference', '[p1]{undefined}'],
+    ['a legacy literal price', '350'],
+    ['no price', null],
+    ['junk', 'null{undefined}'],
+  ])('leaves %s to the async lookup', (_label, price) => {
+    expect(listedPriceNow(productWith({ price }))).toBeNull();
+  });
+
+  it('agrees with computeProductPrice whenever it answers', async () => {
+    const product = productWith({ price: '[p1]{1 299}' });
+    const computed = await computeProductPrice({
+      product,
+      accessToken: '',
+      fetchWithCreds: priceFetcher({}) as never,
+    });
+    expect(listedPriceNow(product)).toEqual(computed);
+  });
+});
 
 describe('computeProductPrice', () => {
   it('prefers the inline {value} and never fetches', async () => {

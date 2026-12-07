@@ -443,3 +443,71 @@ export const fetchProductFilterOptions = async ({
   }
   return data;
 };
+
+/**
+ * What the endless feed continues. The feed ignores the shopper's filters, so
+ * they are part of `continues`: whatever the list matched is left out.
+ */
+export interface ProductFeedRequest {
+  /** The feed walks outward from this category (none: the whole catalog). */
+  anchorCategoryId?: string;
+  /** The list the feed continues; whatever it matched is left out. */
+  continues?: {
+    categoryIds?: string[];
+    searchKeyword?: string;
+    sale?: boolean;
+    recommended?: boolean;
+    brandIds?: string[];
+    colors?: string[];
+    minPrice?: string;
+    maxPrice?: string;
+  };
+  /** Products already shown some other way. */
+  excludeIds?: string[];
+}
+
+export interface ProductFeedPage {
+  products: ExtendedProduct[];
+  nextCursor: string | null;
+}
+
+/** One page of `GET /api/product/feed`; `cursor` from the previous page. */
+export const fetchProductFeed = async (
+  request: ProductFeedRequest,
+  {
+    cursor,
+    locale,
+    staffToken,
+    signal,
+  }: {
+    cursor?: string | null;
+    locale?: string;
+    staffToken?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ProductFeedPage> => {
+  const params = new URLSearchParams();
+  const add = (key: string, value: string | undefined | null) => {
+    if (value) params.append(key, value);
+  };
+  add('cursor', cursor);
+  add('locale', locale);
+  add('anchorCategoryId', request.anchorCategoryId);
+  const { continues } = request;
+  continues?.categoryIds?.forEach((id) => add('x.categoryIds', id));
+  add('x.searchKeyword', continues?.searchKeyword);
+  add('x.sale', continues?.sale ? '1' : undefined);
+  add('x.recommended', continues?.recommended ? '1' : undefined);
+  continues?.brandIds?.forEach((id) => add('x.brandIds', id));
+  continues?.colors?.forEach((family) => add('x.colors', family));
+  add('x.minPrice', continues?.minPrice);
+  add('x.maxPrice', continues?.maxPrice);
+  request.excludeIds?.forEach((id) => add('excludeIds', id));
+
+  const init = staffInit(staffToken);
+  const { success, data, message }: ResponseApi<ProductFeedPage> = await (
+    await fetch(`${BASE_URL}/api/product/feed?${params}`, { ...init, signal })
+  ).json();
+  if (!success || data == null) throw new Error(message);
+  return data;
+};

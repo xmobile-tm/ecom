@@ -677,6 +677,15 @@ export function initAnalytics(
 // ---------------------------------------------------------------------------
 
 /** Records an entity view once per navigation for a given id. */
+// Set by a click on a card in the endless feed, read by the product_view of
+// that product: the view is then tagged with where it came from.
+let pendingProductSource: { productId: string; source: 'feed' } | null = null;
+
+/** Tags the next `product_view` of `productId` with `source`. */
+export function markProductViewSource(productId: string, source: 'feed'): void {
+  pendingProductSource = { productId, source };
+}
+
 export function trackEntityView(name: EntityViewName, id: string): void {
   try {
     if (!isBrowser() || !id) return;
@@ -686,7 +695,15 @@ export function trackEntityView(name: EntityViewName, id: string): void {
     if (last && last.id === id && last.token === navigationToken) return;
     lastEntityView[name] = { id, token: navigationToken };
     if (name === 'product_view') {
-      track('product_view', { productId: id });
+      const source =
+        pendingProductSource?.productId === id
+          ? pendingProductSource.source
+          : undefined;
+      pendingProductSource = null;
+      track(
+        'product_view',
+        source ? { productId: id, source } : { productId: id },
+      );
     } else {
       track('category_view', { categoryId: id });
     }

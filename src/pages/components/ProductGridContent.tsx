@@ -1,5 +1,6 @@
 import ActiveFilterChips from '@/pages/components/ActiveFilterChips';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
+import EndlessFeed, { FeedEndCard } from '@/pages/components/EndlessFeed';
 import { ProductGridSkeleton } from '@/pages/components/SkeletonLoader';
 import FilterSheet from '@/pages/components/FilterSheet';
 import FilterEmptyState from '@/pages/components/FilterEmptyState';
@@ -13,6 +14,7 @@ import {
   fetchCategoryFacets,
   fetchProducts,
   fetchProductsCount,
+  ProductFeedRequest,
 } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { PRODUCTS_PER_PAGE, SORT_OPTIONS } from '@/pages/lib/constants';
@@ -594,6 +596,81 @@ export default function ProductGridContent({
     enabled: platform !== 'web',
   });
 
+  // --- Endless feed (issue #533) ---------------------------------------
+  // Mobile only: once the list has ended, "You might also like" carries on
+  // with the products around it. Like the marketplaces' feeds it ignores the
+  // shopper's filters (they shaped the list above) and never repeats a card
+  // the list showed. Staff work lists (without photos / price) end there.
+  const listEnded =
+    platform === 'mobile' &&
+    hasAnswered &&
+    !hasMore &&
+    !isLoading &&
+    !imagelessOnly &&
+    !pricelessOnly;
+  const filtersApplied =
+    filters.brandIds.length > 0 ||
+    filters.colors.length > 0 ||
+    !!filters.minPrice ||
+    !!filters.maxPrice ||
+    !!filters.sale;
+  // Without a category, search, filter or page scope the list already was
+  // the whole catalog: there is nothing left to suggest.
+  const listHasScope =
+    effectiveCategoryIds.length > 0 ||
+    !!searchKeyword ||
+    saleOnly ||
+    recommendedOnly ||
+    filtersApplied;
+  const feedAnchorCategoryId =
+    landingCategoryId ??
+    effectiveCategoryIds[0] ??
+    // A search has no category of its own: the top result's stands in.
+    (products[0]?.categoryId as string | undefined);
+  const feedRequest = useMemo<ProductFeedRequest | null>(
+    () =>
+      listEnded && listHasScope
+        ? {
+            anchorCategoryId: feedAnchorCategoryId,
+            continues: {
+              categoryIds:
+                effectiveCategoryIds.length > 0
+                  ? effectiveCategoryIds
+                  : undefined,
+              searchKeyword: searchKeyword || undefined,
+              sale: saleOnly || filters.sale || undefined,
+              recommended: recommendedOnly || undefined,
+              brandIds:
+                filters.brandIds.length > 0 ? filters.brandIds : undefined,
+              colors: filters.colors.length > 0 ? filters.colors : undefined,
+              minPrice: filters.minPrice || undefined,
+              maxPrice: filters.maxPrice || undefined,
+            },
+          }
+        : null,
+    [
+      listEnded,
+      listHasScope,
+      feedAnchorCategoryId,
+      filters.brandIds,
+      filters.colors,
+      filters.minPrice,
+      filters.maxPrice,
+      filters.sale,
+      saleOnly,
+      effectiveCategoryIds,
+      searchKeyword,
+      recommendedOnly,
+    ],
+  );
+  // Where the list ends: say why when filters cut it short.
+  let endOfResultsText: string | undefined;
+  if (products.length > 0) {
+    endOfResultsText = filtersApplied
+      ? t('feedEndOfFilteredResults')
+      : t('feedEndOfResults');
+  }
+
   const handleBackButton = () => {
     if (categoryPath.length > 1) {
       const parentCategory = categoryPath[categoryPath.length - 2];
@@ -912,6 +989,16 @@ export default function ProductGridContent({
                   <CircularProgress />
                 </Box>
               )}
+
+              {listEnded &&
+                (listHasScope ? (
+                  <EndlessFeed
+                    request={feedRequest}
+                    endOfResultsText={endOfResultsText}
+                  />
+                ) : (
+                  products.length > 0 && <FeedEndCard />
+                ))}
 
               {/* Numbered pagination, spec 1473 — web only; mobile keeps the
                   infinite-scroll list it already had. */}

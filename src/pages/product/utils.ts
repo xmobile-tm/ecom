@@ -692,6 +692,26 @@ export const extractPriceValue = (
   return (braced ? braced[1] : price).replace(/[^\d.]/g, '');
 };
 
+/**
+ * The product with its shown price, when the price reference already carries
+ * its value ("[id]{value}", as listings serve it); null when it has to be
+ * looked up (see computeProductPrice). Synchronous, so a card can render the
+ * price on its first paint.
+ */
+export const listedPriceNow = <T extends Product>(product: T): T | null => {
+  const priceMatchId = product.price?.match(squareBracketRegex);
+  const priceMatchValue = product.price?.match(curlyBracketRegex);
+  if (
+    priceMatchId == null ||
+    priceMatchValue == null ||
+    // A dangling reference arrives as "[id]{undefined}": that is no value.
+    priceMatchValue[1] === 'undefined'
+  ) {
+    return null;
+  }
+  return { ...product, price: priceMatchValue[1] };
+};
+
 // ProductPrice has product.price = [id]{value} format. So only {value} extracted and returned.
 // If {value} doesn't exist, computePrice function is used for safety.
 //
@@ -709,8 +729,9 @@ export const computeProductPrice = async ({
   accessToken: string;
   fetchWithCreds: FetchWithCredsType;
 }) => {
+  const listed = listedPriceNow(product);
+  if (listed != null) return listed as ExtendedProduct;
   const priceMatchId = product.price?.match(squareBracketRegex);
-  const priceMatchValue = product.price?.match(curlyBracketRegex);
   const processedProduct: ExtendedProduct = { ...product };
   const variantFallback = () =>
     cheapestSellableVariantPrice({
@@ -721,14 +742,6 @@ export const computeProductPrice = async ({
 
   // A dangling reference arrives as "[id]{undefined}" from the single-product
   // API; that is no value, so the id is resolved below like a bare one.
-  if (
-    priceMatchId != null &&
-    priceMatchValue != null &&
-    priceMatchValue[1] !== 'undefined'
-  ) {
-    processedProduct.price = priceMatchValue[1];
-    return processedProduct;
-  }
 
   // A legacy literal price is a usable value, so it is left exactly as stored.
   if (priceMatchId == null) {

@@ -1,4 +1,5 @@
 import AppDownloadBanner from '@/pages/components/AppDownloadBanner';
+import EndlessFeed from '@/pages/components/EndlessFeed';
 import HomeBrandChips from '@/pages/components/HomeBrandChips';
 import HomePromoTile from '@/pages/components/HomePromoTile';
 import Layout from '@/pages/components/Layout';
@@ -7,7 +8,7 @@ import PopularCategoriesSection, {
 } from '@/pages/components/PopularCategoriesSection';
 import ProductCard from '@/pages/components/ProductCard';
 import PromoBannerSection from '@/pages/components/PromoBannerSection';
-import { fetchProducts } from '@/pages/lib/apis';
+import { fetchProducts, ProductFeedRequest } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { isSecureRequest } from '@/pages/api/utils/requestScheme';
 import {
@@ -587,6 +588,61 @@ export default function Home({
     promoIds,
   );
 
+  // --- Endless feed (issue #533), mobile only ----------------------------
+  // Under the last section: "You might also like" across the whole catalog,
+  // minus the cards home already shows. After a picked brand's row it moves
+  // on to the other brands; a search continues past its last result.
+  // Rebuilt each render: the grid changes with the platform (web takes two
+  // cards out for its promo tiles), so it must be read after the switch.
+  // Joined into a string so the request below only changes with the ids.
+  const shownOnHomeKey = (
+    selectedBrand
+      ? brandProducts.products
+      : [
+          ...recommended,
+          ...onSale.slice(0, HOME_SALE_PRODUCTS_MOBILE),
+          ...gridProducts,
+        ]
+  )
+    .map(({ id }) => id)
+    .join(',');
+  const searchEnded =
+    search.isSearching &&
+    !search.isLoading &&
+    !search.hasMore &&
+    !search.failed;
+  const brandLoaded =
+    !selectedBrand || (!brandProducts.isLoading && !brandProducts.failed);
+  const topResultCategoryId = search.results[0]?.categoryId as
+    | string
+    | undefined;
+  const feedRequest = useMemo<ProductFeedRequest | null>(() => {
+    if (platform !== 'mobile') return null;
+    if (search.isSearching) {
+      return searchEnded
+        ? {
+            anchorCategoryId: topResultCategoryId,
+            continues: { searchKeyword: searchTerm },
+          }
+        : null;
+    }
+    if (!brandLoaded) return null;
+    return {
+      // The API takes at most 100; past that a card may show twice.
+      excludeIds: shownOnHomeKey
+        ? [...new Set(shownOnHomeKey.split(','))].slice(0, 100)
+        : undefined,
+    };
+  }, [
+    platform,
+    search.isSearching,
+    searchEnded,
+    topResultCategoryId,
+    searchTerm,
+    brandLoaded,
+    shownOnHomeKey,
+  ]);
+
   const trustItems = [
     {
       icon: Truck,
@@ -984,6 +1040,15 @@ export default function Home({
               {search.isSearching && <div ref={search.sentinelRef} />}
             </Box>
           )}
+          <EndlessFeed
+            request={feedRequest}
+            endOfResultsText={
+              search.isSearching && search.results.length > 0
+                ? t('feedEndOfResults')
+                : undefined
+            }
+            restoreScroll
+          />
         </Box>
       </Box>
     </Layout>

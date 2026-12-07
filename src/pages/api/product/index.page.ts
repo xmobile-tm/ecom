@@ -1,7 +1,6 @@
 import { AnalyticsRequest, trackSearch } from '@/lib/analytics/server';
 import dbClient from '@/lib/dbClient';
 import { syncBrandProductCount } from '@/lib/brandProductCount';
-import { byListingRank, inStockFirst } from '@/lib/prismaActiveScope';
 import { recordProductDeleted } from '@/lib/productActivity';
 import {
   applyImageOrder,
@@ -20,6 +19,10 @@ import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
 import { productRevalidationPaths } from '@/lib/revalidateTargets';
 import { getPrice } from '@/pages/api/prices/index.page';
 import {
+  listingOrderBy,
+  presentListedProducts,
+} from '@/pages/api/product/listedProducts';
+import {
   buildProductWhere,
   ProductFilterQuery,
   ProductWhereOptions,
@@ -35,11 +38,8 @@ import {
   localeOptions,
 } from '@/pages/lib/constants';
 import { ExtendedProduct, ResponseApi, SortOption } from '@/pages/lib/types';
-import { displayPriceOf, displayPriceOrNull } from '@/pages/lib/priceDisplay';
-import {
-  sanitizeProductLocale,
-  sanitizeProductsLocale,
-} from '@/pages/lib/utils';
+import { displayPriceOrNull } from '@/pages/lib/priceDisplay';
+import { sanitizeProductLocale } from '@/pages/lib/utils';
 import { Prisma } from '@prisma/client';
 import multiparty from 'multiparty';
 import { NextApiRequest, NextApiResponse } from 'next';
@@ -351,40 +351,7 @@ async function handleGetProduct(
     };
   }
 
-  let orderBy: Prisma.ProductOrderByWithRelationInput[] = [
-    inStockFirst,
-    byListingRank,
-    { createdAt: 'desc' },
-  ];
-  if (sortBy) {
-    switch (sortBy) {
-      case SORT_OPTIONS.PRICE_ASC:
-        orderBy = [inStockFirst, { cachedPrice: 'asc' }];
-        break;
-      case SORT_OPTIONS.PRICE_DESC:
-        orderBy = [inStockFirst, { cachedPrice: 'desc' }];
-        break;
-      case SORT_OPTIONS.A_Z:
-        orderBy = [inStockFirst, { name: 'asc' }];
-        break;
-      case SORT_OPTIONS.NEWEST:
-        orderBy = [inStockFirst, { createdAt: 'desc' }];
-        break;
-      // The admin-picked order first, then everything else in the default
-      // order (listing number, then newest), so the "view all" listing
-      // continues past the picks instead of ending.
-      case SORT_OPTIONS.RECOMMENDED:
-        orderBy = [
-          inStockFirst,
-          { recommendedOrder: { sort: 'asc', nulls: 'last' } },
-          byListingRank,
-          { createdAt: 'desc' },
-        ];
-        break;
-      default:
-        break;
-    }
-  }
+  const orderBy = listingOrderBy(sortBy);
 
   const products =
     sortByDiscount && onSaleIds
@@ -397,16 +364,7 @@ async function handleGetProduct(
           include: { brand: true },
         });
 
-  const pricedProducts = await Promise.all(
-    products.map(async (product) => {
-      const productPrice = await getPrice(product.price as string);
-      if (productPrice) {
-        product.price = `${product.price}{${displayPriceOf(productPrice)}}`;
-      }
-      return product;
-    }),
-  );
-  const productsWithDisplayPrice = await withSale(pricedProducts);
+  const presented = await presentListedProducts(products, activeLocale);
 
   // Page 1 only, so infinite scroll doesn't count the search again. Staff
   // requests (admin tools searching the catalog) aren't customer demand.
@@ -437,9 +395,7 @@ async function handleGetProduct(
   return {
     resp: {
       success: true,
-      data: activeLocale
-        ? sanitizeProductsLocale(productsWithDisplayPrice, activeLocale)
-        : productsWithDisplayPrice,
+      data: presented,
     },
     status: 200,
   };

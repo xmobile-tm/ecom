@@ -1177,3 +1177,48 @@ describe('never throws', () => {
     expect(() => teardown()).not.toThrow();
   });
 });
+
+describe('product view source (endless feed, issue #533)', () => {
+  it('tags the next view of the marked product with its source', async () => {
+    const router = createFakeRouter();
+    analytics.initAnalytics(router);
+    analytics.markProductViewSource('p1', 'feed');
+    router.navigate('/product/p1');
+    analytics.trackEntityView('product_view', 'p1');
+    analytics.flush();
+
+    expect(
+      (await sentEvents())
+        .filter((e) => e.name === 'product_view')
+        .map((e) => e.props),
+    ).toEqual([{ productId: 'p1', source: 'feed' }]);
+  });
+
+  it('tags one view only, and not a view of another product', async () => {
+    const router = createFakeRouter();
+    analytics.initAnalytics(router);
+    analytics.markProductViewSource('p1', 'feed');
+    router.navigate('/product/p2');
+    analytics.trackEntityView('product_view', 'p2');
+    router.navigate('/product/p1');
+    analytics.trackEntityView('product_view', 'p1');
+    analytics.markProductViewSource('p3', 'feed');
+    router.navigate('/product/p3');
+    analytics.trackEntityView('product_view', 'p3');
+    router.navigate('/');
+    router.navigate('/product/p3');
+    analytics.trackEntityView('product_view', 'p3');
+    analytics.flush();
+
+    expect(
+      (await sentEvents())
+        .filter((e) => e.name === 'product_view')
+        .map((e) => e.props),
+    ).toEqual([
+      { productId: 'p2' },
+      { productId: 'p1' },
+      { productId: 'p3', source: 'feed' },
+      { productId: 'p3' },
+    ]);
+  });
+});

@@ -22,6 +22,7 @@ REST API lives under **`src/pages/api/`**. File name `*.page.ts` → route by pa
 | Orders        | `api/order`, `api/order/[id]`                                    | Create, list, get (auth)                                                        |
 | Admin orders  | `api/order/admin`, `api/order/admin/[id]`                        | List/update orders (admin)                                                      |
 | Products      | `api/product`, `api/product/new`, `api/category`                 | List, create (admin)                                                            |
+| Product feed  | `api/product/feed`                                               | One page of the endless "You might also like" feed (public); see features.md    |
 | Prices        | `api/prices`, `api/prices/rate`                                  | Prices list, rate (rate public)                                                 |
 | Brands        | `api/brand`                                                      | List (auth)                                                                     |
 | Chat          | `api/chat/session`, `api/chat/message`                           | Sessions and messages (auth)                                                    |

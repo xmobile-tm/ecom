@@ -30,7 +30,12 @@ export const events = {
       .catch(undefined),
     device: z.enum(['mobile', 'tablet', 'desktop']).optional(),
   }),
-  product_view: z.object({ productId: entityUuid }),
+  product_view: z.object({
+    productId: entityUuid,
+    // How the visitor got to the product, when it was from a list worth
+    // measuring: 'feed' is the endless "You might also like" feed.
+    source: z.enum(['feed']).optional().catch(undefined),
+  }),
   category_view: z.object({ categoryId: entityUuid }),
 
   // Server events: only `trackServer()` may record these, so they can't be
