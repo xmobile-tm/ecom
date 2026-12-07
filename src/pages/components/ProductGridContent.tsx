@@ -737,7 +737,7 @@ export default function ProductGridContent({
 
   return (
     <Box>
-      <Box className={productIndexPageClasses.boxes.appbar[platform]}>
+      <Box className={productIndexPageClasses.boxes.searchAppbar[platform]}>
         {/* Back button — matches the product detail page */}
         <IconButton
           aria-label="Back"

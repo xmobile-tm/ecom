@@ -9,7 +9,7 @@ export const appbarClasses = {
       mobile: 'h-[40px] w-auto flex-shrink-0',
     },
     header: {
-      mobile: 'flex items-center justify-between px-5 pt-2 pb-[14px] bg-white',
+      mobile: 'flex items-center justify-between px-5 pt-5 pb-1.5 bg-white',
     },
     search: 'flex w-fit h-full items-center justify-center',
     lang: {
@@ -61,7 +61,10 @@ export const appbarClasses = {
   },
   appbar: {
     web: 'bg-white top-0 z-50 shadow-none',
-    mobile: 'sticky top-0 z-40 bg-white border-b border-[#ECECF1] pt-3',
+    // Only the search row is pinned; the logo and bell above it scroll away.
+    // Rendered as siblings of Layout's page box so the sticky row stays put
+    // for the whole page, not just the height of the header.
+    mobile: 'sticky top-0 z-40 bg-white border-b border-[#ECECF1] pt-2',
   },
   // ---- Web header (spec 1281-1315): navy utility bar / main header / category bar.
   // Each row bleeds past Layout's px-[2vw] container so backgrounds and

@@ -288,7 +288,7 @@ export default function CustomAppBar({
 
   if (platform === 'mobile') {
     return (
-      <Box className={appbarClasses.appbar.mobile}>
+      <>
         {/* Header: logo, plus the notification bell for signed-in users */}
         <Box className={appbarClasses.boxes.header.mobile}>
           <CardMedia
@@ -321,8 +321,9 @@ export default function CustomAppBar({
           )}
         </Box>
 
-        {/* Search bar with filter */}
-        <SearchBar
+        {/* Search bar with filter, pinned to the top while the page scrolls */}
+        <Box className={appbarClasses.appbar.mobile}>
+          <SearchBar
           searchKeyword={localSearchKeyword}
           searchPlaceholder={t('search')}
           setSearchKeyword={setLocalSearchKeyword}
@@ -332,8 +333,9 @@ export default function CustomAppBar({
           onFilterClick={
             onHomeFilterClick ? () => onHomeFilterClick() : undefined
           }
-        />
-      </Box>
+          />
+        </Box>
+      </>
     );
   }
 
