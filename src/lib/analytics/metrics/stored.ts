@@ -15,6 +15,8 @@ export const STORED = {
   visitorsWeek: 'visitors_week',
   visitorsMonth: 'visitors_month',
   sessions: 'sessions',
+  pageviewVisitors: 'pageview_visitors',
+  pageviewSessions: 'pageview_sessions',
   productViews: 'product_views',
   categoryViews: 'category_views',
   cartAdds: 'cart_adds',

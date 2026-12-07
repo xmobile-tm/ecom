@@ -117,6 +117,24 @@ describe('analytics rollups (integration)', () => {
     'pageviews|locale|tk': 2,
     'pageviews|platform|APP': 2,
     'pageviews|platform|WEB': 2,
+    'pageview_sessions|device|desktop': 1,
+    'pageview_sessions|device|mobile': 1,
+    'pageview_sessions|device|unknown': 1,
+    'pageview_sessions|locale|en': 1,
+    'pageview_sessions|locale|ru': 1,
+    'pageview_sessions|locale|tk': 1,
+    'pageview_sessions|platform|APP': 1,
+    'pageview_sessions|platform|WEB': 2,
+    'pageview_sessions||': 3,
+    'pageview_visitors|device|desktop': 1,
+    'pageview_visitors|device|mobile': 1,
+    'pageview_visitors|device|unknown': 1,
+    'pageview_visitors|locale|en': 1,
+    'pageview_visitors|locale|ru': 1,
+    'pageview_visitors|locale|tk': 1,
+    'pageview_visitors|platform|APP': 1,
+    'pageview_visitors|platform|WEB': 2,
+    'pageview_visitors||': 3,
     [`product_views|product|${fx.p1}`]: 2,
     [`product_views|product|${fx.p2}`]: 1,
     'product_views|product|missing-product': 1,
@@ -163,6 +181,8 @@ describe('analytics rollups (integration)', () => {
       'funnel|step|order_placed': 0,
       'funnel|step|product_view': 0,
       'orders_placed||': 0,
+      'pageview_sessions||': 0,
+      'pageview_visitors||': 0,
       'pageviews||': 0,
       'sessions||': 0,
       'visitors||': 0,
@@ -206,6 +226,32 @@ describe('analytics rollups (integration)', () => {
     await prisma.analyticsDaily.deleteMany({
       where: { day, metric: 'visitors_week' },
     });
+  });
+
+  it('fills only the raw-window days that lack a backfilled rollup', async () => {
+    // D1 as if rolled up before the breakdown uniques existed.
+    await prisma.analyticsDaily.deleteMany({
+      where: {
+        day: new Date(`${D1}T00:00:00Z`),
+        metric: { in: ['pageview_visitors', 'pageview_sessions'] },
+      },
+    });
+    expect(await valueOf(D1, 'pageview_visitors')).toBeUndefined();
+
+    // 01-28 already has its rows; 2024-10-07 is before the raw window.
+    expect(
+      await rollup.fillMissingDays(D1, '2025-01-28', undefined, { now: NOW }),
+    ).toEqual([D1]);
+    expect(await rowsOf(D1)).toEqual(expectedD1());
+    expect(
+      await rollup.fillMissingDays('2024-10-07', '2024-10-07', undefined, {
+        now: NOW,
+      }),
+    ).toEqual([]);
+    // Nothing left to fill.
+    expect(
+      await rollup.fillMissingDays(D1, '2025-01-28', undefined, { now: NOW }),
+    ).toEqual([]);
   });
 
   it('survives concurrent runs of the same day', async () => {
@@ -584,6 +630,13 @@ describe('analytics rollups (integration)', () => {
       await prisma.analyticsDaily.deleteMany({
         where: { day: new Date('2025-02-01T00:00:00Z') },
       });
+      // 01-26 as if rolled up before the breakdown uniques existed.
+      await prisma.analyticsDaily.deleteMany({
+        where: {
+          day: new Date('2025-01-26T00:00:00Z'),
+          metric: { in: ['pageview_visitors', 'pageview_sessions'] },
+        },
+      });
       await prisma.userOrder.update({
         where: { id: fx.orders.o1 },
         data: { status: 'IN_PROGRESS' },
@@ -599,7 +652,11 @@ describe('analytics rollups (integration)', () => {
           rerolledTo: '2025-02-02',
           funnelFrom: '2024-11-06',
           funnelTo: '2025-01-26',
+          backfilled: expect.arrayContaining(['2025-01-26']),
         });
+        // The older day gets the rows it lacked, from its raw events.
+        expect(await valueOf('2025-01-26', 'pageview_visitors')).toBe(1);
+        expect(await valueOf('2025-01-26', 'pageviews')).toBe(1);
         // The week that ended last night, and January; February is running.
         expect(await valueOf('2025-01-27', 'visitors_week')).toBe(8);
         expect(await valueOf('2025-01-01', 'visitors_month')).toBe(7);

@@ -129,24 +129,24 @@ export const WIDGETS = [
     labelKey: 'analyticsTopCartAdds',
   },
 
-  // Breakdowns (topN over a dimension)
+  // Breakdowns: visitors, sessions and page views per value of a dimension
   {
     id: 'by_platform',
-    kind: 'topN',
+    kind: 'breakdown',
     access: 'staff',
     unit: 'count',
     labelKey: 'analyticsByPlatform',
   },
   {
     id: 'by_locale',
-    kind: 'topN',
+    kind: 'breakdown',
     access: 'staff',
     unit: 'count',
     labelKey: 'analyticsByLocale',
   },
   {
     id: 'by_device',
-    kind: 'topN',
+    kind: 'breakdown',
     access: 'staff',
     unit: 'count',
     labelKey: 'analyticsByDevice',
@@ -207,6 +207,9 @@ export const WIDGET_HINT_KEYS: Partial<Record<MetricId, string>> = {
   top_searches: 'analyticsTopSearchesHint',
   zero_result_searches: 'analyticsZeroResultSearchesHint',
   top_cart_adds: 'analyticsTopCartAddsHint',
+  by_platform: 'analyticsBreakdownHint',
+  by_locale: 'analyticsBreakdownHint',
+  by_device: 'analyticsBreakdownHint',
   top_referrers: 'analyticsTopReferrersHint',
 };
 

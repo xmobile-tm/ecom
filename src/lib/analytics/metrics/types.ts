@@ -5,7 +5,7 @@
  * Days are Asia/Ashgabat calendar days as 'YYYY-MM-DD' strings.
  */
 
-export type MetricKind = 'timeseries' | 'topN' | 'kpi' | 'funnel';
+export type MetricKind = 'timeseries' | 'topN' | 'breakdown' | 'kpi' | 'funnel';
 export type MetricAccess = 'staff' | 'superuser';
 export type MetricUnit = 'count' | 'tmt' | 'percent';
 export type Granularity = 'day' | 'week' | 'month';
@@ -54,6 +54,24 @@ export interface TopNData {
   rows: TopNRow[];
 }
 
+/**
+ * One value of a dimension (a platform, locale or device) with the visitors,
+ * sessions and page views of the page_view events that had it.
+ */
+export interface BreakdownRow {
+  /** The raw value ('WEB', 'ru', 'mobile'…); the dashboard translates it. */
+  key: string;
+  visitors: number;
+  sessions: number;
+  pageviews: number;
+}
+
+export interface BreakdownData {
+  kind: 'breakdown';
+  /** Most visitors first. */
+  rows: BreakdownRow[];
+}
+
 export interface KpiData {
   kind: 'kpi';
   value: number;
@@ -67,7 +85,12 @@ export interface FunnelData {
   steps: { key: string; labelKey: string; value: number }[];
 }
 
-export type WidgetData = TimeseriesData | TopNData | KpiData | FunnelData;
+export type WidgetData =
+  | TimeseriesData
+  | TopNData
+  | BreakdownData
+  | KpiData
+  | FunnelData;
 
 export type WidgetDataOf<K extends MetricKind> = Extract<
   WidgetData,

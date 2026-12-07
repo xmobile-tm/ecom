@@ -21,6 +21,9 @@
  * | visitors_week        | '' (day = Monday)                 | distinct visitorId over the ISO week    |
  * | visitors_month       | '' (day = 1st)                    | distinct visitorId over the month       |
  * | sessions             | ''                                | distinct non-null sessionId, any event  |
+ * | pageview_visitors    | '' ; platform ; locale ; device   | distinct visitorId of page_view events  |
+ * |                      |   (values as for pageviews)       |                                         |
+ * | pageview_sessions    | '' ; platform ; locale ; device   | distinct non-null sessionId, page_view  |
  * | product_views        | product → productId               | product_view events                     |
  * | category_views       | category → categoryId             | category_view events                    |
  * | cart_adds            | product → productId               | cart_add events (not quantities)        |
@@ -44,7 +47,8 @@
  *   complete when counted (LATE_EVENTS_GRACE_MS after their last day), so a
  *   stored row is always the final count; see rollupPeriods.
  *
- * Unique counts (visitors_*) can't be summed across days; the metric queries
+ * Unique counts (visitors_*, pageview_visitors/sessions) can't be summed
+ * across days; the metric queries
  * use raw events for exact counts where they still exist (see metrics/sql.ts).
  *
  * Every write is idempotent and runs as one transaction that first takes the
@@ -57,13 +61,15 @@
  *   first run after start-up also runs catchUp({ onlyMissingPeriods }).
  * - nightly: catchUp() (the last CATCH_UP_DAYS days, the weeks/months that
  *   ended in them, revenue for every day), then the funnel of the rest of
- *   the raw window (its last step depends on orders' current status).
+ *   the raw window (its last step depends on orders' current status), then
+ *   fillMissingDays for the rest of the raw window (rows of rollups added
+ *   after those days were rolled up, written before their raw events go).
  */
 import { Prisma } from '@prisma/client';
 
 import dbClient from '@/lib/dbClient';
 
-import { breakdownsRollups } from './metrics/breakdowns';
+import { breakdownsRollups, pageviewUniquesRollup } from './metrics/breakdowns';
 import { ordersRollups } from './metrics/orders';
 import { productsRollups } from './metrics/products';
 import { revenueInsert, revenueRollups } from './metrics/revenue';
@@ -88,6 +94,15 @@ export const DAILY_ROLLUPS: readonly DailyRollup[] = [
   ...productsRollups,
   ...searchRollups,
   ...breakdownsRollups,
+];
+
+/**
+ * Rollups the nightly run writes for raw-window days that lack them (see
+ * fillMissingDays): ones added after tracking started, whose rows would
+ * otherwise be missing for the days before they were deployed.
+ */
+export const BACKFILLED_ROLLUPS: readonly DailyRollup[] = [
+  pageviewUniquesRollup,
 ];
 
 /** Days before today that catchUp re-rolls (nightly, and once at start-up). */
@@ -232,6 +247,53 @@ export async function refreshOrderOutcomes(
 ): Promise<void> {
   await refreshFunnel(from, to, options);
   await refreshRevenue();
+}
+
+/**
+ * Writes `rollups` for the days of `from`..`to` inside the raw window that
+ * have no total row of their first metric yet. Those are days rolled up
+ * before the rollup existed; their raw events are still there, so their rows
+ * can be written before retention prunes them. Each rollup's first metric
+ * must always write its total ('' dimension) row. Returns the days written.
+ */
+export async function fillMissingDays(
+  from: string,
+  to: string,
+  rollups: readonly DailyRollup[] = BACKFILLED_ROLLUPS,
+  options: RollupOptions = {},
+): Promise<string[]> {
+  assertDay(from);
+  assertDay(to);
+  const days = eachDay(from, to).filter((day) => hasRawEvents(day, options));
+  if (days.length === 0 || rollups.length === 0) return [];
+  const metrics = rollups.map((r) => r.metrics[0]);
+  const existing = await dbClient.analyticsDaily.findMany({
+    where: {
+      metric: { in: metrics },
+      day: {
+        gte: new Date(`${days[0]}T00:00:00Z`),
+        lte: new Date(`${days[days.length - 1]}T00:00:00Z`),
+      },
+      dimension: '',
+      dimensionValue: '',
+    },
+    select: { metric: true, day: true },
+  });
+  const have = new Set(
+    existing.map((r) => `${r.metric}|${r.day.toISOString().slice(0, 10)}`),
+  );
+  const written: string[] = [];
+  // Sequential on purpose, like rollupRange.
+  // eslint-disable-next-line no-restricted-syntax
+  for (const day of days) {
+    const missing = rollups.filter((r) => !have.has(`${r.metrics[0]}|${day}`));
+    if (missing.length > 0) {
+      // eslint-disable-next-line no-await-in-loop
+      await writeDay(day, missing);
+      written.push(day);
+    }
+  }
+  return written;
 }
 
 type Period = {

@@ -16,17 +16,20 @@ import {
 } from '../../../scripts/batch-runner/jobs/analytics-rollup-nightly';
 import { jobs } from '../../../scripts/batch-runner/jobs/registry';
 
-const { rollupDay, catchUp, refreshFunnel, prune } = vi.hoisted(() => ({
-  rollupDay: vi.fn(),
-  catchUp: vi.fn(),
-  refreshFunnel: vi.fn(),
-  prune: vi.fn(),
-}));
+const { rollupDay, catchUp, refreshFunnel, fillMissingDays, prune } =
+  vi.hoisted(() => ({
+    rollupDay: vi.fn(),
+    catchUp: vi.fn(),
+    refreshFunnel: vi.fn(),
+    fillMissingDays: vi.fn(),
+    prune: vi.fn(),
+  }));
 
 vi.mock('../../../src/lib/analytics/rollup', () => ({
   rollupDay,
   catchUp,
   refreshFunnel,
+  fillMissingDays,
 }));
 vi.mock('../../../src/lib/analytics/retention', () => ({
   pruneAnalyticsEvents: prune,
@@ -125,16 +128,25 @@ describe('analytics-rollup', () => {
 });
 
 describe('analytics-rollup-nightly', () => {
-  it('catches up the last 7 days, then refreshes the older funnels', async () => {
+  it('catches up the last 7 days, then refreshes the older funnels and fills missing rows', async () => {
     // 01:30 Ashgabat on 2026-11-27.
     const now = new Date('2026-11-26T20:30:00Z');
     catchUp.mockResolvedValueOnce(catchUpResult('2026-11-27'));
+    fillMissingDays.mockResolvedValueOnce(['2026-11-18']);
     expect(await runAnalyticsRollupNightly(now)).toEqual({
       rerolledFrom: '2026-11-20',
       rerolledTo: '2026-11-26',
       funnelFrom: '2026-08-30',
       funnelTo: '2026-11-19',
+      backfilled: ['2026-11-18'],
     });
+    // The older raw-window days get the rows of rollups added after them.
+    expect(fillMissingDays).toHaveBeenCalledWith(
+      '2026-08-30',
+      '2026-11-19',
+      undefined,
+      { now },
+    );
     // Every period touching the re-rolled days, and all revenue: in catchUp
     // (and recounted, not only filled in where missing).
     expect(catchUp).toHaveBeenCalledWith({ now });
