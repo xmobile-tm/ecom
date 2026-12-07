@@ -165,6 +165,27 @@ export const updateRate = async (
   return { rate: updated, updatedCount };
 };
 
+// Only the label changes, so no price is touched. Price rates are always manat
+// rates; the procurement rows of other currencies are not renamed here.
+export const renameRate = async (
+  db: PrismaClient,
+  { id, name }: { id: number; name: string },
+): Promise<DollarRate> => {
+  const existing = await db.dollarRate.findUnique({ where: { id } });
+  if (existing == null || existing.currency !== PRICE_CURRENCY) {
+    throw new RateError('Rate not found', 404);
+  }
+
+  const cleanedName = cleanName(name);
+  if (cleanedName === existing.name) return existing;
+  await assertNameFree(db, cleanedName, id);
+
+  return db.dollarRate.update({
+    where: { id },
+    data: { name: cleanedName },
+  });
+};
+
 export const deleteRate = async (
   db: PrismaClient,
   id: number,

@@ -3,6 +3,7 @@ import {
   createRate,
   deleteRate,
   RateError,
+  renameRate,
   updateRate,
 } from '@/lib/dollarRateService';
 import { findDefaultRate } from '@/lib/dollarRates';
@@ -134,6 +135,24 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         currency?: CURRENCY;
         name?: string;
       };
+
+      // A name with no rate is a rename: only the label changes, so nothing is
+      // repriced or revalidated.
+      if (id != null && rate == null && name != null) {
+        const before = await dbClient.dollarRate
+          .findUnique({ where: { id } })
+          .catch(() => null);
+        const renamed = await renameRate(dbClient, { id, name });
+        recordRateUpdated(userId, before, renamed, null);
+        return res.status(200).json({
+          success: true,
+          message: 'Dollar rate renamed',
+          data: {
+            updatedRate: { ...renamed, currency: String(renamed.currency) },
+            updatedCount: 0,
+          },
+        });
+      }
 
       // Price rates are addressed by id, because the currency no longer picks
       // out a single row.

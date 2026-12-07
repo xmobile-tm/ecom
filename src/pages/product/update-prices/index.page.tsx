@@ -104,6 +104,7 @@ import SelectCell from '@/pages/product/components/SelectCell';
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import EditableText from '@/pages/product/components/EditableText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -173,6 +174,8 @@ export default function UpdatePrices() {
   const [showRateConfirm, setShowRateConfirm] = useState(false);
   const [showAddRateDialog, setShowAddRateDialog] = useState(false);
   const [showDeleteRateDialog, setShowDeleteRateDialog] = useState(false);
+  const [showRenameRateDialog, setShowRenameRateDialog] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
   const [newRateName, setNewRateName] = useState('');
   const [newRateValue, setNewRateValue] = useState('');
   const [bulkRateId, setBulkRateId] = useState('');
@@ -841,9 +844,23 @@ export default function UpdatePrices() {
             {selectedRate != null && (
               <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
                 <Box className="flex flex-row flex-wrap items-center gap-3">
-                  <Typography fontWeight={600} fontSize={isMdUp ? 18 : 16}>
-                    {selectedRate.name}
-                  </Typography>
+                  <Box className="flex flex-row items-center gap-1">
+                    <Typography fontWeight={600} fontSize={isMdUp ? 18 : 16}>
+                      {selectedRate.name}
+                    </Typography>
+                    <Tooltip title={t('renameRate')}>
+                      <IconButton
+                        size="small"
+                        aria-label={t('renameRate')}
+                        onClick={() => {
+                          setRenameDraft(selectedRate.name);
+                          setShowRenameRateDialog(true);
+                        }}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
                   <Box className="flex flex-row items-center gap-2">
                     <Typography color="text.secondary">$1 =</Typography>
                     <TextField
@@ -1556,6 +1573,76 @@ export default function UpdatePrices() {
                       setSnackbarOpen(true);
                       setSnackbarMessage({
                         message: 'rateCreateFailed',
+                        severity: 'error',
+                      });
+                    }
+                  }}
+                >
+                  {t('save')}
+                </Button>
+              </DialogActions>
+            </Dialog>
+          )}
+
+          {showRenameRateDialog && editingRate != null && (
+            <Dialog open onClose={() => setShowRenameRateDialog(false)}>
+              <DialogTitle>{t('renameRate')}</DialogTitle>
+              <DialogContent>
+                <Box className="flex flex-col gap-3 pt-2">
+                  <TextField
+                    label={t('rateName')}
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    autoFocus
+                  />
+                </Box>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => setShowRenameRateDialog(false)}>
+                  {t('cancel')}
+                </Button>
+                <Button
+                  variant="contained"
+                  disabled={
+                    renameDraft.trim() === '' ||
+                    renameDraft.trim() === editingRate.name
+                  }
+                  onClick={async () => {
+                    const name = renameDraft.trim();
+                    try {
+                      // Only the name is sent, so the server leaves every
+                      // price on this rate as it is.
+                      const { success } = await fetchWithCreds({
+                        accessToken,
+                        path: `/api/prices/rate`,
+                        method: 'PUT',
+                        body: { id: editingRate.id, name },
+                      });
+                      setSnackbarOpen(true);
+                      if (success) {
+                        setRates((prev) =>
+                          prev.map((rate) =>
+                            rate.id === editingRate.id
+                              ? { ...rate, name }
+                              : rate,
+                          ),
+                        );
+                        setShowRenameRateDialog(false);
+                        setSnackbarMessage({
+                          message: 'rateRenamed',
+                          severity: 'success',
+                        });
+                      } else {
+                        setSnackbarMessage({
+                          message: 'rateRenameFailed',
+                          severity: 'error',
+                        });
+                      }
+                    } catch (error) {
+                      console.error(error);
+                      setSnackbarOpen(true);
+                      setSnackbarMessage({
+                        message: 'rateRenameFailed',
                         severity: 'error',
                       });
                     }
