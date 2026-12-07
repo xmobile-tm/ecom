@@ -360,6 +360,11 @@ describe('normalizeSearchQuery', () => {
     ['  iPhone   15  Pro ', 'iphone 15 pro'],
     ['SAMSUNG\tGalaxy\nS24', 'samsung galaxy s24'],
     ['Телефон', 'телефон'],
+    // A Turkish keyboard's auto-capitalised İ: grouped with plain "iphone".
+    ['\u0130phone', 'iphone'],
+    ['İPHONE 15', 'iphone 15'],
+    // The dotless ı is a visibly different letter and is kept.
+    ['Redmı', 'redmı'],
     ['   ', ''],
     ['', ''],
   ])('%j → %j', (raw, expected) => {
