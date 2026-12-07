@@ -324,15 +324,15 @@ export default function CustomAppBar({
         {/* Search bar with filter, pinned to the top while the page scrolls */}
         <Box className={appbarClasses.appbar.mobile}>
           <SearchBar
-          searchKeyword={localSearchKeyword}
-          searchPlaceholder={t('search')}
-          setSearchKeyword={setLocalSearchKeyword}
-          onSubmit={submitSearch}
-          submitLabel={t('searchSubmit')}
-          showFilter={Boolean(onHomeFilterClick)}
-          onFilterClick={
-            onHomeFilterClick ? () => onHomeFilterClick() : undefined
-          }
+            searchKeyword={localSearchKeyword}
+            searchPlaceholder={t('search')}
+            setSearchKeyword={setLocalSearchKeyword}
+            onSubmit={submitSearch}
+            submitLabel={t('searchSubmit')}
+            showFilter={Boolean(onHomeFilterClick)}
+            onFilterClick={
+              onHomeFilterClick ? () => onHomeFilterClick() : undefined
+            }
           />
         </Box>
       </>
