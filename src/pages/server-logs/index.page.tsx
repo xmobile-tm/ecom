@@ -153,7 +153,11 @@ export default function LogsPage() {
   }
 
   return (
-    <Layout mobileBackButton handleHeaderBackButton={() => router.push('/')}>
+    <Layout
+      mobileBackButton
+      mobilePageTitle="Log Viewer"
+      handleHeaderBackButton={() => router.push('/')}
+    >
       <Box
         sx={{
           mt:
@@ -168,6 +172,7 @@ export default function LogsPage() {
           className={fontClassName.className}
           fontWeight={600}
           fontSize={platform === 'web' ? 24 : 20}
+          sx={{ display: platform === 'mobile' ? 'none' : undefined }}
         >
           Log Viewer
         </Typography>

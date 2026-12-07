@@ -44,10 +44,9 @@ const backButton = (page: Page) =>
 /** The button's bottom and the top of the page's first content box. */
 const layoutGap = (page: Page) =>
   page.evaluate(() => {
-    const button = document.querySelector('main > button[aria-label]');
-    // Layout's content wrapper is the main's first div; its first child is
-    // the page.
-    const content = document.querySelector('main > div')?.firstElementChild;
+    const header = document.querySelector('main > [data-mobile-page-header]');
+    const button = header?.querySelector('button[aria-label]');
+    const content = header?.nextElementSibling?.firstElementChild;
     if (!button || !content) return null;
     return {
       buttonBottom: button.getBoundingClientRect().bottom,

@@ -96,17 +96,33 @@ export default function Signin() {
     <Box className={signinClasses.boxes.page[platform]}>
       {platform === 'web' && <AuthBrandPanel />}
       <Box className={signinClasses.boxes.formPane[platform]}>
-        <Link href="/user" className={signinClasses.backButton[platform]}>
-          <ArrowLeft size={20} color={navy} />
-        </Link>
+        {platform === 'web' && (
+          <Link href="/user" className={signinClasses.backButton.web}>
+            <ArrowLeft size={20} color={navy} />
+          </Link>
+        )}
         <Box className={signinClasses.boxes.main[platform]}>
           <CardMedia
             component="img"
             src="/logo/xmobile-processed-logo.png"
             className={signinClasses.boxes.logo[platform]}
           />
+          {platform === 'mobile' && (
+            <Box className={signinClasses.pageHeader.mobile}>
+              <Link href="/user" className={signinClasses.backButton.mobile}>
+                <ArrowLeft size={20} color={navy} />
+              </Link>
+              <Typography
+                className={`${signinClasses.pageTitle.mobile} ${fontClassName.className}`}
+              >
+                {t('signin')}
+              </Typography>
+            </Box>
+          )}
           <Typography
-            className={`${signinClasses.h3[platform]} ${fontClassName.className}`}
+            className={`${signinClasses.h3[platform]} ${fontClassName.className} ${
+              platform === 'mobile' ? 'hidden' : ''
+            }`}
             style={{ color: colors.blackText }}
           >
             {t('signin')}

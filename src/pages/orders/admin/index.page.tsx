@@ -155,7 +155,11 @@ export default function UserOrdersPage() {
   }, [status, debouncedSearchKeyword, dateFrom, dateTo]);
 
   return (
-    <Layout mobileBackButton handleHeaderBackButton={() => router.push('/')}>
+    <Layout
+      mobileBackButton
+      mobilePageTitle={t('userOrders')}
+      handleHeaderBackButton={() => router.push('/')}
+    >
       {['ADMIN', 'SUPERUSER'].includes(user?.grade) && (
         <Box
           sx={{
@@ -167,7 +171,11 @@ export default function UserOrdersPage() {
           }}
           className={userOrdersIndexClasses.box[platform]}
         >
-          <Box className={userOrdersIndexClasses.header[platform]}>
+          <Box
+            className={`${userOrdersIndexClasses.header[platform]} ${
+              platform === 'mobile' ? 'hidden' : ''
+            }`}
+          >
             <Typography
               className={`${fontClassName.className} ${userOrdersIndexClasses.title[platform]}`}
             >

@@ -212,6 +212,7 @@ export default function PushRetryConfigPage({ initialConfig }: Props) {
   return (
     <Layout
       mobileBackButton
+      mobilePageTitle={t('pushRetryConfig')}
       handleHeaderBackButton={() => router.push('/user')}
     >
       <Box
@@ -223,7 +224,10 @@ export default function PushRetryConfigPage({ initialConfig }: Props) {
         }}
         className="flex flex-col gap-6 w-full"
       >
-        <Box className="flex flex-row items-center gap-2">
+        <Box
+          className="flex flex-row items-center gap-2"
+          sx={{ display: isMdUp ? 'flex' : 'none' }}
+        >
           <ReplayIcon sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }} />
           <Typography
             fontWeight={700}
