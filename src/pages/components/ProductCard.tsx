@@ -1,3 +1,4 @@
+import { markProductViewSource } from '@/lib/analytics/client';
 import FavoriteButton from '@/pages/components/FavoriteButton';
 import OtherModelSaleBadge from '@/pages/components/sale/OtherModelSaleBadge';
 import SaleBadge from '@/pages/components/sale/SaleBadge';
@@ -53,6 +54,8 @@ interface ProductCardProps {
   handleClickAddProduct?: () => void;
   cartProps?: AddToCartProps;
   onFavoriteRemove?: () => void;
+  /** Tags the product's page view with the list it was opened from. */
+  source?: 'feed';
 }
 
 export default function ProductCard({
@@ -60,6 +63,7 @@ export default function ProductCard({
   handleClickAddProduct,
   cartProps,
   onFavoriteRemove,
+  source,
 }: ProductCardProps) {
   const t = useTranslations();
   const router = useRouter();
@@ -72,6 +76,13 @@ export default function ProductCard({
   const { staleByProductId } = useStalePrices();
 
   const cardImageSrc = productThumbnailUrl(product?.imgUrls[0]);
+
+  const openProduct = () => {
+    setSelectedProduct(initialProduct);
+    if (source && initialProduct) {
+      markProductViewSource(initialProduct.id, source);
+    }
+  };
 
   // Quick-add from the grid can't ask which spec/color to buy, so it takes the
   // first tag. A card advertising a base-price sale takes the variant at that
@@ -206,7 +217,7 @@ export default function ProductCard({
               hydration, which leaves the _app splash overlay stuck. */}
           <Link
             href={`/product/${product.slug}`}
-            onClick={() => setSelectedProduct(initialProduct)}
+            onClick={openProduct}
             className="block text-inherit no-underline"
           >
             {cardImageSrc != null && (
@@ -287,7 +298,7 @@ export default function ProductCard({
             )}
             <Link
               href={`/product/${product.slug}`}
-              onClick={() => setSelectedProduct(initialProduct)}
+              onClick={openProduct}
               className="text-inherit no-underline"
             >
               <Typography

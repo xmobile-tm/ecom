@@ -13,6 +13,7 @@ Short reference to major features and where they live.
 - **Categories:** Tree structure (hierarchy). Includes `slug` for SEO-friendly URLs and a `popular` flag (managed in Admin UI) to control display on the homepage.
 - **Popular Categories:** A prominent homepage section that automatically fetches and displays high-priority categories.
 - **Products:** Core product data including prices, brands, dimensions, and tags.
+- **Endless feed (mobile, issue #533):** product lists never just stop. When a category, search or sale listing ends, a "That's all that matched" line is followed by "You might also like", which keeps loading until the whole catalog has been shown, then shows an end card. The product page and home page carry the same feed under their content. `GET /api/product/feed` walks the catalog outward from an anchor category (its subtree, its siblings, the parent itself, the parent's siblings, up to the roots; see `src/lib/productFeed.ts`), in-stock products only, keeping the shopper's brand/colour/price/sale filters and leaving out whatever the continued list (`x.*` params) or `excludeIds` already showed. Pages are cursor-based (`cursor` = `segment.offset`). Far-off chunks of cards are swapped for empty boxes of the same height so long sessions stay light; their products stay in memory, so scrolling back needs no request. A card opened from the feed tags its `product_view` with `source: 'feed'`.
 
 ## Cart & checkout
 

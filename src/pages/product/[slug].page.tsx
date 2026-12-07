@@ -12,10 +12,12 @@ import SalePrice from '@/pages/components/sale/SalePrice';
 import SimpleBreadcrumbs from '@/pages/components/SimpleBreadcrumbs';
 import { ProductDetailSkeleton } from '@/pages/components/SkeletonLoader';
 import TikTokIcon from '@/pages/components/TikTokIcon';
+import EndlessFeed from '@/pages/components/EndlessFeed';
 import {
   fetchAllProductSlugs,
   fetchColors,
   fetchProducts,
+  ProductFeedRequest,
 } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { displayPriceOrNull } from '@/pages/lib/priceDisplay';
@@ -336,6 +338,18 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   const [product, setProduct] = useState<Product | null>(initialProduct);
   useProductView(initialProduct?.id);
   const router = useRouter();
+  // "You might also like" under the product: its own category first, then
+  // outward (issue #533). Mobile only; it loads once scrolled near.
+  const feedRequest = useMemo<ProductFeedRequest | null>(
+    () =>
+      initialProduct
+        ? {
+            anchorCategoryId: initialProduct.categoryId,
+            excludeIds: [initialProduct.id],
+          }
+        : null,
+    [initialProduct],
+  );
   const t = useTranslations();
   const { user, accessToken } = useUserContext();
   const { setPrevCategory, setPrevProducts } = usePrevProductContext();
@@ -1309,7 +1323,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
             </Box>
           </Box>
           {description && Object.keys(description).length > 0 && (
-            <Box className="w-full px-4 mt-4 mb-[120px]">
+            <Box className="w-full px-4 mt-4">
               {shortSpecKeys.length > 0 && (
                 <>
                   <Typography
@@ -1357,6 +1371,10 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
               ))}
             </Box>
           )}
+          {/* Clears the fixed add-to-cart bar, feed or not. */}
+          <Box className="w-full px-4 mb-[120px]">
+            <EndlessFeed request={feedRequest} hideWhenEmpty restoreScroll />
+          </Box>
           {selectionOutOfStock ? (
             <Box className="w-full fixed bottom-0 left-0 right-0 z-10">
               <Box

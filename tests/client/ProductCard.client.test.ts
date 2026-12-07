@@ -8,11 +8,19 @@ import { useUserContext } from '@/pages/lib/UserContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { computeProductPrice } from '@/pages/product/utils';
 import type { ExtendedProduct } from '@/pages/lib/types';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { createElement, Suspense } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
+
+const { markProductViewSource } = vi.hoisted(() => ({
+  markProductViewSource: vi.fn(),
+}));
+vi.mock('@/lib/analytics/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/analytics/client')>()),
+  markProductViewSource,
+}));
 
 vi.mock('@/pages/lib/ProductContext', () => ({
   useProductContext: vi.fn(),
@@ -332,6 +340,37 @@ describe('ProductCard', () => {
 
       await screen.findByText('Out of stock');
       expect(screen.queryByTestId('stale-price-badge')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('opened from the endless feed', () => {
+    function renderFeedCard(source?: 'feed') {
+      return renderWithProviders(
+        createElement(
+          Suspense,
+          { fallback: null },
+          createElement(ProductCard, {
+            product: makeProduct(),
+            cartProps: { cartAction: 'add' },
+            source,
+          }),
+        ),
+      );
+    }
+
+    it('tags the product view of a feed card', async () => {
+      renderFeedCard('feed');
+      const [link] = await screen.findAllByRole('link');
+      expect(link).toHaveAttribute('href', '/product/test-product');
+      fireEvent.click(link);
+      expect(markProductViewSource).toHaveBeenCalledWith('prod-1', 'feed');
+    });
+
+    it('leaves other cards untagged', async () => {
+      renderFeedCard();
+      const [link] = await screen.findAllByRole('link');
+      fireEvent.click(link);
+      expect(markProductViewSource).not.toHaveBeenCalled();
     });
   });
 });

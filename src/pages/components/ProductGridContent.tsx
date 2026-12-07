@@ -1,5 +1,6 @@
 import ActiveFilterChips from '@/pages/components/ActiveFilterChips';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
+import EndlessFeed, { FeedEndCard } from '@/pages/components/EndlessFeed';
 import { ProductGridSkeleton } from '@/pages/components/SkeletonLoader';
 import FilterSheet from '@/pages/components/FilterSheet';
 import FilterEmptyState from '@/pages/components/FilterEmptyState';
@@ -13,6 +14,7 @@ import {
   fetchCategoryFacets,
   fetchProducts,
   fetchProductsCount,
+  ProductFeedRequest,
 } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { PRODUCTS_PER_PAGE, SORT_OPTIONS } from '@/pages/lib/constants';
@@ -594,6 +596,68 @@ export default function ProductGridContent({
     enabled: platform !== 'web',
   });
 
+  // --- Endless feed (issue #533) ---------------------------------------
+  // Mobile only: once the list has ended, "You might also like" carries on
+  // with the products around it, keeping the shopper's narrowing filters.
+  // Staff work lists (without photos / price) end where they end.
+  const listEnded =
+    platform === 'mobile' &&
+    hasAnswered &&
+    !hasMore &&
+    !isLoading &&
+    !imagelessOnly &&
+    !pricelessOnly;
+  // Without a category, search or page scope the list already was the whole
+  // (filtered) catalog: there is nothing left to suggest.
+  const listHasScope =
+    effectiveCategoryIds.length > 0 ||
+    !!searchKeyword ||
+    saleOnly ||
+    recommendedOnly;
+  const feedAnchorCategoryId =
+    landingCategoryId ??
+    effectiveCategoryIds[0] ??
+    // A search has no category of its own: the top result's stands in.
+    (products[0]?.categoryId as string | undefined);
+  const feedRequest = useMemo<ProductFeedRequest | null>(
+    () =>
+      listEnded && listHasScope
+        ? {
+            anchorCategoryId: feedAnchorCategoryId,
+            brandIds: filters.brandIds,
+            colors: filters.colors,
+            minPrice: filters.minPrice,
+            maxPrice: filters.maxPrice,
+            sale: (!saleOnly && filters.sale) || undefined,
+            sortBy,
+            continues: {
+              categoryIds:
+                effectiveCategoryIds.length > 0
+                  ? effectiveCategoryIds
+                  : undefined,
+              searchKeyword: searchKeyword || undefined,
+              sale: saleOnly || undefined,
+              recommended: recommendedOnly || undefined,
+            },
+          }
+        : null,
+    [
+      listEnded,
+      listHasScope,
+      feedAnchorCategoryId,
+      filters.brandIds,
+      filters.colors,
+      filters.minPrice,
+      filters.maxPrice,
+      filters.sale,
+      saleOnly,
+      sortBy,
+      effectiveCategoryIds,
+      searchKeyword,
+      recommendedOnly,
+    ],
+  );
+
   const handleBackButton = () => {
     if (categoryPath.length > 1) {
       const parentCategory = categoryPath[categoryPath.length - 2];
@@ -912,6 +976,18 @@ export default function ProductGridContent({
                   <CircularProgress />
                 </Box>
               )}
+
+              {listEnded &&
+                (listHasScope ? (
+                  <EndlessFeed
+                    request={feedRequest}
+                    endOfResultsText={
+                      products.length > 0 ? t('feedEndOfResults') : undefined
+                    }
+                  />
+                ) : (
+                  products.length > 0 && <FeedEndCard />
+                ))}
 
               {/* Numbered pagination, spec 1473 — web only; mobile keeps the
                   infinite-scroll list it already had. */}

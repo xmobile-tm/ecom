@@ -1,0 +1,303 @@
+// @vitest-environment jsdom
+
+import ProductGridContent from '@/pages/components/ProductGridContent';
+import type { ProductFeedRequest } from '@/pages/lib/apis';
+import { resetSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
+import PrevProductContextProvider from '@/pages/lib/PrevProductContext';
+import ProductContextProvider from '@/pages/lib/ProductContext';
+import { Product } from '@prisma/client';
+import { act, screen } from '@testing-library/react';
+import mockRouter from 'next-router-mock';
+import { createElement, type ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { renderWithProviders } from './helpers/renderWithProviders';
+
+const nothing = vi.hoisted(() => (): null => null);
+const apis = vi.hoisted(() => ({
+  fetchProducts: vi.fn(),
+  fetchProductsCount: vi.fn(),
+  fetchCategoryFacets: vi.fn(),
+  fetchProductFilterOptions: vi.fn(),
+  fetchColors: vi.fn(async (): Promise<never[]> => []),
+}));
+vi.mock('@/pages/lib/apis', () => apis);
+
+const platform = vi.hoisted(() => ({ current: 'mobile' as 'mobile' | 'web' }));
+vi.mock('@/pages/lib/PlatformContext', async () => ({
+  ...(await vi.importActual<typeof import('@/pages/lib/PlatformContext')>(
+    '@/pages/lib/PlatformContext',
+  )),
+  usePlatform: () => platform.current,
+}));
+const session = vi.hoisted(() => ({
+  current: { user: null } as {
+    user: { id: string; grade: string } | null;
+    accessToken?: string;
+    isLoading?: boolean;
+  },
+}));
+vi.mock('@/pages/lib/UserContext', () => ({
+  useUserContext: () => session.current,
+}));
+vi.mock('@/pages/lib/CategoryContext', () => ({
+  useCategoryContext: () => ({
+    categories: [] as never[],
+    setSelectedCategoryId: vi.fn(),
+  }),
+}));
+// The grid's infinite scroll: a handle on its loadMore.
+const sentinel = vi.hoisted(() => ({
+  loadMore: null as null | (() => Promise<void> | void),
+}));
+vi.mock('@/pages/lib/hooks/useLoadMoreSentinel', () => ({
+  useLoadMoreSentinel: ({ loadMore }: { loadMore: () => void }) => {
+    sentinel.loadMore = loadMore;
+  },
+}));
+
+// The feed itself is covered by EndlessFeed's tests; here only what the grid
+// hands it matters.
+const feed = vi.hoisted(() => ({
+  props: null as null | {
+    request: ProductFeedRequest | null;
+    endOfResultsText?: string;
+  },
+}));
+vi.mock('@/pages/components/EndlessFeed', () => ({
+  default: (props: {
+    request: ProductFeedRequest | null;
+    endOfResultsText?: string;
+  }) => {
+    feed.props = props;
+    return createElement('div', { 'data-testid': 'endless-feed' });
+  },
+  FeedEndCard: () => createElement('div', { 'data-testid': 'feed-end-card' }),
+}));
+
+vi.mock('@/pages/components/Layout', () => ({
+  default: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock('@/pages/components/ProductCard', () => ({
+  default: ({ product }: { product?: { name: string } }) =>
+    product ? createElement('div', null, product.name) : null,
+}));
+vi.mock('@/pages/components/AddEditProductDialog', () => ({
+  default: nothing,
+}));
+vi.mock('@/pages/components/SimpleBreadcrumbs', () => ({ default: nothing }));
+vi.mock('@/pages/components/FilterSidebar', () => ({ default: nothing }));
+vi.mock('@/pages/components/FilterSheet', () => ({ default: nothing }));
+vi.mock('@/pages/components/ActiveFilterChips', () => ({ default: nothing }));
+vi.mock('@/pages/components/SortDropdown', () => ({ default: nothing }));
+vi.mock('@/pages/components/Appbar', () => ({ SearchBar: nothing }));
+
+const phone = (id: string, categoryId = 'phones') =>
+  ({ id, name: `Phone ${id}`, categoryId }) as Product;
+
+const grid = (props: Parameters<typeof ProductGridContent>[0]) =>
+  renderWithProviders(
+    createElement(
+      ProductContextProvider,
+      null,
+      createElement(
+        PrevProductContextProvider,
+        null,
+        createElement(ProductGridContent, props),
+      ),
+    ),
+  );
+
+/** Scrolls the grid to its end: the next page comes back empty. */
+async function reachTheEnd() {
+  apis.fetchProducts.mockResolvedValueOnce([]);
+  await act(async () => {
+    await sentinel.loadMore?.();
+  });
+}
+
+describe('ProductGridContent endless feed (mobile)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetSaleAvailability();
+    platform.current = 'mobile';
+    session.current = { user: null, isLoading: false };
+    feed.props = null;
+    sentinel.loadMore = null;
+    apis.fetchProductsCount.mockResolvedValue(2);
+    apis.fetchCategoryFacets.mockResolvedValue([]);
+    apis.fetchProductFilterOptions.mockResolvedValue({
+      total: 0,
+      relaxations: {},
+      colors: [],
+      brandCounts: {},
+      colorCounts: {},
+      price: null,
+    });
+    apis.fetchProducts.mockResolvedValue([phone('a'), phone('b')]);
+  });
+
+  it('waits until the list has ended, then continues past the category', async () => {
+    mockRouter.setCurrentUrl('/product-category/phones');
+    grid({ landingCategoryId: 'phones' });
+
+    expect(await screen.findByText('Phone a')).toBeInTheDocument();
+    expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+
+    await reachTheEnd();
+
+    expect(screen.getByTestId('endless-feed')).toBeInTheDocument();
+    expect(feed.props?.endOfResultsText).toBe('That’s all that matched');
+    expect(feed.props?.request).toEqual(
+      expect.objectContaining({
+        anchorCategoryId: 'phones',
+        sortBy: 'default',
+        sale: undefined,
+        continues: {
+          categoryIds: ['phones'],
+          searchKeyword: undefined,
+          sale: undefined,
+          recommended: undefined,
+        },
+      }),
+    );
+  });
+
+  it('carries the shopper’s narrowing filters and sort into the feed', async () => {
+    mockRouter.setCurrentUrl(
+      '/product-category/phones?brandIds=b1&brandIds=b2&minPrice=100&maxPrice=900&sale=1&sortBy=price_asc&colors=black',
+    );
+    grid({ landingCategoryId: 'phones' });
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    expect(feed.props?.request).toEqual(
+      expect.objectContaining({
+        anchorCategoryId: 'phones',
+        brandIds: ['b1', 'b2'],
+        colors: ['black'],
+        minPrice: '100',
+        maxPrice: '900',
+        sale: true,
+        sortBy: 'price_asc',
+      }),
+    );
+  });
+
+  it('on the sale page continues past the sale instead of filtering by it', async () => {
+    mockRouter.setCurrentUrl('/sale');
+    grid({ saleOnly: true });
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    const request = feed.props?.request;
+    expect(request?.sale).toBeUndefined();
+    expect(request?.continues?.sale).toBe(true);
+    expect(request?.continues?.categoryIds).toBeUndefined();
+  });
+
+  it('for a search, anchors on the top result’s category and continues past the term', async () => {
+    apis.fetchProducts.mockResolvedValue([
+      phone('a', 'laptops'),
+      phone('b', 'phones'),
+    ]);
+    mockRouter.setCurrentUrl('/product?searchKeyword=macbook');
+    grid({});
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    expect(feed.props?.request).toEqual(
+      expect.objectContaining({
+        anchorCategoryId: 'laptops',
+        continues: expect.objectContaining({
+          searchKeyword: 'macbook',
+          categoryIds: undefined,
+        }),
+      }),
+    );
+  });
+
+  it('after an empty result shows the feed without the end-of-results line', async () => {
+    apis.fetchProducts.mockResolvedValue([]);
+    mockRouter.setCurrentUrl('/product-category/phones?brandIds=nothing');
+    grid({ landingCategoryId: 'phones' });
+
+    expect(await screen.findByTestId('endless-feed')).toBeInTheDocument();
+    expect(feed.props?.endOfResultsText).toBeUndefined();
+    expect(feed.props?.request?.anchorCategoryId).toBe('phones');
+  });
+
+  it('continues the recommended view all past the picks', async () => {
+    mockRouter.setCurrentUrl('/product?recommended=1&sortBy=recommended');
+    grid({});
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    expect(feed.props?.request?.continues?.recommended).toBe(true);
+    expect(feed.props?.request?.sortBy).toBe('recommended');
+  });
+
+  it('a listing without category, search or page scope just ends', async () => {
+    mockRouter.setCurrentUrl('/product?brandIds=b1');
+    grid({});
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+
+    expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+    expect(screen.getByTestId('feed-end-card')).toBeInTheDocument();
+  });
+
+  it('a listing without scope that found nothing shows neither', async () => {
+    apis.fetchProducts.mockResolvedValue([]);
+    mockRouter.setCurrentUrl('/product?brandIds=b1');
+    grid({});
+    expect(await screen.findByText('No Products Found!')).toBeInTheDocument();
+
+    expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('feed-end-card')).not.toBeInTheDocument();
+  });
+
+  it.each(['imageless', 'priceless'])(
+    'staff %s work lists end where they end',
+    async (list) => {
+      session.current = {
+        user: { id: 'u1', grade: 'ADMIN' },
+        accessToken: 'token',
+        isLoading: false,
+      };
+      mockRouter.setCurrentUrl(`/product?${list}=1`);
+      grid({});
+      await screen.findByText('Phone a');
+      await reachTheEnd();
+
+      expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('feed-end-card')).not.toBeInTheDocument();
+    },
+  );
+
+  it('the web layout keeps its pagination and has no feed', async () => {
+    platform.current = 'web';
+    apis.fetchProducts.mockResolvedValue([]);
+    mockRouter.setCurrentUrl('/product-category/phones');
+    grid({ landingCategoryId: 'phones' });
+    expect(await screen.findByText('No Products Found!')).toBeInTheDocument();
+
+    expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('feed-end-card')).not.toBeInTheDocument();
+  });
+
+  it('takes the feed away again when a filter restarts the list', async () => {
+    mockRouter.setCurrentUrl('/product-category/phones');
+    grid({ landingCategoryId: 'phones' });
+    await screen.findByText('Phone a');
+    await reachTheEnd();
+    expect(screen.getByTestId('endless-feed')).toBeInTheDocument();
+
+    apis.fetchProducts.mockReturnValue(new Promise(() => {}));
+    await act(async () => {
+      await mockRouter.push('/product-category/phones?brandIds=b9');
+    });
+
+    expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+  });
+});

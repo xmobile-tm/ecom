@@ -43,6 +43,10 @@ vi.mock('@/lib/promoBanners', () => ({ getStorefrontBanners: vi.fn() }));
 vi.mock('@/lib/homeBrands', () => ({ getHomeBrands: vi.fn() }));
 vi.mock('geoip-lite', () => ({ default: { lookup: vi.fn() } }));
 
+// The mobile feed under the sections has its own tests (HomeFeed).
+vi.mock('@/pages/components/EndlessFeed', () => ({
+  default: (): null => null,
+}));
 vi.mock('@/pages/components/Layout', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
