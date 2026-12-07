@@ -718,23 +718,33 @@ describe('AnalyticsDashboard', () => {
       const platform = await screen.findByRole('region', {
         name: 'Platforms',
       });
-      expect(
-        within(platform)
-          .getAllByRole('columnheader')
-          .map((header) => header.textContent),
-      ).toEqual(['Visitors', 'Visits', 'Views']);
       const rows = within(platform).getAllByTestId('breakdown-row');
       expect(
         rows.map((row) => [
-          within(row).getByRole('rowheader').textContent,
-          ...within(row)
-            .getAllByRole('cell')
-            .map((cell) => cell.textContent),
+          within(row).getByText(/^(Website|App)$/).textContent,
+          within(row).getByTestId('breakdown-visitors').textContent,
+          within(row).getByTestId('breakdown-detail').textContent,
         ]),
       ).toEqual([
-        ['Website', '1,447', '1,789', '15,485'],
-        ['App', '119', '289', '7,744'],
+        ['Website', '1,447 visitors', '1,789 visits · 15,485 page views'],
+        ['App', '119 visitors', '289 visits · 7,744 page views'],
       ]);
+      // The visitor count is the emphasised figure.
+      expect(
+        within(rows[0]).getByText('1,447', { selector: 'strong' }),
+      ).toBeTruthy();
+    });
+
+    it('uses singular forms for one', async () => {
+      renderDashboard();
+      const device = await screen.findByRole('region', { name: 'Devices' });
+      const unknown = within(device).getAllByTestId('breakdown-row')[1];
+      expect(
+        within(unknown).getByTestId('breakdown-visitors').textContent,
+      ).toBe('1 visitor');
+      expect(within(unknown).getByTestId('breakdown-detail').textContent).toBe(
+        '1 visit · 1 page view',
+      );
     });
 
     it('says so when a list is empty', async () => {

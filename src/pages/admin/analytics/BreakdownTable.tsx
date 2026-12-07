@@ -3,7 +3,8 @@ import type {
   BreakdownRow,
 } from '@/lib/analytics/metrics/types';
 import { fill, fontClassName, muted, navy } from '@/styles/theme';
-import { Box } from '@mui/material';
+import { Box, Typography } from '@mui/material';
+import { useTranslations } from 'next-intl';
 
 import { useAnalyticsLabel, WidgetMessage } from './WidgetCard';
 import { BREAKDOWN_LABEL_KEYS, formatNumber } from './format';
@@ -14,30 +15,17 @@ type Props = {
   locale: string | undefined;
 };
 
-/** The columns, in order; the first one ranks the rows and sizes the bars. */
-const COLUMNS = [
-  { field: 'visitors', labelKey: 'analyticsVisitors' },
-  { field: 'sessions', labelKey: 'analyticsSessions' },
-  { field: 'pageviews', labelKey: 'analyticsColumnPageviews' },
-] as const satisfies readonly {
-  field: keyof BreakdownRow;
-  labelKey: string;
-}[];
-
-const cell = {
-  py: 0.75,
-  fontSize: 14,
-  fontVariantNumeric: 'tabular-nums',
-  textAlign: 'right',
-  whiteSpace: 'nowrap',
-  pl: 1,
-} as const;
-
 /**
- * A platform/locale/device breakdown: visitors, visits and page views per
- * value, with a bar of each row's share of the largest visitor count.
+ * A platform/locale/device breakdown, one row per value: its visitors (the
+ * ranking, with a bar against the largest), then its visits and page views
+ * on a line below. Stacked rather than in columns, so the card stays
+ * readable at its narrowest (320px) however large the numbers get; the
+ * labels are sentences ("1 789 визитов"), so no column header is needed.
+ * The counts pick the plural form; the figures shown are formatted like the
+ * rest of the dashboard (formatNumber), not by the message's own `#`.
  */
 export default function BreakdownTable({ widgetId, data, locale }: Props) {
+  const t = useTranslations();
   const label = useAnalyticsLabel();
   const { rows } = data;
   if (rows.length === 0) return <WidgetMessage kind="empty" />;
@@ -50,102 +38,84 @@ export default function BreakdownTable({ widgetId, data, locale }: Props) {
   };
 
   return (
-    <Box
-      component="table"
-      className={fontClassName.className}
-      sx={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'auto' }}
-    >
-      <Box component="thead">
-        <Box component="tr">
-          <Box component="td" sx={{ p: 0 }} />
-          {COLUMNS.map((column) => (
+    <Box component="ol" sx={{ m: 0, p: 0, listStyle: 'none' }}>
+      {rows.map((row) => {
+        const share = maxVisitors > 0 ? row.visitors / maxVisitors : 0;
+        return (
+          <Box
+            component="li"
+            key={row.key || 'unknown'}
+            data-testid="breakdown-row"
+            className={fontClassName.className}
+            sx={{ py: 0.75 }}
+          >
+            <Box className="flex flex-row items-baseline justify-between gap-3">
+              {/* Wraps rather than truncates: a phone can't hover to read a
+                  cut-off "Çärjow Türkmençesi". */}
+              <Typography
+                fontSize={14}
+                className={fontClassName.className}
+                sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+              >
+                {rowLabel(row)}
+              </Typography>
+              <Typography
+                fontSize={12}
+                color={muted}
+                data-testid="breakdown-visitors"
+                className={fontClassName.className}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+              >
+                {t.rich('analyticsBreakdownVisitors', {
+                  count: row.visitors,
+                  shown: formatNumber(row.visitors, locale),
+                  b: (chunks) => (
+                    <Box
+                      component="strong"
+                      sx={{ fontSize: 14, fontWeight: 600, color: navy }}
+                    >
+                      {chunks}
+                    </Box>
+                  ),
+                })}
+              </Typography>
+            </Box>
             <Box
-              component="th"
-              scope="col"
-              key={column.field}
+              aria-hidden
               sx={{
-                ...cell,
-                pt: 0,
-                fontSize: 11,
-                fontWeight: 500,
-                color: muted,
+                mt: 0.5,
+                height: 4,
+                borderRadius: '2px',
+                backgroundColor: fill,
+                overflow: 'hidden',
               }}
             >
-              {label(column.labelKey)}
-            </Box>
-          ))}
-        </Box>
-      </Box>
-      <Box component="tbody">
-        {rows.map((row) => {
-          const text = rowLabel(row);
-          const share = maxVisitors > 0 ? row.visitors / maxVisitors : 0;
-          return (
-            <Box
-              component="tr"
-              key={row.key || 'unknown'}
-              data-testid="breakdown-row"
-              sx={{ verticalAlign: 'top' }}
-            >
               <Box
-                component="th"
-                scope="row"
                 sx={{
-                  py: 0.75,
-                  fontSize: 14,
-                  fontWeight: 400,
-                  textAlign: 'left',
-                  width: '100%',
-                  maxWidth: 0,
+                  width: `${share * 100}%`,
+                  height: '100%',
+                  backgroundColor: navy,
+                  opacity: 0.7,
                 }}
-              >
-                {/* Wraps rather than truncates: the values are short
-                    ("Çärjow Türkmençesi" is the longest), and a phone
-                    can't hover to read a cut-off one. */}
-                <Box
-                  component="span"
-                  sx={{ display: 'block', overflowWrap: 'anywhere' }}
-                >
-                  {text}
-                </Box>
-                <Box
-                  aria-hidden
-                  sx={{
-                    mt: 0.5,
-                    height: 4,
-                    borderRadius: '2px',
-                    backgroundColor: fill,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <Box
-                    sx={{
-                      width: `${share * 100}%`,
-                      height: '100%',
-                      backgroundColor: navy,
-                      opacity: 0.7,
-                    }}
-                  />
-                </Box>
-              </Box>
-              {COLUMNS.map((column, index) => (
-                <Box
-                  component="td"
-                  key={column.field}
-                  data-testid={`breakdown-${column.field}`}
-                  sx={{
-                    ...cell,
-                    fontWeight: index === 0 ? 600 : 400,
-                    color: index === 0 ? navy : 'inherit',
-                  }}
-                >
-                  {formatNumber(row[column.field], locale)}
-                </Box>
-              ))}
+              />
             </Box>
-          );
-        })}
-      </Box>
+            <Typography
+              fontSize={12}
+              color={muted}
+              data-testid="breakdown-detail"
+              className={fontClassName.className}
+              sx={{ mt: 0.5 }}
+            >
+              {t('analyticsBreakdownDetail', {
+                sessions: row.sessions,
+                sessionsShown: formatNumber(row.sessions, locale),
+                pageviews: row.pageviews,
+                pageviewsShown: formatNumber(row.pageviews, locale),
+              })}
+            </Typography>
+          </Box>
+        );
+      })}
     </Box>
   );
 }
