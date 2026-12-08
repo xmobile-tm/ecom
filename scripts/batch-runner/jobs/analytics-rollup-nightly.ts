@@ -1,4 +1,8 @@
-import { catchUp, refreshFunnel } from '../../../src/lib/analytics/rollup';
+import {
+  catchUp,
+  fillMissingDays,
+  refreshFunnel,
+} from '../../../src/lib/analytics/rollup';
 import { rawWindowStart, shiftDay } from '../../../src/lib/analytics/time';
 
 // 01:30 Ashgabat: after the 10-minute job's one-hour grace for yesterday, so
@@ -15,7 +19,9 @@ const TIMEZONE = 'Asia/Ashgabat';
  *   on its closing night was missed;
  * - recomputes revenue and completed orders of every day from UserOrder;
  * - refreshes the funnel (whose last step follows orders' current status)
- *   of the older days still in the raw window.
+ *   of the older days still in the raw window;
+ * - writes the rows of newer rollups (BACKFILLED_ROLLUPS) that those older
+ *   days lack, while their raw events are still there.
  */
 export async function runAnalyticsRollupNightly(
   now: Date = new Date(),
@@ -24,16 +30,26 @@ export async function runAnalyticsRollupNightly(
   rerolledTo: string;
   funnelFrom: string;
   funnelTo: string;
+  backfilled: string[];
 }> {
   const { from, to } = await catchUp({ now });
   const funnelFrom = rawWindowStart(now);
   const funnelTo = shiftDay(from, -1);
   await refreshFunnel(funnelFrom, funnelTo, { now });
+  const backfilled = await fillMissingDays(funnelFrom, funnelTo, undefined, {
+    now,
+  });
 
   console.log(
-    `[AnalyticsRollupNightly] Re-rolled ${from}..${to} and their weeks/months; refreshed revenue for all days and the funnel of ${funnelFrom}..${funnelTo}.`,
+    `[AnalyticsRollupNightly] Re-rolled ${from}..${to} and their weeks/months; refreshed revenue for all days and the funnel of ${funnelFrom}..${funnelTo}; backfilled ${backfilled.length} day(s).`,
   );
-  return { rerolledFrom: from, rerolledTo: to, funnelFrom, funnelTo };
+  return {
+    rerolledFrom: from,
+    rerolledTo: to,
+    funnelFrom,
+    funnelTo,
+    backfilled,
+  };
 }
 
 export const analyticsRollupNightlyJob = {

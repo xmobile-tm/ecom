@@ -172,22 +172,22 @@ const staffWidgets = (): AnalyticsWidgetResult[] => [
       rows: [],
     },
   ),
-  widget('by_platform', 'topN', 'count', 'analyticsByPlatform', {
-    kind: 'topN',
+  widget('by_platform', 'breakdown', 'count', 'analyticsByPlatform', {
+    kind: 'breakdown',
     rows: [
-      { key: 'APP', label: 'APP', value: 60 },
-      { key: 'WEB', label: 'WEB', value: 40 },
+      { key: 'WEB', visitors: 1447, sessions: 1789, pageviews: 15485 },
+      { key: 'APP', visitors: 119, sessions: 289, pageviews: 7744 },
     ],
   }),
-  widget('by_locale', 'topN', 'count', 'analyticsByLocale', {
-    kind: 'topN',
-    rows: [{ key: 'tk', label: 'tk', value: 5 }],
+  widget('by_locale', 'breakdown', 'count', 'analyticsByLocale', {
+    kind: 'breakdown',
+    rows: [{ key: 'tk', visitors: 5, sessions: 6, pageviews: 30 }],
   }),
-  widget('by_device', 'topN', 'count', 'analyticsByDevice', {
-    kind: 'topN',
+  widget('by_device', 'breakdown', 'count', 'analyticsByDevice', {
+    kind: 'breakdown',
     rows: [
-      { key: 'mobile', label: 'mobile', value: 8 },
-      { key: 'unknown', label: 'unknown', value: 1 },
+      { key: 'mobile', visitors: 8, sessions: 9, pageviews: 40 },
+      { key: 'unknown', visitors: 1, sessions: 1, pageviews: 1 },
     ],
   }),
 ];
@@ -705,21 +705,46 @@ describe('AnalyticsDashboard', () => {
 
     it('translates breakdown values but leaves search terms alone', async () => {
       renderDashboard();
-      const platform = await screen.findByRole('region', {
-        name: 'Page views by platform',
-      });
-      expect(
-        within(platform)
-          .getAllByTestId('topn-row')
-          .map((row) => row.textContent),
-      ).toEqual(['1App60', '2Website40']);
-      expect(
-        within(card('Page views by language')).getByText('Turkmen'),
-      ).toBeTruthy();
-      const device = card('Page views by device');
+      await screen.findByRole('region', { name: 'Platforms' });
+      expect(within(card('Languages')).getByText('Turkmen')).toBeTruthy();
+      const device = card('Devices');
       expect(within(device).getByText('Phone')).toBeTruthy();
       expect(within(device).getByText('Unknown')).toBeTruthy();
       expect(within(card('Top searches')).getByText('ru')).toBeTruthy();
+    });
+
+    it('shows visitors, visits and views per breakdown value', async () => {
+      renderDashboard();
+      const platform = await screen.findByRole('region', {
+        name: 'Platforms',
+      });
+      const rows = within(platform).getAllByTestId('breakdown-row');
+      expect(
+        rows.map((row) => [
+          within(row).getByText(/^(Website|App)$/).textContent,
+          within(row).getByTestId('breakdown-visitors').textContent,
+          within(row).getByTestId('breakdown-detail').textContent,
+        ]),
+      ).toEqual([
+        ['Website', '1,447 visitors', '1,789 visits · 15,485 page views'],
+        ['App', '119 visitors', '289 visits · 7,744 page views'],
+      ]);
+      // The visitor count is the emphasised figure.
+      expect(
+        within(rows[0]).getByText('1,447', { selector: 'strong' }),
+      ).toBeTruthy();
+    });
+
+    it('uses singular forms for one', async () => {
+      renderDashboard();
+      const device = await screen.findByRole('region', { name: 'Devices' });
+      const unknown = within(device).getAllByTestId('breakdown-row')[1];
+      expect(
+        within(unknown).getByTestId('breakdown-visitors').textContent,
+      ).toBe('1 visitor');
+      expect(within(unknown).getByTestId('breakdown-detail').textContent).toBe(
+        '1 visit · 1 page view',
+      );
     });
 
     it('says so when a list is empty', async () => {
@@ -767,7 +792,7 @@ describe('AnalyticsDashboard', () => {
       'Blocks that could not load: 3.',
     );
     expect(
-      within(card('Page views by platform')).getAllByTestId('topn-row'),
+      within(card('Platforms')).getAllByTestId('breakdown-row'),
     ).toHaveLength(2);
   });
 
@@ -822,16 +847,20 @@ describe('AnalyticsDashboard', () => {
 
       // Titles that already say what they count get no icon.
       expect(
-        within(card('Page views by platform')).queryByTestId('analytics-hint'),
+        within(card('Traffic')).queryByTestId('analytics-hint'),
       ).toBeNull();
     });
 
     it('says what each breakdown counts and labels the range row', async () => {
       renderDashboard();
       await screen.findByText('1,250');
-      expect(card('Page views by platform')).toBeTruthy();
-      expect(card('Page views by language')).toBeTruthy();
-      expect(card('Page views by device')).toBeTruthy();
+      for (const title of ['Platforms', 'Languages', 'Devices']) {
+        expect(
+          within(card(title)).getByRole('button', {
+            name: /counts in each row/,
+          }),
+        ).toBeTruthy();
+      }
       expect(screen.getByText('Period')).toBeTruthy();
       // There is no page-wide grouping any more: charts have their own.
       expect(screen.queryByText('Group charts by')).toBeNull();

@@ -34,6 +34,7 @@ import { useRef, useState } from 'react';
 import useSWR from 'swr';
 
 import AnalyticsControls, { type RangeChoice } from './AnalyticsControls';
+import BreakdownTable from './BreakdownTable';
 import FunnelWidget from './FunnelWidget';
 import KpiCard, { StatCard } from './KpiCard';
 import TimeseriesChart from './TimeseriesChart';
@@ -301,7 +302,9 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
   const charts = (data?.widgets ?? []).filter(
     (widget) => widget.kind === 'timeseries' || widget.kind === 'funnel',
   );
-  const lists = byKind('topN');
+  const lists = (data?.widgets ?? []).filter(
+    (widget) => widget.kind === 'topN' || widget.kind === 'breakdown',
+  );
   const failedCount = (data?.widgets ?? []).filter(
     (widget) => widget.data == null,
   ).length;
@@ -446,16 +449,25 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
                   widgetId={widget.id}
                   testId={`widget-${widget.id}`}
                 >
-                  {widget.data?.kind === 'topN' ? (
+                  {widget.data?.kind === 'topN' && (
                     <TopNList
                       widgetId={widget.id}
                       unit={widget.unit}
                       data={widget.data}
                       locale={locale}
                     />
-                  ) : (
-                    <WidgetMessage kind="error" />
                   )}
+                  {widget.data?.kind === 'breakdown' && (
+                    <BreakdownTable
+                      widgetId={widget.id}
+                      data={widget.data}
+                      locale={locale}
+                    />
+                  )}
+                  {widget.data?.kind !== 'topN' &&
+                    widget.data?.kind !== 'breakdown' && (
+                      <WidgetMessage kind="error" />
+                    )}
                 </WidgetCard>
               ))}
             </Box>

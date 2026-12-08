@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { MetricId } from '@/lib/analytics/metrics/catalog';
 import type {
+  BreakdownData,
   FunnelData,
   KpiData,
   MetricQueryParams,
@@ -65,6 +66,20 @@ describe('analytics metric queries (integration)', () => {
     expect(data.kind).toBe('topN');
     return data.rows;
   };
+
+  const breakdown = async (
+    id: MetricId,
+    params: Parameters<typeof query>[1],
+    now: Date = NOW,
+  ) => {
+    const data = (await query(id, params, now)) as BreakdownData;
+    expect(data.kind).toBe('breakdown');
+    return data.rows;
+  };
+
+  /** Rows as `[key, visitors, sessions, pageviews]`. */
+  const cells = (rows: BreakdownData['rows']) =>
+    rows.map((r) => [r.key, r.visitors, r.sessions, r.pageviews]);
 
   const series = async (
     id: MetricId,
@@ -525,42 +540,56 @@ describe('analytics metric queries (integration)', () => {
   });
 
   describe('breakdowns', () => {
-    it('splits page views by platform', async () => {
+    it('counts visitors, sessions and page views per platform', async () => {
       const range = { from: '2025-01-27', to: '2025-02-02' };
-      const rows = await top('by_platform', range);
-      expect(rows.map((r) => [r.key, r.value])).toEqual([
-        ['WEB', 6],
-        ['APP', 3],
+      const rows = await breakdown('by_platform', range);
+      // WEB: A, C, E, G (sessions only A1 and C1); APP: B and F (B1).
+      expect(cells(rows)).toEqual([
+        ['WEB', 4, 2, 6],
+        ['APP', 2, 1, 3],
       ]);
-      // Page views, like by_locale and by_device: the split adds up to the
-      // range's page views.
-      expect(rows.reduce((sum, r) => sum + r.value, 0)).toBe(
+      // Page views add up to the range's page views.
+      expect(rows.reduce((sum, r) => sum + r.pageviews, 0)).toBe(
         (await kpi('kpi_pageviews', range.from, range.to)).value,
       );
-      expect(await top('by_platform', { ...range, limit: 1 })).toHaveLength(1);
+      expect(
+        await breakdown('by_platform', { ...range, limit: 1 }),
+      ).toHaveLength(1);
     });
 
-    it('splits page views by locale and device', async () => {
-      expect(
-        (await top('by_locale', { from: D1, to: D1 })).map((r) => [
-          r.key,
-          r.value,
-        ]),
-      ).toEqual([
-        ['tk', 2],
-        ['en', 1],
-        ['ru', 1],
+    it('counts a visitor once per range, not once per day', async () => {
+      // A views a page on the 31st and on the 1st: one visitor, two views.
+      const rows = await breakdown('by_platform', {
+        from: '2025-01-31',
+        to: '2025-02-01',
+      });
+      expect(cells(rows)).toEqual([
+        ['WEB', 2, 0, 3],
+        ['APP', 1, 0, 1],
       ]);
+    });
+
+    it('splits by locale and device, most visitors then most views first', async () => {
+      expect(cells(await breakdown('by_locale', { from: D1, to: D1 }))).toEqual(
+        [
+          ['tk', 1, 1, 2],
+          ['en', 1, 1, 1],
+          ['ru', 1, 1, 1],
+        ],
+      );
+      expect(cells(await breakdown('by_device', { from: D1, to: D1 }))).toEqual(
+        [
+          ['unknown', 1, 1, 2],
+          ['desktop', 1, 1, 1],
+          ['mobile', 1, 1, 1],
+        ],
+      );
+    });
+
+    it('is empty for a range without page views', async () => {
       expect(
-        (await top('by_device', { from: D1, to: D1 })).map((r) => [
-          r.key,
-          r.value,
-        ]),
-      ).toEqual([
-        ['unknown', 2],
-        ['desktop', 1],
-        ['mobile', 1],
-      ]);
+        await breakdown('by_device', { from: '2025-01-29', to: '2025-01-30' }),
+      ).toEqual([]);
     });
 
     it('ranks referrer hosts', async () => {
@@ -610,11 +639,16 @@ describe('analytics metric queries (integration)', () => {
 
     it('sums sessions, platform page views and daily funnels', async () => {
       expect((await kpi('kpi_sessions', OLD.from, OLD.to)).value).toBe(3);
-      expect(
-        (await top('by_platform', OLD)).map((r) => [r.key, r.value]),
-      ).toEqual([
-        ['WEB', 2],
-        ['APP', 1],
+      // X on the 7th and the 8th: two daily visitors and sessions (an upper
+      // bound) once the raw events are gone…
+      expect(cells(await breakdown('by_platform', OLD))).toEqual([
+        ['WEB', 2, 2, 2],
+        ['APP', 1, 1, 1],
+      ]);
+      // …one visitor while they are still there.
+      expect(cells(await breakdown('by_platform', OLD, OLD_NOW))).toEqual([
+        ['WEB', 1, 2, 2],
+        ['APP', 1, 1, 1],
       ]);
       // X's view (7th) and cart add (8th) are on different days.
       expect((await funnel(OLD.from, OLD.to)).map((s) => s.value)).toEqual([
@@ -649,10 +683,27 @@ describe('analytics metric queries (integration)', () => {
       // Sessions: 3 daily sessions in October + 3 distinct in the window.
       expect((await kpi('kpi_sessions', RANGE.from, RANGE.to)).value).toBe(6);
       // Page views are summable, so the split is exact over any range.
-      const platform = await top('by_platform', RANGE);
-      expect(platform.reduce((sum, r) => sum + r.value, 0)).toBe(
+      const platform = await breakdown('by_platform', RANGE);
+      expect(platform.reduce((sum, r) => sum + r.pageviews, 0)).toBe(
         (await kpi('kpi_pageviews', RANGE.from, RANGE.to)).value,
       );
+      // Breakdown uniques: October's daily rows plus the exact window.
+      const october = await breakdown('by_platform', {
+        from: RANGE.from,
+        to: '2024-11-07',
+      });
+      const recent = await breakdown('by_platform', {
+        from: '2024-11-08',
+        to: RANGE.to,
+      });
+      const sum = (key: string, field: 'visitors' | 'sessions') =>
+        [october, recent]
+          .flatMap((rows) => rows.filter((r) => r.key === key))
+          .reduce((total, r) => total + r[field], 0);
+      platform.forEach((row) => {
+        expect(row.visitors).toBe(sum(row.key, 'visitors'));
+        expect(row.sessions).toBe(sum(row.key, 'sessions'));
+      });
     });
 
     it('adds the exact raw-window funnel to the older daily funnels', async () => {

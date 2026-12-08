@@ -133,6 +133,22 @@ describe('GET /api/admin/analytics (integration)', () => {
           dimensionValue: 'en',
           value: 1,
         },
+        // Fewer visitors in ru than in tk, despite more page views.
+        ...(['pageview_visitors', 'pageview_sessions'] as const).flatMap(
+          (metric) =>
+            (
+              [
+                ['ru', 2],
+                ['tk', 3],
+                ['en', 1],
+              ] as const
+            ).map(([dimensionValue, value]) => ({
+              metric,
+              dimension: 'locale',
+              dimensionValue,
+              value,
+            })),
+        ),
       ].map((row) => ({
         ...row,
         day: new Date(`${day}T00:00:00Z`),
@@ -277,11 +293,13 @@ describe('GET /api/admin/analytics (integration)', () => {
       expect(status).toBe(200);
       const [kpi, byLocale] = body.data!.widgets;
       expect(kpi.data).toMatchObject({ kind: 'kpi', value: 30 });
+      // Ranked by visitors (summed daily rows: these days are past the raw
+      // window), not by page views.
       expect(byLocale.data).toEqual({
-        kind: 'topN',
+        kind: 'breakdown',
         rows: [
-          expect.objectContaining({ key: 'ru', value: 18 }),
-          expect.objectContaining({ key: 'tk', value: 9 }),
+          { key: 'tk', visitors: 9, sessions: 9, pageviews: 9 },
+          { key: 'ru', visitors: 6, sessions: 6, pageviews: 18 },
         ],
       });
 
