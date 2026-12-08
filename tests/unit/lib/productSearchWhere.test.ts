@@ -4,23 +4,26 @@ import {
 } from '@/lib/productSearchWhere';
 import { describe, expect, it } from 'vitest';
 
-const fieldsFor = (term: string) => {
+const fieldsOf = (term: string) => {
   const contains = { contains: term, mode: 'insensitive' };
   const active = { deletedAt: null as Date | null };
-  return {
-    OR: [
-      { name: contains },
-      { brand: { name: contains } },
-      { categories: { ...active, name: contains } },
-      {
-        categories: {
-          ...active,
-          predecessorCategory: { ...active, name: contains },
-        },
+  return [
+    { name: contains },
+    { brand: { name: contains } },
+    { categories: { ...active, name: contains } },
+    {
+      categories: {
+        ...active,
+        predecessorCategory: { ...active, name: contains },
       },
-    ],
-  };
+    },
+  ];
 };
+
+/** A term that must match under any of `spellings`. */
+const fieldsFor = (...spellings: string[]) => ({
+  OR: spellings.flatMap(fieldsOf),
+});
 
 describe('productSearchWhere', () => {
   it('matches a single word against name, brand and active categories', () => {
@@ -36,6 +39,16 @@ describe('productSearchWhere', () => {
 
   it('returns nothing for blank input', () => {
     expect(productSearchWhere('   ')).toEqual([]);
+  });
+
+  it('also matches a dotless ı as i, keeping the ı spelling for Turkish names', () => {
+    expect(productSearchWhere('redmı note')).toEqual([
+      fieldsFor('redmı', 'redmi'),
+      fieldsFor('note'),
+    ]);
+    expect(productSearchWhere('Akıllı')).toEqual([
+      fieldsFor('akıllı', 'akilli'),
+    ]);
   });
 });
 
@@ -65,6 +78,25 @@ describe('productSearchTerms', () => {
   it('searches weak words alone when there is nothing to attach them to', () => {
     expect(productSearchTerms('s')).toEqual(['s']);
     expect(productSearchTerms('s e')).toEqual(['s e']);
+  });
+});
+
+describe('productSearchTerms: Turkish and decomposed letters', () => {
+  it('reads the dotted capital İ as i, not i + a combining dot', () => {
+    // What a Turkish keyboard sends when it auto-capitalises "iphone".
+    expect(productSearchTerms('\u0130phone 15')).toEqual(['iphone', '15']);
+    expect(productSearchTerms('İPHONE')).toEqual(['iphone']);
+    expect(productSearchTerms('\u0130nfinix')).not.toContainEqual(
+      expect.stringContaining('\u0307'),
+    );
+  });
+
+  it('composes a decomposed letter into the stored form', () => {
+    expect(productSearchTerms('u\u0308ru\u0308n')).toEqual(['\u00fcr\u00fcn']);
+  });
+
+  it('leaves the dotless ı itself in the term', () => {
+    expect(productSearchTerms('kılıf')).toEqual(['kılıf']);
   });
 });
 

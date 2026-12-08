@@ -6,6 +6,7 @@ import { createMocks, RequestMethod } from 'node-mocks-http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { resetPrismaGlobalSingleton } from './helpers/reset-prisma-global';
+import type { IntegrationCatalog } from './shared/integration-types';
 import { createStaffPrincipal } from './shared/staff-token';
 import { signupTestUser } from './shared/signup-test-user';
 import {
@@ -65,10 +66,13 @@ async function call(
 describe('server-side analytics events (integration)', () => {
   let prisma: PrismaClient;
   let productId: string;
+  let catalog: IntegrationCatalog;
   let flush: () => Promise<number>;
 
   beforeAll(async () => {
-    const { databaseUrl, catalog } = await prepareIntegrationWorker();
+    const worker = await prepareIntegrationWorker();
+    const { databaseUrl } = worker;
+    catalog = worker.catalog;
     productId = catalog.productId;
     prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
     await prisma.$connect();
@@ -355,6 +359,64 @@ describe('server-side analytics events (integration)', () => {
         },
       });
       expect(res.json.data.length).toBeGreaterThan(0);
+    });
+
+    it('finds and records an auto-capitalised Turkish İ as a plain i', async () => {
+      const vid = randomUUID();
+      const res = await search(
+        { searchKeyword: '\u0130ntegration phone', page: '1' },
+        { cookies: { xa_vid: vid } },
+      );
+      expect(res.json.data.length).toBeGreaterThan(0);
+      const rows = await eventsFor(vid);
+      expect(rows.map((r) => r.props)).toEqual([
+        { q: 'integration phone', results: res.json.data.length },
+      ]);
+    });
+
+    it('finds a term typed with the dotless ı', async () => {
+      const vid = randomUUID();
+      const res = await search(
+        { searchKeyword: '\u0131ntegrat\u0131on', page: '1' },
+        { cookies: { xa_vid: vid } },
+      );
+      expect(res.json.data.length).toBeGreaterThan(0);
+      // Recorded as typed: ı is a visibly different letter.
+      const rows = await eventsFor(vid);
+      expect(rows.map((r) => r.props)).toEqual([
+        { q: '\u0131ntegrat\u0131on', results: res.json.data.length },
+      ]);
+    });
+
+    it('still finds a Turkish name spelled with ı', async () => {
+      const category = await prisma.category.create({
+        data: {
+          name: '{"tr":"Akıllı Saatler Qx","en":"Smartwatches Qx"}',
+          slug: `an-test-akilli-${randomUUID()}`,
+        },
+      });
+      const product = await prisma.product.create({
+        data: {
+          slug: `an-test-akilli-${randomUUID()}`,
+          name: '{"en":"Watch Qx"}',
+          categoryId: category.id,
+          brandId: catalog.brandId,
+          imgUrls: ['/media/integration-phone.webp'],
+          tags: [],
+          videoUrls: [],
+          price: `[${catalog.priceId}]`,
+          cachedPrice: 99.99,
+        },
+      });
+      try {
+        const res = await search({ searchKeyword: 'akıllı saatler qx' });
+        expect(res.json.data.map((p: { id: string }) => p.id)).toEqual([
+          product.id,
+        ]);
+      } finally {
+        await prisma.product.delete({ where: { id: product.id } });
+        await prisma.category.delete({ where: { id: category.id } });
+      }
     });
 
     it('records zero-result searches', async () => {

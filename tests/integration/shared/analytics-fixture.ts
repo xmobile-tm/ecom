@@ -333,7 +333,9 @@ export async function seedAnalyticsFixture(
       at: '2025-01-27T11:01:00Z',
       name: 'search',
       v: V.D,
-      props: { q: 'iphone 15', results: 0 },
+      // As stored before trackSearch folded the Turkish İ: "i" + U+0307.
+      // The rollup still groups it with "iphone 15".
+      props: { q: 'i\u0307phone 15', results: 0 },
     },
     {
       at: '2025-01-27T11:02:00Z',

@@ -31,6 +31,7 @@ import {
   lookupAnalyticsUser,
 } from '@/lib/analytics/server/staff';
 import { detectPlatform, isBot } from '@/lib/analytics/server/userAgent';
+import { foldSearchCase } from '@/lib/searchText';
 
 export interface TrackServerOptions {
   /** The logged-in user, when the handler knows it. */
@@ -153,13 +154,16 @@ export function trackServer<N extends ServerEventName>(
   }
 }
 
-/** Search terms are stored trimmed, lowercased, single-spaced, ≤100 chars. */
+/**
+ * Search terms are stored trimmed, lowercased (as the search itself folds
+ * case, so "İphone" is stored as "iphone"), single-spaced, ≤100 chars.
+ */
 export const MAX_SEARCH_QUERY_LENGTH = 100;
 
 export function normalizeSearchQuery(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return truncateUtf16(
-    sanitizeString(raw).trim().toLowerCase().replace(/\s+/g, ' '),
+    foldSearchCase(sanitizeString(raw)).trim().replace(/\s+/g, ' '),
     MAX_SEARCH_QUERY_LENGTH,
   ).trim();
 }

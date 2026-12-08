@@ -106,8 +106,12 @@ export function eventsWhere(
     : Prisma.sql`"name" IN (${Prisma.join(names)}) AND ${range}`;
 }
 
-/** Search query as stored: trimmed, inner whitespace collapsed, lower-cased. */
-export const NORMALISED_QUERY_SQL = Prisma.sql`lower(regexp_replace(btrim("props"->>'q'), '\\s+', ' ', 'g'))`;
+/**
+ * Search query as stored: trimmed, inner whitespace collapsed, lower-cased,
+ * and without the combining dot that lower-casing the Turkish İ leaves after
+ * an i (rows recorded before trackSearch dropped it). See foldSearchCase.
+ */
+export const NORMALISED_QUERY_SQL = Prisma.sql`replace(lower(regexp_replace(btrim("props"->>'q'), '\\s+', ' ', 'g')), 'i' || chr(775), 'i')`;
 
 /** Referrer host as stored: trimmed, lower-cased, without a leading `www.`. */
 export const NORMALISED_REFERRER_SQL = Prisma.sql`regexp_replace(lower(btrim("props"->>'referrer')), '^www\\.', '')`;

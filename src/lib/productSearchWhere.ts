@@ -1,4 +1,5 @@
 import { whereActiveCategory } from '@/lib/prismaActiveScope';
+import { dotlessIAsI, foldSearchCase } from '@/lib/searchText';
 import { Prisma } from '@prisma/client';
 
 const MAX_SEARCH_TERMS = 5;
@@ -32,9 +33,8 @@ function withoutUnstorableChars(value: string): string {
  * is searched as part of that phrase.
  */
 export function productSearchTerms(keyword: string): string[] {
-  const words = withoutUnstorableChars(keyword)
+  const words = foldSearchCase(withoutUnstorableChars(keyword))
     .trim()
-    .toLowerCase()
     .split(/\s+/)
     .filter(Boolean);
   const terms: string[] = [];
@@ -57,28 +57,33 @@ export function productSearchTerms(keyword: string): string[] {
   return [...new Set(terms)].slice(0, MAX_SEARCH_TERMS);
 }
 
+/** The places a term may be found, for one spelling of it. */
+function fieldsMatching(term: string): Prisma.ProductWhereInput[] {
+  const contains = { contains: term, mode: 'insensitive' } as const;
+  return [
+    { name: contains },
+    { brand: { name: contains } },
+    { categories: { ...whereActiveCategory, name: contains } },
+    {
+      categories: {
+        ...whereActiveCategory,
+        predecessorCategory: { ...whereActiveCategory, name: contains },
+      },
+    },
+  ];
+}
+
 /**
  * Every term must match somewhere: the product name, its brand, or its
  * category (or that category's parent). A product whose name lacks the brand,
- * like "Galaxy Watch 6" under Samsung, is still found by "samsung watch".
+ * like "Galaxy Watch 6" under Samsung, is still found by "samsung watch". A
+ * term with a dotless ı also matches with i in its place (see dotlessIAsI).
  */
 export function productSearchWhere(
   keyword: string,
 ): Prisma.ProductWhereInput[] {
   return productSearchTerms(keyword).map((term) => {
-    const contains = { contains: term, mode: 'insensitive' } as const;
-    return {
-      OR: [
-        { name: contains },
-        { brand: { name: contains } },
-        { categories: { ...whereActiveCategory, name: contains } },
-        {
-          categories: {
-            ...whereActiveCategory,
-            predecessorCategory: { ...whereActiveCategory, name: contains },
-          },
-        },
-      ],
-    };
+    const spellings = [...new Set([term, dotlessIAsI(term)])];
+    return { OR: spellings.flatMap(fieldsMatching) };
   });
 }
