@@ -237,6 +237,7 @@
   "mobilePhone": "Telefon",
   "productVideo": "Video",
   "fetchPricesError": "Fiyatlar yüklenemedi.",
+  "fetchRatesError": "Döviz kurları yüklenemedi.",
   "procurement": "Tedarik",
   "suppliers": "Tedarikçiler",
   "addSupplier": "Tedarikçi ekle",

@@ -238,6 +238,7 @@
   "mobilePhone": "Mobile phone",
   "productVideo": "Video",
   "fetchPricesError": "Error fetching prices.",
+  "fetchRatesError": "Error fetching exchange rates.",
   "procurement": "Procurement",
   "suppliers": "Suppliers",
   "addSupplier": "Add Supplier",

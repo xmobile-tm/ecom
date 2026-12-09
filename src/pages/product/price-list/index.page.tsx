@@ -10,12 +10,12 @@ import {
   ALL_CATEGORIES_OPTION,
   buildBrandPriceSections,
   buildPriceListBlob,
-  type PriceListRate,
   buildPriceSections,
   cascadeCategorySelection,
   defaultBrandPriceListFileName,
   defaultPriceListFileName,
   priceListFileName,
+  type PriceListRate,
   toggleAllBrands,
   toggleAllCategories,
 } from '@/pages/product/price-list/lib';
@@ -108,21 +108,32 @@ export default function PriceList() {
           showSnackbar('fetchPricesError', 'error');
         }
 
-        // The sheet lists every manat rate and prices its rows by formula, so a
-        // failed fetch only costs it the formulas, not the download.
-        const ratesResponse = await fetchWithCreds<
-          (PriceListRate & { currency: string })[]
-        >({
-          accessToken,
-          path: '/api/prices/rate',
-          method: 'GET',
-        });
-        if (ratesResponse.success && ratesResponse.data != null) {
-          setRates(
-            ratesResponse.data.filter(
-              (rate) => String(rate.currency) === 'TMT',
-            ),
-          );
+        // The sheet prices its rows by formula against these rates, so the
+        // download stays blocked until they load. Its own try keeps a network
+        // failure here from taking the brand data down with it.
+        try {
+          const ratesResponse = await fetchWithCreds<
+            (PriceListRate & { currency: string })[]
+          >({
+            accessToken,
+            path: '/api/prices/rate',
+            method: 'GET',
+          });
+          const tmtRates =
+            ratesResponse.success && ratesResponse.data != null
+              ? ratesResponse.data.filter(
+                  (rate) => String(rate.currency) === 'TMT',
+                )
+              : [];
+          if (tmtRates.length > 0) {
+            setRates(tmtRates);
+          } else {
+            console.error(ratesResponse.message);
+            showSnackbar('fetchRatesError', 'error');
+          }
+        } catch (error) {
+          console.error(error);
+          showSnackbar('fetchRatesError', 'error');
         }
 
         // Brand mode needs both halves: the brands to list, and the map saying
@@ -437,7 +448,7 @@ export default function PriceList() {
           <Box className="flex flex-row gap-2">
             <Button
               variant="contained"
-              disabled={loading || priceCount === 0}
+              disabled={loading || priceCount === 0 || rates.length === 0}
               startIcon={<DownloadIcon />}
               sx={{
                 textTransform: 'none',
