@@ -240,6 +240,7 @@
   "mobilePhone": "Телефон",
   "productVideo": "Обзор",
   "fetchPricesError": "Не удалось загрузить цены.",
+  "fetchRatesError": "Не удалось загрузить курсы валют.",
   "procurement": "Закупки",
   "suppliers": "Поставщики",
   "addSupplier": "Добавить поставщика",
