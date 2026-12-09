@@ -10,10 +10,10 @@ import * as ExcelJS from 'exceljs';
 
 export const PRICE_LIST_SHEET_NAME = 'Prices';
 
-// Manat only: the USD figure is left out. TMT is the exact conversion. The
-// rounded figure the storefront quotes is deliberately absent: this sheet is
-// the price an admin reconciles against. "Köne pul" (old price) is the stored
-// manat figure times five, unrounded.
+// Each row carries the USD price, the manat price (a formula: USD x rate,
+// rounded up like the storefront) and the rate it uses. "TKM" (old price) is
+// the manat figure times five. A rate table sits beside the prices. Rows with
+// no rate on file fall back to the stored manat figure.
 const TMT_HEADER = 'MANAT';
 const USD_HEADER = 'USD';
 const RATE_HEADER = 'Kurs';
@@ -380,10 +380,8 @@ function styleCell(
   if (style.numFmt) cell.numFmt = style.numFmt;
 }
 
-// The stored manat figure, written as a plain number. It used to be a live
-// formula against one rate cell, which only held while every price converted at
-// the same rate; each price now carries its own, so a single anchor would
-// misstate most of the sheet.
+// The stored manat figure, written as a plain number. Used only when a row has
+// no usable rate or USD figure to build the formula from.
 function tmtCell(storedTmt: string): ExcelJS.CellValue {
   const stored = Number(storedTmt);
   return Number.isNaN(stored) ? storedTmt : stored;
