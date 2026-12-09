@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import CookieManager from '@react-native-cookies/cookies';
 import messaging from '@react-native-firebase/messaging';
-import { RefreshCw, ServerCrash, WifiOff } from 'lucide-react-native';
+import { RefreshCw, WifiOff } from 'lucide-react-native';
 import React, {
   useCallback,
   useEffect,
@@ -30,11 +30,7 @@ import {
   createLoadRetryController,
   LoadRetryController,
 } from '../lib/loadRetry';
-import {
-  classifyWebViewError,
-  formatDiagnostics,
-  WebViewErrorDetail,
-} from '../lib/webviewErrors';
+import { formatDiagnostics, WebViewErrorDetail } from '../lib/webviewErrors';
 import {
   filesResultScript,
   handleFilesRequest,
@@ -43,11 +39,9 @@ import {
 import OnboardingScreen, { ONBOARDING_SEEN_KEY } from './OnboardingScreen';
 
 const NAVY = '#20166E';
-const RED = '#E41E2B';
 const INK = '#17161D';
 const MUTED = '#8B8A98';
 const FILL = '#F5F5F8';
-const RED_TINT = '#FDECEE';
 const ICON_MUTED = '#B6B5C2';
 
 // XMobile support line — matches SUPPORT_PHONES[0] in src/pages/support.page.tsx
@@ -226,8 +220,11 @@ function WebAppScreen() {
   const [errorDetail, setErrorDetail] = useState<WebViewErrorDetail | null>(
     null,
   );
+  const [httpErrorDetail, setHttpErrorDetail] =
+    useState<WebViewErrorDetail | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const errorDetailRef = useRef<WebViewErrorDetail | null>(null);
+  const httpErrorDetailRef = useRef<WebViewErrorDetail | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const canGoBackRef = useRef(false);
   const [canGoBack, setCanGoBack] = useState(false);
@@ -490,6 +487,10 @@ function WebAppScreen() {
   }, [errorDetail]);
 
   useEffect(() => {
+    httpErrorDetailRef.current = httpErrorDetail;
+  }, [httpErrorDetail]);
+
+  useEffect(() => {
     isWebAppReadyRef.current = isWebAppReady;
   }, [isWebAppReady]);
 
@@ -532,7 +533,7 @@ function WebAppScreen() {
       const offline = state.isConnected === false;
       setIsOffline(offline);
       // If internet comes back, clear the webview error so it can retry rendering
-      if (!offline && errorDetailRef.current) {
+      if (!offline && (errorDetailRef.current || httpErrorDetailRef.current)) {
         controller.retryOnReconnect();
       }
     });
@@ -717,15 +718,12 @@ function WebAppScreen() {
   // fails unattended cannot paint an error screen behind the slides.
   const showOnboarding = !hasSeenOnboarding;
 
-  const isCertificateError =
-    errorDetail != null && classifyWebViewError(errorDetail) === 'certificate';
+  const displayedErrorDetail = errorDetail ?? httpErrorDetail;
   const overlay = showOnboarding
     ? null
-    : isOffline
-      ? 'offline'
-      : errorDetail
-        ? 'error'
-        : null;
+    : isOffline || displayedErrorDetail
+      ? 'error'
+      : null;
 
   return (
     <View style={styles.container}>
@@ -774,6 +772,8 @@ function WebAppScreen() {
         allowsInlineMediaPlayback={true}
         mediaPlaybackRequiresUserAction={false}
         onLoadStart={() => {
+          httpErrorDetailRef.current = null;
+          setHttpErrorDetail(null);
           controller.handleLoadStart();
         }}
         onLoad={() => {
@@ -792,6 +792,13 @@ function WebAppScreen() {
         onHttpError={syntheticEvent => {
           const { nativeEvent } = syntheticEvent;
           console.warn('WebView HTTP error: ', nativeEvent);
+          const detail = {
+            code: nativeEvent.statusCode,
+            description: nativeEvent.description,
+            url: nativeEvent.url,
+          };
+          httpErrorDetailRef.current = detail;
+          setHttpErrorDetail(detail);
         }}
         onMessage={async event => {
           try {
@@ -964,48 +971,27 @@ function WebAppScreen() {
         injectedJavaScriptBeforeContentLoaded={cookieInjectionJS}
       />
       {isRetrying && !overlay && !showOnboarding && <LoadingView />}
-      {overlay === 'offline' ? (
+      {overlay === 'error' ? (
         <View style={styles.stateContainer}>
           <View style={[styles.iconCircle, { backgroundColor: FILL }]}>
             <WifiOff width={52} height={52} color={ICON_MUTED} />
           </View>
-          <Text style={styles.stateTitle}>{t.offlineTitle}</Text>
-          <Text style={styles.stateBody}>{t.offlineBody}</Text>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={styles.stateButton}
-            onPress={() => {
-              // NetInfo addEventListener is sometimes lazy on VPNs — force a fresh fetch
-              NetInfo.fetch().then(state => {
-                setIsOffline(state.isConnected === false);
-              });
-            }}
-          >
-            <RefreshCw width={18} height={18} color="#ffffff" />
-            <Text style={styles.stateButtonText}>{t.retry}</Text>
-          </TouchableOpacity>
-        </View>
-      ) : overlay === 'error' && errorDetail ? (
-        <View style={styles.stateContainer}>
-          <View style={[styles.iconCircle, { backgroundColor: RED_TINT }]}>
-            <ServerCrash width={50} height={50} color={RED} />
-          </View>
-          <Text style={styles.stateTitle}>{t.errorTitle}</Text>
-          <Text
-            style={[
-              styles.stateBody,
-              isCertificateError && styles.stateBodyTight,
-            ]}
-          >
-            {isCertificateError ? t.certificateBody : t.errorBody}
-          </Text>
-          {isCertificateError && (
-            <Text style={styles.stateHint}>{t.vpnHint}</Text>
-          )}
+          <Text style={styles.stateTitle}>{t.connectionErrorTitle}</Text>
+          <Text style={styles.stateBody}>{t.connectionErrorBody}</Text>
           <TouchableOpacity
             activeOpacity={0.85}
             style={[styles.stateButton, styles.stateButtonSpaced]}
-            onPress={() => controller.retry()}
+            onPress={() => {
+              NetInfo.fetch().then(state => {
+                const offline = state.isConnected === false;
+                setIsOffline(offline);
+                if (!offline) {
+                  httpErrorDetailRef.current = null;
+                  setHttpErrorDetail(null);
+                  controller.retry();
+                }
+              });
+            }}
           >
             <RefreshCw width={18} height={18} color="#ffffff" />
             <Text style={styles.stateButtonText}>{t.retry}</Text>
@@ -1016,9 +1002,11 @@ function WebAppScreen() {
           >
             <Text style={styles.stateSupportText}>{t.supportLink}</Text>
           </TouchableOpacity>
-          <Text style={styles.stateDiagnostics}>
-            {formatDiagnostics(errorDetail, Platform.OS)}
-          </Text>
+          {displayedErrorDetail && (
+            <Text style={styles.stateDiagnostics}>
+              {formatDiagnostics(displayedErrorDetail, Platform.OS)}
+            </Text>
+          )}
         </View>
       ) : null}
       {showOnboarding && (
@@ -1124,16 +1112,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 34,
     borderRadius: 15,
     backgroundColor: NAVY,
-  },
-  stateBodyTight: {
-    marginBottom: 12,
-  },
-  stateHint: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: INK,
-    textAlign: 'center',
-    marginBottom: 24,
   },
   stateButtonSpaced: {
     marginBottom: 12,
