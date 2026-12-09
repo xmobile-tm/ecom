@@ -301,10 +301,10 @@ describe('buildPriceListBlob', () => {
       ),
     );
 
-    expect(sheet.getCell('E1').value).toBe('Köne pul');
+    expect(sheet.getCell('F1').value).toBe('TKM');
     expect(sheet.getCell('C3').value).toBe(1283);
-    expect(sheet.getCell('E3').value).toBe(6415);
-    expect(sheet.getCell('F3').value).toBe(null);
+    expect(sheet.getCell('F3').value).toBe(6415);
+    expect(sheet.getCell('H3').value).toBe(null);
   });
 
   // A legacy row whose manat figure was never a number is passed through as the
@@ -315,13 +315,13 @@ describe('buildPriceListBlob', () => {
     );
 
     expect(sheet.getCell('C3').value).toBe('call us');
-    expect(sheet.getCell('E3').value).toBe(null);
+    expect(sheet.getCell('F3').value).toBe(null);
   });
 
   it('lays out a title bar, a category row, then numbered price rows', async () => {
     const sheet = await readSheet(await buildPriceListBlob(sections()));
 
-    expect(sheet.getCell('A1').value).toBe('Telefon bahalary');
+    expect(sheet.getCell('A1').value).toBe('PRICES');
     expect(sheet.getCell('C1').value).toBe('MANAT');
     expect(sheet.getCell('B2').value).toBe('tk:phones');
     expect(sheet.getCell('A3').value).toBe(1);
@@ -340,10 +340,10 @@ describe('buildPriceListBlob', () => {
         await buildPriceListBlob(sections(), rates),
       );
 
-      expect(sheet.getCell('H2').value).toBe('Manat (default)');
-      expect(sheet.getCell('I2').value).toBe(19.6);
-      expect(sheet.getCell('H3').value).toBe('Cash');
-      expect(sheet.getCell('I3').value).toBe(20);
+      expect(sheet.getCell('J2').value).toBe('Manat (default)');
+      expect(sheet.getCell('K2').value).toBe(19.6);
+      expect(sheet.getCell('J3').value).toBe('Cash');
+      expect(sheet.getCell('K3').value).toBe(20);
     });
 
     it('derives manat and old price by formula from the price rate', async () => {
@@ -354,12 +354,12 @@ describe('buildPriceListBlob', () => {
         ),
       );
 
-      expect(sheet.getCell('F3').value).toMatchObject({ formula: '$I$3' });
+      expect(sheet.getCell('H3').value).toMatchObject({ formula: '$K$3' });
       expect(sheet.getCell('C3').value).toMatchObject({
-        formula: 'ROUNDUP(D3*F3,0)',
+        formula: 'ROUNDUP(D3*H3,0)',
         result: 1000,
       });
-      expect(sheet.getCell('E3').value).toMatchObject({
+      expect(sheet.getCell('F3').value).toMatchObject({
         formula: 'C3*5',
         result: 5000,
       });
@@ -373,8 +373,49 @@ describe('buildPriceListBlob', () => {
         ),
       );
 
-      expect(sheet.getCell('F3').value).toMatchObject({ formula: '$I$2' });
+      expect(sheet.getCell('H3').value).toMatchObject({ formula: '$K$2' });
     });
+  });
+
+  it('freezes the title row', async () => {
+    const sheet = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
+  });
+
+  it('uses the given title for A1', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sections(), [], 'ЦЕНЫ'),
+    );
+
+    expect(sheet.getCell('A1').value).toBe('ЦЕНЫ');
+  });
+
+  it('doubles the row height when a long category path needs a second line', async () => {
+    const long = buildPriceSections(
+      [price({ id: 'a', categoryId: 'Power Bank' })],
+      [category('Chargers & Power Supplies', [category('Power Bank')])],
+      ['Power Bank'],
+      'tk',
+    );
+    const sheet = await readSheet(await buildPriceListBlob(long));
+    const short = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.getCell('B2').value).toBe(
+      'tk:Chargers & Power Supplies > tk:Power Bank',
+    );
+    expect(sheet.getRow(2).height).toBe(2 * (short.getRow(2).height ?? 0));
+  });
+
+  it('doubles a product row when its name is too long for one line', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor({ name: 'Samsung Galaxy A17 6/128 Black Edition Global' }),
+      ),
+    );
+    const short = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.getRow(3).height).toBe(2 * (short.getRow(3).height ?? 0));
   });
 
   it('writes the USD price in its own column between manat and old price', async () => {
@@ -644,7 +685,7 @@ describe('buildPriceListBlob without a rate row', () => {
   it('leads with the title bar and the category row, not a rate', async () => {
     const sheet = await readSheet(await buildPriceListBlob(sections()));
 
-    expect(sheet.getCell('A1').value).toBe('Telefon bahalary');
+    expect(sheet.getCell('A1').value).toBe('PRICES');
     expect(sheet.getCell('B2').value).toBe('tk:phones');
   });
 

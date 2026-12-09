@@ -222,7 +222,11 @@ export default function PriceList() {
   const handleDownload = async () => {
     setLoading(true);
     try {
-      const blob = await buildPriceListBlob(sections, rates);
+      const blob = await buildPriceListBlob(
+        sections,
+        rates,
+        t('prices').toLocaleUpperCase(router.locale),
+      );
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
