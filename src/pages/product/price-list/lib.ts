@@ -2,14 +2,7 @@ import type { ExtendedCategory } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
 import { dayMonthYearFromDate } from '@/pages/procurement/lib/utils';
 import { collectCategorySubtreeIds } from '@/pages/product/utils';
-import {
-  bannerFont,
-  fillRow,
-  HEADER_FILL,
-  NESTED_BANNER_FILL,
-  PATH_SEPARATOR,
-  ROOT_BANNER_FILL,
-} from '@/pages/product/xlsxBanner';
+import { PATH_SEPARATOR } from '@/pages/product/xlsxBanner';
 import type { Prices } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
 
@@ -19,8 +12,9 @@ export const PRICE_LIST_SHEET_NAME = 'Prices';
 // rounded figure the storefront quotes is deliberately absent: this sheet is
 // the price an admin reconciles against. "Köne pul" (old price) is the stored
 // manat figure times five, unrounded.
-const PRICE_HEADER = ['Name', 'TMT', 'Köne pul'];
-const LAST_COLUMN = 3;
+const SHEET_TITLE = 'Telefon bahalary';
+const TMT_HEADER = 'MANAT';
+const OLD_MANAT_HEADER = 'Köne pul';
 
 const OLD_MANAT_MULTIPLIER = 5;
 
@@ -299,17 +293,56 @@ export const buildPriceSections = (
     });
 };
 
-function styleSheet(worksheet: ExcelJS.Worksheet) {
-  worksheet.columns.forEach((column) => {
-    let maxLength = 0;
-    column.eachCell({ includeEmpty: true }, (cell) => {
-      const columnLength = cell.value ? cell.text.length : 10;
-      if (columnLength > maxLength) {
-        maxLength = columnLength;
-      }
-    });
-    column.width = maxLength < 10 ? 10 : maxLength + 1;
-  });
+// The look of the admins' hand-made price list (pricelist_template.xlsx):
+// light-blue title bar, yellow-and-red brand rows, thin grid, Calibri.
+const TITLE_FILL = 'FFB4C6E7';
+const HEADER_FILL = 'FF8EA9DB';
+const BRAND_FILL = 'FFFFFF00';
+const BRAND_FONT_COLOR = 'FFFF0000';
+const BLACK = 'FF000000';
+const MONEY_FORMAT = '#,##0';
+
+const thin: Partial<ExcelJS.Border> = { style: 'thin' };
+const medium: Partial<ExcelJS.Border> = { style: 'medium' };
+const THIN_BOX: Partial<ExcelJS.Borders> = {
+  left: thin,
+  right: thin,
+  top: thin,
+  bottom: thin,
+};
+const MEDIUM_BOX: Partial<ExcelJS.Borders> = {
+  left: medium,
+  right: medium,
+  top: medium,
+  bottom: medium,
+};
+
+const solid = (argb: string): ExcelJS.Fill => ({
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb },
+});
+
+const CENTER: Partial<ExcelJS.Alignment> = {
+  horizontal: 'center',
+  vertical: 'middle',
+};
+
+function styleCell(
+  cell: ExcelJS.Cell,
+  style: {
+    font: Partial<ExcelJS.Font>;
+    alignment: Partial<ExcelJS.Alignment>;
+    border: Partial<ExcelJS.Borders>;
+    fill?: ExcelJS.Fill;
+    numFmt?: string;
+  },
+) {
+  cell.font = { name: 'Calibri', ...style.font };
+  cell.alignment = style.alignment;
+  cell.border = style.border;
+  if (style.fill) cell.fill = style.fill;
+  if (style.numFmt) cell.numFmt = style.numFmt;
 }
 
 // The stored manat figure, written as a plain number. It used to be a live
@@ -329,8 +362,9 @@ function oldManatCell(storedTmt: string): ExcelJS.CellValue {
 }
 
 /**
- * One sheet: a bold category banner + Name/TMT/Köne pul header per
- * section, blank-row separated.
+ * One sheet laid out like the admins' template: a title bar with the money
+ * column headers, then per section a yellow brand row followed by its numbered
+ * Name / manat / old-manat rows, with no gaps between sections.
  */
 export async function buildPriceListBlob(
   sections: PriceListSection[],
@@ -339,42 +373,97 @@ export async function buildPriceListBlob(
   workbook.creator = 'WebClient';
   workbook.created = new Date();
 
-  const sheet = workbook.addWorksheet(PRICE_LIST_SHEET_NAME);
+  const sheet = workbook.addWorksheet(PRICE_LIST_SHEET_NAME, {
+    views: [{ zoomScale: 120, zoomScaleNormal: 120 }],
+  });
+  sheet.columns = [
+    { width: 5 },
+    { width: 41.43 },
+    { width: 12 },
+    { width: 12 },
+  ];
 
-  let row = 1;
-  sections.forEach((section, index) => {
-    if (index > 0) row += 1; // blank row between sections
-    const isRoot = section.sectionPath.length <= 1;
-    // The whole row is tinted, not just the merged text, so the colour survives
-    // in viewers that drop the merge and reads as a band across the sheet.
-    fillRow(
-      sheet,
-      row,
-      LAST_COLUMN,
-      isRoot ? ROOT_BANNER_FILL : NESTED_BANNER_FILL,
-    );
-    sheet.getCell(`A${row}`).value = section.sectionPath.join(PATH_SEPARATOR);
-    sheet.getCell(`A${row}`).font = bannerFont(isRoot);
-    sheet.mergeCells(`A${row}:C${row}`);
-    row += 1;
-
-    fillRow(sheet, row, LAST_COLUMN, HEADER_FILL);
-    PRICE_HEADER.forEach((header, column) => {
-      const cell = sheet.getCell(row, column + 1);
-      cell.value = header;
-      cell.font = { bold: true };
-    });
-    row += 1;
-
-    section.prices.forEach((price) => {
-      sheet.getCell(`A${row}`).value = price.name;
-      sheet.getCell(`B${row}`).value = tmtCell(price.priceInTmt);
-      sheet.getCell(`C${row}`).value = oldManatCell(price.priceInTmt);
-      row += 1;
+  // Title bar
+  sheet.getRow(1).height = 21.75;
+  sheet.mergeCells('A1:B1');
+  sheet.getCell('A1').value = SHEET_TITLE;
+  const titleStyle = {
+    font: { size: 16, bold: true, color: { argb: BLACK } },
+    alignment: CENTER,
+  };
+  [1, 2].forEach((column) =>
+    styleCell(sheet.getCell(1, column), {
+      ...titleStyle,
+      border: { bottom: thin },
+      fill: solid(TITLE_FILL),
+    }),
+  );
+  [TMT_HEADER, OLD_MANAT_HEADER].forEach((header, index) => {
+    const cell = sheet.getCell(1, index + 3);
+    cell.value = header;
+    styleCell(cell, {
+      ...titleStyle,
+      border: MEDIUM_BOX,
+      fill: solid(HEADER_FILL),
     });
   });
 
-  styleSheet(sheet);
+  let row = 2;
+  sections.forEach((section) => {
+    // Brand / category row
+    sheet.getRow(row).height = 18.75;
+    styleCell(sheet.getCell(row, 1), {
+      font: { size: 12, bold: true, color: { argb: BLACK } },
+      alignment: CENTER,
+      border: THIN_BOX,
+    });
+    sheet.getCell(row, 2).value = section.sectionPath.join(PATH_SEPARATOR);
+    styleCell(sheet.getCell(row, 2), {
+      font: { size: 14, bold: true, color: { argb: BRAND_FONT_COLOR } },
+      alignment: { ...CENTER, wrapText: true },
+      border: THIN_BOX,
+      fill: solid(BRAND_FILL),
+    });
+    [3, 4].forEach((column) =>
+      styleCell(sheet.getCell(row, column), {
+        font: { size: 12, color: { argb: BLACK } },
+        alignment: { vertical: 'middle' },
+        border: THIN_BOX,
+      }),
+    );
+    row += 1;
+
+    section.prices.forEach((price, index) => {
+      sheet.getRow(row).height = 15.75;
+      sheet.getCell(row, 1).value = index + 1;
+      styleCell(sheet.getCell(row, 1), {
+        font: { size: 12, bold: true, color: { argb: BLACK } },
+        alignment: { ...CENTER, wrapText: true },
+        border: THIN_BOX,
+      });
+      sheet.getCell(row, 2).value = price.name;
+      styleCell(sheet.getCell(row, 2), {
+        font: { size: 12, bold: true, color: { argb: BLACK } },
+        alignment: { vertical: 'middle', wrapText: true },
+        border: THIN_BOX,
+      });
+      sheet.getCell(row, 3).value = tmtCell(price.priceInTmt);
+      styleCell(sheet.getCell(row, 3), {
+        font: { size: 12, bold: true, color: { argb: BLACK } },
+        alignment: CENTER,
+        border: THIN_BOX,
+        numFmt: MONEY_FORMAT,
+      });
+      sheet.getCell(row, 4).value = oldManatCell(price.priceInTmt);
+      styleCell(sheet.getCell(row, 4), {
+        font: { size: 12, color: { argb: BLACK } },
+        alignment: CENTER,
+        border: THIN_BOX,
+        numFmt: MONEY_FORMAT,
+      });
+      row += 1;
+    });
+  });
 
   const buffer = await workbook.xlsx.writeBuffer();
   return new Blob([buffer], {
