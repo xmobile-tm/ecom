@@ -10,6 +10,7 @@ import {
   ALL_CATEGORIES_OPTION,
   buildBrandPriceSections,
   buildPriceListBlob,
+  type PriceListRate,
   buildPriceSections,
   cascadeCategorySelection,
   defaultBrandPriceListFileName,
@@ -63,6 +64,7 @@ export default function PriceList() {
   const { categories } = useCategoryContext();
   const fetchWithCreds = useFetchWithCreds();
   const [allPrices, setAllPrices] = useState<Prices[]>([]);
+  const [rates, setRates] = useState<PriceListRate[]>([]);
   const [mode, setMode] = useState<PriceListMode>('category');
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [brands, setBrands] = useState<BrandProps[]>([]);
@@ -104,6 +106,23 @@ export default function PriceList() {
         } else {
           console.error(pricesResponse.message);
           showSnackbar('fetchPricesError', 'error');
+        }
+
+        // The sheet lists every manat rate and prices its rows by formula, so a
+        // failed fetch only costs it the formulas, not the download.
+        const ratesResponse = await fetchWithCreds<
+          (PriceListRate & { currency: string })[]
+        >({
+          accessToken,
+          path: '/api/prices/rate',
+          method: 'GET',
+        });
+        if (ratesResponse.success && ratesResponse.data != null) {
+          setRates(
+            ratesResponse.data.filter(
+              (rate) => String(rate.currency) === 'TMT',
+            ),
+          );
         }
 
         // Brand mode needs both halves: the brands to list, and the map saying
@@ -203,7 +222,7 @@ export default function PriceList() {
   const handleDownload = async () => {
     setLoading(true);
     try {
-      const blob = await buildPriceListBlob(sections);
+      const blob = await buildPriceListBlob(sections, rates);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;

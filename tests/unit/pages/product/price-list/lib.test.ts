@@ -301,10 +301,10 @@ describe('buildPriceListBlob', () => {
       ),
     );
 
-    expect(sheet.getCell('D1').value).toBe('Köne pul');
+    expect(sheet.getCell('E1').value).toBe('Köne pul');
     expect(sheet.getCell('C3').value).toBe(1283);
-    expect(sheet.getCell('D3').value).toBe(6415);
-    expect(sheet.getCell('E3').value).toBe(null);
+    expect(sheet.getCell('E3').value).toBe(6415);
+    expect(sheet.getCell('F3').value).toBe(null);
   });
 
   // A legacy row whose manat figure was never a number is passed through as the
@@ -315,7 +315,7 @@ describe('buildPriceListBlob', () => {
     );
 
     expect(sheet.getCell('C3').value).toBe('call us');
-    expect(sheet.getCell('D3').value).toBe(null);
+    expect(sheet.getCell('E3').value).toBe(null);
   });
 
   it('lays out a title bar, a category row, then numbered price rows', async () => {
@@ -329,15 +329,59 @@ describe('buildPriceListBlob', () => {
     expect(sheet.getCell('C3').value).toBe(1960);
   });
 
-  it('leaves the USD price out of the sheet', async () => {
-    const sheet = await readSheet(await buildPriceListBlob(sections()));
+  describe('with dollar rates', () => {
+    const rates = [
+      { id: 1, name: 'Manat', rate: 19.6, isDefault: true },
+      { id: 2, name: 'Cash', rate: 20, isDefault: false },
+    ];
 
-    [1, 2, 3].forEach((row) => {
-      sheet.getRow(row).eachCell((cell) => {
-        expect(cell.value).not.toBe('USD');
-        expect(cell.value).not.toBe(100);
+    it('lists every rate in a table beside the list', async () => {
+      const sheet = await readSheet(
+        await buildPriceListBlob(sections(), rates),
+      );
+
+      expect(sheet.getCell('H2').value).toBe('Manat (default)');
+      expect(sheet.getCell('I2').value).toBe(19.6);
+      expect(sheet.getCell('H3').value).toBe('Cash');
+      expect(sheet.getCell('I3').value).toBe(20);
+    });
+
+    it('derives manat and old price by formula from the price rate', async () => {
+      const sheet = await readSheet(
+        await buildPriceListBlob(
+          sectionsFor({ price: '50', dollarRateId: 2 } as Partial<Prices>),
+          rates,
+        ),
+      );
+
+      expect(sheet.getCell('F3').value).toMatchObject({ formula: '$I$3' });
+      expect(sheet.getCell('C3').value).toMatchObject({
+        formula: 'ROUNDUP(D3*F3,0)',
+        result: 1000,
+      });
+      expect(sheet.getCell('E3').value).toMatchObject({
+        formula: 'C3*5',
+        result: 5000,
       });
     });
+
+    it('prices an unassigned price at the default rate', async () => {
+      const sheet = await readSheet(
+        await buildPriceListBlob(
+          sectionsFor({ dollarRateId: null } as Partial<Prices>),
+          rates,
+        ),
+      );
+
+      expect(sheet.getCell('F3').value).toMatchObject({ formula: '$I$2' });
+    });
+  });
+
+  it('writes the USD price in its own column between manat and old price', async () => {
+    const sheet = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.getCell('D1').value).toBe('USD');
+    expect(sheet.getCell('D3').value).toBe(100);
   });
 
   it('puts consecutive sections back to back and restarts the numbering', async () => {

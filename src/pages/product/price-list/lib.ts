@@ -1,4 +1,6 @@
 import type { ExtendedCategory } from '@/pages/lib/types';
+import { rateForPrice } from '@/lib/dollarRates';
+import { tmtFromUsd } from '@/pages/lib/priceDisplay';
 import { parseName } from '@/pages/lib/utils';
 import { dayMonthYearFromDate } from '@/pages/procurement/lib/utils';
 import { collectCategorySubtreeIds } from '@/pages/product/utils';
@@ -14,6 +16,9 @@ export const PRICE_LIST_SHEET_NAME = 'Prices';
 // manat figure times five, unrounded.
 const SHEET_TITLE = 'Telefon bahalary';
 const TMT_HEADER = 'MANAT';
+const USD_HEADER = 'USD';
+const RATE_HEADER = 'Kurs';
+const RATE_NAME_HEADER = 'Kurs ady';
 const OLD_MANAT_HEADER = 'Köne pul';
 
 const OLD_MANAT_MULTIPLIER = 5;
@@ -354,6 +359,20 @@ function tmtCell(storedTmt: string): ExcelJS.CellValue {
   return Number.isNaN(stored) ? storedTmt : stored;
 }
 
+/** A dollar rate as the sheet needs it: the table row and the price lookup. */
+export interface PriceListRate {
+  id: number;
+  name: string;
+  rate: number;
+  isDefault: boolean;
+}
+
+// The stored dollar figure, as a plain number when it is one.
+function usdCell(storedUsd: string): ExcelJS.CellValue {
+  const stored = Number(storedUsd);
+  return Number.isNaN(stored) ? storedUsd : stored;
+}
+
 // The stored manat figure in old manat. Left blank when the stored figure is
 // not a number, since there is nothing to multiply.
 function oldManatCell(storedTmt: string): ExcelJS.CellValue {
@@ -368,6 +387,7 @@ function oldManatCell(storedTmt: string): ExcelJS.CellValue {
  */
 export async function buildPriceListBlob(
   sections: PriceListSection[],
+  rates: PriceListRate[] = [],
 ): Promise<Blob> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'WebClient';
@@ -381,6 +401,11 @@ export async function buildPriceListBlob(
     { width: 41.43 },
     { width: 12 },
     { width: 12 },
+    { width: 12 },
+    { width: 10 },
+    { width: 3 },
+    { width: 18 },
+    { width: 10 },
   ];
 
   // Title bar
@@ -398,14 +423,49 @@ export async function buildPriceListBlob(
       fill: solid(TITLE_FILL),
     }),
   );
-  [TMT_HEADER, OLD_MANAT_HEADER].forEach((header, index) => {
-    const cell = sheet.getCell(1, index + 3);
+  [TMT_HEADER, USD_HEADER, OLD_MANAT_HEADER, RATE_HEADER].forEach(
+    (header, index) => {
+      const cell = sheet.getCell(1, index + 3);
+      cell.value = header;
+      styleCell(cell, {
+        ...titleStyle,
+        border: MEDIUM_BOX,
+        fill: solid(HEADER_FILL),
+      });
+    },
+  );
+
+  // Every dollar rate once, to the right of the list. Each price points at its
+  // own rate's cell, so editing a rate here reprices every row that uses it.
+  const rateCellById = new Map<number, string>();
+  [RATE_NAME_HEADER, 'Rate'].forEach((header, index) => {
+    const cell = sheet.getCell(1, 8 + index);
     cell.value = header;
     styleCell(cell, {
       ...titleStyle,
+      font: { size: 14, bold: true, color: { argb: BLACK } },
       border: MEDIUM_BOX,
       fill: solid(HEADER_FILL),
     });
+  });
+  rates.forEach((rate, index) => {
+    const rateRow = index + 2;
+    sheet.getCell(rateRow, 8).value = rate.isDefault
+      ? `${rate.name} (default)`
+      : rate.name;
+    styleCell(sheet.getCell(rateRow, 8), {
+      font: { size: 12, bold: true, color: { argb: BLACK } },
+      alignment: { vertical: 'middle' },
+      border: THIN_BOX,
+    });
+    sheet.getCell(rateRow, 9).value = rate.rate;
+    styleCell(sheet.getCell(rateRow, 9), {
+      font: { size: 12, bold: true, color: { argb: BLACK } },
+      alignment: CENTER,
+      border: THIN_BOX,
+      fill: solid(BRAND_FILL),
+    });
+    rateCellById.set(rate.id, `$I$${rateRow}`);
   });
 
   let row = 2;
@@ -424,7 +484,7 @@ export async function buildPriceListBlob(
       border: THIN_BOX,
       fill: solid(BRAND_FILL),
     });
-    [3, 4].forEach((column) =>
+    [3, 4, 5, 6].forEach((column) =>
       styleCell(sheet.getCell(row, column), {
         font: { size: 12, color: { argb: BLACK } },
         alignment: { vertical: 'middle' },
@@ -447,19 +507,51 @@ export async function buildPriceListBlob(
         alignment: { vertical: 'middle', wrapText: true },
         border: THIN_BOX,
       });
-      sheet.getCell(row, 3).value = tmtCell(price.priceInTmt);
+      const rate = rateForPrice(price, rates);
+      const rateCell = rate == null ? undefined : rateCellById.get(rate.id);
+      const usd = Number(price.price);
+
+      if (rate != null && rateCell != null && Number.isFinite(usd)) {
+        // The cached results keep the figures visible in viewers that never
+        // recalculate; they follow the same round-up the storefront applies.
+        const tmt = tmtFromUsd(usd, rate.rate);
+        sheet.getCell(row, 3).value = {
+          formula: `ROUNDUP(D${row}*F${row},0)`,
+          result: tmt,
+        };
+        sheet.getCell(row, 5).value = {
+          formula: `C${row}*${OLD_MANAT_MULTIPLIER}`,
+          result: tmt * OLD_MANAT_MULTIPLIER,
+        };
+        sheet.getCell(row, 6).value = { formula: rateCell, result: rate.rate };
+      } else {
+        // No rate on file, or a USD figure that is not a number: keep the
+        // stored manat figure rather than a formula that cannot compute.
+        sheet.getCell(row, 3).value = tmtCell(price.priceInTmt);
+        sheet.getCell(row, 5).value = oldManatCell(price.priceInTmt);
+      }
       styleCell(sheet.getCell(row, 3), {
         font: { size: 12, bold: true, color: { argb: BLACK } },
         alignment: CENTER,
         border: THIN_BOX,
         numFmt: MONEY_FORMAT,
       });
-      sheet.getCell(row, 4).value = oldManatCell(price.priceInTmt);
+      sheet.getCell(row, 4).value = usdCell(price.price);
       styleCell(sheet.getCell(row, 4), {
+        font: { size: 12, color: { argb: BLACK } },
+        alignment: { vertical: 'middle' },
+        border: THIN_BOX,
+      });
+      styleCell(sheet.getCell(row, 5), {
         font: { size: 12, color: { argb: BLACK } },
         alignment: CENTER,
         border: THIN_BOX,
         numFmt: MONEY_FORMAT,
+      });
+      styleCell(sheet.getCell(row, 6), {
+        font: { size: 12, color: { argb: BLACK } },
+        alignment: CENTER,
+        border: THIN_BOX,
       });
       row += 1;
     });
