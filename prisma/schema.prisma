@@ -629,6 +629,21 @@ model OrderNumberCounter {
   @@map("order_number_counter")
 }
 
+model Store {
+  id          String    @id @default(uuid())
+  name        Json
+  address     Json
+  phone       String?
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([deletedAt])
+  @@index([isActive, sortOrder])
+}
+
 // See docs/analytics-design.md. Raw events are deleted after 90 days.
 enum AnalyticsPlatform {
   WEB
