@@ -3,9 +3,19 @@
 Status:
 
 - A relay is running and tested, reachable at `https://xmobiletm.com`.
-- Next: the three "To do" items under Track 2, step 1.
-- The browser track is waiting on Telekom.
+- Telekom refused to add the relay's IP to `xmobile.com.tm` (2026-12-10). We keep two domains and advertise both:
+  - `xmobile.com.tm` for people in TM without a VPN;
+  - `xmobiletm.com` for VPN users.
+- We'll encourage users to install the mobile app, which picks whichever address works.
+- Next: the "Before advertising xmobiletm.com" list below, then the remaining "To do" items under Track 2, step 1.
 - The mobile app track is planned, not built.
+
+## Before advertising xmobiletm.com
+
+1. **Chat:** done in code (#578). Still needs the phone test described under Track 2, step 1.
+2. **Link previews:** the relay strips `https://xmobile.com.tm` from every response, which leaves `og:image`, `og:url` and `canonical` as bare paths (`/logo/...jpeg`). Telegram, WhatsApp and similar apps then show no image for shared `xmobiletm.com` links. Fix in the infra repo: rewrite to `https://xmobiletm.com` instead of an empty string. Search engines still ignore the relay because of its robots.txt.
+3. **Relay capacity:** check the relay's size and traffic allowance against the expected campaign traffic. Do image caching (Track 2, step 1) before a big campaign, so images don't all cross the slow link into TM.
+4. **Wording:** VPN use is legally sensitive in TM. Consider presenting `xmobiletm.com` as the address for customers abroad rather than telling people to use a VPN.
 
 ## Problem
 
@@ -35,7 +45,9 @@ Status:
   - The site loads through the relay from the UK.
   - Phones in TM reach the relay with the VPN on and with it off.
 
-## Track 1: browsers (needs Telekom)
+## Track 1: browsers (Telekom refused)
+
+Telekom refused this on 2026-12-10, so browsers use the second domain instead (see Status). Kept for the record.
 
 - **Ask:** Telekom adds the relay's IP as a second address for `xmobile.com.tm`. That's one DNS line.
 - A browser gets both addresses and falls back to the other if one fails:
@@ -71,6 +83,7 @@ The relay is reached at its own domain, `xmobiletm.com`, with a normal Let's Enc
 2. **Web app: work properly at a second address**
    - Remove hard-coded `xmobile.com.tm` from links, redirects, the chat URL, API addresses, the allowed-origins list (CORS) and the nginx language redirect. Use whichever address the page was loaded from.
    - Keep `xmobile.com.tm` as the official address in pages, for search engines.
+   - Links we send outside the site (SMS, push notifications, emails) keep `xmobile.com.tm`. VPN users can't open them in a browser, so the mobile app should open them on whichever address works.
    - Drop the test mode's link-rewriting hack.
 3. **Mobile app: fallback logic**
    - On launch, check both addresses at once with a 2–3 second timeout and use the first that answers, preferring `xmobile.com.tm`.
@@ -79,6 +92,7 @@ The relay is reached at its own domain, `xmobiletm.com`, with a normal Let's Enc
    - `mobile/src/screens/WebAppScreen.tsx` hard-codes the address and its cookie domain. Make both follow the active address.
    - When switching address, copy the login cookie across, so users stay logged in.
    - Links and notification taps open on the active address, and the relay counts as part of the app, not an external site.
+   - Add `xmobiletm.com` everywhere the app allows or recognizes our host: the WebView's allowed hosts, deep and universal links (Android `assetlinks.json`, iOS `apple-app-site-association`, served on both domains), and notification links.
    - Ship relay addresses as a list in the app, so a second relay can be added later. The app can also fetch an updated list from whichever address works.
 4. **Test**
    - A debug build that treats `xmobile.com.tm` as unreachable, to exercise the fallback.
@@ -91,14 +105,14 @@ Order of work: relay, then web app, then mobile app. Each step can be tested on 
 
 ## Rejected
 
-- **A second domain for browsers:** people would mix it up with the main one. We do use one (`xmobiletm.com`), but only behind the scenes: for the mobile app and for VPN users, never as the address we advertise.
+- ~~**A second domain for browsers:** people would mix it up with the main one.~~ Reversed on 2026-12-10 after Telekom refused Track 1: we now advertise `xmobiletm.com` alongside `xmobile.com.tm`.
 - **Asking Telekom to hand the domain's DNS to our own servers:** too big an ask.
 - **Getting VPN providers to route `.tm` sites around the VPN:** not feasible.
 - **A copy of the site and database abroad:** orders, stock and chat would split across two places.
 
 ## Risks
 
-- Telekom refuses the second address, which is likely. Browser users then stay unfixed.
+- Two advertised addresses can confuse people. The mobile app hides this, so push people towards it.
 - With two addresses, the first page load is slow for VPN users whose browser tries the blocked address first.
 - The relay's IP gets blocked later. A second relay at another provider is cheap insurance.
 - The relay's certificate fails to renew. The hourly Relay check in the infra repo fails 14 days before it expires.
