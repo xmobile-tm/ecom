@@ -18,4 +18,24 @@ if (process.env.NEXT_PUBLIC_APP_ENV === 'production') {
 
 export { WS_BASE_URL };
 
+/**
+ * Where the browser opens the chat socket. In production and staging it is the
+ * host the page was loaded from. People on a VPN reach the site through the
+ * relay (`xmobiletm.com`, docs/vpn-access-relay.md) and can't reach
+ * `xmobile.com.tm` itself, so a socket to the fixed host would never connect.
+ * nginx serves `/ws/` on every host the site is served from. Locally the chat
+ * server runs on its own port, so dev keeps `NEXT_PUBLIC_WS_URL`.
+ */
+export function getWsBaseUrl(): string | undefined {
+  const appEnv = process.env.NEXT_PUBLIC_APP_ENV;
+  if (
+    typeof window !== 'undefined' &&
+    (appEnv === 'production' || appEnv === 'staging')
+  ) {
+    const { protocol, host } = window.location;
+    return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}`;
+  }
+  return WS_BASE_URL;
+}
+
 export default BASE_URL;
