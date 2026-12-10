@@ -2,7 +2,8 @@
 
 Status:
 
-- A relay is running and tested.
+- A relay is running and tested, reachable at `https://xmobiletm.com`.
+- Next: the three "To do" items under Track 2, step 1.
 - The browser track is waiting on Telekom.
 - The mobile app track is planned, not built.
 
@@ -19,10 +20,16 @@ Status:
   - $8.51 a month including IPv4, billed hourly.
   - Lives in Hetzner project `xmobile-relay`.
 - It runs no app, database or copy of the site. It only forwards traffic to the VM.
-- Setup script: `scripts/relay/setup-relay.sh`.
-  - Forwards `xmobile.com.tm` and `www` to the VM without decrypting.
-  - Any other request gets a "Relay reachable" test page.
-- The server currently runs a test mode instead: opening the bare IP shows the real site, which the relay decrypts with a self-signed certificate.
+- Its config, setup script and operating notes live in the private [`xmobile-tm/infra`](https://github.com/xmobile-tm/infra) repo (`relay/`), next to the VM's nginx config (`ecom/nginx`). Merging to that repo's `main` deploys them, and a failed check rolls the deploy back automatically.
+- Routing:
+  - `xmobile.com.tm` and `www` pass through to the VM without being decrypted.
+  - `xmobiletm.com` is the relay's own domain. The relay decrypts it with its own Let's Encrypt certificate and forwards it to the VM. Search engines are told not to index it.
+  - The bare IP shows the site in test mode, with a self-signed certificate.
+- The relay passes each visitor's real IP to the VM, and the VM trusts it only from the relay's addresses.
+- An hourly check fails, and GitHub emails, if any of these breaks: the real IP (for example if the relay's IP changes), the certificate's renewal, or passthrough.
+- Domain `xmobiletm.com`:
+  - Registered at Squarespace, with DNS hosted at Hetzner.
+  - TM's own DNS filters many foreign domains, so the domain may not resolve inside TM without a VPN. That's fine: it's meant for VPN users, whose DNS goes through the VPN.
 - Test results:
   - The relay reaches the VM on ports 80 and 443.
   - The site loads through the relay from the UK.
@@ -48,16 +55,19 @@ Status:
 
 The app tries `xmobile.com.tm`, and if it fails or is slow, loads the site from the relay instead. The address the app uses is invisible to users, so a second address isn't confusing there.
 
-The relay gets a real Let's Encrypt certificate for its bare IP. These last about 6 days and renew automatically, so there's no domain and no certificate warning. We still need to confirm this works for our server before relying on it.
+The relay is reached at its own domain, `xmobiletm.com`, with a normal Let's Encrypt certificate. This replaces the earlier idea of a short-lived certificate for the bare IP. If the relay's IP gets blocked, we point the domain at a new relay without shipping a new app version.
 
 1. **Relay: make it production-ready**
-   - Get the IP certificate and set up automatic renewal.
-   - Run as a proper proxy: decrypt with the relay's own certificate and forward to the VM. The certificate for `xmobile.com.tm` never leaves the VM.
-   - Pass the visitor's real IP to the VM, and make the VM's nginx trust it.
-   - Forward chat (`/ws/`).
-   - Cache images on the relay.
-   - Tell search engines not to index the relay (`X-Robots-Tag: noindex`).
-   - Reserve the relay's IP in Hetzner, so it survives rebuilding the server.
+   - Done:
+     - Domain `xmobiletm.com` with a Let's Encrypt certificate that renews automatically.
+     - Runs as a proper proxy for that domain: decrypts with its own certificate and forwards to the VM. The certificate for `xmobile.com.tm` never leaves the VM.
+     - Tells search engines not to index the relay (`X-Robots-Tag: noindex` and a robots.txt that blocks everything).
+     - The relay's IPs are reserved in Hetzner, so they survive rebuilding the server.
+     - The VM sees each relay visitor's real IP, so logs, rate limits, analytics and abuse tracking all work.
+   - To do:
+     1. **Chat (`/ws/`):** probably broken through the relay today. `src/lib/ApiEndpoints.ts` hard-codes `wss://xmobile.com.tm`, and the relay's link rewriting only catches `https://`, so a page loaded from `xmobiletm.com` still opens its chat connection straight to the blocked address. Build the chat URL from the address the page was loaded from. Then test it on a phone in TM with the VPN on, as a user and as an admin: messages both ways, reconnecting after a network change, images, and push notifications.
+     2. **Image caching:** cache `/media` and Next.js static files (`/_next/static`) on the relay, so repeat loads don't cross the slow link into TM.
+     3. **Drop the link-rewriting hack:** the relay rewrites `https://xmobile.com.tm` in responses (`sub_filter`) so links stay on the relay. It's fragile and turns off compression (`Accept-Encoding ""`). Remove it once step 2 removes the hard-coded address from the web app.
 2. **Web app: work properly at a second address**
    - Remove hard-coded `xmobile.com.tm` from links, redirects, the chat URL, API addresses, the allowed-origins list (CORS) and the nginx language redirect. Use whichever address the page was loaded from.
    - Keep `xmobile.com.tm` as the official address in pages, for search engines.
@@ -81,7 +91,7 @@ Order of work: relay, then web app, then mobile app. Each step can be tested on 
 
 ## Rejected
 
-- **A second domain:** gets mixed up with the main one.
+- **A second domain for browsers:** people would mix it up with the main one. We do use one (`xmobiletm.com`), but only behind the scenes: for the mobile app and for VPN users, never as the address we advertise.
 - **Asking Telekom to hand the domain's DNS to our own servers:** too big an ask.
 - **Getting VPN providers to route `.tm` sites around the VPN:** not feasible.
 - **A copy of the site and database abroad:** orders, stock and chat would split across two places.
@@ -91,7 +101,7 @@ Order of work: relay, then web app, then mobile app. Each step can be tested on 
 - Telekom refuses the second address, which is likely. Browser users then stay unfixed.
 - With two addresses, the first page load is slow for VPN users whose browser tries the blocked address first.
 - The relay's IP gets blocked later. A second relay at another provider is cheap insurance.
-- The relay's certificate fails to renew. Monitor it, for example in the batch runner's healthcheck.
+- The relay's certificate fails to renew. The hourly Relay check in the infra repo fails 14 days before it expires.
 
 ## Later / fallback ideas
 

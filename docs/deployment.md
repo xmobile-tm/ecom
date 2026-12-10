@@ -76,53 +76,9 @@ Or use `yarn start:batch-runner` if the app dir has `package.json` and `batch-ru
 
 Required env (in `.env` on the VM): `SLACK_HEALTH_BOT_WEBHOOK`, and for telekom alerts: `TELEKOM_USERNAME`, `TELEKOM_PASSWORD`, `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (number in TMT; alert is sent when balance is below this).
 
-## Language redirect (nginx)
+## nginx
 
-The VM's nginx sends each visitor to their language before the request reaches Next: the switcher pick (`NEXT_LOCALE` cookie), then the browser's or phone's main language (even when the link is in another language), then the link's own language (`/en/...`). It answers with a temporary `307`, and it never redirects crawlers, link previews, API calls, Next's files or in-app navigations. GeoIP on the home page stays in Next (`src/pages/index.page.tsx`). nginx only reads the cookie and never sets it.
-
-The rules live in `scripts/prod_scripts/nginx-locale-maps.conf` and `nginx-locale-redirect.conf` and are not deployed by the workflow; copy them by hand after any change to them:
-
-```bash
-cd /home/ubuntu/xmobile-v1
-sudo cp /etc/nginx/sites-available/default ~/nginx-default.bak-$(date +%F)
-sudo cp scripts/prod_scripts/nginx-locale-maps.conf /etc/nginx/conf.d/xmobile-locale-maps.conf
-sudo cp scripts/prod_scripts/nginx-locale-redirect.conf /etc/nginx/snippets/xmobile-locale-redirect.conf
-```
-
-Then, in the HTTPS `server` block of `/etc/nginx/sites-available/default`, put this as the first line inside `location / {`:
-
-```nginx
-include /etc/nginx/snippets/xmobile-locale-redirect.conf;
-```
-
-`scripts/prod_scripts/restart-nginx.sh` copies `/home/ubuntu/xmobile-v1/nginx/default` (untracked, VM only) over that file, so add the same line there too, or the next run of the script removes it.
-
-## MCP rate limit (nginx)
-
-nginx limits `/api/mcp` and `/.well-known/oauth-*`, with or without a locale prefix such as `/en` (Next serves them under one too), to 5 requests a second per IP (bursts of 40), so a flood of made-up tokens is turned away before it reaches Next and the database. Every other path is untouched. The rules are in `scripts/prod_scripts/nginx-mcp-limit-zone.conf` and `nginx-mcp-limit.conf`, copied by hand like the language files:
-
-```bash
-cd /home/ubuntu/xmobile-v1
-sudo cp scripts/prod_scripts/nginx-mcp-limit-zone.conf /etc/nginx/conf.d/xmobile-mcp-limit-zone.conf
-sudo cp scripts/prod_scripts/nginx-mcp-limit.conf /etc/nginx/snippets/xmobile-mcp-limit.conf
-```
-
-Then add `include /etc/nginx/snippets/xmobile-mcp-limit.conf;` inside the same `location / {` as the language include (and in `nginx/default`), and run `sudo nginx -t && sudo systemctl reload nginx`. If `/api/` has its own `location` block, put the include there instead: it has to be in the block that proxies the MCP paths to Next.
-
-Check and reload (a failed `nginx -t` changes nothing that is running):
-
-```bash
-sudo nginx -t && sudo nginx -s reload
-```
-
-Smoke test (expect `307` + `location: /tk`, then `200`):
-
-```bash
-curl -sI -A 'Mozilla/5.0 Chrome/131' -H 'Accept-Language: tk' https://xmobile.com.tm/ | grep -iE '^(HTTP|location)'
-curl -sI -A 'Mozilla/5.0 (compatible; Googlebot/2.1)' -H 'Accept-Language: tk' https://xmobile.com.tm/ | head -1
-```
-
-To turn it off, remove the `include` line and reload. The maps file does nothing on its own.
+The VM's nginx config (TLS, `/media`, chat, the language redirect and the MCP rate limit) lives in the private [`xmobile-tm/infra`](https://github.com/xmobile-tm/infra) repo, under `ecom/nginx`. That repo also holds the VPN relay's config. Change it there: a merge to its `main` tests the config, deploys it, and rolls back automatically if `nginx -t` or the smoke test fails. Don't edit `/etc/nginx` on the VM by hand, because the next deploy overwrites it.
 
 ## Daily Backup to Drive
 
