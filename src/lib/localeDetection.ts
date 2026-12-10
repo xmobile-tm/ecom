@@ -11,9 +11,8 @@ import { STATIC_PATH_LOCALES } from '@/pages/lib/ssgLocales';
  *   4. GeoIP, on the home page only (see index.page.tsx).
  *   5. ru.
  *
- * Steps 1-3 run in production nginx (scripts/prod_scripts/nginx-locale-*),
- * before a request
- * reaches Next. The rules here must read Accept-Language and user agents the
+ * Steps 1-3 run in production nginx (the private xmobile-tm/infra repo,
+ * ecom/nginx), before a request reaches Next. The rules here must read Accept-Language and user agents the
  * same way, or the home page would guess GeoIP for a visitor nginx already
  * placed, or skip it for one nginx left alone.
  */

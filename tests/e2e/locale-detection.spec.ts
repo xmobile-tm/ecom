@@ -4,9 +4,8 @@ import { E2E_ORIGIN } from './constants';
 import { E2E_CATALOG } from './fixtures/catalog-slugs';
 
 // Order: user's pick -> browser's language -> link's -> GeoIP (home) -> ru.
-// The first three are production nginx's job (scripts/prod_scripts/nginx-locale-*, tested in
-// tests/integration/nginx-locale-redirect.integration.test.ts). There is no
-// nginx here, so this covers what Next does: GeoIP on home, and nothing else.
+// The first three are production nginx's job (ecom/nginx in the private xmobile-tm/infra
+// repo, tested there). There is no nginx here, so this covers what Next does: GeoIP on home, and nothing else.
 const productPath = `/product/${E2E_CATALOG.productSlug}`;
 const listingPath = `/product-category/${E2E_CATALOG.subSlug}`;
 
