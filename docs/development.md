@@ -4,6 +4,7 @@ Day-to-day workflow for contributors.
 
 ## Environment
 
+- **Node:** 20, the version CI and the VM run. It's pinned in `.nvmrc` and `.node-version`: `nvm use`, `fnm use` or `mise` pick it up, and the CI workflows read `.nvmrc`. `yarn install` refuses other versions (`engines` in `package.json`). Newer Node versions break the client tests: Node 25+ has its own global `localStorage`, which shadows jsdom's.
 - **Local:** Copy `.env.example` to `.env.local`, set at least `DATABASE_URL`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`.
 - **Reference:** [Environment](environment.md) lists all vars.
 
