@@ -7,15 +7,38 @@ Status:
   - `xmobile.com.tm` for people in TM without a VPN;
   - `xmobiletm.com` for VPN users.
 - We'll encourage users to install the mobile app, which picks whichever address works.
-- Next: the "Before advertising xmobiletm.com" list below, then the remaining "To do" items under Track 2, step 1.
+- Next: finish "Before advertising xmobiletm.com" below, then the web app (Track 2, step 2) and the mobile app fallback (step 3).
 - The mobile app track is planned, not built.
 
 ## Before advertising xmobiletm.com
 
-1. **Chat:** done in code (#578). Still needs the phone test described under Track 2, step 1.
-2. **Link previews:** the relay strips `https://xmobile.com.tm` from every response, which leaves `og:image`, `og:url` and `canonical` as bare paths (`/logo/...jpeg`). Telegram, WhatsApp and similar apps then show no image for shared `xmobiletm.com` links. Fix in the infra repo: rewrite to `https://xmobiletm.com` instead of an empty string. Search engines still ignore the relay because of its robots.txt.
-3. **Relay capacity:** check the relay's size and traffic allowance against the expected campaign traffic. Do image caching (Track 2, step 1) before a big campaign, so images don't all cross the slow link into TM.
-4. **Wording:** VPN use is legally sensitive in TM. Consider presenting `xmobiletm.com` as the address for customers abroad rather than telling people to use a VPN.
+Done:
+
+- **Chat** (#578): the socket opens on the page's own host. Tested in TM through `xmobiletm.com` as a free user and an admin, with replies from `xmobile.com.tm` and notifications.
+- **Link previews** (infra #4): the relay rewrites `https://xmobile.com.tm` to `https://xmobiletm.com` rather than to a bare path, so `og:image` is absolute and messengers show the preview image. The after-deploy check verifies it.
+- **Image caching** (infra #5): `/media` and `/_next/static` are cached on the relay's disk (max 10 GB of ~34 GB free; all images are ~1.5 GB). The `X-Relay-Cache` header shows `HIT` or `MISS`.
+- **Compression** (infra #6): scripts, styles and JSON were sent uncompressed through the relay (the main script was 315 KB instead of 98 KB). They're now gzipped.
+- **Self-hosted font** (#584): Onest ships in the repo, so builds no longer download it from Google Fonts. A bad response from Google failed a deploy on 2026-12-10.
+
+To do:
+
+1. **Uploads over 1 MB** (infra #7, open): the relay kept nginx's 1 MB default body limit, while the VM allows 10 MB. Chat photos and admin image uploads over 1 MB through `xmobiletm.com` failed with 413. After deploy, send a chat photo over 1 MB through `xmobiletm.com` to confirm.
+2. **Capacity:** the relay (Hetzner CX23, 2 vCPU, 3.7 GB RAM) was 6% used on disk, with ~3 GB RAM free. Keep an eye on CPU and Hetzner's traffic allowance during a campaign.
+3. **Wording:** VPN use is legally sensitive in TM. Consider presenting `xmobiletm.com` as the address for customers abroad rather than telling people to use a VPN.
+4. **Alerts:** the hourly Relay check in the infra repo emails whoever owns the workflow when it fails. Make sure that's someone who will act on it.
+5. **Mobile app:** the current app only knows `xmobile.com.tm`, so it fails for VPN users just like the browser did. Don't tell VPN users to install the app until the fallback (Track 2, step 3) is released; give them `xmobiletm.com` in the browser meanwhile.
+
+## Known issues through the relay
+
+Found while reviewing the code for the second domain. None blocks advertising.
+
+- **Chat links:** `linkify` (`src/pages/lib/utils.ts`) only turns `https://xmobile.com.tm/...` into links. Through the relay, chat history comes from API JSON, which the relay rewrites to `xmobiletm.com`, so those links show as plain text. Live messages over the socket aren't rewritten, so their links point to `xmobile.com.tm`, which VPN users can't open. Fix: accept both hosts and open the link on the current host.
+- **Admins editing through the relay:** the relay rewrites `https://xmobile.com.tm` in API responses too. If an admin on a VPN opens and saves text containing such a link (a product description, for example), it's saved as `xmobiletm.com`, which people in TM without a VPN may not be able to open (TM's DNS filters many foreign domains). Banners link by product or category ID, so they're safe. Goes away with the link rewriting.
+- **API addresses depend on the rewriting:** client code calls `${BASE_URL}/api/...` with `BASE_URL` fixed to `https://xmobile.com.tm` (`src/lib/ApiEndpoints.ts`). It reaches the relay only because the relay rewrites that string inside the JavaScript. Make API calls relative to the page's host before dropping the rewriting.
+- **Logins don't carry between domains:** cookies are per host, so people log in separately on each address. Expected; the mobile app copies the cookies when it switches (step 3).
+- **Analytics can't tell relay visits apart:** the relay sends `Host: xmobile.com.tm` to the VM. Visits arriving from `xmobiletm.com` pages may be counted as coming from an outside site, and the locale-from-referrer lookup (`src/lib/analytics/server/request.ts`) doesn't match. If we want relay traffic counted separately, have the relay pass `X-Forwarded-Host` and read it there.
+- **Telekom API isn't reachable from the relay:** `os.telecom.tm:5000` answers `403 Forbidden` from nginx to any request from the relay (and from abroad generally), even an empty login, so it appears to accept TM addresses only. The Telekom balance job must stay on the VM.
+- Checked and fine: `Secure` cookies (the relay sends `X-Forwarded-Proto: https`), no Next.js image optimizer or middleware host checks, CORS (requests are same-origin after rewriting).
 
 ## Problem
 
@@ -76,26 +99,28 @@ The relay is reached at its own domain, `xmobiletm.com`, with a normal Let's Enc
      - Tells search engines not to index the relay (`X-Robots-Tag: noindex` and a robots.txt that blocks everything).
      - The relay's IPs are reserved in Hetzner, so they survive rebuilding the server.
      - The VM sees each relay visitor's real IP, so logs, rate limits, analytics and abuse tracking all work.
+     - Chat (`/ws/`) on the page's own host, link previews, image caching, compression (see "Before advertising xmobiletm.com").
    - To do:
-     1. **Chat (`/ws/`):** the browser now opens the chat socket on the host the page came from (`getWsBaseUrl` in `src/lib/ApiEndpoints.ts`). Before, it was hard-coded to `wss://xmobile.com.tm`, which is blocked for VPN users and which the relay's link rewriting doesn't catch. The relay already forwards WebSocket upgrades (`wss://xmobiletm.com/ws/` answers `101`). Still to do: test it on a phone in TM with the VPN on, as a user and as an admin. Check messages both ways, reconnecting after a network change, images, and push notifications.
-     2. **Image caching:** cache `/media` and Next.js static files (`/_next/static`) on the relay, so repeat loads don't cross the slow link into TM.
-     3. **Drop the link-rewriting hack:** the relay rewrites `https://xmobile.com.tm` in responses (`sub_filter`) so links stay on the relay. It's fragile and turns off compression (`Accept-Encoding ""`). Remove it once step 2 removes the hard-coded address from the web app.
+     1. **Uploads up to 10 MB** (infra #7).
+     2. **Drop the link-rewriting hack:** the relay rewrites `https://xmobile.com.tm` in responses (`sub_filter`) so links stay on the relay. It's fragile, corrupts saved content (see "Known issues"), and makes the relay fetch everything uncompressed from the VM (`Accept-Encoding ""`). Remove it once step 2 removes the hard-coded address from the web app.
 2. **Web app: work properly at a second address**
-   - Remove hard-coded `xmobile.com.tm` from links, redirects, the chat URL, API addresses, the allowed-origins list (CORS) and the nginx language redirect. Use whichever address the page was loaded from.
+   - Remove hard-coded `xmobile.com.tm` from links, redirects, API addresses (`BASE_URL` in `src/lib/ApiEndpoints.ts`), the allowed-origins list (CORS) and the nginx language redirect. Use whichever address the page was loaded from. The chat URL is done (#578).
+   - Chat `linkify`: recognize both hosts and open links on the current host.
    - Keep `xmobile.com.tm` as the official address in pages, for search engines.
    - Links we send outside the site (SMS, push notifications, emails) keep `xmobile.com.tm`. VPN users can't open them in a browser, so the mobile app should open them on whichever address works.
    - Drop the test mode's link-rewriting hack.
 3. **Mobile app: fallback logic**
-   - On launch, check both addresses at once with a 2–3 second timeout and use the first that answers, preferring `xmobile.com.tm`.
-   - Check again when the network changes (VPN on or off) and when the app returns to the foreground.
-   - If a page fails to load mid-session, switch addresses and reload.
-   - `mobile/src/screens/WebAppScreen.tsx` hard-codes the address and its cookie domain. Make both follow the active address.
-   - When switching address, copy the login cookie across, so users stay logged in.
-   - Links and notification taps open on the active address, and the relay counts as part of the app, not an external site.
+   - **Health check:** `GET /api/ping` on both addresses at once, 3 second timeout. Accept only the real answer (`{"success":true,"message":"pong"}`), not any 200, so a block page or Wi-Fi login page can't pass. The relay forwards `/api/ping` to the VM, so a pong from it means the whole path works.
+   - **Prefer `xmobile.com.tm`:** if the relay answers first, wait about 0.5 s longer for the direct address. Direct is faster and spares the relay.
+   - **Don't make every launch wait:** remember the last address that worked, open it immediately, and check in the background. Switch only if the check fails.
+   - **Check again** when the network changes (VPN on or off counts, via NetInfo), when the app returns to the foreground, and when a page fails to load mid-session (`onError`, or `onHttpError` with a 5xx). On a mid-session failure, switch addresses and reload.
+   - **Neither answers:** reuse the current offline screen with two messages. With no network at all (NetInfo), keep "no internet". With a network but no answer from either address, say something like "can't reach xmobile, try turning your VPN on or off", with a retry button.
+   - **Logins:** `mobile/src/screens/WebAppScreen.tsx` hard-codes the address (`baseUrl`) and the cookie domain `.xmobile.com.tm` (around lines 286, 556, 579, 585). Make both follow the active address. When switching, copy `REFRESH_TOKEN` and `GUEST_SESSION_ID` to the new host with CookieManager, so users stay logged in.
+   - **Links:** treat both domains as the app's own, so links between them stay in the app. Push notifications carry absolute `https://xmobile.com.tm/...` links (`click_action`, from `src/lib/fcm/fcmService.ts`): keep only the path and open it on the active address.
    - Add `xmobiletm.com` everywhere the app allows or recognizes our host: the WebView's allowed hosts, deep and universal links (Android `assetlinks.json`, iOS `apple-app-site-association`, served on both domains), and notification links.
-   - Ship relay addresses as a list in the app, so a second relay can be added later. The app can also fetch an updated list from whichever address works.
+   - Keep the addresses as a list in the app, so a second relay can be added later. The app can also fetch an updated list from whichever address works.
 4. **Test**
-   - A debug build that treats `xmobile.com.tm` as unreachable, to exercise the fallback.
+   - A debug switch that makes either address fail, to exercise the fallback without a VPN.
    - A real build in TM on Android and iPhone, with the VPN on and off: logging in, checking out, chat and opening a notification.
 5. **Release**
    - Google Play and Apple TestFlight first, then everyone.
