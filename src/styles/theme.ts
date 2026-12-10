@@ -1,4 +1,4 @@
-import { Onest } from 'next/font/google';
+import localFont from 'next/font/local';
 
 // Design-system tokens (navy/red/ink), see xmobile-app-redesign/project/XMobile.dc.html
 export const navy = '#20166E';
@@ -42,9 +42,15 @@ export const colors = {
   black: '#000',
 };
 
-export const fontClassName = Onest({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700', '800'],
+// Onest 2.001, self-hosted so builds don't download it from Google Fonts (a Google
+// hiccup once failed a deploy). One variable file holds every weight and every
+// character we need (Latin, Turkmen/Turkish letters, Cyrillic). License: fonts/Onest-OFL.txt.
+// Source: github.com/google/fonts ofl/onest/Onest[wght].ttf, converted to woff2.
+export const fontClassName = localFont({
+  src: './fonts/Onest-Variable.woff2',
+  weight: '100 900',
+  style: 'normal',
+  display: 'swap',
 });
 
 export const spacing = {
