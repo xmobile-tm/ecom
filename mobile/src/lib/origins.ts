@@ -1,0 +1,168 @@
+/**
+ * The addresses the app can load the site from, and how it picks one.
+ *
+ * People in Turkmenistan on a VPN can't reach xmobile.com.tm: the VPN's
+ * addresses are dropped at the border. The relay, xmobiletm.com, forwards to
+ * the same server, so the app falls back to it (docs/vpn-access-relay.md).
+ * Users never see which address is in use.
+ */
+
+/** In order of preference: direct is faster and spares the relay. */
+export const PRODUCTION_ORIGINS = [
+  'https://xmobile.com.tm',
+  'https://xmobiletm.com',
+] as const;
+
+/**
+ * Debug builds talk to the local Next server. The second address is a stand-in
+ * relay (a local proxy in front of it, see mobile/README.md); if nothing
+ * listens there, the app simply stays on the first.
+ */
+export const DEV_ORIGINS = ['http://localhost:3003', 'http://127.0.0.1:8090'];
+
+export const PROBE_TIMEOUT_MS = 3000;
+
+export type ProbeResults = Record<string, boolean>;
+
+function hostnameOf(url: string): string | null {
+  const match = /^https?:\/\/([^/?#:]+)/i.exec(url);
+  return match ? match[1].toLowerCase() : null;
+}
+
+/** The host without `www.`, so both spellings of an address count as one. */
+function siteOf(url: string): string | null {
+  const hostname = hostnameOf(url);
+  return hostname ? hostname.replace(/^www\./, '') : null;
+}
+
+/** The origin from `origins` that `url` is on, or null if it isn't ours. */
+export function originOf(
+  url: string,
+  origins: readonly string[],
+): string | null {
+  const site = siteOf(url);
+  if (!site) return null;
+  // Dev origins differ by port only on the same host, so compare the port too.
+  const port = (u: string) => /^https?:\/\/[^/?#]*:(\d+)/i.exec(u)?.[1] ?? '';
+  return (
+    origins.find(
+      origin => siteOf(origin) === site && port(origin) === port(url),
+    ) ?? null
+  );
+}
+
+/** Path, query and fragment of a URL on one of our origins, else null. */
+export function pathOnOurSite(
+  url: string,
+  origins: readonly string[],
+): string | null {
+  if (!originOf(url, origins)) return null;
+  const rest = url.replace(/^https?:\/\/[^/?#]*/i, '');
+  // One leading slash only: `//host` would leave the site.
+  return `/${rest.replace(/^[/\\]+/, '')}`;
+}
+
+/**
+ * Where to open a link to our site from the address in use: the same path on
+ * `active`. Null when the link is already on `active`, or isn't ours.
+ */
+export function redirectToActive(
+  url: string,
+  active: string,
+  origins: readonly string[],
+): string | null {
+  const origin = originOf(url, origins);
+  if (!origin) return null;
+  // Already there. `www.` on the address in use counts as elsewhere: the
+  // cookies aren't on that host.
+  if (origin === active && hostnameOf(url) === hostnameOf(active)) return null;
+  return `${active}${pathOnOurSite(url, origins)}`;
+}
+
+/**
+ * The domain the app writes its cookies for: `.xmobile.com.tm`-style in
+ * production, the bare host locally (where document.cookie writes go
+ * host-only).
+ */
+export function cookieDomainFor(origin: string, isDev: boolean): string {
+  const hostname = hostnameOf(origin) ?? '';
+  return isDev ? hostname : `.${hostname}`;
+}
+
+type FetchLike = (
+  input: string,
+  init?: { signal?: AbortSignal; headers?: Record<string, string> },
+) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
+
+/**
+ * True only for the site's real answer from `/api/ping`. Any other 200 -- a
+ * captive Wi-Fi page, a block page -- fails, so it can't pass for our site.
+ * The relay forwards /api/ping to the server, so a pong through it means the
+ * whole path works.
+ */
+export async function probeOrigin(
+  origin: string,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${origin}/api/ping?t=${Date.now()}`, {
+      signal: controller.signal,
+      headers: { 'Cache-Control': 'no-cache' },
+    });
+    if (!response.ok) return false;
+    const body = (await response.json()) as {
+      success?: unknown;
+      message?: unknown;
+    } | null;
+    return body?.success === true && body?.message === 'pong';
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Probes every origin at once; resolves when all have answered or timed out. */
+export async function probeAll(
+  origins: readonly string[],
+  probe: (origin: string) => Promise<boolean>,
+): Promise<ProbeResults> {
+  const answers = await Promise.all(
+    origins.map(origin => probe(origin).catch(() => false)),
+  );
+  return Object.fromEntries(origins.map((origin, i) => [origin, answers[i]]));
+}
+
+export type OriginDecision = {
+  /** The first working origin in order of preference, or null if none works. */
+  preferred: string | null;
+  /**
+   * Switch to `preferred` now. Only when the address in use is down: a switch
+   * reloads the page, which would throw away whatever the user was doing.
+   * A better address that comes back is remembered for the next launch.
+   */
+  switchNow: boolean;
+};
+
+export function decideOrigin(
+  active: string,
+  origins: readonly string[],
+  results: ProbeResults,
+): OriginDecision {
+  const preferred = origins.find(origin => results[origin]) ?? null;
+  return {
+    preferred,
+    switchNow: preferred !== null && preferred !== active && !results[active],
+  };
+}
+
+/** The stored origin if it is still one we know, else the first choice. */
+export function initialOrigin(
+  stored: string | null,
+  origins: readonly string[],
+): string {
+  return stored && origins.includes(stored) ? stored : origins[0];
+}

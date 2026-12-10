@@ -38,6 +38,7 @@ import {
   VISITOR_COOKIE_MAX_AGE_S,
 } from '@/lib/analytics/constants';
 import type { ClientEventName, EventProps } from '@/lib/analytics/events';
+import { X_MOBILE_DOMAIN, X_MOBILE_RELAY_DOMAIN } from '@/pages/lib/constants';
 import cookie from 'cookie';
 import Router from 'next/router';
 import { useEffect } from 'react';
@@ -362,6 +363,10 @@ function externalReferrer(): string | undefined {
     const { host, hostname } = new URL(raw);
     if (!hostname || host === window.location.host) return undefined;
     const name = hostname.toLowerCase().replace(/^www\./, '');
+    // Our other address (the main site or the relay's) isn't another site.
+    if (name === X_MOBILE_DOMAIN || name === X_MOBILE_RELAY_DOMAIN) {
+      return undefined;
+    }
     return name.length <= MAX_REFERRER_LENGTH &&
       REFERRER_HOST_PATTERN.test(name)
       ? name

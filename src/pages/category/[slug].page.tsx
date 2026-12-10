@@ -1,5 +1,5 @@
 import { useCategoryView } from '@/lib/analytics/client';
-import BASE_URL from '@/lib/ApiEndpoints';
+import BASE_URL, { SITE_URL } from '@/lib/ApiEndpoints';
 import CategoryCard from '@/pages/components/CategoryCard';
 import Layout from '@/pages/components/Layout';
 import SimpleBreadcrumbs from '@/pages/components/SimpleBreadcrumbs';
@@ -185,8 +185,8 @@ export const getStaticProps: GetStaticProps = async ({
       let ogImage = categoryData.imgUrl;
       if (ogImage && !ogImage.startsWith('http')) {
         ogImage =
-          getAbsoluteCategoryMediaUrl(BASE_URL, ogImage) ??
-          `${BASE_URL}/api/localImage?imgUrl=${encodeURIComponent(ogImage)}`;
+          getAbsoluteCategoryMediaUrl(SITE_URL, ogImage) ??
+          `${SITE_URL}/api/localImage?imgUrl=${encodeURIComponent(ogImage)}`;
       }
 
       const breadcrumbJsonLd = generateBreadcrumbJsonLd(

@@ -1,6 +1,6 @@
 import { productCardClasses } from '@/styles/classMaps/components/productCard';
 import { useProductView } from '@/lib/analytics/client';
-import BASE_URL from '@/lib/ApiEndpoints';
+import BASE_URL, { SITE_URL } from '@/lib/ApiEndpoints';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import FavoriteButton from '@/pages/components/FavoriteButton';
@@ -229,8 +229,8 @@ export const getStaticProps: GetStaticProps = async ({
       const imageUrls = rawImages.map((img) => {
         if (img.startsWith('http')) return img;
         return (
-          getAbsoluteProductMediaUrl(BASE_URL, 'good', img) ??
-          `${BASE_URL}/api/localImage?imgUrl=${encodeURIComponent(img)}`
+          getAbsoluteProductMediaUrl(SITE_URL, 'good', img) ??
+          `${SITE_URL}/api/localImage?imgUrl=${encodeURIComponent(img)}`
         );
       });
 

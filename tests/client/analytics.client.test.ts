@@ -921,6 +921,20 @@ describe('automatic page views', () => {
     expect((await sentEvents())[0].props).not.toHaveProperty('referrer');
   });
 
+  it.each([
+    ['the main address', 'https://xmobile.com.tm/ru/product/a'],
+    ['the relay', 'https://www.xmobiletm.com/'],
+  ])(
+    'omits a referrer from our own other address, %s',
+    async (_l, referrer) => {
+      setReferrer(referrer);
+      analytics.initAnalytics(createFakeRouter());
+      analytics.flush();
+
+      expect((await sentEvents())[0].props).not.toHaveProperty('referrer');
+    },
+  );
+
   it('omits the referrer for internal navigation and direct visits', async () => {
     setReferrer(`${window.location.origin}/category/x`);
     analytics.initAnalytics(createFakeRouter());
