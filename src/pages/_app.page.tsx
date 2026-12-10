@@ -25,7 +25,7 @@ import {
 import { HreflangLink, PageSeoData } from '@/pages/lib/types';
 import StalePricesContextProvider from '@/pages/lib/StalePricesContext';
 import UserContextProvider, { useUserContext } from '@/pages/lib/UserContext';
-import { theme } from '@/pages/lib/utils';
+import { ownSitePath, theme } from '@/pages/lib/utils';
 import { WebSocketContextProvider } from '@/pages/lib/WebSocketContext';
 import '@/styles/globals.css';
 import { ThemeProvider } from '@mui/material';
@@ -124,7 +124,9 @@ export default function App({ Component, pageProps }: AppProps) {
                 ? data.payload
                 : data.payload.target;
             if (target) {
-              router.push(target);
+              // Notifications carry absolute xmobile.com.tm links; open them
+              // on this page's host, which may be the relay's.
+              router.push(ownSitePath(target) ?? target);
             }
           }
         } catch (error) {

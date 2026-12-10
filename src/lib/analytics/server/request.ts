@@ -11,6 +11,8 @@ import { verifyToken } from '@/pages/api/utils/authMiddleware';
 import {
   AUTH_REFRESH_COOKIE_NAME,
   LOCALE_COOKIE_NAME,
+  X_MOBILE_DOMAIN,
+  X_MOBILE_RELAY_DOMAIN,
 } from '@/pages/lib/constants';
 
 /**
@@ -75,6 +77,17 @@ function requestHostname(req: AnalyticsRequest): string {
   }
 }
 
+const OUR_HOSTNAMES = [X_MOBILE_DOMAIN, X_MOBILE_RELAY_DOMAIN].flatMap(
+  (domain) => [domain, `www.${domain}`],
+);
+
+/**
+ * Both hosts are ours: the relay (`xmobiletm.com`) forwards to the VM with
+ * `Host: xmobile.com.tm`, so its pages' Referer never matches the Host.
+ */
+const isOurSite = (a: string, b: string) =>
+  OUR_HOSTNAMES.includes(a) && OUR_HOSTNAMES.includes(b);
+
 /**
  * The locale of the page that made this request, read from a same-origin
  * Referer: its locale prefix (`/en/…`), or the default locale when the path
@@ -90,7 +103,9 @@ function localeFromSameOriginReferer(
   if (ownHost === '') return null;
   try {
     const url = new URL(referer);
-    if (url.hostname !== ownHost) return null;
+    if (url.hostname !== ownHost && !isOurSite(url.hostname, ownHost)) {
+      return null;
+    }
     const [first] = url.pathname.split('/').filter(Boolean);
     return isAnalyticsLocale(first) ? first : DEFAULT_ANALYTICS_LOCALE;
   } catch {

@@ -27,6 +27,36 @@ describe('ApiEndpoints BASE_URL', () => {
   });
 });
 
+describe('ApiEndpoints in the browser', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it.each(['production', 'staging', 'development'])(
+    "calls the API on the page's own host in %s, so it works through the relay",
+    async (appEnv) => {
+      vi.stubEnv('NEXT_PUBLIC_APP_ENV', appEnv);
+      vi.stubGlobal('window', {
+        location: { protocol: 'https:', host: 'xmobiletm.com' },
+      });
+      const { default: base } = await import('@/lib/ApiEndpoints');
+      expect(base).toBe('');
+      expect(`${base}/api/ping`).toBe('/api/ping');
+    },
+  );
+
+  it('keeps the official address for canonical links', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_ENV', 'production');
+    vi.stubGlobal('window', {
+      location: { protocol: 'https:', host: 'xmobiletm.com' },
+    });
+    const { SITE_URL } = await import('@/lib/ApiEndpoints');
+    expect(SITE_URL).toBe('https://xmobile.com.tm');
+  });
+});
+
 describe('ApiEndpoints WS_BASE_URL', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
