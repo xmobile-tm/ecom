@@ -1164,5 +1164,7 @@
   "feedEndOfResults": "Eşleşen ürünlerin hepsi bu kadar",
   "feedSeenEverything": "Tüm ürünleri gördünüz",
   "backToTop": "Başa dön",
-  "feedEndOfFilteredResults": "Filtrelerinize uyan başka ürün yok"
+  "feedEndOfFilteredResults": "Filtrelerinize uyan başka ürün yok",
+  "share": "Paylaş",
+  "shareFailed": "Bağlantı paylaşılamadı"
 }

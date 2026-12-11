@@ -1164,5 +1164,7 @@
   "feedEndOfResults": "That’s all that matched",
   "feedSeenEverything": "You’ve seen everything",
   "backToTop": "Back to top",
-  "feedEndOfFilteredResults": "No more products match your filters"
+  "feedEndOfFilteredResults": "No more products match your filters",
+  "share": "Share",
+  "shareFailed": "Couldn’t share the link"
 }

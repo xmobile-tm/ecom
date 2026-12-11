@@ -1166,5 +1166,7 @@
   "feedEndOfResults": "Kabat geledron towarlaryň hämmäsi şu",
   "feedSeenEverything": "Hämmä towarlary gördüňiz",
   "backToTop": "Ýokaryk çyk",
-  "feedEndOfFilteredResults": "Filtrleriňize kabat geledron başga towar ýok"
+  "feedEndOfFilteredResults": "Filtrleriňize kabat geledron başga towar ýok",
+  "share": "Paýlaş",
+  "shareFailed": "Ssylkany paýlaşyp bolmady"
 }
