@@ -6,19 +6,9 @@
  * FILES_RESULT). The app sets `__XMOBILE_NATIVE_FILES__` when it supports it.
  */
 
+import { isInApp, rnWindow } from '@/pages/lib/nativeBridge';
+
 export type NativeFilesStatus = 'shared' | 'saved' | 'cancelled' | 'failed';
-
-type RNWindow = Window & {
-  ReactNativeWebView?: { postMessage: (message: string) => void };
-  // eslint-disable-next-line no-underscore-dangle
-  __XMOBILE_NATIVE_FILES__?: number;
-};
-
-const rnWindow = (): RNWindow | undefined =>
-  typeof window === 'undefined' ? undefined : (window as RNWindow);
-
-/** Running inside the mobile app's WebView (any version). */
-export const isInApp = (): boolean => Boolean(rnWindow()?.ReactNativeWebView);
 
 /** The app can save/share files (versions with the XFileShare module). */
 export const hasNativeFiles = (): boolean =>
