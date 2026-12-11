@@ -42,6 +42,10 @@ import {
   NATIVE_FILES_FLAG_JS,
 } from '../lib/nativeFiles';
 import {
+  handleShareLinkRequest,
+  NATIVE_SHARE_FLAG_JS,
+} from '../lib/nativeShare';
+import {
   cookieDomainFor,
   decideOrigin,
   DEV_ORIGINS,
@@ -890,6 +894,7 @@ function WebAppScreen() {
         document.cookie = "REFRESH_TOKEN=${storedToken}; path=/${domainAttr}; max-age=315360000${secureAttr}; SameSite=Strict";
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
+        ${NATIVE_SHARE_FLAG_JS}
         true;
       `;
     } else {
@@ -902,6 +907,7 @@ function WebAppScreen() {
         }
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
+        ${NATIVE_SHARE_FLAG_JS}
         true;
       `;
     }
@@ -1198,6 +1204,8 @@ function WebAppScreen() {
               if (result && webViewRef.current) {
                 webViewRef.current.injectJavaScript(filesResultScript(result));
               }
+            } else if (data.type === 'SHARE_LINK') {
+              await handleShareLinkRequest(data.payload);
             } else if (data.type === 'LOGOUT') {
               await AsyncStorage.removeItem('REFRESH_TOKEN');
               await AsyncStorage.removeItem('FCM_TOKEN_CACHE');
