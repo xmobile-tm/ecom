@@ -1,14 +1,17 @@
 # Offline Mode & Connectivity
 
-The mobile application tracks device connectivity status directly on the native host layer, rather than relying solely on the web context's navigator object.
+The mobile app checks connectivity in the native layer rather than relying only on the WebView's browser APIs.
 
 ## Implementation Details (`WebAppScreen.tsx`)
 
 ### Detection
-The app uses `@react-native-community/netinfo` to actively monitor `isConnected` and `isInternetReachable`.
 
-### Interruption Handling
-If internet connectivity drops, the native code immediately hides the WebView and displays a rich native Offline Screen ("Baglanyşyk Kesildi"). 
+The app uses `@react-native-community/netinfo` and treats `isConnected === false` as offline. This is a connectivity check, not VPN or proxy detection.
+
+### Error Handling
+
+When the device is offline or the WebView reports a load error, the native app displays one connection-error screen. It asks users to check internet access and, if they are connected through a VPN or proxy, to try disabling it. VPN and proxy use are not detected by the app.
 
 ### Recovery (`Retry`)
-Users can interact with a native retry button. Attempting a retry forces `NetInfo.fetch()` to aggressively re-check the connection. If the connection is restored, the `hasWebviewError` flag unmounts the offline UI and attempts to resume the web view rendering.
+
+The retry button refreshes the native connectivity status with `NetInfo.fetch()`. If connectivity is available, it retries loading the WebView. Connectivity restoration also triggers the existing automatic retry behavior when a WebView error is present.
