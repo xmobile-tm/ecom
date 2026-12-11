@@ -1,4 +1,4 @@
-import { WS_BASE_URL } from '@/lib/ApiEndpoints';
+import { getWsBaseUrl } from '@/lib/ApiEndpoints';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   createContext,
@@ -123,7 +123,7 @@ export const WebSocketContextProvider = ({
     if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
     if (!accessToken) return;
 
-    const wsUrl = `${WS_BASE_URL}/ws/?accessToken=${accessToken}`;
+    const wsUrl = `${getWsBaseUrl()}/ws/?accessToken=${accessToken}`;
 
     try {
       const socket = new WebSocket(wsUrl);

@@ -141,6 +141,8 @@ const EDITOR_PADDING = 16;
 const MOBILE_SAVE_BAR_BOTTOM = mobileBottomNavHeight + 8;
 const MOBILE_CHAT_BOTTOM_ABOVE_SAVE_BAR = MOBILE_SAVE_BAR_BOTTOM + 96;
 
+const SHOW_BULK_ASSIGN_TO_RATE = false;
+
 const pricesPath = (keyword: string) =>
   keyword === ''
     ? '/api/prices'
@@ -1004,36 +1006,41 @@ export default function UpdatePrices() {
 
             {/* Acts on exactly what the filters left on screen, never the
                 whole table, and says how many that is. */}
-            {tableData.length > 1 && rates.length > 0 && (
-              <Paper
-                variant="outlined"
-                sx={{ p: 1.5, borderRadius: 2, bgcolor: 'grey.50' }}
-                className="flex flex-row flex-wrap items-center gap-2"
-              >
-                <FormControl size="small" sx={{ minWidth: 200 }}>
-                  <InputLabel>{t('assignToRate')}</InputLabel>
-                  <Select
-                    label={t('assignToRate')}
-                    value={bulkRateId}
-                    onChange={(e) => setBulkRateId(e.target.value)}
-                  >
-                    {rates.map((rate) => (
-                      <MenuItem key={rate.id} value={String(rate.id)}>
-                        {rate.name} ({rate.rate})
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                <Button
+            {/* Temporarily hidden: admins mistook this for a way to edit a
+                rate's value and bulk-moved products by accident. Flip
+                SHOW_BULK_ASSIGN_TO_RATE to bring it back. */}
+            {SHOW_BULK_ASSIGN_TO_RATE &&
+              tableData.length > 1 &&
+              rates.length > 0 && (
+                <Paper
                   variant="outlined"
-                  disabled={bulkRateId === ''}
-                  sx={{ textTransform: 'none', height: 40 }}
-                  onClick={() => setShowBulkConfirm(true)}
+                  sx={{ p: 1.5, borderRadius: 2, bgcolor: 'grey.50' }}
+                  className="flex flex-row flex-wrap items-center gap-2"
                 >
-                  {t('assignToRate')} ({tableData.length - 1})
-                </Button>
-              </Paper>
-            )}
+                  <FormControl size="small" sx={{ minWidth: 200 }}>
+                    <InputLabel>{t('assignToRate')}</InputLabel>
+                    <Select
+                      label={t('assignToRate')}
+                      value={bulkRateId}
+                      onChange={(e) => setBulkRateId(e.target.value)}
+                    >
+                      {rates.map((rate) => (
+                        <MenuItem key={rate.id} value={String(rate.id)}>
+                          {rate.name} ({rate.rate})
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <Button
+                    variant="outlined"
+                    disabled={bulkRateId === ''}
+                    sx={{ textTransform: 'none', height: 40 }}
+                    onClick={() => setShowBulkConfirm(true)}
+                  >
+                    {t('assignToRate')} ({tableData.length - 1})
+                  </Button>
+                </Paper>
+              )}
           </Box>
           {tableData.length > 1 && (
             <TableContainer

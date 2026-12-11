@@ -150,6 +150,27 @@ describe('resolveLocale', () => {
     ).toBe('ch');
   });
 
+  it("reads the Referer of the relay's pages, which reach us with the main Host", () => {
+    // The relay forwards xmobiletm.com with `Host: xmobile.com.tm`.
+    expect(
+      resolveLocale(
+        req(
+          { host: 'xmobile.com.tm', referer: 'https://xmobiletm.com/tk/sale' },
+          { NEXT_LOCALE: 'en' },
+        ),
+      ),
+    ).toBe('tk');
+    // Another site under the same Host still doesn't count.
+    expect(
+      resolveLocale(
+        req(
+          { host: 'xmobile.com.tm', referer: 'https://evil.example/tk/' },
+          { NEXT_LOCALE: 'en' },
+        ),
+      ),
+    ).toBe('en');
+  });
+
   it('takes an unprefixed same-origin Referer path as the default locale', () => {
     expect(
       resolveLocale(

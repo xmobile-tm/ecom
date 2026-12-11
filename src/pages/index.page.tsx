@@ -131,11 +131,11 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
   const picked = isSupportedLocale(cookieLocale) ? cookieLocale : null;
 
   // In production nginx already applied the cookie, the browser's language and
-  // the link's (scripts/prod_scripts/nginx-locale-*). Only full page loads from
+  // the link's (xmobile-tm/infra, ecom/nginx). Only full page loads from
   // people are redirected: client navigations keep the visitor's language, and
   // a crawler must index each home as the language its URL names.
   //  - The pick is applied here again, so home still honours it when nginx
-  //    lacks the snippet (staging, dev, or a restart-nginx.sh that dropped it).
+  //    lacks the snippet (staging or dev).
   //    Behind nginx it already matches and this does nothing.
   //  - GeoIP is the last guess and lives here, as it needs the GeoIP database:
   //    plain `/`, no pick, and a browser language we don't ship.
