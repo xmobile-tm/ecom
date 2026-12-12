@@ -20,7 +20,14 @@ export const PRODUCTION_ORIGINS = [
  */
 export const DEV_ORIGINS = ['http://localhost:3003', 'http://127.0.0.1:8090'];
 
-export const PROBE_TIMEOUT_MS = 3000;
+// Generous: on a throttled VPN from TM a cold HTTPS request takes seconds. The
+// wait rarely matters: see ACTIVE_GRACE_MS.
+export const PROBE_TIMEOUT_MS = 6000;
+
+// Once another address has answered, how much longer to wait for the one in
+// use before counting it as down. An address a VPN can't reach never answers:
+// without this, every switch waited out the whole timeout.
+export const ACTIVE_GRACE_MS = 1000;
 
 export type ProbeResults = Record<string, boolean>;
 
@@ -125,15 +132,53 @@ export async function probeOrigin(
   }
 }
 
-/** Probes every origin at once; resolves when all have answered or timed out. */
-export async function probeAll(
+/**
+ * Probes every origin at once. Resolves when all have answered or timed out,
+ * except when `active` (the one in use) is still silent ACTIVE_GRACE_MS after
+ * another has answered: then it resolves at once, counting the silent ones as
+ * down, so a switch away from an unreachable address isn't held up. If
+ * `active` is down and another works, it also resolves without waiting for
+ * the rest.
+ */
+export function probeAll(
   origins: readonly string[],
   probe: (origin: string) => Promise<boolean>,
+  active?: string,
+  graceMs: number = ACTIVE_GRACE_MS,
 ): Promise<ProbeResults> {
-  const answers = await Promise.all(
-    origins.map(origin => probe(origin).catch(() => false)),
-  );
-  return Object.fromEntries(origins.map((origin, i) => [origin, answers[i]]));
+  return new Promise(resolve => {
+    const results: Record<string, boolean | undefined> = {};
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      resolve(
+        Object.fromEntries(
+          origins.map(origin => [origin, results[origin] === true]),
+        ),
+      );
+    };
+    const otherWorks = () =>
+      origins.some(origin => origin !== active && results[origin] === true);
+    origins.forEach(origin => {
+      probe(origin)
+        .catch(() => false)
+        .then(ok => {
+          results[origin] = ok;
+          if (origins.every(o => results[o] !== undefined)) {
+            finish();
+          } else if (active !== undefined && otherWorks()) {
+            if (results[active] === false) {
+              finish();
+            } else if (results[active] === undefined && !graceTimer) {
+              graceTimer = setTimeout(finish, graceMs);
+            }
+          }
+        });
+    });
+  });
 }
 
 export type OriginDecision = {

@@ -721,17 +721,22 @@ function WebAppScreen() {
 
   // Asks every address for /api/ping. Switches only when the one in use is
   // down (a switch reloads the page); a better one that answers is opened at
-  // the next launch. One check at a time: callers share the one in flight.
+  // the next launch. One in use that stays silent after another has answered
+  // counts as down (probeAll). One check at a time: callers share the one in
+  // flight.
   const checkOrigins = useCallback(
     (reason: string): Promise<void> => {
       if (originCheckRef.current) return originCheckRef.current;
       const run = (async () => {
-        const results = await probeAll(ORIGINS, origin =>
-          simulatedDownRef.current.has(origin)
-            ? Promise.resolve(false)
-            : probeOrigin(origin),
-        );
         const active = baseUrlRef.current;
+        const results = await probeAll(
+          ORIGINS,
+          origin =>
+            simulatedDownRef.current.has(origin)
+              ? Promise.resolve(false)
+              : probeOrigin(origin),
+          active,
+        );
         const { preferred, switchNow } = decideOrigin(active, ORIGINS, results);
         console.log('[Origins]', reason, JSON.stringify(results));
         if (!preferred) return;

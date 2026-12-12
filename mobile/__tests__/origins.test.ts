@@ -164,6 +164,80 @@ describe('probeAll', () => {
     });
     expect(results).toEqual({ [MAIN]: false, [RELAY]: true });
   });
+
+  describe('with the address in use', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    // Resolves after `ms`; never, if ms is null (an address a VPN can't reach).
+    const answers =
+      (plan: Record<string, [number | null, boolean]>) => (origin: string) =>
+        new Promise<boolean>(resolve => {
+          const [ms, ok] = plan[origin];
+          if (ms !== null) setTimeout(() => resolve(ok), ms);
+        });
+
+    async function settle(promise: Promise<unknown>, ms: number) {
+      let value: unknown;
+      let settled = false;
+      promise.then(v => {
+        value = v;
+        settled = true;
+      });
+      await jest.advanceTimersByTimeAsync(ms);
+      return { settled, value };
+    }
+
+    it('counts a silent active address as down soon after another answers', async () => {
+      const probe = answers({ [MAIN]: [null, false], [RELAY]: [500, true] });
+      const promise = probeAll(PRODUCTION_ORIGINS, probe, MAIN, 1000);
+      expect((await settle(promise, 1400)).settled).toBe(false);
+      expect(await settle(promise, 100)).toEqual({
+        settled: true,
+        value: { [MAIN]: false, [RELAY]: true },
+      });
+    });
+
+    it('resolves at once when the active address fails and another works', async () => {
+      const probe = answers({ [MAIN]: [200, false], [RELAY]: [300, true] });
+      const promise = probeAll(PRODUCTION_ORIGINS, probe, MAIN, 1000);
+      expect(await settle(promise, 300)).toEqual({
+        settled: true,
+        value: { [MAIN]: false, [RELAY]: true },
+      });
+    });
+
+    it('keeps the active address when it answers within the grace', async () => {
+      const probe = answers({ [MAIN]: [800, true], [RELAY]: [100, true] });
+      const promise = probeAll(PRODUCTION_ORIGINS, probe, MAIN, 1000);
+      expect(await settle(promise, 800)).toEqual({
+        settled: true,
+        value: { [MAIN]: true, [RELAY]: true },
+      });
+    });
+
+    it('waits for the others when the active address works', async () => {
+      // No switch happens, so there's no hurry: the full answer decides
+      // which address opens at the next launch.
+      const probe = answers({ [MAIN]: [2000, true], [RELAY]: [100, true] });
+      const promise = probeAll(PRODUCTION_ORIGINS, probe, RELAY, 1000);
+      expect((await settle(promise, 1500)).settled).toBe(false);
+      expect(await settle(promise, 500)).toEqual({
+        settled: true,
+        value: { [MAIN]: true, [RELAY]: true },
+      });
+    });
+
+    it('waits for every answer when nothing else works', async () => {
+      const probe = answers({ [MAIN]: [3000, false], [RELAY]: [100, false] });
+      const promise = probeAll(PRODUCTION_ORIGINS, probe, MAIN, 1000);
+      expect((await settle(promise, 2000)).settled).toBe(false);
+      expect(await settle(promise, 1000)).toEqual({
+        settled: true,
+        value: { [MAIN]: false, [RELAY]: false },
+      });
+    });
+  });
 });
 
 describe('decideOrigin', () => {

@@ -293,7 +293,7 @@ export default function CustomAppBar({
         <Box className={appbarClasses.boxes.header.mobile}>
           <CardMedia
             component="img"
-            src="/logo/xmobile-processed-logo.png"
+            src="/logo/xmobile-processed-logo.webp"
             alt="Xmobile"
             className={appbarClasses.boxes.logo.mobile}
           />
@@ -485,7 +485,7 @@ export default function CustomAppBar({
           )}
           <CardMedia
             component="img"
-            src="/logo/xmobile-processed-logo.png"
+            src="/logo/xmobile-processed-logo.webp"
             className={web.logo}
             onClick={() => router.push('/')}
           />
