@@ -291,12 +291,14 @@ export default function CustomAppBar({
       <>
         {/* Header: logo, plus the notification bell for signed-in users */}
         <Box className={appbarClasses.boxes.header.mobile}>
-          <CardMedia
-            component="img"
-            src="/logo/xmobile-processed-logo.webp"
-            alt="Xmobile"
-            className={appbarClasses.boxes.logo.mobile}
-          />
+          <Link href="/" aria-label="Xmobile home">
+            <CardMedia
+              component="img"
+              src="/logo/xmobile-processed-logo.webp"
+              alt="Xmobile"
+              className={appbarClasses.boxes.logo.mobile}
+            />
+          </Link>
           {user && (
             <>
               <button
@@ -483,12 +485,14 @@ export default function CustomAppBar({
               <ArrowLeft className={web.backIcon} />
             </button>
           )}
-          <CardMedia
-            component="img"
-            src="/logo/xmobile-processed-logo.webp"
-            className={web.logo}
-            onClick={() => router.push('/')}
-          />
+          <Link href="/" aria-label="Xmobile home" className="flex-shrink-0">
+            <CardMedia
+              component="img"
+              src="/logo/xmobile-processed-logo.webp"
+              alt="Xmobile"
+              className={web.logo}
+            />
+          </Link>
           <form
             className={web.searchForm}
             onSubmit={(event) => {
