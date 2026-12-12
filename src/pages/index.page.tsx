@@ -683,7 +683,11 @@ export default function Home({
             ))}
           </Box>
           {search.isLoading && (
-            <ProductGridSkeleton count={search.results.length ? 5 : 10} />
+            <ProductGridSkeleton
+              count={search.results.length ? 5 : 10}
+              // mt-4: the grid's own gap, when this continues the cards above
+              className={`${web.productGrid}${search.results.length ? ' mt-4' : ''}`}
+            />
           )}
           {search.failed && searchFailure}
           {search.results.length === 0 &&
@@ -960,7 +964,12 @@ export default function Home({
                 title={selectedBrand.name}
                 href={`/product?brandIds=${encodeURIComponent(selectedBrand.id)}`}
               />
-              {brandProducts.isLoading && <ProductGridSkeleton count={4} />}
+              {brandProducts.isLoading && (
+                <ProductGridSkeleton
+                  count={4}
+                  className={homePageClasses.newProductsBox[platform]}
+                />
+              )}
               <Box className={homePageClasses.newProductsBox[platform]}>
                 {brandProducts.products.map((product) => (
                   <ProductCard
@@ -1016,7 +1025,10 @@ export default function Home({
               />
 
               {mobileLoading && !isAppending && (
-                <ProductGridSkeleton count={8} />
+                <ProductGridSkeleton
+                  count={8}
+                  className={homePageClasses.newProductsBox[platform]}
+                />
               )}
               <Box className={homePageClasses.newProductsBox[platform]}>
                 {mobileProducts.length > 0 &&
@@ -1029,7 +1041,11 @@ export default function Home({
                   ))}
               </Box>
               {mobileLoading && isAppending && (
-                <ProductGridSkeleton count={2} />
+                <ProductGridSkeleton
+                  count={2}
+                  // mt-3: the grid's own gap, continuing the cards above
+                  className={`${homePageClasses.newProductsBox[platform]} mt-3`}
+                />
               )}
               {search.failed && searchFailure}
               {mobileProducts.length === 0 &&

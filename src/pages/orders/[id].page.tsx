@@ -237,8 +237,11 @@ export default function OrderDetailPage() {
             <OrderDetailSkeleton />
           </Box>
         ) : (
-          <Box sx={{ mt: `${appBarHeight}px` }}>
-            <OrderDetailSkeleton />
+          <Box className={ordersDetailClasses.web.grid}>
+            <AccountNav active="orders" />
+            <Box className={ordersDetailClasses.web.col}>
+              <OrderDetailSkeleton />
+            </Box>
           </Box>
         )}
       </Layout>

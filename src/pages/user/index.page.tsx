@@ -18,7 +18,6 @@ import { switchLocale } from '@/pages/lib/switchLocale';
 import AccountNav from '@/pages/user/components/AccountNav';
 import AttentionDot from '@/pages/components/AttentionDot';
 import { useStalePrices } from '@/pages/lib/StalePricesContext';
-import { cartIndexClasses } from '@/styles/classMaps/cart';
 import { profileClasses } from '@/styles/classMaps/user/profile';
 import { fontClassName, navy } from '@/styles/theme';
 import {
@@ -303,9 +302,21 @@ export default function Profile() {
   if (isLoading) {
     return (
       <Layout handleHeaderBackButton={() => router.push('/')}>
-        <Box className={cartIndexClasses.box[platform]}>
-          <ProfileSkeleton />
-        </Box>
+        {platform === 'web' ? (
+          <Box className={profileClasses.web.grid}>
+            <AccountNav active="account" />
+            <Box className={profileClasses.web.col}>
+              <Typography
+                className={`${profileClasses.web.title} ${fontClassName.className}`}
+              >
+                {t('account')}
+              </Typography>
+              <ProfileSkeleton title={t('account')} />
+            </Box>
+          </Box>
+        ) : (
+          <ProfileSkeleton title={t('account')} />
+        )}
       </Layout>
     );
   }

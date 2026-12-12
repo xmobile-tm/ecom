@@ -897,7 +897,14 @@ export default function ProductGridContent({
               )}
               {(() => {
                 if (isLoading && displayProducts.length === 0) {
-                  return <ProductGridSkeleton count={8} />;
+                  return (
+                    <ProductGridSkeleton
+                      count={8}
+                      className={
+                        productIndexPageClasses.boxes.productsGrid[platform]
+                      }
+                    />
+                  );
                 }
                 const isAdmin = ['SUPERUSER', 'ADMIN'].includes(
                   user?.grade || '',

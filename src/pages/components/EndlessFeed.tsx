@@ -174,8 +174,14 @@ export default function EndlessFeed({
         {chunks.map((chunk) => (
           <FeedChunk key={chunk[0].id} products={chunk} />
         ))}
+        {/* Inside the chunk column, so its gap spaces this like one more chunk */}
+        {feed.isLoading && (
+          <ProductGridSkeleton
+            count={empty ? 4 : 2}
+            className={endlessFeedClasses.grid}
+          />
+        )}
       </Box>
-      {feed.isLoading && <ProductGridSkeleton count={empty ? 4 : 2} />}
       {feed.failed && !feed.isLoading && (
         <Box className={endlessFeedClasses.status} data-testid="feed-error">
           <Typography
