@@ -23,6 +23,7 @@ import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { displayPriceOrNull } from '@/pages/lib/priceDisplay';
 import { buildCategoryPath } from '@/pages/lib/categoryPathUtils';
 import {
+  DEFAULT_LOCALE,
   LOCALE_TO_OG_LOCALE,
   mobileBottomNavHeight,
   squareBracketRegex,
@@ -35,6 +36,7 @@ import {
 } from '@/pages/lib/mediaUrls';
 import { useNetworkContext } from '@/pages/lib/NetworkContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
+import { shareLink } from '@/pages/lib/shareLink';
 import { usePrevProductContext } from '@/pages/lib/PrevProductContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
 import {
@@ -75,13 +77,21 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import InstagramIcon from '@mui/icons-material/Instagram';
 import YouTubeIcon from '@mui/icons-material/YouTube';
-import { Alert, Box, IconButton, Snackbar, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  ButtonBase,
+  IconButton,
+  Snackbar,
+  Typography,
+} from '@mui/material';
 import CircularProgress from '@mui/material/CircularProgress';
 import type { Color, Prices, Product } from '@prisma/client';
 import {
   ArrowLeft,
   Banknote,
   CheckCircle2,
+  Share2,
   ShieldCheck,
   Truck,
   XCircle,
@@ -382,6 +392,24 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   );
   const fetchWithCreds = useFetchWithCreds();
   const platform = usePlatform();
+
+  const handleShare = async () => {
+    const locale = router.locale ?? DEFAULT_LOCALE;
+    // Always the official host, even when browsing through the relay
+    // (xmobiletm.com): most recipients are in TM without a VPN, and TM DNS
+    // may not resolve the relay domain (docs/vpn-access-relay.md).
+    const result = await shareLink(
+      getCanonicalUrl(locale, `product/${product.slug}`),
+      parseName(product.name ?? '{}', locale),
+    );
+    if (result === 'copied') {
+      setSnackbarOpen(true);
+      setSnackbarMessage({ message: 'copied', severity: 'success' });
+    } else if (result === 'failed') {
+      setSnackbarOpen(true);
+      setSnackbarMessage({ message: 'shareFailed', severity: 'error' });
+    }
+  };
   // One index for both the inline gallery and the fullscreen viewer, so moving
   // through images in either keeps the other in step.
   const [imageIndex, setImageIndex] = useState(0);
@@ -876,7 +904,18 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                 >
                   {parseName(product?.name ?? '{}', router.locale ?? 'tk')}
                 </Typography>
-                <FavoriteButton productId={product.id} variant="detail" />
+                <Box className={detailPageClasses.titleActions}>
+                  <ButtonBase
+                    disableRipple
+                    aria-label={t('share')}
+                    title={t('share')}
+                    className={detailPageClasses.webShareButton}
+                    onClick={handleShare}
+                  >
+                    <Share2 className={detailPageClasses.webShareIcon} />
+                  </ButtonBase>
+                  <FavoriteButton productId={product.id} variant="detail" />
+                </Box>
               </Box>
             </Box>
 
@@ -1132,13 +1171,24 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                 </IconButton>
               </Box>
             )}
-            <IconButton
-              aria-label="Back"
-              className={detailPageClasses.backButton[platform]}
-              onClick={() => router.back()}
-            >
-              <ArrowLeft className={detailPageClasses.backIcon[platform]} />
-            </IconButton>
+            <Box className={detailPageClasses.topRow[platform]}>
+              <IconButton
+                aria-label="Back"
+                className={detailPageClasses.floatingButton[platform]}
+                onClick={() => router.back()}
+              >
+                <ArrowLeft
+                  className={detailPageClasses.floatingIcon[platform]}
+                />
+              </IconButton>
+              <IconButton
+                aria-label={t('share')}
+                className={detailPageClasses.floatingButton[platform]}
+                onClick={handleShare}
+              >
+                <Share2 className={detailPageClasses.floatingIcon[platform]} />
+              </IconButton>
+            </Box>
             {/* images */}
             <Box className={detailPageClasses.boxes.images[platform]}>
               {displayImgUrls.length > 0 && (

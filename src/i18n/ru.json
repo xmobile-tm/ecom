@@ -1166,5 +1166,7 @@
   "feedEndOfResults": "Это все подходящие товары",
   "feedSeenEverything": "Вы посмотрели все товары",
   "backToTop": "Наверх",
-  "feedEndOfFilteredResults": "Больше нет товаров по вашим фильтрам"
+  "feedEndOfFilteredResults": "Больше нет товаров по вашим фильтрам",
+  "share": "Поделиться",
+  "shareFailed": "Не удалось поделиться ссылкой"
 }

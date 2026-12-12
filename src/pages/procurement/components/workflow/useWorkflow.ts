@@ -1,4 +1,5 @@
-import { hasNativeFiles, isInApp } from '@/pages/lib/nativeFiles';
+import { isInApp } from '@/pages/lib/nativeBridge';
+import { hasNativeFiles } from '@/pages/lib/nativeFiles';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useUserContext } from '@/pages/lib/UserContext';

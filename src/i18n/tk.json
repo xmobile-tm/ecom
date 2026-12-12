@@ -1166,5 +1166,7 @@
   "feedEndOfResults": "Gabat gelýän harytlaryň hemmesi şu",
   "feedSeenEverything": "Ähli harytlary gördüňiz",
   "backToTop": "Ýokaryk",
-  "feedEndOfFilteredResults": "Süzgüçleriňize gabat gelýän başga haryt ýok"
+  "feedEndOfFilteredResults": "Süzgüçleriňize gabat gelýän başga haryt ýok",
+  "share": "Paýlaşmak",
+  "shareFailed": "Salgyny paýlaşyp bolmady"
 }

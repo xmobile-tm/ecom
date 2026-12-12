@@ -147,17 +147,28 @@ export const detailPageClasses = {
         'flex flex-row justify-center items-center gap-[6px] pt-2 pb-[calc(env(safe-area-inset-bottom)+20px)] flex-shrink-0',
     },
   },
-  // Floating back button over the mobile gallery (sole back affordance on mobile —
-  // the mobile Appbar returns null on non-home pages). Web uses the app header instead.
-  backButton: {
+  // Back (left) and share (right) float over the mobile gallery. The back
+  // button is the sole back affordance on mobile (the mobile Appbar returns
+  // null on non-home pages); web uses the app header and shares from the title row.
+  topRow: {
+    web: 'hidden',
+    mobile: 'flex w-full flex-row items-start justify-between',
+  },
+  floatingButton: {
     web: 'hidden',
     mobile:
-      'self-start mt-1 mb-2 w-10 h-10 rounded-full bg-white shadow-[0_2px_10px_rgba(20,16,60,0.10)] flex items-center justify-center active:scale-95 transition-transform',
+      'mt-1 mb-2 w-10 h-10 rounded-full bg-white shadow-[0_2px_10px_rgba(20,16,60,0.10)] flex items-center justify-center active:scale-95 transition-transform',
   },
-  backIcon: {
+  floatingIcon: {
     web: 'hidden',
     mobile: 'w-5 h-5 text-navy',
   },
+  // Web title row: share sits beside the favorite heart and matches its
+  // shape (favoriteButtonClasses.button.detail). `!` beats MUI ButtonBase's reset.
+  titleActions: 'flex flex-row items-center gap-2 shrink-0',
+  webShareButton:
+    'shrink-0 w-11 h-11 rounded-full !bg-white !border !border-solid !border-hairline text-muted hover:text-navy transition-colors',
+  webShareIcon: 'w-[20px] h-[20px]',
   // Product photos never receive pointer events: a long press / right click then
   // lands on the wrapper, so iOS, Android and desktop browsers offer no
   // "Save image" or drag-out. Clicks are handled on the wrapper instead.

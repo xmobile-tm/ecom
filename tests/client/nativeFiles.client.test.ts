@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 
-import {
-  hasNativeFiles,
-  isInApp,
-  sendFilesToApp,
-} from '@/pages/lib/nativeFiles';
+import { isInApp } from '@/pages/lib/nativeBridge';
+import { hasNativeFiles, sendFilesToApp } from '@/pages/lib/nativeFiles';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type TestWindow = Window & {
