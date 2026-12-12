@@ -42,6 +42,11 @@ Found while reviewing the code for the second domain.
 - **Links we send out** (Slack order links, SMS, push) name `xmobile.com.tm`. The app opens push links on the address in use; in a browser, a VPN user has to open them on `xmobiletm.com` by hand.
 - **The app's notification prompt** can show once more after the app switches address: its "not now" is remembered per host by the web page.
 - **Telekom API isn't reachable from the relay:** `os.telecom.tm:5000` answers `403 Forbidden` from nginx to any request from the relay (and from abroad generally), even an empty login, so it appears to accept TM addresses only. The Telekom balance job must stay on the VM.
+- **Slow through the relay (Dec 2026 feedback, app on a VPN):** fixed in infra #9 and the ecom change that followed it:
+  - **Relay:** reuses connections to the VM (a new TCP+TLS handshake into TM cost ~0.2 s per uncached request), fetches pages compressed (only link-preview and search bots get them uncompressed, for the og rewrite), and caches public images.
+  - **Web:** product cards don't prefetch on the relay or slow connections (one 4-minute session downloaded 103 product prefetches, 1.85 MB); the favicon, logos and flags are a fraction of their old size and cached for a day.
+  - **App:** stops waiting for an unreachable address 1 s after the other one answers, instead of the whole timeout.
+  - Left: every page and prefetch carries the whole translation file (~94 KB of a ~103 KB product prefetch).
 - Checked and fine: `Secure` cookies (the relay sends `X-Forwarded-Proto: https`), no Next.js image optimizer or middleware host checks, CORS (requests are same-origin), the nginx language redirect (relative `Location`).
 
 ## Problem

@@ -202,7 +202,7 @@ export default function Footer() {
             <Link href="/">
               <CardMedia
                 component="img"
-                image="/logo/xmobile-processed-logo.png"
+                image="/logo/xmobile-processed-logo.webp"
                 alt="Logo"
                 className={web.brandLogo}
               />

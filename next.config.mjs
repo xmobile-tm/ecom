@@ -66,9 +66,33 @@ const noFraming = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
 ];
+// Images in public/ (logos, flags, icons). Next marks them max-age=0, so every
+// page asked the server again, a slow round trip from TM on a VPN. A day's cache
+// also lets the relay keep them. Their names do get reused: a replaced file can
+// show for up to a day.
+const PUBLIC_IMAGE_DIRS = [
+  'logo',
+  'flags',
+  'icons',
+  'app-download',
+  'cart',
+  'footer',
+  'orders',
+  'profile',
+];
+const publicImageCache = PUBLIC_IMAGE_DIRS.map((dir) => ({
+  source: `/${dir}/:path*`,
+  headers: [
+    {
+      key: 'Cache-Control',
+      value: 'public, max-age=86400, stale-while-revalidate=604800',
+    },
+  ],
+}));
 nextConfig.headers = async () => [
   { source: '/oauth/:path*', headers: noFraming },
   { source: '/user/signin', headers: noFraming },
+  ...publicImageCache,
 ];
 
 export default nextConfig;

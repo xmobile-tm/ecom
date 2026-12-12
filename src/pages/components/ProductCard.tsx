@@ -41,6 +41,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
+import { linkPrefetchAllowed } from '@/pages/lib/prefetch';
 
 // next/dynamic (not React.lazy) so the chunk suspends inside its own boundary.
 // A bare lazy() here has no ancestor <Suspense>, and this card now renders
@@ -86,6 +87,9 @@ export default function ProductCard({
   const { staleByProductId } = useStalePrices();
 
   const cardImageSrc = productThumbnailUrl(product?.imgUrls[0]);
+
+  // Not on the relay or a slow connection (see linkPrefetchAllowed).
+  const prefetch = linkPrefetchAllowed() ? undefined : false;
 
   const openProduct = () => {
     setSelectedProduct(initialProduct);
@@ -227,6 +231,7 @@ export default function ProductCard({
               hydration, which leaves the _app splash overlay stuck. */}
           <Link
             href={`/product/${product.slug}`}
+            prefetch={prefetch}
             onClick={openProduct}
             className="block text-inherit no-underline"
           >
@@ -308,6 +313,7 @@ export default function ProductCard({
             )}
             <Link
               href={`/product/${product.slug}`}
+              prefetch={prefetch}
               onClick={openProduct}
               className="text-inherit no-underline"
             >

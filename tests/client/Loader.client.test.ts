@@ -12,6 +12,6 @@ describe('Loader', () => {
     renderWithProviders(createElement(Loader));
 
     const img = screen.getByRole('img');
-    expect(img).toHaveAttribute('src', '/logo/xmobile-original-logo.jpeg');
+    expect(img).toHaveAttribute('src', '/logo/xmobile-original-logo.webp');
   });
 });

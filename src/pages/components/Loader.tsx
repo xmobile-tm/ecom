@@ -9,7 +9,7 @@ export default function Loader() {
     >
       <CardMedia
         component="img"
-        src="/logo/xmobile-original-logo.jpeg"
+        src="/logo/xmobile-original-logo.webp"
         className="w-[260px] sm:w-[360px] md:w-[420px] h-auto"
       />
     </Box>
