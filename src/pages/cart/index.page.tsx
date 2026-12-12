@@ -226,11 +226,43 @@ export default function CartPage() {
     }
   };
 
+  // Web only (hidden on mobile); shared with the loading state so the page
+  // above the list doesn't move when the cart arrives.
+  const breadcrumbs = (
+    <Breadcrumbs
+      separator="|"
+      maxItems={2}
+      className={cartIndexClasses.breadcrumbs[platform]}
+    >
+      <Link component={NextLink} href="/" className={cartIndexClasses.link}>
+        <Typography
+          className={`${fontClassName.className} ${cartIndexClasses.breadcrumbsText} font-regular`}
+        >
+          {t('home')}
+        </Typography>
+      </Link>
+      <Link component={NextLink} href="/cart" className={cartIndexClasses.link}>
+        <Typography
+          className={`${fontClassName.className} ${cartIndexClasses.breadcrumbsText} font-bold`}
+        >
+          {t('cart')}
+        </Typography>
+      </Link>
+    </Breadcrumbs>
+  );
+
   if (isLoading) {
     return (
       <Layout handleHeaderBackButton={() => router.push('/')}>
         <Box className={cartIndexClasses.box[platform]}>
-          <CartPageSkeleton count={4} />
+          {breadcrumbs}
+          {platform === 'web' ? (
+            <CartPageSkeleton count={3} />
+          ) : (
+            <Box className={cartIndexClasses.prodCart.mobile}>
+              <CartPageSkeleton count={3} />
+            </Box>
+          )}
         </Box>
       </Layout>
     );
@@ -311,34 +343,7 @@ export default function CartPage() {
     return (
       <Layout handleHeaderBackButton={() => router.push('/')}>
         <Box className={cartIndexClasses.box.web}>
-          <Breadcrumbs
-            separator="|"
-            maxItems={2}
-            className={cartIndexClasses.breadcrumbs.web}
-          >
-            <Link
-              component={NextLink}
-              href="/"
-              className={cartIndexClasses.link}
-            >
-              <Typography
-                className={`${fontClassName.className} ${cartIndexClasses.breadcrumbsText} font-regular`}
-              >
-                {t('home')}
-              </Typography>
-            </Link>
-            <Link
-              component={NextLink}
-              href="/cart"
-              className={cartIndexClasses.link}
-            >
-              <Typography
-                className={`${fontClassName.className} ${cartIndexClasses.breadcrumbsText} font-bold`}
-              >
-                {t('cart')}
-              </Typography>
-            </Link>
-          </Breadcrumbs>
+          {breadcrumbs}
           {hasItems ? (
             <>
               <Box className={cartIndexClasses.web.titleRow}>
@@ -388,30 +393,7 @@ export default function CartPage() {
       }
     >
       <Box className={cartIndexClasses.box[platform]}>
-        <Breadcrumbs
-          separator="|"
-          maxItems={2}
-          className={cartIndexClasses.breadcrumbs[platform]}
-        >
-          <Link component={NextLink} href="/" className={cartIndexClasses.link}>
-            <Typography
-              className={`${fontClassName.className} ${cartIndexClasses.breadcrumbsText} font-regular`}
-            >
-              {t('home')}
-            </Typography>
-          </Link>
-          <Link
-            component={NextLink}
-            href="/cart"
-            className={cartIndexClasses.link}
-          >
-            <Typography
-              className={`${fontClassName.className} ${cartIndexClasses.breadcrumbsText} font-bold`}
-            >
-              {t('cart')}
-            </Typography>
-          </Link>
-        </Breadcrumbs>
+        {breadcrumbs}
         <Box
           className={cartIndexClasses.prodCart.mobile}
           sx={

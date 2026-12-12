@@ -36,7 +36,7 @@ import { favoritesClasses } from '@/styles/classMaps/favorites';
 import { ordersIndexClasses } from '@/styles/classMaps/orders';
 import { productIndexPageClasses } from '@/styles/classMaps/product';
 import { fontClassName } from '@/styles/theme';
-import { Box, ButtonBase, Typography } from '@mui/material';
+import { Box, ButtonBase, Skeleton, Typography } from '@mui/material';
 import { SearchX, SlidersHorizontal } from 'lucide-react';
 import { GetStaticProps } from 'next';
 import { useTranslations } from 'next-intl';
@@ -220,7 +220,33 @@ export default function FavoritesPage() {
 
   const renderContent = () => {
     if (isLoading || (user != null && status === 'loading')) {
-      return <ProductGridSkeleton count={8} />;
+      if (platform !== 'web') {
+        return (
+          <ProductGridSkeleton
+            count={8}
+            className={homePageClasses.newProductsBox.mobile}
+          />
+        );
+      }
+      // The rail + results column the list renders in, so nothing moves
+      // sideways when it arrives.
+      return (
+        <Box className={productIndexPageClasses.boxes.layout.web} aria-busy>
+          <Skeleton
+            variant="rounded"
+            animation="wave"
+            height={520}
+            sx={{ borderRadius: '18px' }}
+          />
+          <Box className="flex flex-col w-full min-w-0">
+            <Box className={productIndexPageClasses.resultsBar.web} />
+            <ProductGridSkeleton
+              count={8}
+              className={productIndexPageClasses.boxes.productsGrid.web}
+            />
+          </Box>
+        </Box>
+      );
     }
     if (user == null) {
       return notice(t('favoritesSignIn'), [t('signin'), '/user/signin']);
