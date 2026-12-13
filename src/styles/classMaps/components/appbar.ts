@@ -9,7 +9,8 @@ export const appbarClasses = {
       mobile: 'h-[40px] w-auto flex-shrink-0',
     },
     header: {
-      mobile: 'flex items-center justify-between px-5 pt-5 pb-1.5 bg-white',
+      mobile:
+        'seasonal-lights-host-mobile relative flex items-center justify-between px-5 pt-5 pb-1.5 bg-white',
     },
     search: 'flex w-fit h-full items-center justify-center',
     lang: {
@@ -88,7 +89,7 @@ export const appbarClasses = {
       'w-[26px] h-[26px] flex items-center justify-center rounded-full text-white/[0.86] hover:bg-white/[0.12] hover:text-white transition-colors',
 
     mainBar:
-      'h-[84px] bg-white border-b border-[#F0EFF4] flex flex-row items-center gap-[36px]',
+      'seasonal-lights-host-web relative h-[84px] bg-white border-b border-[#F0EFF4] flex flex-row items-center gap-[36px]',
     backButton:
       'w-[38px] h-[38px] rounded-full bg-fill flex items-center justify-center flex-shrink-0 hover:bg-hairline transition-colors',
     backIcon: 'w-5 h-5 text-navy',
