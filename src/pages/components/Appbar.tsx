@@ -12,6 +12,10 @@ import { useUserContext } from '@/pages/lib/UserContext';
 import { LOCALE_COOKIE_NAME, SUPPORT_PHONES } from '@/pages/lib/constants';
 import { getCookie, parseName, setCookie } from '@/pages/lib/utils';
 
+import {
+  SeasonalLights,
+  SeasonalLogo,
+} from '@/pages/components/seasonal/SeasonalDecor';
 import { appbarClasses } from '@/styles/classMaps/components/appbar';
 import SearchIcon from '@mui/icons-material/Search';
 import {
@@ -291,12 +295,15 @@ export default function CustomAppBar({
       <>
         {/* Header: logo, plus the notification bell for signed-in users */}
         <Box className={appbarClasses.boxes.header.mobile}>
-          <CardMedia
-            component="img"
-            src="/logo/xmobile-processed-logo.webp"
-            alt="Xmobile"
-            className={appbarClasses.boxes.logo.mobile}
-          />
+          <SeasonalLights />
+          <SeasonalLogo>
+            <CardMedia
+              component="img"
+              src="/logo/xmobile-processed-logo.webp"
+              alt="Xmobile"
+              className={appbarClasses.boxes.logo.mobile}
+            />
+          </SeasonalLogo>
           {user && (
             <>
               <button
@@ -473,6 +480,7 @@ export default function CustomAppBar({
 
         {/* ---- Main header: logo, search, account/cart ---- */}
         <Box className={`${web.bleed} ${web.mainBar}`}>
+          <SeasonalLights />
           {handleBackButton && (
             <button
               type="button"
@@ -483,12 +491,14 @@ export default function CustomAppBar({
               <ArrowLeft className={web.backIcon} />
             </button>
           )}
-          <CardMedia
-            component="img"
-            src="/logo/xmobile-processed-logo.webp"
-            className={web.logo}
-            onClick={() => router.push('/')}
-          />
+          <SeasonalLogo>
+            <CardMedia
+              component="img"
+              src="/logo/xmobile-processed-logo.webp"
+              className={web.logo}
+              onClick={() => router.push('/')}
+            />
+          </SeasonalLogo>
           <form
             className={web.searchForm}
             onSubmit={(event) => {
