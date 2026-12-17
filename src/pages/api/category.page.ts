@@ -1,24 +1,15 @@
-import { syncBrandProductCount } from '@/lib/brandProductCount';
 import { writeCategoryWebp } from '@/lib/categoryImage';
-import { recordCategoryDeleted } from '@/lib/categoryActivity';
-import {
-  categorySiblingOrderBy,
-  collectActiveSubtreeCategoryIds,
-} from '@/lib/categoryHierarchy';
+import { categorySiblingOrderBy } from '@/lib/categoryHierarchy';
 import {
   CategoryEdit,
   CategoryWriteResult,
   createCategory,
+  deleteCategoryTree,
   editCategory,
 } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
 import { whereActiveCategory } from '@/lib/prismaActiveScope';
-import { revalidateInBackground } from '@/lib/revalidate';
 import { withSale } from '@/lib/saleProducts';
-import {
-  categoryRevalidationPaths,
-  productRevalidationPaths,
-} from '@/lib/revalidateTargets';
 import { getPrice } from '@/pages/api/prices/index.page';
 import addCors from '@/pages/api/utils/addCors';
 import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
@@ -334,101 +325,16 @@ export default async function handler(
         .json({ success: false, message: 'Category ID not provided' });
     }
     try {
-      const subtreeIds = await collectActiveSubtreeCategoryIds(
+      const result = await deleteCategoryTree(
+        { userId: actor.userId },
         categoryId as string,
+        res,
       );
-      if (subtreeIds.length === 0) {
-        return res.status(404).json({
-          success: false,
-          message: 'Category not found',
-        });
-      }
-
-      const productsToSoftDelete = await dbClient.product.findMany({
-        where: {
-          categoryId: { in: subtreeIds },
-          deletedAt: null,
-        },
-        select: { id: true, brandId: true },
-      });
-
-      // Read while the row is still active; the subtree lookups below are
-      // unscoped by `deletedAt` and stay valid after the transaction.
-      const parent = await dbClient.category.findUnique({
-        where: { id: categoryId as string },
-        select: { predecessorId: true, name: true },
-      });
-
-      const brandIds = new Set(
-        productsToSoftDelete
-          .map((p) => p.brandId)
-          .filter((id): id is string => id != null),
-      );
-
-      const activeBanner = await dbClient.promoBanner.findFirst({
-        where: {
-          deletedAt: null,
-          isActive: true,
-          OR: [
-            { redirectCategoryId: { in: subtreeIds } },
-            {
-              redirectProductId: {
-                in: productsToSoftDelete.map((p) => p.id),
-              },
-            },
-          ],
-        },
-        select: { id: true },
-      });
-      if (activeBanner) {
+      if (!result.success) {
         return res
-          .status(409)
-          .json({ success: false, message: 'categoryHasActiveBanner' });
+          .status(result.status)
+          .json({ success: false, message: result.message });
       }
-
-      const now = new Date();
-
-      await dbClient.$transaction(async (tx) => {
-        await tx.product.updateMany({
-          where: {
-            categoryId: { in: subtreeIds },
-            deletedAt: null,
-          },
-          data: { deletedAt: now, recommendedOrder: null, listingRank: null },
-        });
-        await tx.category.updateMany({
-          where: { id: { in: subtreeIds } },
-          data: { deletedAt: now },
-        });
-        await tx.cartItem.deleteMany({
-          where: { productId: { in: productsToSoftDelete.map((p) => p.id) } },
-        });
-      });
-
-      await Promise.all([...brandIds].map((bid) => syncBrandProductCount(bid)));
-
-      recordCategoryDeleted(
-        actor.userId,
-        { id: categoryId as string, name: parent?.name ?? null },
-        {
-          subcategories: subtreeIds.length - 1,
-          products: productsToSoftDelete.length,
-        },
-      );
-
-      // The one place products are fanned out: a category delete soft-deletes
-      // everything under it, and those product pages would otherwise keep
-      // serving deleted products until the TTL expires.
-      revalidateInBackground(res, async () => [
-        ...(await categoryRevalidationPaths([
-          ...subtreeIds,
-          parent?.predecessorId,
-        ])),
-        ...(await productRevalidationPaths(
-          productsToSoftDelete.map((p) => p.id),
-        )),
-      ]);
-
       return res.status(200).json({ success: true });
     } catch (error) {
       console.error(filepath, error);
