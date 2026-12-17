@@ -3,7 +3,10 @@ import fs from 'fs';
 import { logAdminActivity } from '@/lib/adminActivity';
 import { categoryLabel } from '@/lib/categoryActivity';
 import dbClient from '@/lib/dbClient';
+import { activityTools } from '@/lib/mcp/activityTools';
+import { brandTools } from '@/lib/mcp/brandTools';
 import { catalogTools } from '@/lib/mcp/catalogTools';
+import { categoryTools } from '@/lib/mcp/categoryTools';
 import {
   ChatFile,
   downloadChatFile,
@@ -11,6 +14,7 @@ import {
   fileParamSchema,
 } from '@/lib/mcp/chatFiles';
 import type { McpScope } from '@/lib/mcp/config';
+import { productAdminTools } from '@/lib/mcp/productAdminTools';
 import {
   Content,
   jsonResult,
@@ -638,7 +642,14 @@ const definitions: ToolDefinition[] = [
   },
 ];
 
-const allTools = [...definitions, ...catalogTools];
+const allTools = [
+  ...definitions,
+  ...catalogTools,
+  ...categoryTools,
+  ...productAdminTools,
+  ...brandTools,
+  ...activityTools,
+];
 const byName = new Map(allTools.map((tool) => [tool.name, tool]));
 
 /** What a connection sees: its app, and the scopes its admin granted. */
