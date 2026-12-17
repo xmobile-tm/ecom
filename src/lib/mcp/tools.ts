@@ -3,8 +3,13 @@ import fs from 'fs';
 import { logAdminActivity } from '@/lib/adminActivity';
 import { categoryLabel } from '@/lib/categoryActivity';
 import dbClient from '@/lib/dbClient';
-import { downloadImage, ImageDownloadError } from '@/lib/mcp/imageDownload';
 import { catalogTools } from '@/lib/mcp/catalogTools';
+import {
+  ChatFile,
+  downloadChatFile,
+  fileParamJson,
+  fileParamSchema,
+} from '@/lib/mcp/chatFiles';
 import type { McpScope } from '@/lib/mcp/config';
 import {
   Content,
@@ -45,32 +50,10 @@ export { ToolError } from '@/lib/mcp/toolKit';
 // Shared pieces
 
 const imageKeySchema = z.string().min(1).max(2000);
-/** What ChatGPT puts in a parameter listed in `openai/fileParams`. */
-const fileParamSchema = z.object({
-  download_url: z.string().max(4000),
-  file_id: z.string().max(500),
-  mime_type: z.string().max(200).optional(),
-  file_name: z.string().max(500).optional(),
-});
-
 const imageKeyJson = {
   type: 'string',
   description: 'The image key from get_product_images.',
 };
-const fileParamJson = {
-  type: 'object',
-  description:
-    'An image from this conversation: one the user attached or one you generated.',
-  properties: {
-    download_url: { type: 'string' },
-    file_id: { type: 'string' },
-    mime_type: { type: 'string' },
-    file_name: { type: 'string' },
-  },
-  required: ['download_url', 'file_id'],
-  additionalProperties: false,
-};
-
 /**
  * How the tools refer to an image. The stored value is a path on the server's
  * disk, which the AI has no business seeing, so a file is named by its file
@@ -230,30 +213,8 @@ async function preview(stored: string): Promise<Content | null> {
   };
 }
 
-async function fetchAndStore(
-  download: z.infer<typeof fileParamSchema>,
-): Promise<string> {
-  let buffer: Buffer;
-  try {
-    buffer = await downloadImage(download.download_url);
-  } catch (error) {
-    if (error instanceof ImageDownloadError) {
-      if (error.unreachableHost != null) {
-        // A known ChatGPT host the VM can't connect to: expected, not an alert.
-        console.warn(
-          '[mcp] ChatGPT image link on a host the VM cannot reach',
-          error.unreachableHost,
-        );
-      }
-      if (error.refusedHost != null) {
-        // Reaches Slack in production: either ChatGPT moved its file storage,
-        // and the allowlist needs the new host, or someone is probing.
-        console.error('[mcp] refused an image link on host', error.refusedHost);
-      }
-      throw new ToolError(error.message);
-    }
-    throw error;
-  }
+async function fetchAndStore(download: ChatFile): Promise<string> {
+  const buffer = await downloadChatFile(download);
   try {
     return await storeProductImage(buffer);
   } catch (error) {
@@ -271,7 +232,7 @@ async function fetchAndStore(
 async function storeAndSave<T>(
   ctx: ToolContext,
   productId: string,
-  image: z.infer<typeof fileParamSchema>,
+  image: ChatFile,
   change: (
     product: ProductRow,
     stored: string,
