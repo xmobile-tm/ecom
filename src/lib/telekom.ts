@@ -11,10 +11,24 @@ export interface TelekomBalanceResult {
   balance: number;
 }
 
+/** A Telekom request that answered with a non-OK HTTP status. */
+export class TelekomHttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(`${message} (HTTP ${status})`);
+    this.name = 'TelekomHttpError';
+    this.status = status;
+  }
+}
+
 /**
  * Fetches current Telekom account balance (TMT).
  * Requires TELEKOM_USERNAME and TELEKOM_PASSWORD env vars.
- * @returns Balance in TMT (floored integer), or null if credentials missing or request fails
+ * Failures are logged here as one warning line (Telekom being down or
+ * refusing us is expected, not a bug) and rethrown, so callers shouldn't log
+ * them again.
+ * @returns Balance in TMT (floored integer), or null if credentials are missing
  */
 export async function fetchTelekomBalance(): Promise<number | null> {
   const username = process.env.TELEKOM_USERNAME;
@@ -37,7 +51,10 @@ export async function fetchTelekomBalance(): Promise<number | null> {
     });
 
     if (!loginResponse.ok) {
-      throw new Error('Telekom login request failed');
+      throw new TelekomHttpError(
+        'Telekom login request failed',
+        loginResponse.status,
+      );
     }
 
     const loginData = await loginResponse.json();
@@ -53,7 +70,10 @@ export async function fetchTelekomBalance(): Promise<number | null> {
     });
 
     if (!clientResponse.ok) {
-      throw new Error('Telekom client data request failed');
+      throw new TelekomHttpError(
+        'Telekom client data request failed',
+        clientResponse.status,
+      );
     }
 
     const clientData = await clientResponse.json();
@@ -64,7 +84,8 @@ export async function fetchTelekomBalance(): Promise<number | null> {
 
     return Math.floor(balance);
   } catch (error) {
-    console.error('[Telekom] fetchTelekomBalance failed:', error);
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[Telekom] fetchTelekomBalance failed: ${message}`);
     throw error;
   }
 }

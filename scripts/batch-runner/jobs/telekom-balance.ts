@@ -21,10 +21,17 @@ async function runTelekomBalanceCheck(): Promise<void> {
     return;
   }
 
-  const balance = await fetchTelekomBalance();
+  let balance: number | null;
+  try {
+    balance = await fetchTelekomBalance();
+  } catch {
+    // Already logged as a warning. Not rethrown, so the batch runner doesn't
+    // post a "Batch job failed" error for a Telekom outage or block.
+    return;
+  }
   if (balance == null) {
     console.warn(
-      '[TelekomBalance] Could not fetch balance (missing creds or API error).',
+      '[TelekomBalance] Could not fetch balance (missing credentials).',
     );
     return;
   }

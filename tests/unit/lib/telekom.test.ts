@@ -42,20 +42,34 @@ describe('fetchTelekomBalance', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('throws when login is not ok', async () => {
+  it('warns once with the HTTP status when login is not ok', async () => {
     vi.stubEnv('TELEKOM_USERNAME', 'u');
     vi.stubEnv('TELEKOM_PASSWORD', 'p');
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
         ok: false,
+        status: 403,
         json: async () => ({}),
       } as Response),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const { fetchTelekomBalance } = await import('@/lib/telekom');
-    await expect(fetchTelekomBalance()).rejects.toThrow(
-      'Telekom login request failed',
+    const { fetchTelekomBalance, TelekomHttpError } = await import(
+      '@/lib/telekom'
+    );
+    const failure = fetchTelekomBalance();
+    await expect(failure).rejects.toThrow(
+      'Telekom login request failed (HTTP 403)',
+    );
+    await expect(failure).rejects.toBeInstanceOf(TelekomHttpError);
+    await expect(failure).rejects.toMatchObject({ status: 403 });
+
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      '[Telekom] fetchTelekomBalance failed: Telekom login request failed (HTTP 403)',
     );
   });
 });

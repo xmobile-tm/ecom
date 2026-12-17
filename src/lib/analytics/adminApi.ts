@@ -134,10 +134,8 @@ async function loadTelekomBalance(): Promise<number | null> {
       'balance',
       () =>
         withTimeout(
-          fetchTelekomBalance().catch((error) => {
-            console.error(filepath, 'telekom balance', error);
-            return null;
-          }),
+          // fetchTelekomBalance already logged the failure as a warning.
+          fetchTelekomBalance().catch(() => null),
           TELEKOM_TIMEOUT_MS,
           null,
         ),
