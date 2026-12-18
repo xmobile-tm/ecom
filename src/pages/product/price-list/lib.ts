@@ -25,6 +25,17 @@ const OLD_MANAT_MULTIPLIER = 5;
 const isInStock = (price: Prices): boolean => price.outOfStockAt == null;
 
 /**
+ * The price list is what customers can buy, so sold-out rows are left out. The
+ * bulk upload sheet is for correcting prices, sold-out ones included.
+ */
+export interface PriceSectionOptions {
+  includeOutOfStock?: boolean;
+}
+
+const keepsPrice = (price: Prices, options: PriceSectionOptions): boolean =>
+  options.includeOutOfStock === true || isInStock(price);
+
+/**
  * One banner-and-table block in the sheet. Both download modes produce these:
  * a category section carries its ancestor path, a brand section a single name.
  */
@@ -133,6 +144,7 @@ export const buildBrandPriceSections = (
   brands: BrandOption[],
   selectedIds: string[],
   brandPriceIds: Record<string, string[]>,
+  options: PriceSectionOptions = {},
 ): PriceListSection[] => {
   const selected = new Set(selectedIds);
   const priceById = new Map(prices.map((price) => [price.id, price]));
@@ -145,7 +157,10 @@ export const buildBrandPriceSections = (
       sectionPath: [brand.name],
       prices: (brandPriceIds[brand.id] ?? [])
         .map((id) => priceById.get(id))
-        .filter((price): price is Prices => price != null && isInStock(price))
+        .filter(
+          (price): price is Prices =>
+            price != null && keepsPrice(price, options),
+        )
         .sort((a, b) => a.name.localeCompare(b.name)),
     }))
     .filter((section) => section.prices.length > 0);
@@ -234,6 +249,7 @@ export const buildPriceSections = (
   categories: ExtendedCategory[],
   selectedIds: string[],
   locale: string,
+  options: PriceSectionOptions = {},
 ): PriceListSection[] => {
   const selected = new Set(selectedIds);
   const ordered = orderedTreeIds(categories).filter((id) => selected.has(id));
@@ -262,7 +278,7 @@ export const buildPriceSections = (
   const grouped = new Map<string, Prices[]>();
   prices.forEach((price) => {
     if (price.categoryId == null) return;
-    if (!isInStock(price)) return;
+    if (!keepsPrice(price, options)) return;
     const owner = ownerOf(price.categoryId);
     if (owner == null) return;
     if (!grouped.has(owner)) grouped.set(owner, []);
@@ -337,6 +353,16 @@ const COL_OLD = 6;
 const COL_RATE = 8;
 const COL_RATE_TABLE = 10;
 
+/**
+ * The bulk upload sheet's extra column: each price row's id, hidden and locked,
+ * well clear of the rate table. It is how an uploaded row finds its price, and
+ * its header is how the upload tells this sheet from the plain price list.
+ */
+export const PRICE_ID_COLUMN = 13;
+export const PRICE_ID_HEADER = 'ID';
+
+const SOLD_OUT_FONT_COLOR = 'FF808080';
+
 const thin: Partial<ExcelJS.Border> = { style: 'thin' };
 const medium: Partial<ExcelJS.Border> = { style: 'medium' };
 const THIN_BOX: Partial<ExcelJS.Borders> = {
@@ -408,6 +434,27 @@ function oldManatCell(storedTmt: string): ExcelJS.CellValue {
   return Number.isNaN(stored) ? null : stored * OLD_MANAT_MULTIPLIER;
 }
 
+export interface PriceListBlobOptions {
+  /**
+   * The bulk upload variant: a hidden price-id column, sold-out rows marked,
+   * hand-pinned manat figures kept as literals, and only the manat and USD
+   * cells of price rows open to typing.
+   */
+  editable?: boolean;
+  /** Appended to a sold-out row's name in the editable sheet. */
+  soldOutLabel?: string;
+}
+
+// A stored manat figure that the formula would not reproduce was typed by
+// hand. The editable sheet writes it as a literal, since an untouched formula
+// means "work it out from USD" on upload, and that would quietly undo the pin
+// every time the sheet went round. A zero or non-number is not a pin, just a
+// figure never filled in.
+const isPinnedTmt = (storedTmt: string, computed: number): boolean => {
+  const stored = Number(storedTmt);
+  return Number.isFinite(stored) && stored > 0 && stored !== computed;
+};
+
 /**
  * One sheet laid out like the admins' template: a title bar with the money
  * column headers, then per section a yellow brand row followed by its numbered
@@ -417,7 +464,9 @@ export async function buildPriceListBlob(
   sections: PriceListSection[],
   rates: PriceListRate[] = [],
   title = 'PRICES',
+  options: PriceListBlobOptions = {},
 ): Promise<Blob> {
+  const editable = options.editable === true;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'WebClient';
   workbook.created = new Date();
@@ -515,6 +564,13 @@ export async function buildPriceListBlob(
     rateCellById.set(rate.id, `$K$${rateRow}`);
   });
 
+  if (editable) {
+    const idColumn = sheet.getColumn(PRICE_ID_COLUMN);
+    idColumn.hidden = true;
+    idColumn.width = 38;
+    sheet.getCell(1, PRICE_ID_COLUMN).value = PRICE_ID_HEADER;
+  }
+
   let row = 2;
   sections.forEach((section) => {
     // Brand / category row
@@ -547,9 +603,15 @@ export async function buildPriceListBlob(
     row += 1;
 
     section.prices.forEach((price, index) => {
+      const soldOut = editable && !isInStock(price);
+      const name =
+        soldOut && options.soldOutLabel
+          ? `${price.name} (${options.soldOutLabel})`
+          : price.name;
+      const nameColor = soldOut ? SOLD_OUT_FONT_COLOR : BLACK;
       sheet.getRow(row).height = rowHeight(
         PRICE_ROW_HEIGHT,
-        price.name,
+        name,
         NAME_COLUMN_WIDTH,
         NAME_CHARS_PER_WIDTH,
       );
@@ -559,9 +621,9 @@ export async function buildPriceListBlob(
         alignment: { ...CENTER, wrapText: true },
         border: THIN_BOX,
       });
-      sheet.getCell(row, 2).value = price.name;
+      sheet.getCell(row, 2).value = name;
       styleCell(sheet.getCell(row, 2), {
-        font: { size: 12, bold: true, color: { argb: BLACK } },
+        font: { size: 12, bold: true, color: { argb: nameColor } },
         alignment: { vertical: 'middle', wrapText: true },
         border: THIN_BOX,
       });
@@ -572,11 +634,12 @@ export async function buildPriceListBlob(
       if (rate != null && rateCell != null && Number.isFinite(usd)) {
         // The cached results keep the figures visible in viewers that never
         // recalculate; they follow the same round-up the storefront applies.
-        const tmt = tmtFromUsd(usd, rate.rate);
-        sheet.getCell(row, COL_TMT).value = {
-          formula: `ROUNDUP(D${row}*H${row},0)`,
-          result: tmt,
-        };
+        const computed = tmtFromUsd(usd, rate.rate);
+        const pinned = editable && isPinnedTmt(price.priceInTmt, computed);
+        const tmt = pinned ? Number(price.priceInTmt) : computed;
+        sheet.getCell(row, COL_TMT).value = pinned
+          ? tmt
+          : { formula: `ROUNDUP(D${row}*H${row},0)`, result: tmt };
         sheet.getCell(row, COL_OLD).value = {
           formula: `C${row}*${OLD_MANAT_MULTIPLIER}`,
           result: tmt * OLD_MANAT_MULTIPLIER,
@@ -614,9 +677,35 @@ export async function buildPriceListBlob(
         alignment: CENTER,
         border: THIN_BOX,
       });
+      if (editable) {
+        sheet.getCell(row, PRICE_ID_COLUMN).value = price.id;
+        // After styleCell, which leaves protection alone: the cells start out
+        // locked like every other, and these two are the only ones opened.
+        sheet.getCell(row, COL_TMT).protection = { locked: false };
+        sheet.getCell(row, COL_USD).protection = { locked: false };
+      }
       row += 1;
     });
   });
+
+  // A guardrail against a stray drag over the names or the rate table, not a
+  // security boundary: the upload reads only the id, USD and manat cells, and
+  // the server refuses an id it does not know. Sorting stays off because a
+  // row's position is what puts it under its banner, and inserting rows stays
+  // off because this sheet cannot create prices.
+  if (editable) {
+    await sheet.protect('', {
+      selectLockedCells: true,
+      selectUnlockedCells: true,
+      formatCells: true,
+      formatColumns: true,
+      formatRows: true,
+      insertRows: false,
+      deleteRows: false,
+      sort: false,
+      autoFilter: false,
+    });
+  }
 
   const buffer = await workbook.xlsx.writeBuffer();
   return new Blob([buffer], {

@@ -10,6 +10,8 @@ import {
   defaultBrandPriceListFileName,
   defaultPriceListFileName,
   priceListFileName,
+  PRICE_ID_COLUMN,
+  PRICE_ID_HEADER,
   PRICE_LIST_SHEET_NAME,
   toggleAllBrands,
   toggleAllCategories,
@@ -693,5 +695,118 @@ describe('buildPriceListBlob without a rate row', () => {
     const sheet = await readSheet(await buildPriceListBlob(sections()));
 
     expect(sheet.getCell('C3').value).toBe(1960);
+  });
+});
+
+describe('sold-out prices', () => {
+  const soldOut = price({ id: 'gone', outOfStockAt: new Date() });
+
+  it('are left out of the price list by default', () => {
+    expect(buildPriceSections([soldOut], tree, ['phones'], 'tk')).toEqual([]);
+  });
+
+  it('are kept when the editable sheet asks for them', () => {
+    const sections = buildPriceSections([soldOut], tree, ['phones'], 'tk', {
+      includeOutOfStock: true,
+    });
+    expect(sections[0].prices.map((p) => p.id)).toEqual(['gone']);
+  });
+
+  it('are kept in brand mode too when asked', () => {
+    const brands = [{ id: 'b1', name: 'Apple' }];
+    const map = { b1: ['gone'] };
+    expect(buildBrandPriceSections([soldOut], brands, ['b1'], map)).toEqual([]);
+    expect(
+      buildBrandPriceSections([soldOut], brands, ['b1'], map, {
+        includeOutOfStock: true,
+      })[0].prices,
+    ).toHaveLength(1);
+  });
+});
+
+describe('buildPriceListBlob in editable mode', () => {
+  const rates = [{ id: 1, name: 'Manat', rate: 19.6, isDefault: true }];
+  const sectionsFor = (prices: Prices[]) =>
+    buildPriceSections(prices, tree, ['phones'], 'tk', {
+      includeOutOfStock: true,
+    });
+
+  it('adds no ID column to the plain price list', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates),
+    );
+    expect(sheet.getCell(1, PRICE_ID_COLUMN).value).toBe(null);
+  });
+
+  it('writes each price id into a hidden ID column', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        editable: true,
+      }),
+    );
+    expect(sheet.getCell(1, PRICE_ID_COLUMN).value).toBe(PRICE_ID_HEADER);
+    expect(sheet.getCell(2, PRICE_ID_COLUMN).value).toBe(null);
+    expect(sheet.getCell(3, PRICE_ID_COLUMN).value).toBe('pr1');
+    expect(sheet.getColumn(PRICE_ID_COLUMN).hidden).toBe(true);
+  });
+
+  it('unlocks only the manat and USD cells of price rows', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        editable: true,
+      }),
+    );
+    const locked = (address: string) =>
+      sheet.getCell(address).protection?.locked !== false;
+    expect(locked('C3')).toBe(false);
+    expect(locked('D3')).toBe(false);
+    ['B3', 'F3', 'H3', 'K2', 'C2', 'M3'].forEach((address) =>
+      expect(locked(address)).toBe(true),
+    );
+    // ExcelJS reads sheetProtection back off the file but does not declare it.
+    const { sheetProtection } = sheet as typeof sheet & {
+      sheetProtection?: Record<string, boolean>;
+    };
+    expect(sheetProtection?.sheet).toBe(true);
+    expect(sheetProtection?.sort).not.toBe(true);
+    expect(sheetProtection?.insertRows).not.toBe(true);
+  });
+
+  it('writes a hand-pinned manat figure as a literal, not the formula', async () => {
+    // 100 x 19.6 = 1960; a stored 1999 was typed by hand.
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor([price({ priceInTmt: '1999' })]),
+        rates,
+        'PRICES',
+        { editable: true },
+      ),
+    );
+    expect(sheet.getCell('C3').value).toBe(1999);
+    expect(sheet.getCell('F3').value).toMatchObject({ formula: 'C3*5' });
+  });
+
+  it('keeps the formula for a price that matches its rate', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        editable: true,
+      }),
+    );
+    expect(sheet.getCell('C3').value).toMatchObject({
+      formula: 'ROUNDUP(D3*H3,0)',
+    });
+  });
+
+  it('greys out a sold-out row and labels it', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor([price({ outOfStockAt: new Date() })]),
+        rates,
+        'PRICES',
+        { editable: true, soldOutLabel: 'sold out' },
+      ),
+    );
+    expect(sheet.getCell('B3').value).toBe('128gb 8gb ram (sold out)');
+    expect(sheet.getCell('B3').font.color?.argb).toBe('FF808080');
   });
 });
