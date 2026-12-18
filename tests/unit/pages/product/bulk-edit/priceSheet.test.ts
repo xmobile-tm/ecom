@@ -117,6 +117,33 @@ describe('parsePriceSheet', () => {
     expect(result.unchangedCount).toBe(4);
   });
 
+  // Filling the formula down makes Excel save the copies as shared formulas,
+  // which ExcelJS reads back with `sharedFormula` and no `formula` key.
+  it('reads a filled-down shared formula as an empty manat cell', async () => {
+    let sharedId = '';
+    const buffer = await edit(await editableBlob(), (sheet) => {
+      const master = rowOf(sheet, 'cash');
+      const copy = master + 1;
+      sharedId = String(sheet.getCell(copy, 13).value);
+      // ExcelJS writes the master with these keys but leaves them out of its
+      // CellFormulaValue type.
+      sheet.getCell(master, 3).value = {
+        formula: `ROUNDUP(D${master}*H${master},0)`,
+        result: 2000,
+        shareType: 'shared',
+        ref: `C${master}:C${copy}`,
+      } as import('exceljs').CellFormulaValue;
+      sheet.getCell(copy, 3).value = {
+        sharedFormula: `C${master}`,
+        result: 2145,
+      };
+    });
+    const { rows } = await parsePriceSheet(buffer);
+    expect(sharedId).not.toBe('');
+    expect(rows.find((row) => row.id === sharedId)!.tmt).toBe('');
+    expect(rows.find((row) => row.id === 'cash')!.tmt).toBe('');
+  });
+
   it('reads a manat figure typed over the formula as a pin', async () => {
     const buffer = await edit(await editableBlob(), (sheet) => {
       sheet.getCell(rowOf(sheet, 'pr1'), 3).value = 2100;
