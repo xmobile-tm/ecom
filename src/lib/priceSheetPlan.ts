@@ -27,7 +27,8 @@ export type PriceSheetErrorCode =
   | 'invalidTmt'
   | 'noRate'
   | 'stale'
-  | 'tooManyChanges';
+  | 'tooManyChanges'
+  | 'tooManyRows';
 
 /** One price row as read from the sheet. `tmt` is '' for an untouched formula. */
 export interface PriceSheetRow {
@@ -114,6 +115,19 @@ const isBigChange = (from: string, to: string): boolean => {
 };
 
 const amountText = (value: number): string => String(parsePrice(String(value)));
+
+/**
+ * The endpoint refuses more rows than this in one request, so the page checks
+ * first: before offering the download, and before posting an upload. Returns
+ * the error to show, or undefined when the count fits.
+ */
+export function priceSheetRowLimitError(
+  rowCount: number,
+): PriceSheetError | undefined {
+  return rowCount > MAX_PRICE_SHEET_ROWS
+    ? { row: 0, code: 'tooManyRows', value: String(MAX_PRICE_SHEET_ROWS) }
+    : undefined;
+}
 
 export function planPriceSheet(
   rows: PriceSheetRow[],

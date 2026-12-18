@@ -3,9 +3,10 @@ import type {
   PriceBulkBody,
   PriceBulkPreview,
 } from '@/pages/api/prices/bulk.page';
-import type {
-  PriceSheetError,
-  PriceSheetErrorCode,
+import {
+  priceSheetRowLimitError,
+  type PriceSheetError,
+  type PriceSheetErrorCode,
 } from '@/lib/priceSheetPlan';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { SnackbarProps } from '@/pages/lib/types';
@@ -54,6 +55,7 @@ const ERROR_MESSAGE_KEYS: Record<PriceSheetErrorCode, string> = {
   noRate: 'priceBulkErrorNoRate',
   stale: 'priceBulkErrorStale',
   tooManyChanges: 'priceBulkErrorTooManyChanges',
+  tooManyRows: 'priceBulkErrorTooManyRows',
 };
 
 /**
@@ -90,6 +92,9 @@ export default function PricesBulkTab() {
     includeOutOfStock: true,
     uniquePrices: true,
   });
+
+  // A pick over the row cap would download a file the upload cannot take.
+  const downloadLimitError = priceSheetRowLimitError(selection.priceCount);
 
   const sectionByRow = useMemo(
     () => new Map((rows ?? []).map((row) => [row.row, row.section])),
@@ -161,6 +166,12 @@ export default function PricesBulkTab() {
       }
       if (parsed.length === 0) {
         showSnackbar('bulkEditNothingToChange', 'success');
+        return;
+      }
+      const limitError = priceSheetRowLimitError(parsed.length);
+      if (limitError != null) {
+        setErrors([limitError]);
+        showSnackbar('bulkEditErrors', 'error');
         return;
       }
 
@@ -244,7 +255,12 @@ export default function PricesBulkTab() {
       <Box className="flex flex-row gap-2 flex-wrap">
         <Button
           variant="contained"
-          disabled={loading || selection.priceCount === 0 || rates.length === 0}
+          disabled={
+            loading ||
+            selection.priceCount === 0 ||
+            rates.length === 0 ||
+            downloadLimitError != null
+          }
           startIcon={<DownloadIcon />}
           sx={buttonSx}
           onClick={handleDownload}
@@ -268,6 +284,14 @@ export default function PricesBulkTab() {
           onChange={handleUpload}
         />
       </Box>
+
+      {downloadLimitError != null && (
+        <Alert severity="warning" sx={{ maxWidth: 720 }}>
+          {t(ERROR_MESSAGE_KEYS[downloadLimitError.code], {
+            value: downloadLimitError.value ?? '',
+          })}
+        </Alert>
+      )}
 
       {updatedCount != null && (
         <Typography fontWeight={600} fontSize={isMdUp ? 18 : 16}>

@@ -214,6 +214,7 @@
   "priceBulkErrorNoRate": "Dolar kuru belirlenmemiş, bu yüzden manat fiyatı hesaplanamıyor. Manat fiyatını kendiniz yazın.",
   "priceBulkErrorStale": "Önizlemenizden sonra biri bu fiyatı değiştirdi. Güncel değişiklikleri görmek için dosyayı yeniden yükleyin.",
   "priceBulkErrorTooManyChanges": "Tek yüklemede çok fazla değişiklik var (sınır 1000). Bunları daha küçük dosyalara bölün.",
+  "priceBulkErrorTooManyRows": "Tek dosya için çok fazla fiyat var (sınır {value}). Daha az kategori veya marka seçin ve bunları birkaç dosyaya bölün.",
   "bulkEditFixErrors": "Dosyadaki bu hataları düzeltin ve tekrar yükleyin.",
   "bulkEditNothingToChange": "Uygulanacak değişiklik yok — dosya kayıtlı verilerle aynı.",
   "fetchColorsError": "Renkler yüklenemedi.",

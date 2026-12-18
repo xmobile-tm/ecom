@@ -215,6 +215,7 @@
   "priceBulkErrorNoRate": "No dollar rate is set, so the manat price can't be worked out. Type the manat price instead.",
   "priceBulkErrorStale": "Someone changed this price after your preview. Upload the file again to see the latest changes.",
   "priceBulkErrorTooManyChanges": "Too many changes in one upload (the limit is 1000). Split them into smaller files.",
+  "priceBulkErrorTooManyRows": "Too many prices for one file (the limit is {value}). Pick fewer categories or brands and split them into several files.",
   "bulkEditFixErrors": "Fix these errors in the file, then upload again.",
   "bulkEditNothingToChange": "No changes to apply — the file matches what's stored.",
   "fetchColorsError": "Could not load colors.",

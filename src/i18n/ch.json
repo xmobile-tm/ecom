@@ -217,6 +217,7 @@
   "priceBulkErrorNoRate": "Dollar kursy bellenmedik, şonuň üçin manat praýsyny hasaplap bolmady. Manat praýsyny özüňiz ýazyň.",
   "priceBulkErrorStale": "Siz serenden soň bu praýsy başga biri üýtgätdi. Soňky üýtgäşmäläri görmek üçin faýly kaýtadan zagruzit ediň.",
   "priceBulkErrorTooManyChanges": "Bir zagruzkada örän köp üýtgäşme bar (limit 1000). Olary birnaça faýla bölüň.",
+  "priceBulkErrorTooManyRows": "Bir faýl üçin praýs örän köp (limit {value}). Azrak kategoriýa ýa brend saýlaň we olary birnaça faýla bölüň.",
   "bulkEditFixErrors": "Faýldaky bu ýalňyşlyklary düzet we gaýtadan zagruzit et.",
   "bulkEditNothingToChange": "Üýtgeşme ýok — faýl saklanan maglumat bilen deň.",
   "fetchColorsError": "Reňkleri alyp bolmady.",

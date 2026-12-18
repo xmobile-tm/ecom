@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MAX_PRICE_SHEET_CHANGES,
+  MAX_PRICE_SHEET_ROWS,
   planPriceSheet,
+  priceSheetRowLimitError,
   type PriceSheetCurrent,
   type PriceSheetRow,
 } from '@/lib/priceSheetPlan';
@@ -238,5 +240,19 @@ describe('planPriceSheet', () => {
       prices,
     );
     expect(result.errors).toContainEqual({ row: 0, code: 'tooManyChanges' });
+  });
+});
+
+describe('priceSheetRowLimitError', () => {
+  it('lets a sheet up to the row cap through', () => {
+    expect(priceSheetRowLimitError(MAX_PRICE_SHEET_ROWS)).toBeUndefined();
+  });
+
+  it('names the cap for a sheet over it', () => {
+    expect(priceSheetRowLimitError(MAX_PRICE_SHEET_ROWS + 1)).toEqual({
+      row: 0,
+      code: 'tooManyRows',
+      value: String(MAX_PRICE_SHEET_ROWS),
+    });
   });
 });
