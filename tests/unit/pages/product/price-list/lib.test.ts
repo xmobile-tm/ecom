@@ -631,6 +631,35 @@ describe('buildBrandPriceSections', () => {
     ]);
   });
 
+  it('lists a shared price only under the first brand for the upload sheet', () => {
+    const sections = buildBrandPriceSections(
+      [price({ id: 'a' }), price({ id: 'b' })],
+      brands,
+      ['apple', 'samsung'],
+      { apple: ['a'], samsung: ['a', 'b'] },
+      { uniquePrices: true },
+    );
+
+    expect(
+      sections.map((s) => [s.sectionId, s.prices.map((p) => p.id)]),
+    ).toEqual([
+      ['apple', ['a']],
+      ['samsung', ['b']],
+    ]);
+  });
+
+  it('drops a brand whose only prices are listed under an earlier brand', () => {
+    const sections = buildBrandPriceSections(
+      [price({ id: 'a' })],
+      brands,
+      ['apple', 'samsung'],
+      { apple: ['a'], samsung: ['a'] },
+      { uniquePrices: true },
+    );
+
+    expect(sections.map((s) => s.sectionId)).toEqual(['apple']);
+  });
+
   it('excludes a price no branded product references', () => {
     const sections = buildBrandPriceSections(
       [price({ id: 'a' }), price({ id: 'orphan' })],

@@ -51,19 +51,22 @@ export interface PriceSelection {
 
 /**
  * The category / brand pick behind a price-list download, and the sections and
- * file name it leads to. `includeOutOfStock` is the bulk upload sheet's: the
- * plain price list only shows what can be bought.
+ * file name it leads to. `includeOutOfStock` and `uniquePrices` are the bulk
+ * upload sheet's: the plain price list only shows what can be bought, and may
+ * repeat a price under each brand that sells it.
  */
 export function usePriceSelection({
   allPrices,
   brands,
   brandPriceIds,
   includeOutOfStock = false,
+  uniquePrices = false,
 }: {
   allPrices: Prices[];
   brands: BrandProps[];
   brandPriceIds: Record<string, string[]>;
   includeOutOfStock?: boolean;
+  uniquePrices?: boolean;
 }): PriceSelection {
   const router = useRouter();
   const locale = router.locale ?? 'tk';
@@ -82,7 +85,7 @@ export function usePriceSelection({
             brands,
             selectedBrands,
             brandPriceIds,
-            { includeOutOfStock },
+            { includeOutOfStock, uniquePrices },
           )
         : buildPriceSections(
             allPrices,
@@ -103,6 +106,7 @@ export function usePriceSelection({
       selectedCategories,
       locale,
       includeOutOfStock,
+      uniquePrices,
     ],
   );
 

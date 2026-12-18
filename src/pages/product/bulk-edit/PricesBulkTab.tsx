@@ -88,6 +88,7 @@ export default function PricesBulkTab() {
     brands,
     brandPriceIds,
     includeOutOfStock: true,
+    uniquePrices: true,
   });
 
   const sectionByRow = useMemo(

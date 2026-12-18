@@ -30,6 +30,12 @@ const isInStock = (price: Prices): boolean => price.outOfStockAt == null;
  */
 export interface PriceSectionOptions {
   includeOutOfStock?: boolean;
+  /**
+   * List a price shared by several brands only under the first of them. The
+   * upload sheet needs this: a price row is keyed by its id, so a second copy
+   * would be read as a conflicting duplicate.
+   */
+  uniquePrices?: boolean;
 }
 
 const keepsPrice = (price: Prices, options: PriceSectionOptions): boolean =>
@@ -148,6 +154,7 @@ export const buildBrandPriceSections = (
 ): PriceListSection[] => {
   const selected = new Set(selectedIds);
   const priceById = new Map(prices.map((price) => [price.id, price]));
+  const listed = new Set<string>();
 
   return brands
     .filter((brand) => selected.has(brand.id))
@@ -156,6 +163,12 @@ export const buildBrandPriceSections = (
       sectionName: brand.name,
       sectionPath: [brand.name],
       prices: (brandPriceIds[brand.id] ?? [])
+        .filter((id) => {
+          if (options.uniquePrices !== true) return true;
+          if (listed.has(id)) return false;
+          listed.add(id);
+          return true;
+        })
         .map((id) => priceById.get(id))
         .filter(
           (price): price is Prices =>
