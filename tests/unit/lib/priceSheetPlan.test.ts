@@ -132,6 +132,37 @@ describe('planPriceSheet', () => {
     ]);
   });
 
+  it('counts an untouched legacy non-number USD figure as unchanged', () => {
+    const legacy = current({ price: 'NaN', priceInTmt: '1290' });
+    expect(plan([row({ usd: 'NaN', tmt: '1290' })], [legacy])).toEqual({
+      changes: [],
+      unchangedCount: 1,
+      errors: [],
+    });
+    expect(plan([row({ usd: 'NaN', tmt: '' })], [legacy]).unchangedCount).toBe(
+      1,
+    );
+  });
+
+  it('still saves a manat figure typed next to a legacy USD figure', () => {
+    const result = plan(
+      [row({ usd: 'NaN', tmt: '1500' })],
+      [current({ price: 'NaN', priceInTmt: '1290' })],
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.changes[0].data).toEqual({
+      priceInTmt: '1500',
+      displayPriceTmt: '1500',
+    });
+    expect(result.changes[0].to).toEqual({ usd: 'NaN', tmt: '1500' });
+  });
+
+  it('still reports a non-number USD figure that differs from the stored one', () => {
+    expect(
+      plan([row({ usd: 'abc' })], [current({ price: 'NaN' })]).errors[0].code,
+    ).toBe('invalidUsd');
+  });
+
   it('reports a derived row when no rate is on file', () => {
     const result = planPriceSheet(
       [row({ usd: '110' })],

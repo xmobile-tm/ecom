@@ -143,7 +143,11 @@ export function planPriceSheet(
       return;
     }
     const usd = parseAmount(usdCell);
-    if (usd == null) {
+    // A legacy non-number (such as 'NaN') goes out in the sheet as text and
+    // comes back the same. Left as it was, it is no edit, so it must not block
+    // the upload; only the manat figure next to it can still change.
+    const legacyUsd = usd == null && usdCell.trim() === current.price.trim();
+    if (usd == null && !legacyUsd) {
       errors.push({ row, code: 'invalidUsd', name, value: usdCell });
       return;
     }
@@ -153,9 +157,14 @@ export function planPriceSheet(
       return;
     }
 
-    const nextUsd = amountText(usd);
+    const nextUsd = usd == null ? current.price : amountText(usd);
     let nextTmt: string;
     let nextDisplay: string;
+    if (usd == null && typedTmt == null) {
+      // Nothing to work the manat figure out from, and none typed.
+      unchangedCount += 1;
+      return;
+    }
     if (typedTmt != null) {
       // A typed manat figure is a pin: it is what the customer sees.
       nextTmt = amountText(typedTmt);
@@ -166,12 +175,14 @@ export function planPriceSheet(
         errors.push({ row, code: 'noRate', name });
         return;
       }
-      nextTmt = String(tmtFromUsd(usd, rate.rate));
-      nextDisplay = String(displayTmtFromUsd(usd, rate.rate));
+      nextTmt = String(tmtFromUsd(usd!, rate.rate));
+      nextDisplay = String(displayTmtFromUsd(usd!, rate.rate));
     }
 
     const data: PriceSheetChange['data'] = {};
-    if (!sameAmount(current.price, nextUsd)) data.price = nextUsd;
+    if (usd != null && !sameAmount(current.price, nextUsd)) {
+      data.price = nextUsd;
+    }
     if (!sameAmount(current.priceInTmt, nextTmt)) {
       data.priceInTmt = nextTmt;
       data.displayPriceTmt = nextDisplay;
