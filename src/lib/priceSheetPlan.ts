@@ -165,18 +165,28 @@ export function planPriceSheet(
       unchangedCount += 1;
       return;
     }
-    if (typedTmt != null) {
+    const rate = rateForPrice(current, rates);
+    const usableRate = rate != null && rate.rate > 0 ? rate.rate : undefined;
+    // A figure equal to what the formula gives is the formula's own result,
+    // left behind by pasting values over the column, not a price someone
+    // chose: it is worked out from USD like an untouched formula, so the shown
+    // price keeps its rounding.
+    const pinned =
+      typedTmt != null &&
+      (usd == null ||
+        usableRate == null ||
+        typedTmt !== tmtFromUsd(usd, usableRate));
+    if (pinned) {
       // A typed manat figure is a pin: it is what the customer sees.
-      nextTmt = amountText(typedTmt);
+      nextTmt = amountText(typedTmt!);
       nextDisplay = nextTmt;
     } else {
-      const rate = rateForPrice(current, rates);
-      if (rate == null || !(rate.rate > 0)) {
+      if (usableRate == null) {
         errors.push({ row, code: 'noRate', name });
         return;
       }
-      nextTmt = String(tmtFromUsd(usd!, rate.rate));
-      nextDisplay = String(displayTmtFromUsd(usd!, rate.rate));
+      nextTmt = String(tmtFromUsd(usd!, usableRate));
+      nextDisplay = String(displayTmtFromUsd(usd!, usableRate));
     }
 
     const data: PriceSheetChange['data'] = {};

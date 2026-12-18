@@ -72,6 +72,27 @@ describe('planPriceSheet', () => {
     expect(result.changes[0].to).toEqual({ usd: '100', tmt: '1999' });
   });
 
+  // Pasting values over the manat column turns every formula into its result.
+  it('works out a typed manat figure that equals the formula result from USD', () => {
+    const result = plan([row({ usd: '109.4', tmt: '2145' })], [current()]);
+    expect(result.errors).toEqual([]);
+    expect(result.changes[0].data).toEqual({
+      price: '109.4',
+      priceInTmt: '2145',
+      displayPriceTmt: '2150',
+    });
+  });
+
+  it('still pins a typed manat figure when no rate is on file', () => {
+    const result = planPriceSheet(
+      [row({ usd: '109.4', tmt: '2145' })],
+      new Map([['p1', current()]]),
+      [],
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.changes[0].data.displayPriceTmt).toBe('2145');
+  });
+
   it('only sends USD when a pinned manat figure is left as it was', () => {
     const result = plan(
       [row({ usd: '120', tmt: '1999' })],
