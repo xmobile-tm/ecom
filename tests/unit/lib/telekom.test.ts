@@ -1,61 +1,49 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-describe('fetchTelekomBalance', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
+import {
+  getTelekomBalance,
+  getTelekomBalanceReport,
+  saveTelekomBalance,
+} from '@/lib/telekom';
+
+const { upsert, findUnique } = vi.hoisted(() => ({
+  upsert: vi.fn(),
+  findUnique: vi.fn(),
+}));
+
+vi.mock('@/lib/dbClient', () => ({
+  default: { telekomBalance: { upsert, findUnique } },
+}));
+
+describe('telekom balance store', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('overwrites the single row on save', async () => {
+    const at = new Date('2026-12-18T05:00:00Z');
+    upsert.mockResolvedValue({ id: 1, balance: 150.25, reportedAt: at });
+
+    const report = await saveTelekomBalance(150.25, at);
+
+    expect(upsert).toHaveBeenCalledWith({
+      where: { id: 1 },
+      update: { balance: 150.25, reportedAt: at },
+      create: { id: 1, balance: 150.25, reportedAt: at },
+    });
+    expect(report).toEqual({ balance: 150.25, reportedAt: at });
   });
 
-  it('returns null when credentials are missing', async () => {
-    vi.resetModules();
-    const u = process.env.TELEKOM_USERNAME;
-    const p = process.env.TELEKOM_PASSWORD;
-    delete process.env.TELEKOM_USERNAME;
-    delete process.env.TELEKOM_PASSWORD;
-    try {
-      const { fetchTelekomBalance } = await import('@/lib/telekom');
-      expect(await fetchTelekomBalance()).toBeNull();
-    } finally {
-      if (u !== undefined) process.env.TELEKOM_USERNAME = u;
-      if (p !== undefined) process.env.TELEKOM_PASSWORD = p;
-    }
+  it('returns null when nothing was reported yet', async () => {
+    findUnique.mockResolvedValue(null);
+    expect(await getTelekomBalanceReport()).toBeNull();
+    expect(await getTelekomBalance()).toBeNull();
   });
 
-  it('returns floored balance after login + client calls', async () => {
-    vi.stubEnv('TELEKOM_USERNAME', 'u');
-    vi.stubEnv('TELEKOM_PASSWORD', 'p');
-
-    const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ result: { accessToken: 'tok' } }),
-    } as Response);
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        result: { client: { balance: 123.789 } },
-      }),
-    } as Response);
-    vi.stubGlobal('fetch', fetchMock);
-
-    const { fetchTelekomBalance } = await import('@/lib/telekom');
-    expect(await fetchTelekomBalance()).toBe(123);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('throws when login is not ok', async () => {
-    vi.stubEnv('TELEKOM_USERNAME', 'u');
-    vi.stubEnv('TELEKOM_PASSWORD', 'p');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: false,
-        json: async () => ({}),
-      } as Response),
-    );
-
-    const { fetchTelekomBalance } = await import('@/lib/telekom');
-    await expect(fetchTelekomBalance()).rejects.toThrow(
-      'Telekom login request failed',
-    );
+  it('returns the floored balance for display', async () => {
+    findUnique.mockResolvedValue({
+      id: 1,
+      balance: 123.789,
+      reportedAt: new Date(),
+    });
+    expect(await getTelekomBalance()).toBe(123);
   });
 });

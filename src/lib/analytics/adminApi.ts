@@ -1,5 +1,5 @@
 import dbClient from '@/lib/dbClient';
-import { fetchTelekomBalance } from '@/lib/telekom';
+import { getTelekomBalance } from '@/lib/telekom';
 
 import type { AnalyticsQuery } from './adminQuery';
 import { createQueryContext, queryWidget } from './metrics';
@@ -134,14 +134,14 @@ async function loadTelekomBalance(): Promise<number | null> {
       'balance',
       () =>
         withTimeout(
-          fetchTelekomBalance().catch((error) => {
+          getTelekomBalance().catch((error) => {
             console.error(filepath, 'telekom balance', error);
             return null;
           }),
           TELEKOM_TIMEOUT_MS,
           null,
         ),
-      // A miss (no credentials, timeout, outage) is retried on the next load.
+      // A miss (nothing pushed yet, timeout, DB error) is retried on the next load.
       (balance) => balance != null,
     );
   } catch {

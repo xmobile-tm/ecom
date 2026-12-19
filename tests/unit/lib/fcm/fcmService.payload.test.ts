@@ -64,3 +64,19 @@ describe('createFCMNotificationPayload PRICE_STALENESS', () => {
     expect(p.data.type).toBe('PRICE_STALENESS');
   });
 });
+
+describe('createFCMNotificationPayload TELEKOM_BALANCE', () => {
+  it('opens the analytics page', () => {
+    const p = createFCMNotificationPayload(
+      {
+        id: 'n10',
+        type: NotificationType.TELEKOM_BALANCE,
+        title: 'T',
+        content: 'C',
+      },
+      'https://app.example',
+    );
+    expect(p.data.click_action).toBe('https://app.example/admin/analytics');
+    expect(p.data.type).toBe('TELEKOM_BALANCE');
+  });
+});

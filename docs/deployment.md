@@ -56,7 +56,7 @@ Tar retention is controlled by `TAR_FILES_TO_KEEP` in the workflow (default: 3).
 The workflow **Deploy Batch Runner** (`.github/workflows/deploy-batch-runner.yml`) builds and deploys the central batch/cron runner to the VM. This single process runs:
 
 - **healthcheck** – Pings the app every 5s; sends Slack on down/recovery.
-- **telekom-balance** – Runs daily at 09:00; if balance &lt; `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (env), sends a Slack alert.
+- **telekom-balance** – Runs daily at 09:00 (Asia/Ashgabat); reads the balance a laptop pushed to the app (the Telekom API refuses the VM's IP) and, if it is below `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (env) or older than 36 h, sends a Slack alert and a push to admins and superusers. Pusher setup: `tools/telekom-balance-pusher/README.md`.
 
 ### Flow
 
@@ -74,7 +74,7 @@ cd /home/ubuntu/xmobile-v1 && node --env-file=.env batch-runner-dist/scripts/bat
 
 Or use `yarn start:batch-runner` if the app dir has `package.json` and `batch-runner-dist/` in place.
 
-Required env (in `.env` on the VM): `SLACK_HEALTH_BOT_WEBHOOK`, and for telekom alerts: `TELEKOM_USERNAME`, `TELEKOM_PASSWORD`, `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (number in TMT; alert is sent when balance is below this).
+Required env (in `.env` on the VM): `SLACK_HEALTH_BOT_WEBHOOK`, and for telekom alerts: `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (number in TMT; alert is sent when balance is below this). The Next app also needs `TELEKOM_BALANCE_PUSH_SECRET`.
 
 ## nginx
 

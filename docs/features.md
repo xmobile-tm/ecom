@@ -57,4 +57,4 @@ Short reference to major features and where they live.
 
 - **Analytics:** `pages/analytics/`.
 - **Server logs:** `api/server-logs`, `pages/server-logs/` (admin).
-- **Slack:** Order bot and health/telekom alerts use `lib/slack/`; batch-runner sends health/balance alerts.
+- **Slack:** Order bot and health/telekom alerts use `lib/slack/`; batch-runner sends health/balance alerts (the balance is pushed to `POST /api/telekom/balance` by a laptop script, `tools/telekom-balance-pusher/`).
