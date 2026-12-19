@@ -78,13 +78,15 @@ const VARIANTS_ID_COLUMNS = [1, 2];
 
 // True if the cell still holds the auto-calc TMT formula (untouched by the
 // admin). A cell the admin typed a literal number/text over is no longer a
-// formula, so this returns false and the literal value wins on import.
+// formula, so this returns false and the literal value wins on import. A
+// formula filled down in Excel is saved as a shared formula, and ExcelJS reads
+// each copy back as `sharedFormula` with no `formula` key, so both count.
 export function isFormulaCell(value: ExcelJS.CellValue): boolean {
   return (
     typeof value === 'object' &&
     value != null &&
     !(value instanceof Date) &&
-    'formula' in value
+    ('formula' in value || 'sharedFormula' in value)
   );
 }
 

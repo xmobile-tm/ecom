@@ -357,16 +357,19 @@ export default function Profile() {
       label: t('downloadPriceList'),
       onClick: () => router.push('/product/price-list'),
     },
-    // Bulk import/export rewrites the whole catalog — superusers only.
-    ...(isSuperuser
-      ? [
-          {
-            icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
-            label: t('bulkEditProducts'),
-            onClick: () => router.push('/product/bulk-edit'),
-          },
-        ]
-      : []),
+    // The bulk page's Products tab rewrites the whole catalog, so only
+    // superusers land there; admins get its Prices tab.
+    isSuperuser
+      ? {
+          icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
+          label: t('bulkEditProducts'),
+          onClick: () => router.push('/product/bulk-edit'),
+        }
+      : {
+          icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
+          label: t('bulkUploadPrices'),
+          onClick: () => router.push('/product/bulk-edit?tab=prices'),
+        },
     {
       icon: <FolderTree className={profileClasses.icon.primary} />,
       label: t('categoryHierarchy'),
