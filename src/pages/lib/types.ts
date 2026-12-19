@@ -92,7 +92,11 @@ export interface InAppNotification {
   userId: string;
   sessionId?: string | null; // Optional - only for CHAT_MESSAGE type
   orderId?: string | null; // Optional - only for ORDER_STATUS_UPDATE type
-  type: 'CHAT_MESSAGE' | 'ORDER_STATUS_UPDATE' | 'PRICE_STALENESS';
+  type:
+    | 'CHAT_MESSAGE'
+    | 'ORDER_STATUS_UPDATE'
+    | 'PRICE_STALENESS'
+    | 'TELEKOM_BALANCE';
   title?: string | null;
   content: string;
   isRead: boolean;

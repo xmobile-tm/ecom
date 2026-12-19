@@ -31,6 +31,7 @@ REST API lives under **`src/pages/api/`**. File name `*.page.ts` → route by pa
 | Procurement   | `api/procurement/supplier`, `product`, `api/procurement/order/*` | Suppliers, products, orders (auth)                                              |
 | App version   | `api/app-version`                                                | Min versions for mobile (auth)                                                  |
 | Server logs   | `api/server-logs`, `api/server-logs/[filename]`                  | Admin log access                                                                |
+| Telekom       | `api/telekom/balance`                                            | `POST { balance }` with `Bearer TELEKOM_BALANCE_PUSH_SECRET` (laptop pusher)    |
 | Health        | `api/ping`                                                       | No auth                                                                         |
 
 Shared auth types: `AuthenticatedRequest` (req with `userId`, `grade`). Admin checks use `grade === ADMIN` (or equivalent) where needed.

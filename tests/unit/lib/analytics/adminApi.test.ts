@@ -28,13 +28,13 @@ import {
 import { queryWidget } from '@/lib/analytics/metrics';
 import { WIDGETS } from '@/lib/analytics/metrics/catalog';
 import dbClient from '@/lib/dbClient';
-import { fetchTelekomBalance } from '@/lib/telekom';
+import { getTelekomBalance } from '@/lib/telekom';
 
 vi.mock('@/lib/analytics/metrics', () => ({
   queryWidget: vi.fn(),
   createQueryContext: vi.fn(() => ({ fake: 'ctx' })),
 }));
-vi.mock('@/lib/telekom', () => ({ fetchTelekomBalance: vi.fn() }));
+vi.mock('@/lib/telekom', () => ({ getTelekomBalance: vi.fn() }));
 vi.mock('@/lib/dbClient', () => ({
   default: { user: { count: vi.fn() } },
 }));
@@ -409,7 +409,7 @@ describe('getAnalytics', () => {
   beforeEach(() => {
     clearAnalyticsCaches();
     vi.mocked(queryWidget).mockReset();
-    vi.mocked(fetchTelekomBalance).mockReset().mockResolvedValue(1234);
+    vi.mocked(getTelekomBalance).mockReset().mockResolvedValue(1234);
     vi.mocked(dbClient.user.count)
       .mockReset()
       .mockResolvedValue(42 as never);
@@ -541,7 +541,7 @@ describe('getAnalytics', () => {
   it('reports null for a failed user count or Telekom balance', async () => {
     vi.mocked(queryWidget).mockResolvedValue(kpi);
     vi.mocked(dbClient.user.count).mockRejectedValue(new Error('db'));
-    vi.mocked(fetchTelekomBalance).mockRejectedValue(new Error('telekom'));
+    vi.mocked(getTelekomBalance).mockRejectedValue(new Error('telekom'));
 
     const result = await getAnalytics(query, false);
 
@@ -553,7 +553,7 @@ describe('getAnalytics', () => {
   it("doesn't wait for a slow Telekom longer than the timeout", async () => {
     vi.useFakeTimers();
     vi.mocked(queryWidget).mockResolvedValue(kpi);
-    vi.mocked(fetchTelekomBalance).mockReturnValue(new Promise(() => {}));
+    vi.mocked(getTelekomBalance).mockReturnValue(new Promise(() => {}));
 
     const pending = getAnalytics(query, false);
     await vi.advanceTimersByTimeAsync(TELEKOM_TIMEOUT_MS);
@@ -570,12 +570,12 @@ describe('getAnalytics', () => {
     await getAnalytics({ ...query, granularity: 'month' }, false);
     await getAnalytics(query, true);
 
-    expect(fetchTelekomBalance).toHaveBeenCalledTimes(1);
+    expect(getTelekomBalance).toHaveBeenCalledTimes(1);
   });
 
   it('retries Telekom when it had no balance', async () => {
     vi.mocked(queryWidget).mockResolvedValue(kpi);
-    vi.mocked(fetchTelekomBalance)
+    vi.mocked(getTelekomBalance)
       .mockResolvedValueOnce(null)
       .mockResolvedValue(99);
 

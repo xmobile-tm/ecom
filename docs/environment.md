@@ -12,18 +12,18 @@ Copy `.env.example` to `.env.local` for local dev. Below: purpose and whether th
 
 ## Optional (app works without; features may be limited)
 
-| Variable                                           | Description                                             |
-| -------------------------------------------------- | ------------------------------------------------------- |
-| `NEXT_PUBLIC_HOST`, `NEXT_PUBLIC_PORT`             | Host/port for canonical URLs                            |
-| `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION_KEY`         | Google Search Console ownership verification (meta tag) |
-| `NEXT_PUBLIC_WEBSOCKET_PORT`, `NEXT_PUBLIC_WS_URL` | WebSocket server (chat)                                 |
-| `CATEGORY_IMAGES_DIR`, `PRODUCT_IMAGES_DIR`        | Paths for category/product images                       |
-| `COMPRESSED_PRODUCT_IMAGES_DIR`                    | Compressed product images                               |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                    | First-time admin creation (if used)                     |
-| `TELEKOM_USERNAME`, `TELEKOM_PASSWORD`             | Telekom balance (batch-runner)                          |
-| `SLACK_ORDER_BOT_WEBHOOK`                          | Slack order notifications                               |
-| `SLACK_HEALTH_BOT_WEBHOOK`                         | Slack health/alert (batch-runner)                       |
-| `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT`              | Alert when balance below this (batch-runner)            |
+| Variable                                           | Description                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------- |
+| `NEXT_PUBLIC_HOST`, `NEXT_PUBLIC_PORT`             | Host/port for canonical URLs                                  |
+| `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION_KEY`         | Google Search Console ownership verification (meta tag)       |
+| `NEXT_PUBLIC_WEBSOCKET_PORT`, `NEXT_PUBLIC_WS_URL` | WebSocket server (chat)                                       |
+| `CATEGORY_IMAGES_DIR`, `PRODUCT_IMAGES_DIR`        | Paths for category/product images                             |
+| `COMPRESSED_PRODUCT_IMAGES_DIR`                    | Compressed product images                                     |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                    | First-time admin creation (if used)                           |
+| `TELEKOM_BALANCE_PUSH_SECRET`                      | Bearer secret for `POST /api/telekom/balance` (laptop pusher) |
+| `SLACK_ORDER_BOT_WEBHOOK`                          | Slack order notifications                                     |
+| `SLACK_HEALTH_BOT_WEBHOOK`                         | Slack health/alert (batch-runner)                             |
+| `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT`              | Alert when balance below this (batch-runner)                  |
 
 ## MCP server (AI apps)
 

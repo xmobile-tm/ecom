@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Tag,
   Truck,
+  Wallet,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
@@ -110,6 +111,8 @@ export default function NotificationMenu({
         router.push(`/chat?sessionId=${notification.sessionId}`);
       } else if (notification.type === 'PRICE_STALENESS') {
         router.push('/product/update-prices');
+      } else if (notification.type === 'TELEKOM_BALANCE') {
+        router.push('/admin/analytics');
       } else {
         router.push('/');
       }
@@ -177,6 +180,7 @@ export default function NotificationMenu({
   const renderSingle = (notification: InAppNotification) => {
     const isOrder = notification.type === 'ORDER_STATUS_UPDATE';
     const isPrice = notification.type === 'PRICE_STALENESS';
+    const isTelekom = notification.type === 'TELEKOM_BALANCE';
     let iconClass = notificationClasses.item.icon.chat;
     let icon = <MessageCircle size={20} />;
     if (isOrder) {
@@ -185,6 +189,9 @@ export default function NotificationMenu({
     } else if (isPrice) {
       iconClass = notificationClasses.item.icon.price;
       icon = <Tag size={20} />;
+    } else if (isTelekom) {
+      iconClass = notificationClasses.item.icon.price;
+      icon = <Wallet size={20} />;
     }
     return (
       <div
