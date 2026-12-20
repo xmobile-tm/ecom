@@ -1124,7 +1124,7 @@ export default function UpdatePrices() {
               <TableContainer
                 component={Paper}
                 variant="outlined"
-                sx={{ borderRadius: 2, maxHeight: 'calc(100vh - 100px)' }}
+                sx={{ borderRadius: 2 }}
               >
                 <Table stickyHeader size="small">
                   <TableHead>
