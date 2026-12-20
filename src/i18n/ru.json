@@ -1190,5 +1190,14 @@
   "backToTop": "Наверх",
   "feedEndOfFilteredResults": "Больше нет товаров по вашим фильтрам",
   "share": "Поделиться",
-  "shareFailed": "Не удалось поделиться ссылкой"
+  "shareFailed": "Не удалось поделиться ссылкой",
+  "adminPanel": "Админ-панель",
+  "adminNavOverview": "Обзор",
+  "adminNavOrders": "Заказы",
+  "adminNavChat": "Чат",
+  "adminNavBulkEdit": "Массовое редактирование",
+  "adminNavSystem": "Система",
+  "adminBackToStore": "В магазин",
+  "adminComingSoon": "Здесь пока пусто",
+  "adminOpenMenu": "Открыть меню"
 }

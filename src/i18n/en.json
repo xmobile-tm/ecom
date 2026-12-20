@@ -1188,5 +1188,14 @@
   "backToTop": "Back to top",
   "feedEndOfFilteredResults": "No more products match your filters",
   "share": "Share",
-  "shareFailed": "Couldn’t share the link"
+  "shareFailed": "Couldn’t share the link",
+  "adminPanel": "Admin panel",
+  "adminNavOverview": "Overview",
+  "adminNavOrders": "Orders",
+  "adminNavChat": "Chat",
+  "adminNavBulkEdit": "Bulk edit",
+  "adminNavSystem": "System",
+  "adminBackToStore": "Store",
+  "adminComingSoon": "Nothing here yet",
+  "adminOpenMenu": "Open menu"
 }

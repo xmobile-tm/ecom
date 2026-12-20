@@ -1188,5 +1188,14 @@
   "backToTop": "Başa dön",
   "feedEndOfFilteredResults": "Filtrelerinize uyan başka ürün yok",
   "share": "Paylaş",
-  "shareFailed": "Bağlantı paylaşılamadı"
+  "shareFailed": "Bağlantı paylaşılamadı",
+  "adminPanel": "Yönetim paneli",
+  "adminNavOverview": "Genel bakış",
+  "adminNavOrders": "Siparişler",
+  "adminNavChat": "Sohbet",
+  "adminNavBulkEdit": "Toplu düzenleme",
+  "adminNavSystem": "Sistem",
+  "adminBackToStore": "Mağaza",
+  "adminComingSoon": "Burada henüz bir şey yok",
+  "adminOpenMenu": "Menüyü aç"
 }

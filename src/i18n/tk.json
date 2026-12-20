@@ -1190,5 +1190,14 @@
   "backToTop": "Ýokaryk",
   "feedEndOfFilteredResults": "Süzgüçleriňize gabat gelýän başga haryt ýok",
   "share": "Paýlaşmak",
-  "shareFailed": "Salgyny paýlaşyp bolmady"
+  "shareFailed": "Salgyny paýlaşyp bolmady",
+  "adminPanel": "Dolandyryş paneli",
+  "adminNavOverview": "Syn",
+  "adminNavOrders": "Sargytlar",
+  "adminNavChat": "Çat",
+  "adminNavBulkEdit": "Köpçülikleýin üýtgetmek",
+  "adminNavSystem": "Ulgam",
+  "adminBackToStore": "Dükana",
+  "adminComingSoon": "Bu ýerde entek hiç zat ýok",
+  "adminOpenMenu": "Menýuny aç"
 }
