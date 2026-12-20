@@ -33,7 +33,7 @@ import {
 } from '../lib/loadRetry';
 import {
   createCrashLoopGuard,
-  stripQuery,
+  pageForLog,
   WEB_ERROR_HOOK_JS,
 } from '../lib/crashReport';
 import {
@@ -619,10 +619,12 @@ function WebAppScreen() {
       return;
     }
     reportedErrorRef.current = shown;
+    const ours =
+      shown.url !== undefined && pathOnOurSite(shown.url, ORIGINS) !== null;
     if (errorDetail) {
-      reportLoadFailure(errorDetail, 'load');
+      reportLoadFailure(errorDetail, 'load', ours);
     } else if (shown.code >= 500) {
-      reportLoadFailure(shown, 'http');
+      reportLoadFailure(shown, 'http', ours);
     }
   }, [errorDetail, httpErrorDetail, isOffline, hasSeenOnboarding]);
 
@@ -1083,7 +1085,10 @@ function WebAppScreen() {
             setCanGoBack(navState.canGoBack);
             if (navState.url) {
               currentUrlRef.current = navState.url;
-              const page = stripQuery(navState.url);
+              const page = pageForLog(
+                navState.url,
+                pathOnOurSite(navState.url, ORIGINS) !== null,
+              );
               if (page !== lastBreadcrumbUrlRef.current) {
                 lastBreadcrumbUrlRef.current = page;
                 breadcrumb(`page ${page}`);
@@ -1174,7 +1179,11 @@ function WebAppScreen() {
             try {
               const data = JSON.parse(event.nativeEvent.data);
               if (data.type === 'WEB_ERROR') {
-                reportWebError(data.payload);
+                // Only our own pages: an outside site opened in the WebView
+                // must not be able to write into our crash reports.
+                if (pathOnOurSite(event.nativeEvent.url, ORIGINS) !== null) {
+                  reportWebError(data.payload);
+                }
                 return;
               }
               console.log('WebView Message received:', data.type);

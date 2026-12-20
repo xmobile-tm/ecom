@@ -2,7 +2,9 @@ import {
   createCrashLoopGuard,
   createReportBudget,
   isIgnoredWebError,
+  pageForLog,
   parseWebErrorPayload,
+  redact,
   stripQuery,
   WEB_ERROR_HOOK_JS,
   webErrorGroup,
@@ -25,7 +27,155 @@ describe('stripQuery', () => {
   });
 });
 
+describe('redact', () => {
+  it('drops queries and fragments from urls inside text', () => {
+    expect(
+      redact(
+        'Failed to fetch https://xmobile.com.tm/api/a?token=abc&x=1 (see https://x.tm/b#k=v)',
+      ),
+    ).toBe('Failed to fetch https://xmobile.com.tm/api/a (see https://x.tm/b)');
+  });
+
+  it('masks emails and token-like runs', () => {
+    expect(redact('no user ali.veli+1@mail.tm here')).toBe(
+      'no user [email] here',
+    );
+    expect(
+      redact(
+        'bad jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
+      ),
+    ).toBe('bad jwt [token]');
+  });
+
+  it('masks phone numbers', () => {
+    expect(redact('Error: user +99365123456 not found')).toBe(
+      'Error: user [phone] not found',
+    );
+    expect(redact('call +993 65 12 34 56.')).toBe('call [phone].');
+    expect(redact('no account for 8-65-12-34-56')).toBe(
+      'no account for [phone]',
+    );
+    expect(redact('phone 65123456')).toBe('phone [phone]');
+  });
+
+  it('keeps line numbers, versions and short numbers', () => {
+    const kept = [
+      'at a (https://xmobile.com.tm/_next/static/chunks/8123456789-ab.js:1:23456789)',
+      'order 1234567 failed',
+      'app 1.2.12345678',
+      'id-123456789',
+    ];
+    kept.forEach(text => expect(redact(text)).toBe(text));
+  });
+
+  it('keeps stack frames readable', () => {
+    const frame =
+      'at ProductCard (https://xmobile.com.tm/_next/static/chunks/src_pages_components_ProductCard_tsx-3f9a2b7c1d4e5f6a.js:1:2345)';
+    expect(redact(frame)).toBe(frame);
+  });
+
+  it('drops queries from relative and other-scheme urls', () => {
+    expect(redact('Request failed: /api/search?q=+99365123456')).toBe(
+      'Request failed: /api/search',
+    );
+    expect(redact('bad link /reset?token=abc-def_123 here')).toBe(
+      'bad link /reset here',
+    );
+    expect(redact('at f (webpack://app/./src/a.ts?1f2e:10:5)')).toBe(
+      'at f (webpack://app/./src/a.ts:10:5)',
+    );
+    expect(redact('blob:https://xmobile.com.tm/9b1c#page=2')).toBe(
+      'blob:https://xmobile.com.tm/9b1c',
+    );
+    expect(redact('url=/api/x?id=7 retrying')).toBe('url=/api/x retrying');
+    expect(redact('got ?session=s3cr3t back')).toBe('got  back');
+  });
+
+  it('drops a query whose url or key=value only follows the first ?', () => {
+    expect(redact('x?https://xmobile.com.tm/a?token=1 end')).toBe('x end');
+    expect(redact('a=b?token=xyz end')).toBe('a=b end');
+    expect(redact('foo#bar/x?token=abc end')).toBe('foo end');
+  });
+
+  it('leaves a ? or # in plain words alone', () => {
+    for (const text of [
+      'Why?',
+      'Minified React error #418; visit the docs',
+      "Unexpected token '?'",
+      'a ? b : c',
+    ]) {
+      expect(redact(text)).toBe(text);
+    }
+  });
+
+  it('masks a token or email right after punctuation', () => {
+    expect(redact('k=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8')).toBe('k=[token]');
+    expect(redact('to:<ali@mail.tm>')).toBe('to:<[email]>');
+  });
+});
+
+describe('pageForLog', () => {
+  it('keeps our paths without the query', () => {
+    expect(
+      pageForLog('https://xmobile.com.tm/product/iphone-16?ref=x', true),
+    ).toBe('https://xmobile.com.tm/product/iphone-16');
+  });
+
+  it('reduces outside pages to their origin', () => {
+    expect(
+      pageForLog('https://pay.example.com/session/s3cr3t-path?id=1', false),
+    ).toBe('external https://pay.example.com');
+    expect(pageForLog('about:blank', false)).toBe('external ?');
+  });
+
+  it('drops user:password from an outside origin', () => {
+    expect(pageForLog('https://user:pw@pay.example.com/session/1', false)).toBe(
+      'external https://pay.example.com',
+    );
+    expect(pageForLog('https://a@b@evil.example/', false)).toBe(
+      'external https://evil.example',
+    );
+  });
+});
+
 describe('parseWebErrorPayload', () => {
+  it('redacts the message and stack', () => {
+    const report = parseWebErrorPayload({
+      message: 'GET https://xmobile.com.tm/api/x?token=1 failed for a@b.tm',
+      stack: 'at f (https://xmobile.com.tm/a.js?v=2:1:1)',
+    });
+    expect(report?.message).toBe(
+      'GET https://xmobile.com.tm/api/x failed for [email]',
+    );
+    expect(report?.stack).toBe('at f (https://xmobile.com.tm/a.js:1:1)');
+  });
+
+  it('handles a huge message quickly and caps it', () => {
+    const started = Date.now();
+    const report = parseWebErrorPayload({
+      message: 'a'.repeat(1_000_000),
+      stack: `x@y.tm${'b'.repeat(1_000_000)}`,
+    });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(report?.stack.length).toBeLessThanOrEqual(4000);
+  });
+
+  it('does not leak half a token cut off at a length limit', () => {
+    const token = (pair: string) => pair.repeat(40);
+    // Straddles the 300-character limit.
+    expect(
+      parseWebErrorPayload({ message: `${'word '.repeat(59)}${token('a1')}` })
+        ?.message,
+    ).not.toMatch(/a1a1/);
+    // Straddles the raw cut; the tokens before it shrink to [token] and pull
+    // what follows them under the limit.
+    expect(
+      parseWebErrorPayload({
+        message: `${`${token('c3')} `.repeat(7)}${token('b2')}`,
+      })?.message,
+    ).not.toMatch(/b2b2/);
+  });
+
   it('rejects anything without a message', () => {
     expect(parseWebErrorPayload(null)).toBeNull();
     expect(parseWebErrorPayload('boom')).toBeNull();

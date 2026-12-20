@@ -25,11 +25,91 @@ export function stripQuery(url: string): string {
   return url.replace(/[?#].*$/, '');
 }
 
+/**
+ * Drops the query and fragment of a URL inside text, keeping a stack frame's
+ * :line:col. A URL is a word, up to a space, bracket or quote, with a `/` in
+ * it: absolute, relative (`/api/search?q=…`), `blob:` or `webpack://`. A
+ * `?key=value` goes too, bare or after a word. A `?` or `#` in plain words stays: "Why?", "React
+ * error #418", "Unexpected token '?'".
+ */
+function dropUrlQueries(value: string): string {
+  return value.replace(
+    /(^|[\s()'"])([^\s?#()'"]*)([?#][^\s)'"]*?)((?::\d+){0,2})(?=[\s)'"]|$)/g,
+    (match, lead: string, path: string, query: string, position: string) =>
+      // The whole word counts: in `x?https://a/b?token=1` the `/` and the
+      // `=` only come after the first `?`.
+      `${path}${query}`.includes('/') || query.includes('=')
+        ? `${lead}${path}${position}`
+        : match,
+  );
+}
+
+/**
+ * Masks what an error message or stack can leak: query strings and fragments
+ * of URLs in the text, email addresses, and long token-like runs (JWTs,
+ * API keys). A token is an unbroken alphanumeric run with digits and
+ * letters, so webpack chunk names, split by `_` and `-`, stay readable.
+ * Phone numbers are runs of 8 to 15 digits, spaces or dashes between them
+ * allowed, with an optional `+`. A run right after `:`, `/`, `.` or `-` is part
+ * of a path, line:column or version and stays.
+ *
+ * Every pattern only tries a match where a word or run starts (the leading
+ * group): tried at every character, a long run of letters cost quadratic
+ * time. Callers still cut long input first: see clip().
+ */
+export function redact(value: string): string {
+  return dropUrlQueries(value)
+    .replace(/(^|[^\w.+-])[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '$1[email]')
+    .replace(
+      /(^|[^A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}(\.[\w-]{8,}){0,2}/g,
+      '$1[token]',
+    )
+    .replace(/(^|[^\w.:/+-])\+?\d(?:[\s-]?\d){7,14}(?!\w)/g, '$1[phone]');
+}
+
+const WORD_CHAR = /[\w.+@-]/;
+
+/**
+ * Redacts at most `max` characters. The input is cut before redact() runs, so
+ * a huge string from the page stays cheap. Twice `max` is kept so text that
+ * redaction shortens still fills `max`. When the cut splits a token or email,
+ * the piece before the cut no longer looks like one, so the whole word goes.
+ */
+function clip(value: string, max: number): string {
+  let end = value.length;
+  if (end > max * 2) {
+    end = max * 2;
+    let start = end;
+    while (start > 0 && WORD_CHAR.test(value[start - 1])) start -= 1;
+    let stop = end;
+    while (stop < value.length && WORD_CHAR.test(value[stop])) stop += 1;
+    const word = value.slice(start, stop);
+    if (redact(word) !== word) end = start;
+  }
+  return redact(value.slice(0, end)).slice(0, max);
+}
+
+/**
+ * A page for the breadcrumb log. Our own pages keep their path (slugs and
+ * order ids, nothing secret) with the query dropped and tokens masked; an
+ * outside site opened in the WebView is reduced to its origin, without any
+ * `user:password@` (the last `@` ends it, as in a browser).
+ */
+export function pageForLog(url: string, ours: boolean): string {
+  if (!ours) {
+    const origin = url.match(
+      /^([a-z][a-z0-9+.-]*:\/\/)(?:[^/?#\\]*@)?([^/?#\\]*)/i,
+    );
+    return `external ${origin ? origin[1] + origin[2] : '?'}`;
+  }
+  return clip(stripQuery(url), MAX_MESSAGE_LENGTH);
+}
+
 function text(value: unknown, max: number): string {
   if (typeof value !== 'string') {
     return '';
   }
-  return value.trim().slice(0, max);
+  return clip(value.trim(), max);
 }
 
 function count(value: unknown): number {

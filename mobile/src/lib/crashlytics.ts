@@ -8,8 +8,8 @@ import {
 import {
   createReportBudget,
   isIgnoredWebError,
+  pageForLog,
   parseWebErrorPayload,
-  stripQuery,
   webErrorGroup,
 } from './crashReport';
 import { classifyWebViewError, WebViewErrorDetail } from './webviewErrors';
@@ -92,14 +92,19 @@ export function reportRendererGone(platform: string, didCrash?: boolean): void {
   );
 }
 
-/** A load the user was left looking at the error screen for. */
+/**
+ * A load the user was left looking at the error screen for. `ours` says
+ * whether the url is on one of our addresses: an outside page is logged by
+ * its origin only, as in the page breadcrumbs.
+ */
 export function reportLoadFailure(
   detail: WebViewErrorDetail,
   source: 'load' | 'http',
+  ours: boolean,
 ): void {
   const kind = source === 'http' ? 'http' : classifyWebViewError(detail);
   if (detail.url) {
-    breadcrumb(`failed url ${stripQuery(detail.url)}`);
+    breadcrumb(`failed url ${pageForLog(detail.url, ours)}`);
   }
   reportError(
     new Error(`${detail.code} ${detail.description ?? ''}`.trim()),
