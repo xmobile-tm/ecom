@@ -102,6 +102,10 @@ import {
 } from '@/pages/product/components/categoryOptions';
 import SaleFeedback from '@/pages/product/components/SaleFeedback';
 import SelectCell from '@/pages/product/components/SelectCell';
+import {
+  PAGE_SIZE_OPTIONS,
+  usePricePagination,
+} from '@/pages/product/update-prices/usePricePagination';
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -143,20 +147,6 @@ const MOBILE_SAVE_BAR_BOTTOM = mobileBottomNavHeight + 8;
 const MOBILE_CHAT_BOTTOM_ABOVE_SAVE_BAR = MOBILE_SAVE_BAR_BOTTOM + 96;
 
 const SHOW_BULK_ASSIGN_TO_RATE = false;
-
-const PAGE_SIZE_OPTIONS = [10, 20, 30, 50];
-const DEFAULT_PAGE_SIZE = 20;
-const PAGE_SIZE_STORAGE_KEY = 'updatePricesPageSize';
-
-// Reads the remembered page size; anything not on the list falls back.
-const readStoredPageSize = (): number => {
-  try {
-    const stored = Number(window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
-    return PAGE_SIZE_OPTIONS.includes(stored) ? stored : DEFAULT_PAGE_SIZE;
-  } catch {
-    return DEFAULT_PAGE_SIZE;
-  }
-};
 
 const pricesPath = (keyword: string) =>
   keyword === ''
@@ -223,10 +213,6 @@ export default function UpdatePrices() {
   const [onSaleOnly, setOnSaleOnly] = useState(false);
   // Pagination is client-side. The size starts at the default so the server and
   // client render the same, then the remembered choice is read after mount.
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [page, setPage] = useState(1);
-  // A page or size change waiting for the admin to resolve unsaved edits.
-  const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
   const { user, accessToken } = useUserContext();
   const { refresh: refreshStalePrices } = useStalePrices();
   const { categories } = useCategoryContext();
@@ -317,14 +303,25 @@ export default function UpdatePrices() {
     selectedRate,
   ]);
 
-  useEffect(() => {
-    setPageSize(readStoredPageSize());
-  }, []);
+  const totalRows = Math.max(tableData.length - 1, 0);
+  const {
+    pageSize,
+    currentPage,
+    totalPages,
+    hasPendingNavigation,
+    resetPage,
+    goToPage,
+    changePageSize,
+    cancelNavigation,
+    confirmDiscard,
+    confirmSave,
+  } = usePricePagination(totalRows);
 
   // Search, sort and every filter start over at the first page.
   useEffect(() => {
-    setPage(1);
+    resetPage();
   }, [
+    resetPage,
     searchKeyword,
     sortKey,
     categoryFilter,
@@ -332,14 +329,6 @@ export default function UpdatePrices() {
     onSaleOnly,
     rateFilter,
   ]);
-
-  const totalRows = Math.max(tableData.length - 1, 0);
-  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  // Keeps the stored page valid when rows disappear (delete, filter).
-  useEffect(() => {
-    if (page !== currentPage) setPage(currentPage);
-  }, [page, currentPage]);
   const pageRows = useMemo(
     () =>
       tableData.slice(
@@ -783,26 +772,6 @@ export default function UpdatePrices() {
     },
     [recordEdit],
   );
-
-  // Runs a page or size change, but first asks what to do with unsaved edits.
-  const requestNavigation = (action: () => void) => {
-    if (pendingCount > 0) setPendingNav(() => action);
-    else action();
-  };
-
-  const handlePageChange = (next: number) =>
-    requestNavigation(() => setPage(next));
-
-  const handlePageSizeChange = (next: number) =>
-    requestNavigation(() => {
-      setPageSize(next);
-      setPage(1);
-      try {
-        window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(next));
-      } catch {
-        // Storage can be blocked; the choice just is not remembered.
-      }
-    });
 
   // Resolves true when the edits were saved.
   const handleSave = async (): Promise<boolean> => {
@@ -1437,7 +1406,7 @@ export default function UpdatePrices() {
                     <Select
                       value={pageSize}
                       onChange={(e) =>
-                        handlePageSizeChange(Number(e.target.value))
+                        changePageSize(Number(e.target.value), pendingCount > 0)
                       }
                       inputProps={{ 'aria-label': t('paginationRowsPerPage') }}
                     >
@@ -1459,7 +1428,9 @@ export default function UpdatePrices() {
                 <Pagination
                   count={totalPages}
                   page={currentPage}
-                  onChange={(_event, value) => handlePageChange(value)}
+                  onChange={(_event, value) =>
+                    goToPage(value, pendingCount > 0)
+                  }
                   color="primary"
                   showFirstButton
                   showLastButton
@@ -1470,8 +1441,8 @@ export default function UpdatePrices() {
             </>
           )}
 
-          {pendingNav != null && (
-            <Dialog open onClose={() => setPendingNav(null)}>
+          {hasPendingNavigation && (
+            <Dialog open onClose={cancelNavigation}>
               <DialogTitle>{t('paginationUnsavedTitle')}</DialogTitle>
               <DialogContent>
                 <DialogContentText>
@@ -1479,28 +1450,17 @@ export default function UpdatePrices() {
                 </DialogContentText>
               </DialogContent>
               <DialogActions>
-                <Button onClick={() => setPendingNav(null)}>
-                  {t('cancel')}
-                </Button>
+                <Button onClick={cancelNavigation}>{t('cancel')}</Button>
                 <Button
                   color="error"
-                  onClick={() => {
-                    const action = pendingNav;
-                    setPendingNav(null);
-                    handleDiscard();
-                    action();
-                  }}
+                  onClick={() => confirmDiscard(handleDiscard)}
                 >
                   {t('discard')}
                 </Button>
                 <Button
                   variant="contained"
                   disabled={isSaving}
-                  onClick={async () => {
-                    const action = pendingNav;
-                    setPendingNav(null);
-                    if (await handleSave()) action();
-                  }}
+                  onClick={() => confirmSave(handleSave)}
                 >
                   {t('save')}
                 </Button>
