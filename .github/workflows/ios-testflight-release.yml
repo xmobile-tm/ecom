@@ -25,7 +25,7 @@ permissions:
 jobs:
   build:
     name: Build IPA
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     environment: ios-appstore-release
     defaults:
@@ -41,7 +41,7 @@ jobs:
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '26.2'
+          xcode-version: '27.2'
 
       - name: Cache node_modules
         uses: actions/cache@v4
@@ -218,7 +218,7 @@ jobs:
   upload:
     name: Upload to TestFlight
     needs: build
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     environment: ios-appstore-release
 
@@ -231,7 +231,7 @@ jobs:
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '26.2'
+          xcode-version: '27.2'
 
       - uses: ruby/setup-ruby@v1
         with:
@@ -275,7 +275,7 @@ jobs:
             echo "  1) Create the app in App Store Connect with bundle ID $IOS_BUNDLE_ID."
             echo "  2) Multi-team: set IOS_APP_STORE_CONNECT_ITC_TEAM_ID (numeric, App Store Connect → your name)."
             echo "  3) API key JSON: key_id, issuer_id, key (PEM)."
-            echo "  4) IPA built with too old an SDK: build job must use Xcode 26+ (see workflow runs-on / setup-xcode)."
+            echo "  4) IPA built with too old an SDK: Apple requires Xcode 27+ (iOS 27 SDK) from April 2027 (see workflow runs-on / setup-xcode)."
             exit 1
           fi
           rm -f "$RUNNER_TEMP/api_key.json"
