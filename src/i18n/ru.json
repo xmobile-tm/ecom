@@ -1190,5 +1190,9 @@
   "backToTop": "Наверх",
   "feedEndOfFilteredResults": "Больше нет товаров по вашим фильтрам",
   "share": "Поделиться",
-  "shareFailed": "Не удалось поделиться ссылкой"
+  "shareFailed": "Не удалось поделиться ссылкой",
+  "paginationRowsPerPage": "Строк на странице",
+  "paginationRange": "{from}–{to} из {total}",
+  "paginationUnsavedTitle": "Несохранённые изменения",
+  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?"
 }

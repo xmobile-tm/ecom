@@ -65,6 +65,7 @@ import {
   IconButton,
   InputLabel,
   MenuItem,
+  Pagination,
   Paper,
   Select,
   Snackbar,
@@ -101,6 +102,10 @@ import {
 } from '@/pages/product/components/categoryOptions';
 import SaleFeedback from '@/pages/product/components/SaleFeedback';
 import SelectCell from '@/pages/product/components/SelectCell';
+import {
+  PAGE_SIZE_OPTIONS,
+  usePricePagination,
+} from '@/pages/product/update-prices/usePricePagination';
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -206,6 +211,8 @@ export default function UpdatePrices() {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [outOfStockOnly, setOutOfStockOnly] = useState(false);
   const [onSaleOnly, setOnSaleOnly] = useState(false);
+  // Pagination is client-side. The size starts at the default so the server and
+  // client render the same, then the remembered choice is read after mount.
   const { user, accessToken } = useUserContext();
   const { refresh: refreshStalePrices } = useStalePrices();
   const { categories } = useCategoryContext();
@@ -295,6 +302,41 @@ export default function UpdatePrices() {
     onSaleOnly,
     selectedRate,
   ]);
+
+  const totalRows = Math.max(tableData.length - 1, 0);
+  const {
+    pageSize,
+    currentPage,
+    totalPages,
+    hasPendingNavigation,
+    resetPage,
+    goToPage,
+    changePageSize,
+    cancelNavigation,
+    confirmDiscard,
+    confirmSave,
+  } = usePricePagination(totalRows);
+
+  // Search, sort and every filter start over at the first page.
+  useEffect(() => {
+    resetPage();
+  }, [
+    resetPage,
+    searchKeyword,
+    sortKey,
+    categoryFilter,
+    outOfStockOnly,
+    onSaleOnly,
+    rateFilter,
+  ]);
+  const pageRows = useMemo(
+    () =>
+      tableData.slice(
+        1 + (currentPage - 1) * pageSize,
+        1 + currentPage * pageSize,
+      ),
+    [tableData, currentPage, pageSize],
+  );
 
   useEffect(() => {
     if (hasAccessToken) {
@@ -731,12 +773,14 @@ export default function UpdatePrices() {
     [recordEdit],
   );
 
-  const handleSave = async () => {
+  // Resolves true when the edits were saved.
+  const handleSave = async (): Promise<boolean> => {
     if (hasInvalidSaleEdit(allPrices, updatedPrices)) {
       setSnackbarOpen(true);
       setSnackbarMessage({ message: 'salePriceInvalid', severity: 'error' });
-      return;
+      return false;
     }
+    let saved = false;
     setIsSaving(true);
     try {
       const { success, message } = await fetchWithCreds<Prices[]>({
@@ -763,6 +807,7 @@ export default function UpdatePrices() {
         refreshStalePrices();
         setSnackbarOpen(true);
         setSnackbarMessage({ message: 'pricesUpdated', severity: 'success' });
+        saved = true;
       } else {
         setSnackbarOpen(true);
         setSnackbarMessage({
@@ -778,6 +823,7 @@ export default function UpdatePrices() {
     } finally {
       setIsSaving(false);
     }
+    return saved;
   };
 
   return (
@@ -1043,300 +1089,383 @@ export default function UpdatePrices() {
               )}
           </Box>
           {tableData.length > 1 && (
-            <TableContainer
-              component={Paper}
-              variant="outlined"
-              sx={{ borderRadius: 2, maxHeight: 'calc(100vh - 100px)' }}
-            >
-              <Table stickyHeader size="small">
-                <TableHead>
-                  <TableRow>
-                    {tableData[0].map((_header, index) => (
+            <>
+              <TableContainer
+                component={Paper}
+                variant="outlined"
+                sx={{ borderRadius: 2 }}
+              >
+                <Table stickyHeader size="small">
+                  <TableHead>
+                    <TableRow>
+                      {tableData[0].map((_header, index) => (
+                        <TableCell
+                          key={index}
+                          sx={{
+                            bgcolor: 'grey.200',
+                            whiteSpace: 'nowrap',
+                            py: 1.5,
+                            borderBottom: '2px solid',
+                            borderBottomColor: alpha(
+                              theme.palette.primary.main,
+                              0.3,
+                            ),
+                            // Room for the delete icon that sits in each row's
+                            // Name cell, so the header lines up with the names.
+                            ...(index === PRICE_NAME_IDX && {
+                              pl: `${NAME_TEXT_START}px`,
+                            }),
+                          }}
+                        >
+                          <Typography fontWeight={700} fontSize={15}>
+                            {/* processPrices emits English labels; they are
+                            translated here, where the locale is known. */}
+                            {t(PRICE_HEADER_KEYS[index])}
+                          </Typography>
+                        </TableCell>
+                      ))}
+                      {/* Room for the per-row refresh icon. */}
                       <TableCell
-                        key={index}
                         sx={{
                           bgcolor: 'grey.200',
-                          whiteSpace: 'nowrap',
-                          py: 1.5,
                           borderBottom: '2px solid',
                           borderBottomColor: alpha(
                             theme.palette.primary.main,
                             0.3,
                           ),
-                          // Room for the delete icon that sits in each row's
-                          // Name cell, so the header lines up with the names.
-                          ...(index === PRICE_NAME_IDX && {
-                            pl: `${NAME_TEXT_START}px`,
-                          }),
                         }}
-                      >
-                        <Typography fontWeight={700} fontSize={15}>
-                          {/* processPrices emits English labels; they are
-                            translated here, where the locale is known. */}
-                          {t(PRICE_HEADER_KEYS[index])}
-                        </Typography>
-                      </TableCell>
-                    ))}
-                    {/* Room for the per-row refresh icon. */}
-                    <TableCell
-                      sx={{
-                        bgcolor: 'grey.200',
-                        borderBottom: '2px solid',
-                        borderBottomColor: alpha(
-                          theme.palette.primary.main,
-                          0.3,
-                        ),
-                      }}
-                    />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {tableData.slice(1).map((row) => {
-                    const checkedAt = row[PRICE_UPDATED_IDX];
-                    const days =
-                      typeof checkedAt === 'string'
-                        ? daysSince(checkedAt, now)
-                        : null;
-                    const rowEdit = updatedPrices[row[PRICE_ID_IDX] as string];
-                    const markedChecked = rowEdit?.markChecked === true;
-                    const savedRow = savedById.get(row[PRICE_ID_IDX] as string);
-                    // Pressing refresh or editing the dollar/manat price both
-                    // count as re-checking it on save, so the row shows as
-                    // resolved already.
-                    const pendingChecked =
-                      rowEdit != null &&
-                      savedRow != null &&
-                      editChecksPrice(savedRow, rowEdit, rates);
-                    // A sold-out price is not sold, so nobody needs to
-                    // re-check it; the overview and the daily alert skip it
-                    // the same way.
-                    const outOfStock = row[PRICE_OUT_OF_STOCK_IDX] === true;
-                    const tier =
-                      days == null || pendingChecked || outOfStock
-                        ? null
-                        : staleTierFor(days);
-                    const tintColor =
-                      tier === 'red'
-                        ? theme.palette.error.main
-                        : theme.palette.warning.main;
-                    return (
-                      <TableRow
-                        hover
-                        className="group"
-                        sx={
-                          tier != null
-                            ? {
-                                bgcolor: alpha(tintColor, 0.12),
-                                // Hover deepens the warning colour instead of
-                                // the default grey, so a warned row never looks
-                                // like a clean one under the pointer.
-                                '&.MuiTableRow-hover:hover': {
-                                  bgcolor: alpha(tintColor, 0.24),
-                                },
-                              }
-                            : undefined
-                        }
-                        // Keyed by price id so a re-sort moves each row's cells
-                        // with it: an open editor stays on the price being
-                        // edited. The discard counter forces a remount so
-                        // discarded text never lingers in an editor.
-                        key={`${discardCount}-${row[PRICE_ID_IDX] as string}`}
-                      >
-                        {/* The id trails every row as the edit key and is not a
+                      />
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {pageRows.map((row) => {
+                      const checkedAt = row[PRICE_UPDATED_IDX];
+                      const days =
+                        typeof checkedAt === 'string'
+                          ? daysSince(checkedAt, now)
+                          : null;
+                      const rowEdit =
+                        updatedPrices[row[PRICE_ID_IDX] as string];
+                      const markedChecked = rowEdit?.markChecked === true;
+                      const savedRow = savedById.get(
+                        row[PRICE_ID_IDX] as string,
+                      );
+                      // Pressing refresh or editing the dollar/manat price both
+                      // count as re-checking it on save, so the row shows as
+                      // resolved already.
+                      const pendingChecked =
+                        rowEdit != null &&
+                        savedRow != null &&
+                        editChecksPrice(savedRow, rowEdit, rates);
+                      // A sold-out price is not sold, so nobody needs to
+                      // re-check it; the overview and the daily alert skip it
+                      // the same way.
+                      const outOfStock = row[PRICE_OUT_OF_STOCK_IDX] === true;
+                      const tier =
+                        days == null || pendingChecked || outOfStock
+                          ? null
+                          : staleTierFor(days);
+                      const tintColor =
+                        tier === 'red'
+                          ? theme.palette.error.main
+                          : theme.palette.warning.main;
+                      return (
+                        <TableRow
+                          hover
+                          className="group"
+                          sx={
+                            tier != null
+                              ? {
+                                  bgcolor: alpha(tintColor, 0.12),
+                                  // Hover deepens the warning colour instead of
+                                  // the default grey, so a warned row never looks
+                                  // like a clean one under the pointer.
+                                  '&.MuiTableRow-hover:hover': {
+                                    bgcolor: alpha(tintColor, 0.24),
+                                  },
+                                }
+                              : undefined
+                          }
+                          // Keyed by price id so a re-sort moves each row's cells
+                          // with it: an open editor stays on the price being
+                          // edited. The discard counter forces a remount so
+                          // discarded text never lingers in an editor.
+                          key={`${discardCount}-${row[PRICE_ID_IDX] as string}`}
+                        >
+                          {/* The id trails every row as the edit key and is not a
                         column, so only the header's worth of cells is drawn. */}
-                        {row.slice(0, PRICE_ID_IDX).map((cell, cellIndex) => (
-                          <TableCell
-                            className="relative"
-                            sx={
-                              isEditablePriceCell(cellIndex)
-                                ? {
-                                    p: 0,
-                                    height: '1px',
-                                    // EditableText pads its own text by
-                                    // EDITOR_PADDING, so the cell only adds
-                                    // the rest of the way to the header's edge.
-                                    ...(cellIndex === PRICE_NAME_IDX && {
-                                      pl: `${NAME_TEXT_START - EDITOR_PADDING}px`,
-                                    }),
-                                    '&:hover': { bgcolor: 'action.hover' },
-                                  }
-                                : undefined
-                            }
-                            key={cellIndex}
-                          >
-                            {/* Shown by CSS on row hover, not by React state:
+                          {row.slice(0, PRICE_ID_IDX).map((cell, cellIndex) => (
+                            <TableCell
+                              className="relative"
+                              sx={
+                                isEditablePriceCell(cellIndex)
+                                  ? {
+                                      p: 0,
+                                      height: '1px',
+                                      // EditableText pads its own text by
+                                      // EDITOR_PADDING, so the cell only adds
+                                      // the rest of the way to the header's edge.
+                                      ...(cellIndex === PRICE_NAME_IDX && {
+                                        pl: `${NAME_TEXT_START - EDITOR_PADDING}px`,
+                                      }),
+                                      '&:hover': { bgcolor: 'action.hover' },
+                                    }
+                                  : undefined
+                              }
+                              key={cellIndex}
+                            >
+                              {/* Shown by CSS on row hover, not by React state:
                               a hover state re-rendered the whole table every
                               time the pointer crossed a row, which janked
                               wheel scrolling on long lists. */}
-                            {cellIndex === PRICE_NAME_IDX && (
-                              <IconButton
-                                disableRipple
-                                size="small"
-                                // Unclickable while hidden, so a tap on that spot
-                                // cannot open the dialog. Devices without hover
-                                // always show it.
-                                className="absolute left-2 top-1/2 -translate-y-1/2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
-                                onClick={() => {
-                                  setSelectedPrice(row[PRICE_ID_IDX] as string);
-                                  setShowDeleteDialog(true);
-                                }}
-                              >
-                                <DeleteIcon color="error" />
-                              </IconButton>
-                            )}
-                            {(() => {
-                              // Only the text span is editable, never the whole
-                              // cell: see EditableText for why React must not
-                              // own the edited text.
-                              if (isEditablePriceCell(cellIndex)) {
-                                return (
-                                  <>
-                                    <EditableText
-                                      value={cell as string | number | null}
-                                      onTextChange={(text) =>
-                                        handlePriceUpdate(text, cellIndex, row)
-                                      }
-                                      onCommit={handlePriceUpdate.flush}
-                                    />
-                                    {cellIndex === PRICE_SALE_IDX && (
-                                      <SaleFeedback
-                                        feedback={saleFeedbackOf(row)}
-                                        errorText={t('salePriceInvalid')}
-                                      />
-                                    )}
-                                  </>
-                                );
-                              }
-                              if (cellIndex === PRICE_CATEGORY_IDX) {
-                                return (
-                                  <SelectCell
-                                    id={row[PRICE_ID_IDX] as string}
-                                    value={(cell as string | null) ?? null}
-                                    options={flattenedCats}
-                                    emptyLabel={t('noCategory')}
-                                    dirty={
-                                      'categoryId' in
-                                      (updatedPrices[
-                                        row[PRICE_ID_IDX] as string
-                                      ] ?? {})
-                                    }
-                                    onChange={handleCategoryChange}
-                                  />
-                                );
-                              }
-                              if (cellIndex === PRICE_RATE_IDX) {
-                                const priceId = row[PRICE_ID_IDX] as string;
-                                return (
-                                  <SelectCell
-                                    id={priceId}
-                                    value={cell == null ? null : String(cell)}
-                                    options={rateOptions}
-                                    emptyLabel={t('defaultRate')}
-                                    minWidth={120}
-                                    dirty={
-                                      'dollarRateId' in
-                                      (updatedPrices[priceId] ?? {})
-                                    }
-                                    onChange={handleRateChange}
-                                  />
-                                );
-                              }
-                              if (cellIndex === PRICE_UPDATED_IDX) {
-                                // Days since the price was last checked; the
-                                // row tint above carries the warning tier.
-                                if (days == null) return null;
-                                if (pendingChecked) {
+                              {cellIndex === PRICE_NAME_IDX && (
+                                <IconButton
+                                  disableRipple
+                                  size="small"
+                                  // Unclickable while hidden, so a tap on that spot
+                                  // cannot open the dialog. Devices without hover
+                                  // always show it.
+                                  className="absolute left-2 top-1/2 -translate-y-1/2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
+                                  onClick={() => {
+                                    setSelectedPrice(
+                                      row[PRICE_ID_IDX] as string,
+                                    );
+                                    setShowDeleteDialog(true);
+                                  }}
+                                >
+                                  <DeleteIcon color="error" />
+                                </IconButton>
+                              )}
+                              {(() => {
+                                // Only the text span is editable, never the whole
+                                // cell: see EditableText for why React must not
+                                // own the edited text.
+                                if (isEditablePriceCell(cellIndex)) {
                                   return (
-                                    <Typography
-                                      variant="body2"
-                                      color="text.secondary"
-                                      sx={{ fontStyle: 'italic' }}
-                                    >
-                                      {t('daysShort', { days: 0 })}
-                                    </Typography>
+                                    <>
+                                      <EditableText
+                                        value={cell as string | number | null}
+                                        onTextChange={(text) =>
+                                          handlePriceUpdate(
+                                            text,
+                                            cellIndex,
+                                            row,
+                                          )
+                                        }
+                                        onCommit={handlePriceUpdate.flush}
+                                      />
+                                      {cellIndex === PRICE_SALE_IDX && (
+                                        <SaleFeedback
+                                          feedback={saleFeedbackOf(row)}
+                                          errorText={t('salePriceInvalid')}
+                                        />
+                                      )}
+                                    </>
                                   );
                                 }
-                                const daysText = (
-                                  <Typography
-                                    variant="body2"
+                                if (cellIndex === PRICE_CATEGORY_IDX) {
+                                  return (
+                                    <SelectCell
+                                      id={row[PRICE_ID_IDX] as string}
+                                      value={(cell as string | null) ?? null}
+                                      options={flattenedCats}
+                                      emptyLabel={t('noCategory')}
+                                      dirty={
+                                        'categoryId' in
+                                        (updatedPrices[
+                                          row[PRICE_ID_IDX] as string
+                                        ] ?? {})
+                                      }
+                                      onChange={handleCategoryChange}
+                                    />
+                                  );
+                                }
+                                if (cellIndex === PRICE_RATE_IDX) {
+                                  const priceId = row[PRICE_ID_IDX] as string;
+                                  return (
+                                    <SelectCell
+                                      id={priceId}
+                                      value={cell == null ? null : String(cell)}
+                                      options={rateOptions}
+                                      emptyLabel={t('defaultRate')}
+                                      minWidth={120}
+                                      dirty={
+                                        'dollarRateId' in
+                                        (updatedPrices[priceId] ?? {})
+                                      }
+                                      onChange={handleRateChange}
+                                    />
+                                  );
+                                }
+                                if (cellIndex === PRICE_UPDATED_IDX) {
+                                  // Days since the price was last checked; the
+                                  // row tint above carries the warning tier.
+                                  if (days == null) return null;
+                                  if (pendingChecked) {
+                                    return (
+                                      <Typography
+                                        variant="body2"
+                                        color="text.secondary"
+                                        sx={{ fontStyle: 'italic' }}
+                                      >
+                                        {t('daysShort', { days: 0 })}
+                                      </Typography>
+                                    );
+                                  }
+                                  const daysText = (
+                                    <Typography
+                                      variant="body2"
+                                      color={
+                                        tier == null
+                                          ? 'text.secondary'
+                                          : tintColor
+                                      }
+                                      fontWeight={
+                                        tier == null ? undefined : 700
+                                      }
+                                    >
+                                      {t('daysShort', { days })}
+                                    </Typography>
+                                  );
+                                  return tier == null ? (
+                                    daysText
+                                  ) : (
+                                    <Tooltip
+                                      title={t(
+                                        tier === 'red'
+                                          ? 'staleRedHint'
+                                          : 'staleOrangeHint',
+                                      )}
+                                    >
+                                      {daysText}
+                                    </Tooltip>
+                                  );
+                                }
+                                if (cellIndex === PRICE_OUT_OF_STOCK_IDX) {
+                                  const priceId = row[PRICE_ID_IDX] as string;
+                                  return (
+                                    <Checkbox
+                                      size="small"
+                                      checked={cell === true}
+                                      onChange={(e) =>
+                                        handleOutOfStockChange(
+                                          priceId,
+                                          e.target.checked,
+                                        )
+                                      }
+                                      // Matches the dirty affordance the category and
+                                      // product cells use: a pending edit is coloured
+                                      // until the batched save clears it.
+                                      color={
+                                        'isOutOfStock' in
+                                        (updatedPrices[priceId] ?? {})
+                                          ? 'warning'
+                                          : 'primary'
+                                      }
+                                    />
+                                  );
+                                }
+                                return cell;
+                              })()}
+                            </TableCell>
+                          ))}
+                          <TableCell sx={{ py: 0, px: 1 }}>
+                            <Tooltip title={t('refreshPrice')}>
+                              <span>
+                                <IconButton
+                                  disableRipple
+                                  size="small"
+                                  aria-label={t('refreshPrice')}
+                                  onClick={() =>
+                                    handleToggleChecked(
+                                      row[PRICE_ID_IDX] as string,
+                                    )
+                                  }
+                                >
+                                  <RefreshIcon
                                     color={
-                                      tier == null
-                                        ? 'text.secondary'
-                                        : tintColor
-                                    }
-                                    fontWeight={tier == null ? undefined : 700}
-                                  >
-                                    {t('daysShort', { days })}
-                                  </Typography>
-                                );
-                                return tier == null ? (
-                                  daysText
-                                ) : (
-                                  <Tooltip
-                                    title={t(
-                                      tier === 'red'
-                                        ? 'staleRedHint'
-                                        : 'staleOrangeHint',
-                                    )}
-                                  >
-                                    {daysText}
-                                  </Tooltip>
-                                );
-                              }
-                              if (cellIndex === PRICE_OUT_OF_STOCK_IDX) {
-                                const priceId = row[PRICE_ID_IDX] as string;
-                                return (
-                                  <Checkbox
-                                    size="small"
-                                    checked={cell === true}
-                                    onChange={(e) =>
-                                      handleOutOfStockChange(
-                                        priceId,
-                                        e.target.checked,
-                                      )
-                                    }
-                                    // Matches the dirty affordance the category and
-                                    // product cells use: a pending edit is coloured
-                                    // until the batched save clears it.
-                                    color={
-                                      'isOutOfStock' in
-                                      (updatedPrices[priceId] ?? {})
-                                        ? 'warning'
-                                        : 'primary'
+                                      markedChecked ? 'warning' : 'primary'
                                     }
                                   />
-                                );
-                              }
-                              return cell;
-                            })()}
+                                </IconButton>
+                              </span>
+                            </Tooltip>
                           </TableCell>
-                        ))}
-                        <TableCell sx={{ py: 0, px: 1 }}>
-                          <Tooltip title={t('refreshPrice')}>
-                            <span>
-                              <IconButton
-                                disableRipple
-                                size="small"
-                                aria-label={t('refreshPrice')}
-                                onClick={() =>
-                                  handleToggleChecked(
-                                    row[PRICE_ID_IDX] as string,
-                                  )
-                                }
-                              >
-                                <RefreshIcon
-                                  color={markedChecked ? 'warning' : 'primary'}
-                                />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+              <Box className="flex flex-row flex-wrap items-center justify-between gap-2">
+                <Box className="flex flex-row items-center gap-2">
+                  <Typography color="text.secondary" fontSize={14}>
+                    {t('paginationRowsPerPage')}
+                  </Typography>
+                  <FormControl size="small">
+                    <Select
+                      value={pageSize}
+                      onChange={(e) =>
+                        changePageSize(Number(e.target.value), pendingCount > 0)
+                      }
+                      inputProps={{ 'aria-label': t('paginationRowsPerPage') }}
+                    >
+                      {PAGE_SIZE_OPTIONS.map((size) => (
+                        <MenuItem key={size} value={size}>
+                          {size}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <Typography color="text.secondary" fontSize={14}>
+                    {t('paginationRange', {
+                      from: (currentPage - 1) * pageSize + 1,
+                      to: Math.min(currentPage * pageSize, totalRows),
+                      total: totalRows,
+                    })}
+                  </Typography>
+                </Box>
+                <Pagination
+                  count={totalPages}
+                  page={currentPage}
+                  onChange={(_event, value) =>
+                    goToPage(value, pendingCount > 0)
+                  }
+                  color="primary"
+                  showFirstButton
+                  showLastButton
+                  siblingCount={isMdUp ? 1 : 0}
+                  size={isMdUp ? 'medium' : 'small'}
+                />
+              </Box>
+            </>
+          )}
+
+          {hasPendingNavigation && (
+            <Dialog open onClose={cancelNavigation}>
+              <DialogTitle>{t('paginationUnsavedTitle')}</DialogTitle>
+              <DialogContent>
+                <DialogContentText>
+                  {t('paginationUnsavedText')}
+                </DialogContentText>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={cancelNavigation}>{t('cancel')}</Button>
+                <Button
+                  color="error"
+                  onClick={() => confirmDiscard(handleDiscard)}
+                >
+                  {t('discard')}
+                </Button>
+                <Button
+                  variant="contained"
+                  disabled={isSaving}
+                  onClick={() => confirmSave(handleSave)}
+                >
+                  {t('save')}
+                </Button>
+              </DialogActions>
+            </Dialog>
           )}
 
           {/* Pinned to the bottom so Save is always in reach, however far down

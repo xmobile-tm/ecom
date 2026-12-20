@@ -1188,5 +1188,9 @@
   "backToTop": "Back to top",
   "feedEndOfFilteredResults": "No more products match your filters",
   "share": "Share",
-  "shareFailed": "Couldn’t share the link"
+  "shareFailed": "Couldn’t share the link",
+  "paginationRowsPerPage": "Rows per page",
+  "paginationRange": "{from}–{to} of {total}",
+  "paginationUnsavedTitle": "Unsaved changes",
+  "paginationUnsavedText": "You have unsaved price edits. Save them before moving on, or discard them?"
 }

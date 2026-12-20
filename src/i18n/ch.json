@@ -1190,5 +1190,9 @@
   "backToTop": "Ýokaryk çyk",
   "feedEndOfFilteredResults": "Filtrleriňize kabat geledron başga towar ýok",
   "share": "Paýlaş",
-  "shareFailed": "Ssylkany paýlaşyp bolmady"
+  "shareFailed": "Ssylkany paýlaşyp bolmady",
+  "paginationRowsPerPage": "Stranisada setir",
+  "paginationRange": "{from}–{to} / {total}",
+  "paginationUnsavedTitle": "Sohranit edilmadik uytgashmalar",
+  "paginationUnsavedText": "Sohranit edilmadik baha uytgashmalary bar. Geçmänkä sohranit et ýa-da izina et."
 }
