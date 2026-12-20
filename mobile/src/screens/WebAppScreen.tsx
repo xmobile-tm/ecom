@@ -71,6 +71,11 @@ import {
   PRODUCTION_ORIGINS,
   redirectToActive,
 } from '../lib/origins';
+import {
+  bridgeGuardJs,
+  makeBridgeCode,
+  openBridgeMessage,
+} from '../lib/bridgeGuard';
 import OnboardingScreen, { ONBOARDING_SEEN_KEY } from './OnboardingScreen';
 
 const NAVY = '#20166E';
@@ -89,6 +94,11 @@ const INSTANT_ANSWER_MS = 400;
 // Where the site is loaded from: xmobile.com.tm, or the relay for people on a
 // VPN (lib/origins.ts). The last one that worked is opened at launch.
 const ORIGINS: readonly string[] = __DEV__ ? DEV_ORIGINS : PRODUCTION_ORIGINS;
+
+// iOS only: see lib/bridgeGuard. One per app run.
+const BRIDGE_CODE = Platform.OS === 'ios' ? makeBridgeCode() : null;
+const BRIDGE_GUARD_JS =
+  BRIDGE_CODE === null ? '' : bridgeGuardJs(BRIDGE_CODE, ORIGINS);
 const ACTIVE_ORIGIN_KEY = 'ACTIVE_ORIGIN';
 // Links we send out (push notifications) name the production address.
 const LINK_ORIGINS: readonly string[] = [...ORIGINS, ...PRODUCTION_ORIGINS];
@@ -1015,8 +1025,25 @@ function WebAppScreen() {
     }
   }, [storedToken, storedLocale, locale, cookieDomain, isDevMode]);
 
+  // The bridge guard runs only at document start, before any page script:
+  // run again in a page that is already up, an outside page could have
+  // replaced the built-ins its origin check uses and got the code.
+  const documentStartJS = useMemo(
+    () => `${BRIDGE_GUARD_JS}${cookieInjectionJS}`,
+    [cookieInjectionJS],
+  );
+
+  // Brings the page that is up in line with a new token or locale. Only our
+  // own pages get it: it carries the refresh token, and an outside page can
+  // read what a script writes to document.cookie.
   useEffect(() => {
-    if (cookieInjectionJS && webViewRef.current) {
+    const current = currentUrlRef.current;
+    if (
+      cookieInjectionJS &&
+      webViewRef.current &&
+      current &&
+      pathOnOurSite(current, ORIGINS) !== null
+    ) {
       webViewRef.current.injectJavaScript(cookieInjectionJS);
     }
   }, [cookieInjectionJS]);
@@ -1176,14 +1203,29 @@ function WebAppScreen() {
             handleRendererGone('ios');
           }}
           onMessage={async event => {
+            // The bridge is for our own pages. An outside site opened in the
+            // WebView (a link in a product description or a chat) could
+            // otherwise store its own login token, log the user out, set the
+            // crash-report user or write into crash reports.
+            if (pathOnOurSite(event.nativeEvent.url, ORIGINS) === null) {
+              console.warn(
+                '[Bridge] ignored a message from',
+                pageForLog(event.nativeEvent.url, false),
+              );
+              return;
+            }
+            const message = openBridgeMessage(
+              event.nativeEvent.data,
+              BRIDGE_CODE,
+            );
+            if (message === null) {
+              console.warn('[Bridge] ignored a message without the page code');
+              return;
+            }
             try {
-              const data = JSON.parse(event.nativeEvent.data);
+              const data = JSON.parse(message);
               if (data.type === 'WEB_ERROR') {
-                // Only our own pages: an outside site opened in the WebView
-                // must not be able to write into our crash reports.
-                if (pathOnOurSite(event.nativeEvent.url, ORIGINS) !== null) {
-                  reportWebError(data.payload);
-                }
+                reportWebError(data.payload);
                 return;
               }
               console.log('WebView Message received:', data.type);
@@ -1359,7 +1401,7 @@ function WebAppScreen() {
               console.error('Failed to parse WebView message:', err);
             }
           }}
-          injectedJavaScriptBeforeContentLoaded={cookieInjectionJS}
+          injectedJavaScriptBeforeContentLoaded={documentStartJS}
         />
       )}
       {isRetrying && !overlay && !showOnboarding && <LoadingView />}
