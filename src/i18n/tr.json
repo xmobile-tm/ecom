@@ -1188,5 +1188,9 @@
   "backToTop": "Başa dön",
   "feedEndOfFilteredResults": "Filtrelerinize uyan başka ürün yok",
   "share": "Paylaş",
-  "shareFailed": "Bağlantı paylaşılamadı"
+  "shareFailed": "Bağlantı paylaşılamadı",
+  "paginationRowsPerPage": "Sayfa başına satır",
+  "paginationRange": "{from}–{to} / {total}",
+  "paginationUnsavedTitle": "Kaydedilmemiş değişiklikler",
+  "paginationUnsavedText": "Kaydedilmemiş fiyat değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin."
 }

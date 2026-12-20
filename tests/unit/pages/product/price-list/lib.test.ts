@@ -742,11 +742,13 @@ describe('sold-out prices', () => {
   });
 
   it('are kept in brand mode too when asked', () => {
-    const brands = [{ id: 'b1', name: 'Apple' }];
+    const brandList = [{ id: 'b1', name: 'Apple' }];
     const map = { b1: ['gone'] };
-    expect(buildBrandPriceSections([soldOut], brands, ['b1'], map)).toEqual([]);
+    expect(buildBrandPriceSections([soldOut], brandList, ['b1'], map)).toEqual(
+      [],
+    );
     expect(
-      buildBrandPriceSections([soldOut], brands, ['b1'], map, {
+      buildBrandPriceSections([soldOut], brandList, ['b1'], map, {
         includeOutOfStock: true,
       })[0].prices,
     ).toHaveLength(1);
