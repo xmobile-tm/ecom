@@ -31,9 +31,21 @@ export const ACTIVE_GRACE_MS = 1000;
 
 export type ProbeResults = Record<string, boolean>;
 
+// Regexes, not `new URL()`: React Native's URL has no working `hostname`.
+// The authority ends where a browser ends it, backslash included, and any
+// userinfo makes the URL foreign: in `https://xmobile.com.tm:x@evil.example/`
+// the host is evil.example.
+const AUTHORITY = /^https?:\/\/([^/?#\\]*)/i;
+
+function authorityOf(url: string): { host: string; port: string } | null {
+  const match = AUTHORITY.exec(url);
+  if (!match || match[1].includes('@')) return null;
+  const [, host, port = ''] = /^([^:]*)(?::(\d*))?$/.exec(match[1]) ?? [];
+  return host ? { host: host.toLowerCase(), port } : null;
+}
+
 function hostnameOf(url: string): string | null {
-  const match = /^https?:\/\/([^/?#:]+)/i.exec(url);
-  return match ? match[1].toLowerCase() : null;
+  return authorityOf(url)?.host ?? null;
 }
 
 /** The host without `www.`, so both spellings of an address count as one. */
@@ -50,7 +62,7 @@ export function originOf(
   const site = siteOf(url);
   if (!site) return null;
   // Dev origins differ by port only on the same host, so compare the port too.
-  const port = (u: string) => /^https?:\/\/[^/?#]*:(\d+)/i.exec(u)?.[1] ?? '';
+  const port = (u: string) => authorityOf(u)?.port ?? '';
   return (
     origins.find(
       origin => siteOf(origin) === site && port(origin) === port(url),
@@ -64,7 +76,7 @@ export function pathOnOurSite(
   origins: readonly string[],
 ): string | null {
   if (!originOf(url, origins)) return null;
-  const rest = url.replace(/^https?:\/\/[^/?#]*/i, '');
+  const rest = url.replace(AUTHORITY, '');
   // One leading slash only: `//host` would leave the site.
   return `/${rest.replace(/^[/\\]+/, '')}`;
 }

@@ -30,6 +30,11 @@ describe('originOf', () => {
     'https://www.instagram.com/xmobiletm/',
     'tel:+99361004933',
     'about:blank',
+    // userinfo: the real host is the one after `@`
+    'https://xmobile.com.tm@evil.example/',
+    'https://xmobile.com.tm:@evil.example/',
+    'https://xmobile.com.tm:pw@evil.example/x',
+    'https://evil.example\\@xmobile.com.tm/',
   ])('%s is not ours', url => {
     expect(originOf(url, PRODUCTION_ORIGINS)).toBeNull();
   });
@@ -42,6 +47,9 @@ describe('originOf', () => {
       DEV_ORIGINS[1],
     );
     expect(originOf('http://localhost:4000/x', DEV_ORIGINS)).toBeNull();
+    expect(
+      originOf('http://localhost:3003@evil.example/x', DEV_ORIGINS),
+    ).toBeNull();
   });
 });
 
