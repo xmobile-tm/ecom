@@ -20,6 +20,9 @@ $ProgressPreference = 'SilentlyContinue'
 # Windows PowerShell 5.1 defaults to old TLS versions.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+# Connect directly, ignoring any Windows/VPN proxy: Telekom needs a local IP.
+[Net.WebRequest]::DefaultWebProxy = $null
+
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $LogFile = Join-Path $Here 'push-balance.log'
 $MaxAttempts = 3
