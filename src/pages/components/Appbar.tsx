@@ -28,6 +28,7 @@ import {
   Flame,
   Globe,
   Heart,
+  LayoutDashboard,
   Menu as MenuIcon,
   Phone,
   Search,
@@ -37,6 +38,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 
+import { isStaffGrade } from '@/lib/roles';
 import CategoryMegaMenu from '@/pages/components/CategoryMegaMenu';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
@@ -177,6 +179,7 @@ export default function CustomAppBar({
   setDeleteCategoriesModal,
 }: CustomAppBarProps) {
   const { user } = useUserContext();
+  const isStaff = isStaffGrade(user?.grade);
   // Staff only: the count is always 0 for everyone else.
   const { staleCount } = useStalePrices();
   const { unreadCount } = useNotificationContext();
@@ -298,6 +301,17 @@ export default function CustomAppBar({
               className={appbarClasses.boxes.logo.mobile}
             />
           </SeasonalLogo>
+          {isStaff && (
+            <button
+              className={`${appbarClasses.notificationButton.mobile} ml-auto mr-2`}
+              onClick={() => router.push('/admin')}
+              type="button"
+              aria-label={t('adminPanel')}
+              title={t('adminPanel')}
+            >
+              <LayoutDashboard size={20} className="text-[#20166E]" />
+            </button>
+          )}
           {user && (
             <>
               <button
@@ -532,6 +546,18 @@ export default function CustomAppBar({
           </form>
 
           <Box className={web.actions}>
+            {isStaff && (
+              <button
+                type="button"
+                className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}
+                onClick={() => router.push('/admin')}
+              >
+                <LayoutDashboard className={web.actionIcon} />
+                <span className="text-[clamp(13px,0.86vw,16px)] font-semibold">
+                  {t('adminPanel')}
+                </span>
+              </button>
+            )}
             <Box className={web.account} onClick={() => router.push('/user')}>
               <AttentionDot
                 show={staleCount > 0}

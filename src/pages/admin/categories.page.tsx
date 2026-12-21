@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
@@ -327,13 +328,13 @@ export default function CategoryHierarchyPage() {
       router.push('/user/signin');
       return;
     }
-    if (!['ADMIN', 'SUPERUSER'].includes(user.grade)) {
+    if (!isStaffGrade(user.grade)) {
       router.push('/');
     }
   }, [user, isLoading, router]);
 
   useEffect(() => {
-    if (!user || !['ADMIN', 'SUPERUSER'].includes(user.grade)) return;
+    if (!user || !isStaffGrade(user.grade)) return;
     loadCategories();
   }, [user, loadCategories]);
 
@@ -508,7 +509,7 @@ export default function CategoryHierarchyPage() {
     );
   }
 
-  if (!user || !['ADMIN', 'SUPERUSER'].includes(user.grade)) {
+  if (!user || !isStaffGrade(user.grade)) {
     return null;
   }
 

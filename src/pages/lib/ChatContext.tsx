@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 /* eslint-disable no-use-before-define */
 import BASE_URL from '@/lib/ApiEndpoints';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -80,7 +81,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   const hasConnectedRef = useRef(false);
   const needsResyncRef = useRef(false);
   const isAdminRef = useRef(false);
-  isAdminRef.current = !!user && ['ADMIN', 'SUPERUSER'].includes(user.grade);
+  isAdminRef.current = !!user && isStaffGrade(user.grade);
 
   useEffect(() => {
     sessionRef.current = currentSession;
@@ -413,7 +414,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
           }
 
           if (currentSession?.id === sessionId) {
-            const isAdmin = user && ['ADMIN', 'SUPERUSER'].includes(user.grade);
+            const isAdmin = user && isStaffGrade(user.grade);
 
             if (isAdmin) {
               setCurrentSession(undefined);

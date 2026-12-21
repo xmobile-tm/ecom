@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
@@ -356,7 +357,7 @@ export default function ProductsOverview() {
           p: 2,
         }}
       >
-        {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+        {isStaffGrade(user?.grade) && (
           <Box className="flex flex-col gap-2">
             <Box className="flex flex-row items-center justify-between gap-2">
               <Typography

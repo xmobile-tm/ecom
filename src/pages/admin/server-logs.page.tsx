@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
@@ -51,14 +52,14 @@ export default function LogsPage() {
   useEffect(() => {
     if (!user) return;
 
-    if (!['ADMIN', 'SUPERUSER'].includes(user.grade)) {
+    if (!isStaffGrade(user.grade)) {
       router.push('/');
     }
   }, [user, router]);
 
   // Fetch list of log files
   useEffect(() => {
-    if (!accessToken || !user || !['ADMIN', 'SUPERUSER'].includes(user.grade)) {
+    if (!accessToken || !user || !isStaffGrade(user.grade)) {
       return;
     }
 
@@ -142,7 +143,7 @@ export default function LogsPage() {
     return null;
   }
 
-  if (!user || !['ADMIN', 'SUPERUSER'].includes(user.grade)) {
+  if (!user || !isStaffGrade(user.grade)) {
     return null;
   }
 

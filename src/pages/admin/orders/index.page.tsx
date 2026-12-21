@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
@@ -109,7 +110,7 @@ export default function UserOrdersPage() {
       return;
     }
 
-    if (!['ADMIN', 'SUPERUSER'].includes(user.grade)) {
+    if (!isStaffGrade(user.grade)) {
       router.push('/');
       return;
     }
@@ -149,7 +150,7 @@ export default function UserOrdersPage() {
 
   return (
     <AdminLayout titleKey="adminNavOrders">
-      {['ADMIN', 'SUPERUSER'].includes(user?.grade) && (
+      {isStaffGrade(user?.grade) && (
         <Box
           sx={{
             p: platform === 'web' ? 2 : 1,

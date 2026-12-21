@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { productCardClasses } from '@/styles/classMaps/components/productCard';
 import { useProductView } from '@/lib/analytics/client';
 import BASE_URL, { SITE_URL } from '@/lib/ApiEndpoints';
@@ -525,7 +526,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   }, [initialProduct]);
 
   // Staff see every variant; shoppers only those with a price.
-  const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
+  const isStaff = isStaffGrade(user?.grade);
   const variants = useMemo(
     () =>
       isStaff ? allVariants : allVariants.filter((v) => v.priceTmt != null),
@@ -872,7 +873,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
           {/* info — spec 1517 */}
           <Box className={detailPageClasses.boxes.sideInfo.web}>
             {brokenPriceNote}
-            {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+            {isStaffGrade(user?.grade) && (
               <Box className="flex flex-row justify-end -mt-2">
                 <IconButton onClick={openEditProductDialog}>
                   <EditIcon color="primary" fontSize="medium" />
@@ -1154,7 +1155,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
         <>
           <Box className={detailPageClasses.boxes.main.mobile}>
             {brokenPriceNote}
-            {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+            {isStaffGrade(user?.grade) && (
               <Box>
                 <IconButton onClick={openEditProductDialog}>
                   <EditIcon color="primary" fontSize="medium" />

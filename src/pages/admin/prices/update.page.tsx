@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
@@ -766,7 +767,7 @@ export default function UpdatePrices() {
 
   return (
     <AdminLayout titleKey="updatePrices">
-      {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+      {isStaffGrade(user?.grade) && (
         <Box
           sx={{
             px: isMdUp ? 4 : 1,

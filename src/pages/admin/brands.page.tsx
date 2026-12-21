@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { FILTER_COLLAPSED_ROWS } from '@/pages/lib/constants';
@@ -52,7 +53,7 @@ export default function BrandOrderPage() {
     setSnackbarOpen(true);
   };
 
-  const isStaff = user != null && ['ADMIN', 'SUPERUSER'].includes(user.grade);
+  const isStaff = user != null && isStaffGrade(user.grade);
 
   const loadBrands = useCallback(async () => {
     setLoadError(false);

@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import VariantBadge from '@/pages/components/VariantBadge';
@@ -139,7 +140,7 @@ export default function UserOrderDetailPage() {
       return;
     }
 
-    if (!['ADMIN', 'SUPERUSER'].includes(user.grade)) {
+    if (!isStaffGrade(user.grade)) {
       router.push('/');
       return;
     }
@@ -250,7 +251,7 @@ export default function UserOrderDetailPage() {
 
   return (
     <AdminLayout titleKey="orderDetails">
-      {['ADMIN', 'SUPERUSER'].includes(user?.grade) && (
+      {isStaffGrade(user?.grade) && (
         <Box
           sx={{
             p: platform === 'web' ? 2 : 1,

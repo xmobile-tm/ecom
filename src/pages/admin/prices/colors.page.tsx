@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { SearchBar } from '@/pages/components/Appbar';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
@@ -132,7 +133,7 @@ export default function UpdateColors() {
 
   return (
     <AdminLayout titleKey="adminNavColors">
-      {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+      {isStaffGrade(user?.grade) && (
         <Box
           sx={{
             px: isMdUp ? 4 : 1,

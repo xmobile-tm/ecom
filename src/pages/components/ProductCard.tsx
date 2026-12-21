@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { markProductViewSource } from '@/lib/analytics/client';
 import FavoriteButton from '@/pages/components/FavoriteButton';
 import OtherModelSaleBadge from '@/pages/components/sale/OtherModelSaleBadge';
@@ -81,7 +82,7 @@ export default function ProductCard({
       : initialProduct,
   );
   const { user, accessToken } = useUserContext();
-  const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
+  const isStaff = isStaffGrade(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
   const platform = usePlatform();
   const { staleByProductId } = useStalePrices();

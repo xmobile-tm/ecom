@@ -53,6 +53,19 @@ Short reference to major features and where they live.
 - **Backend:** `AppVersion` model; `api/app-version` returns min versions per platform.
 - **Admin UI:** `pages/admin/app-version.page.tsx`.
 
+## Admin panel (`/admin`)
+
+One shell for all staff tools, in `src/pages/admin/` (every page is wrapped in `AdminLayout`, `src/pages/components/admin/`).
+
+- **Access**: each page exports `getServerSideProps = adminServerSideProps()` (ADMIN + SUPERUSER) or `adminServerSideProps(true)` (SUPERUSER only). Customers and guests are redirected home. API routes check the role again (`api/utils/staffAuth.ts`); client code uses `isStaffGrade` / `isSuperuserGrade` from `src/lib/roles.ts` instead of inline grade lists.
+- **Menu**: `src/pages/components/admin/adminNav.ts`. Main group for staff, System group (`superuserOnly`) for SUPERUSER only. Price tools are children of Prices and show only inside `/admin/prices`.
+- **Overview** (`/admin`): one call to `/api/admin/overview` (chats waiting, orders needing action, stale prices and rate, hidden products); analytics load separately and lazily.
+- **Chat**: `/admin/chat` (two columns). Staff have no floating chat bubble.
+- **Shop entry points**: "Admin panel" button in the shop header (staff only) and a single "Admin panel" row on the profile page.
+- **Old addresses** (`/orders` for staff, `/analytics`, `/products` tools, etc.) redirect permanently to `/admin/...` (see `next.config.mjs`).
+
+To add a menu item: create `src/pages/admin/<name>.page.tsx` wrapped in `AdminLayout` with the right `getServerSideProps`, add an entry to `adminNav.ts`, and add the label key to all 5 locale files (`ch` must be Chärjew, not copied from `tk`). `tests/unit/pages/lib/adminPageAccess.test.ts` fails if a page lacks a guard.
+
 ## Other
 
 - **Analytics:** `pages/admin/analytics/`.
