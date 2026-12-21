@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import type { StaleProduct } from '@/lib/priceStaleness';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -47,7 +48,7 @@ export default function StalePricesContextProvider({
     Record<string, StaleProduct>
   >({});
   const fetchedAtRef = useRef(0);
-  const isStaff = user?.grade === 'ADMIN' || user?.grade === 'SUPERUSER';
+  const isStaff = isStaffGrade(user?.grade);
   // The token rotates on any authenticated response; reading it through a ref
   // keeps a rotation from counting as a reason to refetch.
   const tokenRef = useRef(accessToken);

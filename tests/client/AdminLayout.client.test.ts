@@ -3,7 +3,7 @@
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { useUserContext } from '@/pages/lib/UserContext';
 import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -82,6 +82,26 @@ describe('AdminLayout', () => {
     renderAs('ADMIN', '/admin/prices/update');
     expect(screen.getByText('Update prices')).toBeTruthy();
     expect(screen.getByText('Price list')).toBeTruthy();
+  });
+
+  it('Prices only toggles its children and does not link anywhere', () => {
+    renderAs('ADMIN', '/admin/orders');
+    const prices = screen.getByRole('button', { name: /Prices/ });
+    expect(prices?.getAttribute('href')).toBeNull();
+    expect(screen.queryByText('Update prices')).toBeNull();
+    fireEvent.click(prices as Element);
+    expect(screen.getByText('Update prices')).toBeTruthy();
+    fireEvent.click(prices as Element);
+    expect(prices?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('shows the page title in the top header and links the profile', () => {
+    renderAs('ADMIN');
+    expect(
+      screen.getByRole('heading', { level: 1 }).closest('header'),
+    ).toBeTruthy();
+    expect(screen.getByLabelText('Account').getAttribute('href')).toBe('/user');
+    expect(screen.getByLabelText('Store').getAttribute('href')).toBe('/');
   });
 
   it('has the language selector and no shop footer or chat bubble', () => {

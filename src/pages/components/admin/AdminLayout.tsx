@@ -4,12 +4,13 @@ import NotificationMenu from '@/pages/components/NotificationMenu';
 import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { fontClassName, hairline, fill, muted, navy } from '@/styles/theme';
-import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import LayoutDashboardIcon from '@mui/icons-material/DashboardOutlined';
 import MenuIcon from '@mui/icons-material/Menu';
 import {
   Avatar,
   Box,
-  Button,
+  Collapse,
   Drawer,
   IconButton,
   List,
@@ -48,6 +49,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
   const isSuperuser = isSuperuserGrade(user?.grade);
   const isStaff = isStaffGrade(user?.grade);
   const badges = useAdminBadges();
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [bellAnchor, setBellAnchor] = useState<null | HTMLElement>(null);
 
   // The server already blocks non-staff; this covers a session that ends
@@ -61,6 +63,12 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
   }, [router.pathname]);
 
   const isActive = (href: string) => isNavPathActive(href, router.pathname);
+  // A parent with sub-pages never navigates: clicking only expands/collapses.
+  // It starts open while the user is inside its section.
+  const isExpanded = (href: string) =>
+    openGroups[href] ?? isNavPathActive(href, router.pathname);
+  const toggleGroup = (href: string) =>
+    setOpenGroups((prev) => ({ ...prev, [href]: !isExpanded(href) }));
 
   const itemSx = (active: boolean) => ({
     borderRadius: 2,
@@ -104,8 +112,12 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                 return (
                   <Fragment key={href}>
                     <ListItemButton
-                      component={Link}
-                      href={href}
+                      {...(subItems
+                        ? {
+                            onClick: () => toggleGroup(href),
+                            'aria-expanded': isExpanded(href),
+                          }
+                        : { component: Link, href })}
                       selected={active}
                       sx={itemSx(active)}
                     >
@@ -141,30 +153,49 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                           {count > 99 ? '99+' : count}
                         </Box>
                       )}
+                      {subItems && (
+                        <ExpandMoreIcon
+                          fontSize="small"
+                          sx={{
+                            ml: 0.5,
+                            color: muted,
+                            transition: 'transform 0.25s',
+                            transform: isExpanded(href)
+                              ? 'rotate(180deg)'
+                              : 'none',
+                          }}
+                        />
+                      )}
                     </ListItemButton>
-                    {active && subItems && (
-                      <List disablePadding sx={{ pl: 4.5, mb: 0.5 }}>
-                        {subItems.map((child) => {
-                          const childActive = isActive(child.href);
-                          return (
-                            <ListItemButton
-                              key={child.href}
-                              component={Link}
-                              href={child.href}
-                              selected={childActive}
-                              sx={{ ...itemSx(childActive), py: 0.5 }}
-                            >
-                              <ListItemText
-                                primary={t(child.labelKey)}
-                                primaryTypographyProps={{
-                                  fontSize: 13.5,
-                                  fontWeight: childActive ? 600 : 500,
-                                }}
-                              />
-                            </ListItemButton>
-                          );
-                        })}
-                      </List>
+                    {subItems && (
+                      <Collapse
+                        in={isExpanded(href)}
+                        timeout={250}
+                        unmountOnExit
+                      >
+                        <List disablePadding sx={{ pl: 4.5, mb: 0.5 }}>
+                          {subItems.map((child) => {
+                            const childActive = isActive(child.href);
+                            return (
+                              <ListItemButton
+                                key={child.href}
+                                component={Link}
+                                href={child.href}
+                                selected={childActive}
+                                sx={{ ...itemSx(childActive), py: 0.5 }}
+                              >
+                                <ListItemText
+                                  primary={t(child.labelKey)}
+                                  primaryTypographyProps={{
+                                    fontSize: 13.5,
+                                    fontWeight: childActive ? 600 : 500,
+                                  }}
+                                />
+                              </ListItemButton>
+                            );
+                          })}
+                        </List>
+                      </Collapse>
                     )}
                   </Fragment>
                 );
@@ -198,7 +229,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           display: 'flex',
           alignItems: 'center',
           gap: 1.5,
-          px: { xs: 1, md: 3 },
+          px: { xs: 1, md: '2vw' },
           backgroundColor: '#fff',
           borderBottom: `1px solid ${hairline}`,
         }}
@@ -207,6 +238,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           <IconButton
             aria-label={t('adminOpenMenu')}
             onClick={() => setDrawerOpen(true)}
+            sx={{ flexShrink: 0 }}
           >
             <MenuIcon />
           </IconButton>
@@ -218,52 +250,40 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
             alignItems: 'center',
             gap: 10,
             textDecoration: 'none',
+            flexShrink: 0,
           }}
         >
           <Box
             component="img"
             src="/logo/xmobile-processed-logo.webp"
             alt="XMobile"
-            sx={{ height: { xs: 30, md: 38 }, width: 'auto', display: 'block' }}
-          />
-          <Box
-            component="span"
             sx={{
-              px: 1,
-              py: 0.25,
-              borderRadius: 1,
-              fontSize: 12,
-              fontWeight: 600,
-              color: muted,
-              backgroundColor: fill,
-              display: { xs: 'none', sm: 'inline-block' },
+              height: { xs: 30, md: 38 },
+              width: 'auto',
+              minWidth: { xs: 70, md: 90 },
+              flexShrink: 0,
+              objectFit: 'contain',
+              display: 'block',
             }}
-          >
-            Admin
-          </Box>
+          />
         </Link>
-        <Button
-          component={Link}
-          href="/"
-          variant="outlined"
-          size="small"
-          startIcon={
-            <ArrowBackIosNewIcon sx={{ fontSize: '14px !important' }} />
-          }
+        <Typography
+          component="h1"
+          noWrap
           sx={{
-            ml: { xs: 0, md: 1 },
-            textTransform: 'none',
-            color: 'inherit',
-            borderColor: hairline,
-            borderRadius: 2,
+            fontSize: { xs: 17, md: 22 },
+            fontWeight: 700,
+            minWidth: 0,
+            flex: 1,
+            pl: { xs: 0.5, md: 2 },
+            ml: { md: 1 },
+            borderLeft: { md: `1px solid ${hairline}` },
           }}
         >
-          {t('adminBackToStore')}
-        </Button>
+          {t(titleKey)}
+        </Typography>
 
-        <Box sx={{ flex: 1 }} />
-
-        <AdminLanguageSelect />
+        {isMdUp && <AdminLanguageSelect />}
         <NotificationBadge
           onClick={(e: React.MouseEvent<HTMLElement>) =>
             setBellAnchor(e.currentTarget)
@@ -275,11 +295,22 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           onClose={() => setBellAnchor(null)}
         />
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+        <Link
+          href="/user"
+          aria-label={t('account')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            color: 'inherit',
+            textDecoration: 'none',
+            flexShrink: 0,
+          }}
+        >
           <Avatar sx={{ width: 36, height: 36, bgcolor: navy, fontSize: 15 }}>
             {user?.name?.[0]?.toUpperCase()}
           </Avatar>
-          <Box sx={{ display: { xs: 'none', sm: 'block' }, lineHeight: 1.2 }}>
+          <Box sx={{ display: { xs: 'none', md: 'block' }, lineHeight: 1.2 }}>
             <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
               {user?.name}
             </Typography>
@@ -287,7 +318,37 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
               {isSuperuser ? t('roleSuperuser') : t('roleAdmin')}
             </Typography>
           </Box>
-        </Box>
+        </Link>
+
+        {/* Same look and right-edge spot as the shop header's "Admin panel"
+            button (Appbar.tsx), which is the last item there too. */}
+        <Link
+          href="/"
+          aria-label={t('adminBackToStore')}
+          title={t('adminBackToStore')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            color: navy,
+            textDecoration: 'none',
+            flexShrink: 0,
+          }}
+        >
+          <LayoutDashboardIcon
+            sx={{ fontSize: { xs: 24, md: 'clamp(24px,1.6vw,30px)' } }}
+          />
+          <Box
+            component="span"
+            sx={{
+              display: { xs: 'none', md: 'inline' },
+              fontSize: 'clamp(13px,0.86vw,16px)',
+              fontWeight: 600,
+            }}
+          >
+            {t('adminBackToStore')}
+          </Box>
+        </Link>
       </Box>
 
       {/* Side menu: fixed on desktop, slide-out drawer on phones */}
@@ -311,7 +372,12 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           onClose={() => setDrawerOpen(false)}
           PaperProps={{ sx: { width: SIDEBAR_WIDTH } }}
         >
-          <Box sx={{ pt: 1 }}>{nav}</Box>
+          <Box sx={{ pt: 1 }}>
+            <Box sx={{ px: 2, pt: 1 }}>
+              <AdminLanguageSelect />
+            </Box>
+            {nav}
+          </Box>
         </Drawer>
       )}
 
@@ -323,15 +389,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           pl: { md: `${SIDEBAR_WIDTH}px` },
         }}
       >
-        <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1400 }}>
-          <Typography
-            component="h1"
-            sx={{ fontSize: { xs: 24, md: 30 }, fontWeight: 700, mb: 3 }}
-          >
-            {t(titleKey)}
-          </Typography>
-          {children}
-        </Box>
+        <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1400 }}>{children}</Box>
       </Box>
     </Box>
   );

@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { Platform, usePlatform } from '@/pages/lib/PlatformContext';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -218,8 +219,7 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
     (s) => s.status === 'PENDING' || s.status === 'ACTIVE',
   );
   const closedSessions = sessions.filter((s) => s.status === 'CLOSED');
-  const isAdminOrSuperuser =
-    user?.grade === 'SUPERUSER' || user?.grade === 'ADMIN';
+  const isAdminOrSuperuser = isStaffGrade(user?.grade);
 
   const handleSessionClick = (session: ChatSession) => {
     onSelectSession(session);
