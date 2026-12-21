@@ -99,6 +99,18 @@ export function redirectToActive(
 }
 
 /**
+ * A web page that isn't on one of our addresses: the app opens it in the
+ * system browser, so no outside page ever runs next to the app's bridge.
+ * Other schemes (tel:, blob:, about:) are not web pages and stay as they are.
+ */
+export function isOutsideLink(
+  url: string,
+  origins: readonly string[],
+): boolean {
+  return /^https?:/i.test(url) && originOf(url, origins) === null;
+}
+
+/**
  * The domain the app writes its cookies for: `.xmobile.com.tm`-style in
  * production, the bare host locally (where document.cookie writes go
  * host-only).

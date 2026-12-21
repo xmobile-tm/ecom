@@ -3,6 +3,7 @@ import {
   decideOrigin,
   DEV_ORIGINS,
   initialOrigin,
+  isOutsideLink,
   originOf,
   pathOnOurSite,
   probeAll,
@@ -50,6 +51,32 @@ describe('originOf', () => {
     expect(
       originOf('http://localhost:3003@evil.example/x', DEV_ORIGINS),
     ).toBeNull();
+  });
+});
+
+describe('isOutsideLink', () => {
+  it('is true for web pages on other sites', () => {
+    for (const url of [
+      'https://www.instagram.com/xmobiletm/',
+      'https://xmobile.com.tm.evil.example/',
+      'https://xmobile.com.tm:x@evil.example/',
+      'HTTP://evil.example/a',
+    ]) {
+      expect(isOutsideLink(url, PRODUCTION_ORIGINS)).toBe(true);
+    }
+  });
+
+  it('is false for our addresses and for other schemes', () => {
+    for (const url of [
+      `${MAIN}/product/a`,
+      'https://www.xmobile.com.tm/',
+      `${RELAY}/cart`,
+      'tel:+99312000000',
+      'blob:https://xmobile.com.tm/9b1c',
+      'about:blank',
+    ]) {
+      expect(isOutsideLink(url, PRODUCTION_ORIGINS)).toBe(false);
+    }
   });
 });
 

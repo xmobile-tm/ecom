@@ -65,6 +65,7 @@ import {
   decideOrigin,
   DEV_ORIGINS,
   initialOrigin,
+  isOutsideLink,
   pathOnOurSite,
   probeAll,
   probeOrigin,
@@ -99,6 +100,13 @@ const ORIGINS: readonly string[] = __DEV__ ? DEV_ORIGINS : PRODUCTION_ORIGINS;
 const BRIDGE_CODE = Platform.OS === 'ios' ? makeBridgeCode() : null;
 const BRIDGE_GUARD_JS =
   BRIDGE_CODE === null ? '' : bridgeGuardJs(BRIDGE_CODE, ORIGINS);
+
+/** Opens an outside page in the system browser (or its own app). */
+function openOutside(url: string) {
+  Linking.openURL(url).catch(error =>
+    console.warn('[Links] could not open', pageForLog(url, false), error),
+  );
+}
 const ACTIVE_ORIGIN_KEY = 'ACTIVE_ORIGIN';
 // Links we send out (push notifications) name the production address.
 const LINK_ORIGINS: readonly string[] = [...ORIGINS, ...PRODUCTION_ORIGINS];
@@ -1128,6 +1136,12 @@ function WebAppScreen() {
             if (request.isTopFrame === false) {
               return true;
             }
+            // Any other site opens in the system browser: an outside page in
+            // the WebView would sit next to the bridge and the login token.
+            if (isOutsideLink(request.url, ORIGINS)) {
+              openOutside(request.url);
+              return false;
+            }
             // A link to our other address (one written into a product
             // description or a chat message): open it on the address in use,
             // where the user is logged in and which their network can reach.
@@ -1143,6 +1157,23 @@ function WebAppScreen() {
               `window.location.assign(${JSON.stringify(target)}); true;`,
             );
             return false;
+          }}
+          // target="_blank" and window.open. Without this, Android opened them
+          // in a hidden WebView (nothing happened) and iOS in this one.
+          onOpenWindow={event => {
+            const url = event.nativeEvent.targetUrl;
+            if (isOutsideLink(url, ORIGINS)) {
+              openOutside(url);
+              return;
+            }
+            if (pathOnOurSite(url, ORIGINS) === null) {
+              return;
+            }
+            const target =
+              redirectToActive(url, baseUrlRef.current, ORIGINS) ?? url;
+            webViewRef.current?.injectJavaScript(
+              `window.location.assign(${JSON.stringify(target)}); true;`,
+            );
           }}
           style={styles.webview}
           startInLoadingState={true}
