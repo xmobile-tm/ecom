@@ -546,6 +546,18 @@ export default function CustomAppBar({
           </form>
 
           <Box className={web.actions}>
+            {isStaff && (
+              <button
+                type="button"
+                className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}
+                onClick={() => router.push('/admin')}
+              >
+                <LayoutDashboard className={web.actionIcon} />
+                <span className="text-[clamp(13px,0.86vw,16px)] font-semibold">
+                  {t('adminPanel')}
+                </span>
+              </button>
+            )}
             <Box className={web.account} onClick={() => router.push('/user')}>
               <AttentionDot
                 show={staleCount > 0}
@@ -600,18 +612,6 @@ export default function CustomAppBar({
                 <ShoppingCart className={web.actionIcon} />
               </CountBadge>
             </button>
-            {isStaff && (
-              <button
-                type="button"
-                className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}
-                onClick={() => router.push('/admin')}
-              >
-                <LayoutDashboard className={web.actionIcon} />
-                <span className="text-[clamp(13px,0.86vw,16px)] font-semibold">
-                  {t('adminPanel')}
-                </span>
-              </button>
-            )}
           </Box>
         </Box>
 

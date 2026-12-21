@@ -1,5 +1,6 @@
 import {
   adminNav,
+  isNavItemActive,
   isNavPathActive,
   visibleAdminNav,
 } from '@/pages/components/admin/adminNav';
@@ -16,23 +17,22 @@ const hrefs = (superuser: boolean) =>
 describe('adminNav', () => {
   it('has the Main and System groups in the agreed order', () => {
     expect(adminNav.map((g) => g.titleKey)).toEqual([
-      undefined,
+      'adminNavMain',
       'adminNavSystem',
     ]);
     expect(hrefs(true)).toEqual([
       '/admin',
       '/admin/orders',
       '/admin/chat',
+      '/admin/prices',
       '/admin/products',
-      '/admin/bulk-edit',
       '/admin/categories',
       '/admin/brands',
       '/admin/recommended',
       '/admin/banners',
-      '/admin/prices',
       '/admin/analytics',
-      '/admin/ai-apps',
       '/admin/activity',
+      '/admin/ai-apps',
       '/admin/procurement',
       '/admin/app-version',
       '/admin/push-retry-config',
@@ -58,6 +58,32 @@ describe('adminNav', () => {
     expect(prices?.badge).toBe('prices');
   });
 
+  it('nests Edit, Hidden and Bulk edit under Products', () => {
+    const products = adminNav[0].items.find(
+      (i) => i.href === '/admin/products',
+    );
+    expect(products?.children?.map((c) => c.href)).toEqual([
+      '/admin/products/edit',
+      '/admin/products/hidden',
+      '/admin/bulk-edit',
+    ]);
+  });
+
+  it('keeps Connected AI apps in the System group', () => {
+    expect(adminNav[1].items.map((i) => i.href)).toContain('/admin/ai-apps');
+    expect(adminNav[0].items.map((i) => i.href)).not.toContain(
+      '/admin/ai-apps',
+    );
+  });
+
+  it('treats a parent as active when a sub-page outside its prefix is open', () => {
+    const products = adminNav[0].items.find(
+      (i) => i.href === '/admin/products',
+    );
+    expect(isNavItemActive(products!, '/admin/bulk-edit')).toBe(true);
+    expect(isNavItemActive(products!, '/admin/brands')).toBe(false);
+  });
+
   it('matches a section by prefix, but Overview only exactly', () => {
     expect(isNavPathActive('/admin/prices', '/admin/prices/update')).toBe(true);
     expect(isNavPathActive('/admin/prices', '/admin/pricesx')).toBe(false);
@@ -80,7 +106,13 @@ describe('adminNav', () => {
         expect((messages as Record<string, string>)[key], key).toBeTruthy();
       });
     });
-    ['adminNavPriceList', 'adminNavColors'].forEach((key) => {
+    [
+      'adminNavPriceList',
+      'adminNavColors',
+      'adminNavMain',
+      'adminNavEditProducts',
+      'adminNavHiddenProducts',
+    ].forEach((key) => {
       expect((ch as Record<string, string>)[key]).not.toBe(
         (tk as Record<string, string>)[key],
       );

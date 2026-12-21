@@ -42,7 +42,7 @@ describe('admin redirects', () => {
     ['/product/bulk-edit', { tab: 'other' }, '/admin/bulk-edit'],
     ['/orders/admin', {}, '/admin/orders'],
     ['/orders/admin/42', {}, '/admin/orders/42'],
-    ['/product/overview', {}, '/admin/products'],
+    ['/product/overview', {}, '/admin/products/edit'],
     ['/user/category-hierarchy', {}, '/admin/categories'],
     ['/user/brand-order', {}, '/admin/brands'],
     ['/product/update-prices', {}, '/admin/prices/update'],
@@ -56,6 +56,16 @@ describe('admin redirects', () => {
   it.each(cases)('%s %j -> %s (permanent)', async (path, query, to) => {
     expect(resolve(await load(), path, query)).toEqual({
       permanent: true,
+      to,
+    });
+  });
+
+  it.each([
+    ['/admin/products', '/admin/products/edit'],
+    ['/admin/prices', '/admin/prices/update'],
+  ])('%s -> %s (temporary)', async (path, to) => {
+    expect(resolve(await load(), path, {})).toEqual({
+      permanent: false,
       to,
     });
   });

@@ -27,7 +27,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Fragment, ReactNode, useEffect, useState } from 'react';
 import AdminLanguageSelect from './AdminLanguageSelect';
-import { isNavPathActive, visibleAdminNav } from './adminNav';
+import {
+  AdminNavItem,
+  isNavItemActive,
+  isNavPathActive,
+  visibleAdminNav,
+} from './adminNav';
 
 const SIDEBAR_WIDTH = 264;
 const TOPBAR_HEIGHT = 64;
@@ -65,10 +70,10 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
   const isActive = (href: string) => isNavPathActive(href, router.pathname);
   // A parent with sub-pages never navigates: clicking only expands/collapses.
   // It starts open while the user is inside its section.
-  const isExpanded = (href: string) =>
-    openGroups[href] ?? isNavPathActive(href, router.pathname);
-  const toggleGroup = (href: string) =>
-    setOpenGroups((prev) => ({ ...prev, [href]: !isExpanded(href) }));
+  const isExpanded = (item: AdminNavItem) =>
+    openGroups[item.href] ?? isNavItemActive(item, router.pathname);
+  const toggleGroup = (item: AdminNavItem) =>
+    setOpenGroups((prev) => ({ ...prev, [item.href]: !isExpanded(item) }));
 
   const itemSx = (active: boolean) => ({
     borderRadius: 2,
@@ -87,120 +92,114 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
       sx={{ px: 1.5, py: 2, overflowY: 'auto', height: '100%' }}
     >
       {visibleAdminNav(isSuperuser).map((group) => (
-        <Box key={group.titleKey ?? 'main'} sx={{ mb: 2 }}>
-          {group.titleKey && (
-            <Typography
-              sx={{
-                px: 1.5,
-                pt: 1,
-                pb: 0.75,
-                fontSize: 11,
-                fontWeight: 600,
-                letterSpacing: 0.8,
-                textTransform: 'uppercase',
-                color: muted,
-              }}
-            >
-              {t(group.titleKey)}
-            </Typography>
-          )}
+        <Box key={group.titleKey} sx={{ mb: 2 }}>
+          <Typography
+            sx={{
+              px: 1.5,
+              pt: 1,
+              pb: 0.75,
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: 0.8,
+              textTransform: 'uppercase',
+              color: muted,
+            }}
+          >
+            {t(group.titleKey)}
+          </Typography>
           <List disablePadding>
-            {group.items.map(
-              ({ href, labelKey, icon: Icon, badge, children: subItems }) => {
-                const active = isActive(href);
-                const count = badge ? badges[badge] : 0;
-                return (
-                  <Fragment key={href}>
-                    <ListItemButton
-                      {...(subItems
-                        ? {
-                            onClick: () => toggleGroup(href),
-                            'aria-expanded': isExpanded(href),
-                          }
-                        : { component: Link, href })}
-                      selected={active}
-                      sx={itemSx(active)}
+            {group.items.map((item) => {
+              const { href, labelKey, icon: Icon, badge } = item;
+              const subItems = item.children;
+              const active = isNavItemActive(item, router.pathname);
+              const count = badge ? badges[badge] : 0;
+              return (
+                <Fragment key={href}>
+                  <ListItemButton
+                    {...(subItems
+                      ? {
+                          onClick: () => toggleGroup(item),
+                          'aria-expanded': isExpanded(item),
+                        }
+                      : { component: Link, href })}
+                    selected={active}
+                    sx={itemSx(active)}
+                  >
+                    <ListItemIcon
+                      sx={{ minWidth: 36, color: active ? navy : muted }}
                     >
-                      <ListItemIcon
-                        sx={{ minWidth: 36, color: active ? navy : muted }}
+                      <Icon fontSize="small" />
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={t(labelKey)}
+                      primaryTypographyProps={{
+                        fontSize: 14.5,
+                        fontWeight: active ? 600 : 500,
+                      }}
+                    />
+                    {count > 0 && (
+                      <Box
+                        component="span"
+                        data-testid={`admin-badge-${badge}`}
+                        sx={{
+                          minWidth: 20,
+                          height: 20,
+                          px: 0.75,
+                          borderRadius: 10,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          lineHeight: '20px',
+                          textAlign: 'center',
+                          color: '#fff',
+                          backgroundColor: '#e53935',
+                        }}
                       >
-                        <Icon fontSize="small" />
-                      </ListItemIcon>
-                      <ListItemText
-                        primary={t(labelKey)}
-                        primaryTypographyProps={{
-                          fontSize: 14.5,
-                          fontWeight: active ? 600 : 500,
+                        {count > 99 ? '99+' : count}
+                      </Box>
+                    )}
+                    {subItems && (
+                      <ExpandMoreIcon
+                        fontSize="small"
+                        sx={{
+                          ml: 0.5,
+                          color: muted,
+                          transition: 'transform 0.25s',
+                          transform: isExpanded(item)
+                            ? 'rotate(180deg)'
+                            : 'none',
                         }}
                       />
-                      {count > 0 && (
-                        <Box
-                          component="span"
-                          data-testid={`admin-badge-${badge}`}
-                          sx={{
-                            minWidth: 20,
-                            height: 20,
-                            px: 0.75,
-                            borderRadius: 10,
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            lineHeight: '20px',
-                            textAlign: 'center',
-                            color: '#fff',
-                            backgroundColor: '#e53935',
-                          }}
-                        >
-                          {count > 99 ? '99+' : count}
-                        </Box>
-                      )}
-                      {subItems && (
-                        <ExpandMoreIcon
-                          fontSize="small"
-                          sx={{
-                            ml: 0.5,
-                            color: muted,
-                            transition: 'transform 0.25s',
-                            transform: isExpanded(href)
-                              ? 'rotate(180deg)'
-                              : 'none',
-                          }}
-                        />
-                      )}
-                    </ListItemButton>
-                    {subItems && (
-                      <Collapse
-                        in={isExpanded(href)}
-                        timeout={250}
-                        unmountOnExit
-                      >
-                        <List disablePadding sx={{ pl: 4.5, mb: 0.5 }}>
-                          {subItems.map((child) => {
-                            const childActive = isActive(child.href);
-                            return (
-                              <ListItemButton
-                                key={child.href}
-                                component={Link}
-                                href={child.href}
-                                selected={childActive}
-                                sx={{ ...itemSx(childActive), py: 0.5 }}
-                              >
-                                <ListItemText
-                                  primary={t(child.labelKey)}
-                                  primaryTypographyProps={{
-                                    fontSize: 13.5,
-                                    fontWeight: childActive ? 600 : 500,
-                                  }}
-                                />
-                              </ListItemButton>
-                            );
-                          })}
-                        </List>
-                      </Collapse>
                     )}
-                  </Fragment>
-                );
-              },
-            )}
+                  </ListItemButton>
+                  {subItems && (
+                    <Collapse in={isExpanded(item)} timeout={250} unmountOnExit>
+                      <List disablePadding sx={{ pl: 4.5, mb: 0.5 }}>
+                        {subItems.map((child) => {
+                          const childActive = isActive(child.href);
+                          return (
+                            <ListItemButton
+                              key={child.href}
+                              component={Link}
+                              href={child.href}
+                              selected={childActive}
+                              sx={{ ...itemSx(childActive), py: 0.5 }}
+                            >
+                              <ListItemText
+                                primary={t(child.labelKey)}
+                                primaryTypographyProps={{
+                                  fontSize: 13.5,
+                                  fontWeight: childActive ? 600 : 500,
+                                }}
+                              />
+                            </ListItemButton>
+                          );
+                        })}
+                      </List>
+                    </Collapse>
+                  )}
+                </Fragment>
+              );
+            })}
           </List>
         </Box>
       ))}
@@ -295,33 +294,8 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           onClose={() => setBellAnchor(null)}
         />
 
-        <Link
-          href="/user"
-          aria-label={t('account')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            color: 'inherit',
-            textDecoration: 'none',
-            flexShrink: 0,
-          }}
-        >
-          <Avatar sx={{ width: 36, height: 36, bgcolor: navy, fontSize: 15 }}>
-            {user?.name?.[0]?.toUpperCase()}
-          </Avatar>
-          <Box sx={{ display: { xs: 'none', md: 'block' }, lineHeight: 1.2 }}>
-            <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
-              {user?.name}
-            </Typography>
-            <Typography sx={{ fontSize: 12, color: muted }}>
-              {isSuperuser ? t('roleSuperuser') : t('roleAdmin')}
-            </Typography>
-          </Box>
-        </Link>
-
-        {/* Same look and right-edge spot as the shop header's "Admin panel"
-            button (Appbar.tsx), which is the last item there too. */}
+        {/* Same spot as the shop header's "Admin panel" button (Appbar.tsx):
+            right before the profile. */}
         <Link
           href="/"
           aria-label={t('adminBackToStore')}
@@ -347,6 +321,31 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
             }}
           >
             {t('adminBackToStore')}
+          </Box>
+        </Link>
+
+        <Link
+          href="/user"
+          aria-label={t('account')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            color: 'inherit',
+            textDecoration: 'none',
+            flexShrink: 0,
+          }}
+        >
+          <Avatar sx={{ width: 36, height: 36, bgcolor: navy, fontSize: 15 }}>
+            {user?.name?.[0]?.toUpperCase()}
+          </Avatar>
+          <Box sx={{ display: { xs: 'none', md: 'block' }, lineHeight: 1.2 }}>
+            <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+              {user?.name}
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: muted }}>
+              {isSuperuser ? t('roleSuperuser') : t('roleAdmin')}
+            </Typography>
           </Box>
         </Link>
       </Box>

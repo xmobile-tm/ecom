@@ -6,7 +6,6 @@ import DnsOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
-import LayersOutlinedIcon from '@mui/icons-material/LayersOutlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined';
@@ -33,15 +32,16 @@ export interface AdminNavItem {
   /** Which shared counter (useAdminBadges) shows next to this item. */
   badge?: AdminBadgeKey;
   /**
-   * Sub-pages. They show only while the user is inside this item's section
-   * (`/admin/prices` and below); the parent stays highlighted.
+   * Sub-pages. The parent only expands/collapses (it has no page of its own)
+   * and starts open, highlighted, while one of its sub-pages is the current
+   * page. A sub-page may live outside the parent's URL prefix.
    */
   children?: AdminNavChild[];
 }
 
 export interface AdminNavGroup {
-  /** i18n key of the group heading; omit for the unlabeled main group. */
-  titleKey?: string;
+  /** i18n key of the group heading. */
+  titleKey: string;
   /** Only SUPERUSER sees (and may open) this group. */
   superuserOnly?: boolean;
   items: AdminNavItem[];
@@ -53,9 +53,18 @@ export function isNavPathActive(href: string, pathname: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Whether the item, or one of its sub-pages, is the current page. */
+export function isNavItemActive(item: AdminNavItem, pathname: string): boolean {
+  return (
+    isNavPathActive(item.href, pathname) ||
+    (item.children ?? []).some((c) => isNavPathActive(c.href, pathname))
+  );
+}
+
 // To add a menu item: add it here (and a label key in all 5 locale files).
 export const adminNav: AdminNavGroup[] = [
   {
+    titleKey: 'adminNavMain',
     items: [
       { labelKey: 'adminNavOverview', href: '/admin', icon: HomeOutlinedIcon },
       {
@@ -71,14 +80,29 @@ export const adminNav: AdminNavGroup[] = [
         badge: 'chat',
       },
       {
+        labelKey: 'prices',
+        href: '/admin/prices',
+        icon: PaidOutlinedIcon,
+        badge: 'prices',
+        children: [
+          { labelKey: 'updatePrices', href: '/admin/prices/update' },
+          { labelKey: 'bulkUpload', href: '/admin/prices/bulk-upload' },
+          { labelKey: 'adminNavPriceList', href: '/admin/prices/list' },
+          { labelKey: 'adminNavColors', href: '/admin/prices/colors' },
+        ],
+      },
+      {
         labelKey: 'products',
         href: '/admin/products',
         icon: Inventory2OutlinedIcon,
-      },
-      {
-        labelKey: 'adminNavBulkEdit',
-        href: '/admin/bulk-edit',
-        icon: LayersOutlinedIcon,
+        children: [
+          { labelKey: 'adminNavEditProducts', href: '/admin/products/edit' },
+          {
+            labelKey: 'adminNavHiddenProducts',
+            href: '/admin/products/hidden',
+          },
+          { labelKey: 'adminNavBulkEdit', href: '/admin/bulk-edit' },
+        ],
       },
       {
         labelKey: 'categories',
@@ -101,26 +125,9 @@ export const adminNav: AdminNavGroup[] = [
         icon: ImageOutlinedIcon,
       },
       {
-        labelKey: 'prices',
-        href: '/admin/prices',
-        icon: PaidOutlinedIcon,
-        badge: 'prices',
-        children: [
-          { labelKey: 'updatePrices', href: '/admin/prices/update' },
-          { labelKey: 'bulkUpload', href: '/admin/prices/bulk-upload' },
-          { labelKey: 'adminNavPriceList', href: '/admin/prices/list' },
-          { labelKey: 'adminNavColors', href: '/admin/prices/colors' },
-        ],
-      },
-      {
         labelKey: 'analytics',
         href: '/admin/analytics',
         icon: AnalyticsOutlinedIcon,
-      },
-      {
-        labelKey: 'aiApps',
-        href: '/admin/ai-apps',
-        icon: SmartToyOutlinedIcon,
       },
     ],
   },
@@ -132,6 +139,11 @@ export const adminNav: AdminNavGroup[] = [
         labelKey: 'adminActivity',
         href: '/admin/activity',
         icon: ShieldOutlinedIcon,
+      },
+      {
+        labelKey: 'aiApps',
+        href: '/admin/ai-apps',
+        icon: SmartToyOutlinedIcon,
       },
       {
         labelKey: 'procurement',

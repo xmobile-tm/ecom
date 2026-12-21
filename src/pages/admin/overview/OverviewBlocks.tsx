@@ -468,11 +468,11 @@ export default function OverviewBlocks({
               ) : undefined
             }
             title={t('prices')}
-            action={viewAll('/admin/prices')}
+            action={viewAll('/admin/prices/update')}
           >
             <Box
               component={Link}
-              href="/admin/prices"
+              href="/admin/prices/update"
               data-testid="overview-stale"
               sx={{
                 display: 'block',
@@ -497,7 +497,7 @@ export default function OverviewBlocks({
                   <Box
                     key={row.id}
                     component={Link}
-                    href="/admin/prices"
+                    href="/admin/prices/update"
                     sx={rowSx}
                   >
                     {ellipsis(parseName(row.name, locale) || row.name)}

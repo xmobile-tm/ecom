@@ -103,7 +103,7 @@ export const adminRedirects = [
     ['/product/bulk-edit', '/admin/bulk-edit'],
     ['/orders/admin', '/admin/orders'],
     ['/orders/admin/:id', '/admin/orders/:id'],
-    ['/product/overview', '/admin/products'],
+    ['/product/overview', '/admin/products/edit'],
     ['/user/category-hierarchy', '/admin/categories'],
     ['/user/brand-order', '/admin/brands'],
     ['/product/update-prices', '/admin/prices/update'],
@@ -114,7 +114,13 @@ export const adminRedirects = [
     ['/analytics', '/admin/analytics'],
   ].map(([source, destination]) => ({ source, destination, permanent: true })),
 ];
-nextConfig.redirects = async () => adminRedirects;
+// Parent menu items with no page of their own. Temporary (307), so a browser
+// never caches which sub-page opens first.
+export const adminEntryRedirects = [
+  ['/admin/products', '/admin/products/edit'],
+  ['/admin/prices', '/admin/prices/update'],
+].map(([source, destination]) => ({ source, destination, permanent: false }));
+nextConfig.redirects = async () => [...adminRedirects, ...adminEntryRedirects];
 
 nextConfig.headers = async () => [
   { source: '/oauth/:path*', headers: noFraming },

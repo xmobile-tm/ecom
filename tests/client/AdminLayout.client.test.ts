@@ -68,6 +68,31 @@ describe('AdminLayout', () => {
     expect(screen.queryByText('Admin Activity')).toBeNull();
   });
 
+  it('titles the first group Main and puts Prices 4th, AI apps in System', () => {
+    renderAs('SUPERUSER');
+    expect(screen.getByText('Main')).toBeTruthy();
+    const labels = Array.from(
+      document.querySelectorAll('nav li, nav a, nav [role=button]'),
+    ).map((e) => e.textContent ?? '');
+    const idx = (label: RegExp) => labels.findIndex((l) => label.test(l));
+    expect(idx(/^Prices/)).toBeLessThan(idx(/^Products/));
+    expect(idx(/^Prices/)).toBeGreaterThan(idx(/^Chat/));
+    expect(idx(/Connected AI apps/)).toBeGreaterThan(idx(/^System/));
+  });
+
+  it('Products only toggles Edit / Not shown / Bulk edit, open on bulk-edit', () => {
+    const { unmount } = renderAs('ADMIN', '/admin/orders');
+    const products = screen.getByRole('button', { name: /Products/ });
+    expect(products.getAttribute('href')).toBeNull();
+    expect(screen.queryByText('Edit products')).toBeNull();
+    fireEvent.click(products);
+    expect(screen.getByText('Edit products')).toBeTruthy();
+    expect(screen.getByText('Bulk edit')).toBeTruthy();
+    unmount();
+    renderAs('ADMIN', '/admin/bulk-edit');
+    expect(screen.getByText('Edit products')).toBeTruthy();
+  });
+
   it('shows badges only when their count is above zero', () => {
     renderAs('ADMIN');
     expect(screen.getByTestId('admin-badge-orders').textContent).toBe('3');
@@ -102,6 +127,12 @@ describe('AdminLayout', () => {
     ).toBeTruthy();
     expect(screen.getByLabelText('Account').getAttribute('href')).toBe('/user');
     expect(screen.getByLabelText('Store').getAttribute('href')).toBe('/');
+    // The Store switch sits right before the profile, like in the shop header.
+    const order = Array.from(document.querySelectorAll('header a')).map((a) =>
+      a.getAttribute('aria-label'),
+    );
+    expect(order.indexOf('Store')).toBeGreaterThan(-1);
+    expect(order.indexOf('Store')).toBeLessThan(order.indexOf('Account'));
   });
 
   it('has the language selector and no shop footer or chat bubble', () => {
