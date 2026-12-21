@@ -8,7 +8,7 @@ import type {
   OverviewPrices,
 } from '@/lib/adminOverviewTypes';
 import { getStaleProducts } from '@/lib/priceStalenessQueries';
-import { noImageWhere, noPriceWhere } from '@/lib/hiddenProducts';
+import { noImageInStockWhere, noPriceInStockWhere } from '@/lib/hiddenProducts';
 import { productThumbnailUrl } from '@/pages/lib/mediaUrls';
 
 export const ACTIONABLE_STATUSES: ActionableOrderStatus[] = [
@@ -162,7 +162,7 @@ export async function getPricesOverview(
   };
 }
 
-export { noImageWhere, noPriceWhere };
+export { noImageInStockWhere, noPriceInStockWhere };
 
 export async function getHiddenProducts(
   limit: number,
@@ -177,16 +177,16 @@ export async function getHiddenProducts(
   const orderBy = { updatedAt: 'desc' } as const;
   const [noImageCount, noImageItems, noPriceCount, noPriceItems] =
     await Promise.all([
-      dbClient.product.count({ where: noImageWhere }),
+      dbClient.product.count({ where: noImageInStockWhere }),
       dbClient.product.findMany({
-        where: noImageWhere,
+        where: noImageInStockWhere,
         select,
         orderBy,
         take: limit,
       }),
-      dbClient.product.count({ where: noPriceWhere }),
+      dbClient.product.count({ where: noPriceInStockWhere }),
       dbClient.product.findMany({
-        where: noPriceWhere,
+        where: noPriceInStockWhere,
         select,
         orderBy,
         take: limit,

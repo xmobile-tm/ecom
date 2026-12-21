@@ -4,8 +4,8 @@ import {
   getHiddenProducts,
   getOrdersOverview,
   getPricesOverview,
-  noImageWhere,
-  noPriceWhere,
+  noImageInStockWhere,
+  noPriceInStockWhere,
   previewOf,
   startOfShopDay,
 } from '@/pages/api/admin/overview/services/overviewService';
@@ -150,7 +150,17 @@ describe('overview service', () => {
       ['noPrice', 7],
     ]);
     expect(groups[0].items[0]).toMatchObject({ imageUrl: null, price: null });
-    expect(noImageWhere).toMatchObject({ deletedAt: null });
-    expect(noPriceWhere).toMatchObject({ deletedAt: null });
+    // Out-of-stock products are their own group, never listed here.
+    expect(noImageInStockWhere).toMatchObject({
+      deletedAt: null,
+      outOfStockAt: null,
+    });
+    expect(noPriceInStockWhere).toMatchObject({
+      deletedAt: null,
+      outOfStockAt: null,
+    });
+    expect(db.product.findMany.mock.calls[0][0].where).toBe(
+      noImageInStockWhere,
+    );
   });
 });

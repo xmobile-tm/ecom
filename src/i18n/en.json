@@ -1224,5 +1224,8 @@
   "adminOverviewActivity": "Recent admin activity",
   "adminOverviewActivityEmpty": "No recent activity",
   "adminOverviewChatsAttention": "Needs a reply",
-  "adminOverviewStaleBySubcategory": "By subcategory"
+  "adminOverviewStaleBySubcategory": "By subcategory",
+  "adminOverviewStatVisitors": "Visitors today",
+  "adminOverviewStatRevenueWeek": "Revenue this week",
+  "adminOverviewStatTopToday": "Most viewed today"
 }

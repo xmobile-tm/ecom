@@ -75,13 +75,24 @@ type Props = {
   today?: string;
   /**
    * The slim version for the Overview page: last 30 days, no range controls,
-   * and only the customer count, Telekom balance, revenue chart (weekly by
-   * default) and most viewed products.
+   * and only the revenue chart (weekly by default) and the 7 most viewed
+   * products, side by side at the same height. The numbers (Telekom balance
+   * and so on) are the Overview's own stat tiles.
    */
   overview?: boolean;
 };
 
 const OVERVIEW_WIDGETS = ['revenue', 'top_products'] as const;
+/** Seven rows are as tall as the revenue chart next to them. */
+const OVERVIEW_TOP_LIMIT = 7;
+const OVERVIEW_CHART_HEIGHT = 320;
+
+const OVERVIEW_GRID = {
+  display: 'grid',
+  gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '2fr 1fr' },
+  gap: 1.5,
+  alignItems: 'stretch',
+} as const;
 
 type Range = { from: string; to: string };
 
@@ -120,6 +131,10 @@ type ChartCardProps = {
   range: Range;
   locale: string | undefined;
   today: string;
+  /** Plot height; the Overview passes a taller one. */
+  chartHeight?: number;
+  /** Roomier title row (Overview only). */
+  roomy?: boolean;
   /** User and role the cache belongs to; null while signed out. */
   owner: string | null;
   fetcher: Fetcher;
@@ -144,6 +159,8 @@ function ChartCard({
   today,
   owner,
   fetcher,
+  chartHeight,
+  roomy,
 }: ChartCardProps) {
   const t = useTranslations();
   const ownRequest = interval !== defaultInterval;
@@ -184,6 +201,7 @@ function ChartCard({
         title={title}
         from={range.from}
         to={range.to}
+        height={chartHeight}
       />
     );
   } else {
@@ -196,6 +214,7 @@ function ChartCard({
       hint={hint}
       widgetId={widget.id}
       testId={`widget-${widget.id}`}
+      roomy={roomy}
       action={
         <ToggleButtonGroup
           exclusive
@@ -285,6 +304,7 @@ export default function AnalyticsDashboard({
     ...range,
     granularity: defaultInterval,
     locale,
+    limit: overview ? OVERVIEW_TOP_LIMIT : undefined,
     widgets: overview ? OVERVIEW_WIDGETS : undefined,
   });
   const fetcher: Fetcher = async ([key, keyOwner]) => {
@@ -338,6 +358,8 @@ export default function AnalyticsDashboard({
           defaultInterval={defaultInterval}
           intervals={intervals}
           onInterval={(interval) => pickInterval(widget.id, interval)}
+          chartHeight={overview ? OVERVIEW_CHART_HEIGHT : undefined}
+          roomy={overview}
           range={range}
           locale={locale}
           today={today}
@@ -357,11 +379,42 @@ export default function AnalyticsDashboard({
         hint={hintFor(widget.id)}
         widgetId={widget.id}
         testId={`widget-${widget.id}`}
+        roomy={overview}
       >
         {body}
       </WidgetCard>
     );
   };
+
+  const renderList = (widget: AnalyticsWidgetResult) => (
+    <WidgetCard
+      key={widget.id}
+      title={label(widget.labelKey, widget.id)}
+      hint={hintFor(widget.id)}
+      widgetId={widget.id}
+      testId={`widget-${widget.id}`}
+      roomy={overview}
+    >
+      {widget.data?.kind === 'topN' && (
+        <TopNList
+          widgetId={widget.id}
+          unit={widget.unit}
+          data={widget.data}
+          locale={locale}
+        />
+      )}
+      {widget.data?.kind === 'breakdown' && (
+        <BreakdownTable
+          widgetId={widget.id}
+          data={widget.data}
+          locale={locale}
+        />
+      )}
+      {widget.data?.kind !== 'topN' && widget.data?.kind !== 'breakdown' && (
+        <WidgetMessage kind="error" />
+      )}
+    </WidgetCard>
+  );
 
   return (
     <Box className="flex flex-col gap-4">
@@ -422,7 +475,14 @@ export default function AnalyticsDashboard({
         </>
       )}
 
-      {data && (
+      {data && overview && (
+        <Box sx={OVERVIEW_GRID} data-testid="overview-analytics">
+          {charts.map(renderWide)}
+          {lists.map(renderList)}
+        </Box>
+      )}
+
+      {data && !overview && (
         <>
           <Box sx={KPI_GRID} data-testid="analytics-kpis">
             {kpis.map((widget) => (
@@ -458,37 +518,7 @@ export default function AnalyticsDashboard({
           )}
 
           {lists.length > 0 && (
-            <Box sx={LIST_GRID}>
-              {lists.map((widget) => (
-                <WidgetCard
-                  key={widget.id}
-                  title={label(widget.labelKey, widget.id)}
-                  hint={hintFor(widget.id)}
-                  widgetId={widget.id}
-                  testId={`widget-${widget.id}`}
-                >
-                  {widget.data?.kind === 'topN' && (
-                    <TopNList
-                      widgetId={widget.id}
-                      unit={widget.unit}
-                      data={widget.data}
-                      locale={locale}
-                    />
-                  )}
-                  {widget.data?.kind === 'breakdown' && (
-                    <BreakdownTable
-                      widgetId={widget.id}
-                      data={widget.data}
-                      locale={locale}
-                    />
-                  )}
-                  {widget.data?.kind !== 'topN' &&
-                    widget.data?.kind !== 'breakdown' && (
-                      <WidgetMessage kind="error" />
-                    )}
-                </WidgetCard>
-              ))}
-            </Box>
+            <Box sx={LIST_GRID}>{lists.map(renderList)}</Box>
           )}
         </>
       )}

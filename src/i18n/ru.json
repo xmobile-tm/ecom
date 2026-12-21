@@ -1226,5 +1226,8 @@
   "adminOverviewActivity": "Последние действия админов",
   "adminOverviewActivityEmpty": "Недавних действий нет",
   "adminOverviewChatsAttention": "Нужен ответ",
-  "adminOverviewStaleBySubcategory": "По подкатегориям"
+  "adminOverviewStaleBySubcategory": "По подкатегориям",
+  "adminOverviewStatVisitors": "Посетителей сегодня",
+  "adminOverviewStatRevenueWeek": "Выручка за неделю",
+  "adminOverviewStatTopToday": "Больше всего просмотров сегодня"
 }

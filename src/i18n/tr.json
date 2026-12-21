@@ -1224,5 +1224,8 @@
   "adminOverviewActivity": "Son yönetici etkinliği",
   "adminOverviewActivityEmpty": "Son etkinlik yok",
   "adminOverviewChatsAttention": "Yanıt bekliyor",
-  "adminOverviewStaleBySubcategory": "Alt kategoriye göre"
+  "adminOverviewStaleBySubcategory": "Alt kategoriye göre",
+  "adminOverviewStatVisitors": "Bugünkü ziyaretçi",
+  "adminOverviewStatRevenueWeek": "Bu haftaki gelir",
+  "adminOverviewStatTopToday": "Bugün en çok görüntülenen"
 }

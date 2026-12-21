@@ -49,6 +49,10 @@ describe('RecentActivity', () => {
     );
     expect(screen.getByText('Aman')).toBeTruthy();
     expect(screen.getByText('Maya')).toBeTruthy();
+    // Reads author - action - when.
+    const first = screen.getAllByTestId('overview-activity-row')[0];
+    expect(first.children[0].textContent).toBe('Aman');
+    expect(first.children[2].textContent).toMatch(/^21\.12\.2026/);
     expect(fetchMock.mock.calls[0][0].path).toBe(
       '/api/admin/activity/feed?limit=6',
     );

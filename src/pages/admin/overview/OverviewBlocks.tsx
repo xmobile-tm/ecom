@@ -5,15 +5,17 @@ import type {
   OverviewHiddenGroup,
   OverviewHiddenProduct,
 } from '@/lib/adminOverviewTypes';
+import { formatActivityTime } from '@/pages/lib/adminActivity';
 import { parseName } from '@/pages/lib/utils';
 import { fontClassName, hairline, muted, navy, red } from '@/styles/theme';
 import ImageNotSupportedOutlinedIcon from '@mui/icons-material/ImageNotSupportedOutlined';
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
-import { Box, Typography } from '@mui/material';
+import { Box, Button, Typography } from '@mui/material';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import OverviewStats from './OverviewStats';
 
 const HIDDEN_LABEL_KEYS: Record<HiddenReason, string> = {
   noImage: 'adminOverviewHiddenNoImage',
@@ -39,6 +41,7 @@ function Card({
   children,
   testId,
   attention = false,
+  area,
 }: {
   title: string;
   /** Shown before the title, e.g. a warning sign. */
@@ -48,6 +51,8 @@ function Card({
   testId: string;
   /** Tints the border red: something here needs staff. */
   attention?: boolean;
+  /** Name of the grid area this card sits in. */
+  area?: string;
 }) {
   return (
     <Box
@@ -58,14 +63,19 @@ function Card({
         borderRadius: 3,
         p: 2,
         minWidth: 0,
+        gridArea: area,
       }}
     >
-      <Box className="flex items-center justify-between gap-2 mb-2">
+      <Box
+        className="flex items-center justify-between gap-2"
+        sx={{ mb: 1.5, minHeight: 40 }}
+      >
         <Box className="flex items-center gap-1" sx={{ minWidth: 0 }}>
           {icon}
           <Typography
             className={fontClassName.className}
             fontWeight={600}
+            fontSize={16}
             sx={{ minWidth: 0 }}
           >
             {title}
@@ -125,7 +135,9 @@ const ordersGridSx = {
   display: 'grid',
   gridTemplateColumns: {
     xs: 'minmax(0, 1fr) auto',
-    sm: 'minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) auto',
+    // The last column has a fixed width so every row, header included, lines
+    // up: an `auto` column sizes itself per row and made the others drift.
+    sm: 'minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 116px',
   },
   columnGap: 1.5,
   rowGap: 0.25,
@@ -272,26 +284,31 @@ export default function OverviewBlocks({
       >
         {t(HIDDEN_LABEL_KEYS[group.reason])}: {group.count}
       </Typography>
+      {/* One row per group on wide screens (8 cards), two rows of three on a
+          phone (6 cards); the rest is behind "View all". */}
       <Box
         sx={{
           display: 'grid',
           gap: 1,
-          gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
+          gridTemplateColumns: {
+            xs: 'repeat(3, minmax(0, 1fr))',
+            sm: 'repeat(6, minmax(0, 1fr))',
+            md: 'repeat(8, minmax(0, 1fr))',
+          },
         }}
       >
-        {group.items.map((item) => (
-          <MiniProductCard key={item.id} item={item} locale={locale} />
+        {group.items.slice(0, 8).map((item, index) => (
+          <Box
+            key={item.id}
+            sx={{
+              display: index < 6 ? 'block' : { xs: 'none', md: 'block' },
+              minWidth: 0,
+            }}
+          >
+            <MiniProductCard item={item} locale={locale} />
+          </Box>
         ))}
       </Box>
-      {group.count > group.items.length && (
-        <Box sx={{ mt: 1 }}>
-          <Muted>
-            {t('adminOverviewMore', {
-              count: group.count - group.items.length,
-            })}
-          </Muted>
-        </Box>
-      )}
     </Box>
   );
 
@@ -302,10 +319,15 @@ export default function OverviewBlocks({
           display: 'grid',
           gap: 1.5,
           gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '2fr 1fr' },
-          alignItems: 'start',
+          gridTemplateAreas: {
+            xs: '"orders" "chats" "prices" "stats"',
+            md: '"orders prices" "chats stats"',
+          },
+          alignItems: 'stretch',
         }}
       >
         <Card
+          area="orders"
           testId="overview-orders"
           title={t('adminOverviewOrders')}
           action={viewAll('/admin/orders')}
@@ -342,10 +364,12 @@ export default function OverviewBlocks({
                 }}
                 className={fontClassName.className}
               >
-                <span>{t('order')}</span>
                 <span>{t('adminOverviewColCustomer')}</span>
                 <span>{t('adminOverviewColAmount')}</span>
-                <span>{t('adminOverviewColStatus')}</span>
+                <span>{t('createdAt')}</span>
+                <span style={{ justifySelf: 'end' }}>
+                  {t('adminOverviewColStatus')}
+                </span>
               </Box>
               {orders.latest.map((order) => (
                 <Box
@@ -365,17 +389,15 @@ export default function OverviewBlocks({
                     '&:hover': { backgroundColor: '#fafbfc' },
                   }}
                 >
-                  <b>#{order.orderNumber}</b>
                   <Box
                     component="span"
                     sx={{
-                      color: { xs: muted, sm: 'inherit' },
-                      gridRow: { xs: 2, sm: 'auto' },
-                      gridColumn: { xs: 1, sm: 'auto' },
+                      gridRow: 1,
+                      gridColumn: 1,
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
-                      fontSize: { xs: 13, sm: 14 },
+                      fontWeight: { xs: 600, sm: 400 },
                     }}
                   >
                     {order.customerName ?? '—'}
@@ -383,18 +405,32 @@ export default function OverviewBlocks({
                   <Box
                     component="span"
                     sx={{
-                      gridRow: { xs: 2, sm: 'auto' },
-                      gridColumn: { xs: 2, sm: 'auto' },
+                      gridRow: { xs: 2, sm: 1 },
+                      gridColumn: { xs: 2, sm: 2 },
                       textAlign: { xs: 'right', sm: 'left' },
                       whiteSpace: 'nowrap',
+                      fontWeight: 600,
                     }}
                   >
                     {order.totalPrice} TMT
                   </Box>
                   <Box
+                    component="span"
+                    data-testid="overview-order-created"
                     sx={{
-                      gridRow: { xs: 1, sm: 'auto' },
-                      gridColumn: { xs: 2, sm: 'auto' },
+                      gridRow: { xs: 2, sm: 1 },
+                      gridColumn: { xs: 1, sm: 3 },
+                      color: muted,
+                      whiteSpace: 'nowrap',
+                      fontSize: 13,
+                    }}
+                  >
+                    {formatActivityTime(order.createdAt)}
+                  </Box>
+                  <Box
+                    sx={{
+                      gridRow: 1,
+                      gridColumn: { xs: 2, sm: 4 },
                       justifySelf: 'end',
                     }}
                   >
@@ -406,118 +442,134 @@ export default function OverviewBlocks({
           )}
         </Card>
 
-        <Box className="flex flex-col gap-3" sx={{ minWidth: 0 }}>
-          <Card
-            testId="overview-chats"
-            attention={chats.total > 0}
-            icon={
-              chats.total > 0 ? (
-                <ChatBubbleOutlineIcon
-                  data-testid="overview-chats-alert"
-                  aria-label={t('adminOverviewChatsAttention')}
-                  sx={{ fontSize: 20, color: red }}
-                />
-              ) : undefined
-            }
-            title={`${t('adminOverviewChats')}${chats.total > 0 ? ` (${chats.total})` : ''}`}
-            action={chats.total > 0 ? viewAll('/admin/chat') : undefined}
-          >
-            {chats.items.length === 0 ? (
-              <Muted>{t('adminOverviewChatsEmpty')}</Muted>
-            ) : (
-              chats.items.map((chat) => {
-                const wait = waitingParts(chat.waitingSince, now);
-                return (
-                  <Box
-                    key={chat.sessionId}
-                    component={Link}
-                    href={`/admin/chat?session=${chat.sessionId}`}
-                    sx={rowSx}
-                  >
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography
-                        className={fontClassName.className}
-                        noWrap
-                        sx={{ fontSize: 14, fontWeight: 600 }}
-                      >
-                        {chat.customerName}
-                      </Typography>
-                      {ellipsis(chat.preview)}
-                    </Box>
+        <Card
+          area="chats"
+          testId="overview-chats"
+          attention={chats.total > 0}
+          icon={
+            chats.total > 0 ? (
+              <ChatBubbleOutlineIcon
+                data-testid="overview-chats-alert"
+                aria-label={t('adminOverviewChatsAttention')}
+                sx={{ fontSize: 20, color: red }}
+              />
+            ) : undefined
+          }
+          title={`${t('adminOverviewChats')}${chats.total > 0 ? ` (${chats.total})` : ''}`}
+          action={chats.total > 0 ? viewAll('/admin/chat') : undefined}
+        >
+          {chats.items.length === 0 ? (
+            <Muted>{t('adminOverviewChatsEmpty')}</Muted>
+          ) : (
+            chats.items.map((chat) => {
+              const wait = waitingParts(chat.waitingSince, now);
+              return (
+                <Box
+                  key={chat.sessionId}
+                  component={Link}
+                  href={`/admin/chat?session=${chat.sessionId}`}
+                  sx={rowSx}
+                >
+                  <Box sx={{ minWidth: 0 }}>
                     <Typography
                       className={fontClassName.className}
-                      sx={{ color: red, fontSize: 13, whiteSpace: 'nowrap' }}
+                      noWrap
+                      sx={{ fontSize: 14, fontWeight: 600 }}
                     >
-                      {t(wait.key, { count: wait.count })}
+                      {chat.customerName}
                     </Typography>
+                    {ellipsis(chat.preview)}
                   </Box>
-                );
-              })
-            )}
-          </Card>
+                  <Typography
+                    className={fontClassName.className}
+                    sx={{ color: red, fontSize: 13, whiteSpace: 'nowrap' }}
+                  >
+                    {t(wait.key, { count: wait.count })}
+                  </Typography>
+                </Box>
+              );
+            })
+          )}
+        </Card>
 
-          <Card
-            testId="overview-prices"
-            attention={prices.staleCount > 0}
-            icon={
-              prices.staleCount > 0 ? (
-                <WarningAmberRoundedIcon
-                  data-testid="overview-stale-warning"
-                  sx={{ fontSize: 22, color: '#d97706' }}
-                />
-              ) : undefined
-            }
-            title={t('prices')}
-            action={viewAll('/admin/prices/update')}
+        <Card
+          area="prices"
+          testId="overview-prices"
+          attention={prices.staleCount > 0}
+          icon={
+            prices.staleCount > 0 ? (
+              <WarningAmberRoundedIcon
+                data-testid="overview-stale-warning"
+                sx={{ fontSize: 22, color: '#d97706' }}
+              />
+            ) : undefined
+          }
+          title={t('prices')}
+          action={viewAll('/admin/prices/update')}
+        >
+          <Box
+            component={Link}
+            href="/admin/prices/update"
+            data-testid="overview-stale"
+            sx={{
+              display: 'block',
+              textDecoration: 'none',
+              color: prices.staleCount > 0 ? '#c62828' : 'inherit',
+              fontWeight: prices.staleCount > 0 ? 700 : 400,
+            }}
           >
-            <Box
-              component={Link}
-              href="/admin/prices/update"
-              data-testid="overview-stale"
-              sx={{
-                display: 'block',
-                textDecoration: 'none',
-                color: prices.staleCount > 0 ? '#c62828' : 'inherit',
-                fontWeight: prices.staleCount > 0 ? 700 : 400,
-              }}
+            <Typography
+              className={fontClassName.className}
+              fontWeight="inherit"
             >
-              <Typography
-                className={fontClassName.className}
-                fontWeight="inherit"
-              >
-                {prices.staleCount > 0
-                  ? t('adminOverviewStale', { count: prices.staleCount })
-                  : t('adminOverviewStaleNone')}
-              </Typography>
-            </Box>
-            {prices.staleBySubcategory.length > 0 && (
-              <Box data-testid="overview-stale-list" sx={{ mt: 1 }}>
-                <Muted>{t('adminOverviewStaleBySubcategory')}</Muted>
-                {prices.staleBySubcategory.map((row) => (
-                  <Box
-                    key={row.id}
-                    component={Link}
-                    href="/admin/prices/update"
-                    sx={rowSx}
+              {prices.staleCount > 0
+                ? t('adminOverviewStale', { count: prices.staleCount })
+                : t('adminOverviewStaleNone')}
+            </Typography>
+          </Box>
+          {prices.staleBySubcategory.length > 0 && (
+            <Box data-testid="overview-stale-list" sx={{ mt: 1 }}>
+              <Muted>{t('adminOverviewStaleBySubcategory')}</Muted>
+              {prices.staleBySubcategory.slice(0, 6).map((row) => (
+                <Box
+                  key={row.id}
+                  component={Link}
+                  href="/admin/prices/update"
+                  sx={rowSx}
+                >
+                  {ellipsis(parseName(row.name, locale) || row.name)}
+                  <Typography
+                    className={fontClassName.className}
+                    sx={{ fontSize: 14, fontWeight: 700, color: '#c62828' }}
                   >
-                    {ellipsis(parseName(row.name, locale) || row.name)}
-                    <Typography
-                      className={fontClassName.className}
-                      sx={{ fontSize: 14, fontWeight: 700, color: '#c62828' }}
-                    >
-                      {row.count}
-                    </Typography>
-                  </Box>
-                ))}
-              </Box>
-            )}
-          </Card>
+                    {row.count}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          )}
+        </Card>
+
+        <Box sx={{ gridArea: 'stats', minWidth: 0 }}>
+          <OverviewStats />
         </Box>
       </Box>
 
       {hidden.length > 0 && (
         <Card testId="overview-hidden" title={t('adminOverviewHidden')}>
           {hidden.map(renderHidden)}
+          <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+            <Button
+              component={Link}
+              href="/admin/products/hidden"
+              variant="outlined"
+              data-testid="overview-hidden-view-all"
+              className={fontClassName.className}
+              sx={{ textTransform: 'none', fontWeight: 600 }}
+            >
+              {t('viewAll')} →
+            </Button>
+          </Box>
         </Card>
       )}
     </Box>

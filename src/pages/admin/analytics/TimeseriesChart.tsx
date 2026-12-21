@@ -49,6 +49,8 @@ type Props = {
   title: string;
   from: string;
   to: string;
+  /** Plot height in px; the Overview draws a taller one next to its list. */
+  height?: number;
 };
 
 /** Every period any series has, sorted; a series without a point there counts 0. */
@@ -75,6 +77,7 @@ export default function TimeseriesChart({
   title,
   from,
   to,
+  height = CHART_HEIGHT,
 }: Props) {
   const t = useTranslations();
   const label = useAnalyticsLabel();
@@ -163,11 +166,11 @@ export default function TimeseriesChart({
         role="img"
         aria-label={summary}
         data-testid="chart-summary"
-        sx={{ height: CHART_HEIGHT, mx: -1 }}
+        sx={{ height, mx: -1 }}
       >
         <LineChart
           partialIndexes={partialIndexes}
-          height={CHART_HEIGHT}
+          height={height}
           // The right margin leaves room for half of the last tick label
           // ("11.2026"), which is centred on the last point.
           margin={{ top: 16, right: 36, bottom: 28, left: 56 }}

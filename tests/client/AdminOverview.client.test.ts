@@ -4,11 +4,29 @@ import type { AdminOverview } from '@/lib/adminOverviewTypes';
 import OverviewBlocks, {
   waitingParts,
 } from '@/pages/admin/overview/OverviewBlocks';
-import { screen, within } from '@testing-library/react';
+import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { useUserContext } from '@/pages/lib/UserContext';
+import { screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
+
+vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
+vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
+
+const fetchMock = vi.fn();
+const stats = (widgets: unknown[]) => ({
+  success: true,
+  data: {
+    from: '',
+    to: '',
+    granularity: 'day',
+    widgets,
+    userCount: 42,
+    telekomBalance: 12.5,
+  },
+});
 
 const NOW = Date.parse('2026-12-21T12:00:00Z');
 
@@ -49,6 +67,19 @@ describe('waitingParts', () => {
 });
 
 describe('OverviewBlocks', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'SUPERUSER' } as never,
+      setUser: vi.fn(),
+      accessToken: 'token',
+      setAccessToken: vi.fn(),
+      isLoading: false,
+    });
+    vi.mocked(useFetchWithCreds).mockReturnValue(fetchMock as never);
+    fetchMock.mockResolvedValue({ success: false });
+  });
+
   it('shows empty states and drops the hidden-products card', () => {
     render(base);
     expect(screen.getByText('All chats answered')).toBeTruthy();
@@ -163,8 +194,19 @@ describe('OverviewBlocks', () => {
       },
     });
     const row = within(screen.getByTestId('overview-order-row'));
-    expect(row.getByText('#7')).toBeTruthy();
+    expect(row.queryByText('#7')).toBeNull();
     expect(row.getByText('Aman')).toBeTruthy();
+    // Created-at sits in the third column, after customer and amount.
+    expect(row.getByTestId('overview-order-created').textContent).toMatch(
+      /^21\.12\.2026 \d\d:\d\d$/,
+    );
+    const cells = [...(row.getByText('Aman').parentElement?.children ?? [])];
+    expect(cells.map((c) => c.textContent?.slice(0, 3))).toEqual([
+      'Ama',
+      '100',
+      '21.',
+      'Pen',
+    ]);
     expect(row.getByText('100 TMT')).toBeTruthy();
     expect(row.getByText('Pending')).toBeTruthy();
     expect(screen.queryByTestId('overview-rate')).toBeNull();
@@ -236,5 +278,107 @@ describe('OverviewBlocks', () => {
     });
     expect(screen.getByText('Telefonlar')).toBeTruthy();
     expect(screen.getByText('Galaxy Watch')).toBeTruthy();
+  });
+
+  it('links "View all" to the hidden products page', () => {
+    render(base);
+    expect(screen.queryByTestId('overview-hidden-view-all')).toBeNull();
+    render({
+      ...base,
+      hiddenProducts: [
+        {
+          reason: 'noImage',
+          count: 20,
+          items: Array.from({ length: 8 }, (_, i) => ({
+            id: `p${i}`,
+            slug: `s${i}`,
+            name: `P${i}`,
+            imageUrl: null,
+            price: 1,
+          })),
+        },
+        { reason: 'noPrice', count: 0, items: [] },
+      ],
+    });
+    expect(
+      screen.getByTestId('overview-hidden-view-all').getAttribute('href'),
+    ).toBe('/admin/products/hidden');
+    expect(screen.getAllByTestId('overview-mini-card')).toHaveLength(8);
+  });
+
+  it('fills the stat tiles from analytics (superuser)', async () => {
+    fetchMock.mockImplementation(async ({ path }: { path: string }) =>
+      path.includes('kpi_revenue')
+        ? stats([
+            {
+              id: 'kpi_revenue',
+              kind: 'kpi',
+              unit: 'tmt',
+              data: { kind: 'kpi', value: 500, previous: null },
+            },
+          ])
+        : stats([
+            {
+              id: 'kpi_visitors',
+              kind: 'kpi',
+              unit: 'count',
+              data: { kind: 'kpi', value: 17, previous: null },
+            },
+            {
+              id: 'top_products',
+              kind: 'topN',
+              unit: 'count',
+              data: {
+                kind: 'topN',
+                rows: [
+                  {
+                    key: 'p1',
+                    label: 'Galaxy',
+                    value: 9,
+                    href: '/product/galaxy',
+                  },
+                ],
+              },
+            },
+          ]),
+    );
+    render(base);
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('overview-stat-top')).getByText('Galaxy'),
+      ).toBeTruthy(),
+    );
+    expect(
+      within(screen.getByTestId('overview-stat-telekom')).getByText(/12/),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('overview-stat-visitors')).getByText('17'),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('overview-stat-revenue')).getByText(/500/),
+    ).toBeTruthy();
+    const paths = fetchMock.mock.calls.map((c) => c[0].path as string);
+    expect(
+      paths.some((p) => p.includes('widgets=kpi_visitors%2Ctop_products')),
+    ).toBe(true);
+  });
+
+  it('shows the user count instead of revenue for a plain admin', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'ADMIN' } as never,
+      setUser: vi.fn(),
+      accessToken: 'token',
+      setAccessToken: vi.fn(),
+      isLoading: false,
+    });
+    fetchMock.mockResolvedValue(stats([]));
+    render(base);
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('overview-stat-users')).getByText('42'),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByTestId('overview-stat-revenue')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

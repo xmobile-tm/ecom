@@ -1226,5 +1226,8 @@
   "adminOverviewActivity": "Adminleriň soňky häräkätleri",
   "adminOverviewActivityEmpty": "Häräkät ýok",
   "adminOverviewChatsAttention": "Jogap gäräk",
-  "adminOverviewStaleBySubcategory": "Podkategoriýa boýunça"
+  "adminOverviewStaleBySubcategory": "Podkategoriýa boýunça",
+  "adminOverviewStatVisitors": "Bu gün gelenler",
+  "adminOverviewStatRevenueWeek": "Bu hepdäniň wyruçkasy",
+  "adminOverviewStatTopToday": "Bu gün iň köp seredilen"
 }

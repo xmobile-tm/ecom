@@ -79,6 +79,8 @@ type Props = {
   action?: ReactNode;
   children: ReactNode;
   testId?: string;
+  /** A taller title row (the Overview's cards). Off for the analytics page. */
+  roomy?: boolean;
 };
 
 export default function WidgetCard({
@@ -88,6 +90,7 @@ export default function WidgetCard({
   action,
   children,
   testId,
+  roomy = false,
 }: Props) {
   const t = useTranslations();
   const superuserOnly =
@@ -99,11 +102,14 @@ export default function WidgetCard({
       data-testid={testId}
       sx={{ ...cardSx, display: 'flex', flexDirection: 'column', gap: 1.5 }}
     >
-      <Box className="flex flex-row flex-wrap items-center gap-1">
+      <Box
+        className="flex flex-row flex-wrap items-center gap-1"
+        sx={roomy ? { minHeight: 40 } : undefined}
+      >
         <Typography
           component="h2"
           fontWeight={600}
-          fontSize={15}
+          fontSize={roomy ? 16 : 15}
           className={fontClassName.className}
         >
           {title}

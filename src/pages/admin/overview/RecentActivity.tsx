@@ -62,8 +62,15 @@ export default function RecentActivity() {
         minWidth: 0,
       }}
     >
-      <Box className="flex items-center justify-between gap-2 mb-2">
-        <Typography className={fontClassName.className} fontWeight={600}>
+      <Box
+        className="flex items-center justify-between gap-2"
+        sx={{ mb: 1.5, minHeight: 40 }}
+      >
+        <Typography
+          className={fontClassName.className}
+          fontWeight={600}
+          fontSize={16}
+        >
           {t('adminOverviewActivity')}
         </Typography>
         <Link
@@ -109,9 +116,10 @@ export default function RecentActivity() {
             >
               <Typography
                 className={fontClassName.className}
-                sx={{ color: muted, fontSize: 13, flexShrink: 0 }}
+                data-testid="overview-activity-author"
+                sx={{ fontSize: 14, fontWeight: 600, flexShrink: 0 }}
               >
-                {formatActivityTime(row.createdAt)}
+                {row.userName}
               </Typography>
               <Typography
                 className={fontClassName.className}
@@ -123,7 +131,7 @@ export default function RecentActivity() {
                 className={fontClassName.className}
                 sx={{ color: muted, fontSize: 13, flexShrink: 0 }}
               >
-                {row.userName}
+                {formatActivityTime(row.createdAt)}
               </Typography>
             </Box>
           ))}

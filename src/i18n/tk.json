@@ -1226,5 +1226,8 @@
   "adminOverviewActivity": "Administratorlaryň soňky hereketleri",
   "adminOverviewActivityEmpty": "Soňky hereket ýok",
   "adminOverviewChatsAttention": "Jogap gerek",
-  "adminOverviewStaleBySubcategory": "Kiçi kategoriýalar boýunça"
+  "adminOverviewStaleBySubcategory": "Kiçi kategoriýalar boýunça",
+  "adminOverviewStatVisitors": "Şu gün gelenler",
+  "adminOverviewStatRevenueWeek": "Şu hepdäniň wyruçkasy",
+  "adminOverviewStatTopToday": "Şu gün iň köp seredilen"
 }
