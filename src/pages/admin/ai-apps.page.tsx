@@ -1,18 +1,12 @@
 import { MCP_SCOPES, McpScope } from '@/lib/mcp/config';
 import { scopeLabelKey } from '@/lib/mcp/scopeLabels';
-import { verifyToken } from '@/pages/api/utils/authMiddleware';
-import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
-import Layout from '@/pages/components/Layout';
+import { isStaffGrade } from '@/lib/roles';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { formatActivityTime } from '@/pages/lib/adminActivity';
-import {
-  appBarHeight,
-  AUTH_REFRESH_COOKIE_NAME,
-  mobileAppBarHeight,
-} from '@/pages/lib/constants';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { colors, fontClassName } from '@/styles/theme';
-import SmartToyIcon from '@mui/icons-material/SmartToy';
+import { fontClassName } from '@/styles/theme';
 import {
   Alert,
   Box,
@@ -33,7 +27,6 @@ import {
   useTheme,
 } from '@mui/material';
 import { UserRole } from '@prisma/client';
-import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -56,27 +49,7 @@ type Grant = {
 
 type Pending = { kind: 'one'; grant: Grant } | { kind: 'all' } | null;
 
-const isStaffGrade = (grade: unknown) =>
-  grade === UserRole.ADMIN || grade === UserRole.SUPERUSER;
-
-export const getServerSideProps: GetServerSideProps = async (ctx) => {
-  const home = {
-    redirect: { destination: `/${ctx.locale || 'ru'}/`, permanent: false },
-  };
-  const refreshToken = ctx.req.cookies[AUTH_REFRESH_COOKIE_NAME];
-  if (!refreshToken) return home;
-  try {
-    const decoded = await verifyToken(refreshToken, REFRESH_SECRET);
-    if (!isStaffGrade(decoded.grade)) return home;
-  } catch {
-    return home;
-  }
-  return {
-    props: {
-      messages: (await import(`../../i18n/${ctx.locale}.json`)).default,
-    },
-  };
-};
+export const getServerSideProps = adminServerSideProps();
 
 /**
  * AI apps connected to the MCP server (`/api/mcp`). A superuser sees and
@@ -300,31 +273,14 @@ export default function AiAppsAdminPage() {
   }
 
   return (
-    <Layout handleHeaderBackButton={() => router.push('/user')}>
+    <AdminLayout titleKey="aiApps">
       <Box
         sx={{
-          mt: isMdUp
-            ? `${appBarHeight * 1.25}px`
-            : `${mobileAppBarHeight * 1.25}px`,
-          px: isMdUp ? 4 : 2,
           mb: 4,
         }}
         className="flex flex-col gap-4 w-full max-w-[880px]"
       >
-        <Box className="flex flex-row items-center justify-between gap-2">
-          <Box className="flex flex-row items-center gap-2">
-            <SmartToyIcon
-              sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
-            />
-            <Typography
-              component="h1"
-              fontWeight={700}
-              fontSize={isMdUp ? 22 : 18}
-              className={fontClassName.className}
-            >
-              {t('aiApps')}
-            </Typography>
-          </Box>
+        <Box className="flex flex-row items-center justify-end gap-2">
           {grants != null && grants.length > 1 && (
             <Button
               color="error"
@@ -457,6 +413,6 @@ export default function AiAppsAdminPage() {
           {snackbar?.message}
         </Alert>
       </Snackbar>
-    </Layout>
+    </AdminLayout>
   );
 }

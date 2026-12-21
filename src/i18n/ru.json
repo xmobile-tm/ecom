@@ -1199,5 +1199,7 @@
   "adminNavSystem": "Система",
   "adminBackToStore": "В магазин",
   "adminComingSoon": "Здесь пока пусто",
-  "adminOpenMenu": "Открыть меню"
+  "adminOpenMenu": "Открыть меню",
+  "adminNavPriceList": "Прайс-лист",
+  "adminNavColors": "Цвета"
 }

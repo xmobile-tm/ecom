@@ -1197,5 +1197,7 @@
   "adminNavSystem": "Sistem",
   "adminBackToStore": "Mağaza",
   "adminComingSoon": "Burada henüz bir şey yok",
-  "adminOpenMenu": "Menüyü aç"
+  "adminOpenMenu": "Menüyü aç",
+  "adminNavPriceList": "Fiyat listesi",
+  "adminNavColors": "Renkler"
 }

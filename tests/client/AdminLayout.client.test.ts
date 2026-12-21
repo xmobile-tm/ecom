@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { useUserContext } from '@/pages/lib/UserContext';
+import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
+import { screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { renderWithProviders } from './helpers/renderWithProviders';
+
+const routerState = vi.hoisted(() => ({ pathname: '/admin' }));
+
+vi.mock('next/router', () => ({
+  useRouter: () => ({
+    pathname: routerState.pathname,
+    asPath: routerState.pathname,
+    query: {},
+    locale: 'en',
+    defaultLocale: 'ru',
+    replace: vi.fn(),
+    push: vi.fn(),
+  }),
+}));
+vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
+vi.mock('@/pages/lib/hooks/useAdminBadges', () => ({ default: vi.fn() }));
+vi.mock('@/pages/components/NotificationBadge', () => ({
+  default: (): null => null,
+}));
+vi.mock('@/pages/components/NotificationMenu', () => ({
+  default: (): null => null,
+}));
+vi.mock('@/pages/components/admin/AdminLanguageSelect', () => ({
+  default: () => createElement('div', { 'data-testid': 'lang' }),
+}));
+vi.mock('@mui/material', async (orig) => ({
+  ...(await orig<typeof import('@mui/material')>()),
+  useMediaQuery: () => true,
+}));
+
+const renderAs = (grade: string, pathname = '/admin') => {
+  routerState.pathname = pathname;
+  vi.mocked(useUserContext).mockReturnValue({
+    user: { id: 'u', name: 'Aman', grade },
+    isLoading: false,
+  } as never);
+  return renderWithProviders(
+    createElement(AdminLayout, { titleKey: 'prices' }),
+  );
+};
+
+describe('AdminLayout', () => {
+  beforeEach(() => {
+    vi.mocked(useAdminBadges).mockReturnValue({
+      orders: 3,
+      chat: 0,
+      prices: 120,
+    });
+  });
+
+  it('shows the System group to a SUPERUSER only', () => {
+    const { unmount } = renderAs('SUPERUSER');
+    expect(screen.getByText('System')).toBeTruthy();
+    expect(screen.getByText('Admin Activity')).toBeTruthy();
+    unmount();
+    renderAs('ADMIN');
+    expect(screen.queryByText('System')).toBeNull();
+    expect(screen.queryByText('Admin Activity')).toBeNull();
+  });
+
+  it('shows badges only when their count is above zero', () => {
+    renderAs('ADMIN');
+    expect(screen.getByTestId('admin-badge-orders').textContent).toBe('3');
+    expect(screen.getByTestId('admin-badge-prices').textContent).toBe('99+');
+    expect(screen.queryByTestId('admin-badge-chat')).toBeNull();
+  });
+
+  it('expands Prices children only inside /admin/prices/*', () => {
+    const { unmount } = renderAs('ADMIN', '/admin/orders');
+    expect(screen.queryByText('Update prices')).toBeNull();
+    unmount();
+    renderAs('ADMIN', '/admin/prices/update');
+    expect(screen.getByText('Update prices')).toBeTruthy();
+    expect(screen.getByText('Price list')).toBeTruthy();
+  });
+
+  it('has the language selector and no shop footer or chat bubble', () => {
+    renderAs('ADMIN');
+    expect(screen.getByTestId('lang')).toBeTruthy();
+    expect(screen.queryByLabelText(/chat/i)).toBeNull();
+  });
+});

@@ -1,15 +1,9 @@
-import { verifyToken } from '@/pages/api/utils/authMiddleware';
-import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
-import Layout from '@/pages/components/Layout';
-import {
-  appBarHeight,
-  AUTH_REFRESH_COOKIE_NAME,
-  mobileAppBarHeight,
-} from '@/pages/lib/constants';
+import { isSuperuserGrade } from '@/lib/roles';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { colors, fontClassName } from '@/styles/theme';
-import ReplayIcon from '@mui/icons-material/Replay';
 import {
   Alert,
   Box,
@@ -24,7 +18,6 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { UserRole } from '@prisma/client';
 import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
@@ -51,24 +44,10 @@ const DEFAULTS: Config = {
 };
 
 export const getServerSideProps: GetServerSideProps = async (ctx) => {
-  const refreshToken = ctx.req.cookies[AUTH_REFRESH_COOKIE_NAME];
-  if (!refreshToken)
-    return {
-      redirect: { destination: `/${ctx.locale || 'ru'}/`, permanent: false },
-    };
-
-  try {
-    const decoded = await verifyToken(refreshToken, REFRESH_SECRET);
-    if (decoded.grade !== UserRole.SUPERUSER) {
-      return {
-        redirect: { destination: `/${ctx.locale || 'ru'}/`, permanent: false },
-      };
-    }
-  } catch {
-    return {
-      redirect: { destination: `/${ctx.locale || 'ru'}/`, permanent: false },
-    };
-  }
+  // Superuser-only: the shared guard redirects everyone else.
+  const guarded = await adminServerSideProps(true)(ctx);
+  if (!('props' in guarded)) return guarded;
+  const { props: guardedProps } = guarded as { props: object };
 
   const { default: dbClient } = await import('@/lib/dbClient');
   const config = await dbClient.pushRetryConfig.findUnique({
@@ -77,7 +56,7 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
 
   return {
     props: {
-      messages: (await import(`../../i18n/${ctx.locale}.json`)).default,
+      ...guardedProps,
       initialConfig: config
         ? {
             enabled: config.enabled,
@@ -125,7 +104,7 @@ export default function PushRetryConfigPage({ initialConfig }: Props) {
     setSnackbarOpen(true);
   };
 
-  const isAuthorized = user && user.grade === UserRole.SUPERUSER;
+  const isAuthorized = isSuperuserGrade(user?.grade);
 
   if (!isUserLoading && !isAuthorized) {
     router.push('/');
@@ -210,34 +189,8 @@ export default function PushRetryConfigPage({ initialConfig }: Props) {
   };
 
   return (
-    <Layout
-      mobileBackButton
-      mobilePageTitle={t('pushRetryConfig')}
-      handleHeaderBackButton={() => router.push('/user')}
-    >
-      <Box
-        sx={{
-          mt: isMdUp
-            ? `${appBarHeight * 1.25}px`
-            : `${mobileAppBarHeight * 1.25}px`,
-          px: isMdUp ? 4 : 2,
-        }}
-        className="flex flex-col gap-6 w-full"
-      >
-        <Box
-          className="flex flex-row items-center gap-2"
-          sx={{ display: isMdUp ? 'flex' : 'none' }}
-        >
-          <ReplayIcon sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }} />
-          <Typography
-            fontWeight={700}
-            fontSize={isMdUp ? 22 : 18}
-            className={fontClassName.className}
-          >
-            {t('pushRetryConfig')}
-          </Typography>
-        </Box>
-
+    <AdminLayout titleKey="pushRetryConfig">
+      <Box sx={{}} className="flex flex-col gap-6 w-full">
         <Divider />
 
         <FormControlLabel
@@ -318,6 +271,6 @@ export default function PushRetryConfigPage({ initialConfig }: Props) {
           {snackbarMessage}
         </Alert>
       </Snackbar>
-    </Layout>
+    </AdminLayout>
   );
 }

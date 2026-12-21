@@ -46,6 +46,7 @@ import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
+import { languages } from '@/pages/lib/languages';
 import { switchLocale } from '@/pages/lib/switchLocale';
 import {
   DeleteCategoriesProps,
@@ -206,13 +207,6 @@ export default function CustomAppBar({
   const isFirstSearchRun = useRef(true);
   const [selectedLocale, setSelectedLocale] = useState('ru');
   const platform = usePlatform();
-  const languages = [
-    { val: 'ru', name: 'Русский', img: '/flags/Russia.png' },
-    { val: 'tk', name: 'Türkmençe', img: '/flags/Turkmenistan.png' },
-    { val: 'tr', name: 'Türkce', img: '/flags/Turkey.png' },
-    { val: 'ch', name: 'Çärjowça', img: '/flags/Turkmenistan.png' },
-    { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
-  ];
   const [menuStatus, setMenuStatus] = useState(false);
   const saleAvailable = useSaleAvailability();
   const { categories, setSelectedCategoryId } = useCategoryContext();

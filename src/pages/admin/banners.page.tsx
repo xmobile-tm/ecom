@@ -1,23 +1,16 @@
-import { verifyToken } from '@/pages/api/utils/authMiddleware';
-import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
 import AddEditBannerDialog from '@/pages/components/AddEditBannerDialog';
 import DeleteDialog from '@/pages/components/DeleteDialog';
-import Layout from '@/pages/components/Layout';
+import { isStaffGrade } from '@/lib/roles';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { deleteBanner, fetchAllBanners } from '@/pages/lib/apis';
-import {
-  appBarHeight,
-  AUTH_REFRESH_COOKIE_NAME,
-  mobileAppBarHeight,
-} from '@/pages/lib/constants';
 import {
   getBannerMediaUrl,
   PRODUCT_IMAGE_FALLBACK,
 } from '@/pages/lib/mediaUrls';
 import { PromoBannerData } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { colors, fontClassName } from '@/styles/theme';
 import AddIcon from '@mui/icons-material/Add';
-import CollectionsIcon from '@mui/icons-material/Collections';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
@@ -33,39 +26,13 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { UserRole } from '@prisma/client';
-import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useCallback, useEffect, useState } from 'react';
 
 type SnackbarSeverity = 'error' | 'warning' | 'success';
 
-export const getServerSideProps: GetServerSideProps = async (ctx) => {
-  const refreshToken = ctx.req.cookies[AUTH_REFRESH_COOKIE_NAME];
-  const redirectHome = {
-    redirect: { destination: `/${ctx.locale || 'ru'}/`, permanent: false },
-  };
-  if (!refreshToken) return redirectHome;
-
-  try {
-    const decoded = await verifyToken(refreshToken, REFRESH_SECRET);
-    if (
-      decoded.grade !== UserRole.ADMIN &&
-      decoded.grade !== UserRole.SUPERUSER
-    ) {
-      return redirectHome;
-    }
-  } catch {
-    return redirectHome;
-  }
-
-  return {
-    props: {
-      messages: (await import(`../../i18n/${ctx.locale}.json`)).default,
-    },
-  };
-};
+export const getServerSideProps = adminServerSideProps();
 
 export default function BannersAdminPage() {
   const router = useRouter();
@@ -91,9 +58,7 @@ export default function BannersAdminPage() {
     setSnackbarOpen(true);
   };
 
-  const isAuthorized =
-    user &&
-    (user.grade === UserRole.ADMIN || user.grade === UserRole.SUPERUSER);
+  const isAuthorized = user && isStaffGrade(user.grade);
 
   const loadBanners = useCallback(async () => {
     setLoading(true);
@@ -138,36 +103,9 @@ export default function BannersAdminPage() {
   };
 
   return (
-    <Layout
-      mobileBackButton
-      mobilePageTitle={t('promoBanners')}
-      handleHeaderBackButton={() => router.push('/user')}
-    >
-      <Box
-        sx={{
-          mt: isMdUp
-            ? `${appBarHeight * 1.25}px`
-            : `${mobileAppBarHeight * 1.25}px`,
-          px: isMdUp ? 4 : 2,
-        }}
-        className="flex flex-col gap-6 w-full"
-      >
-        <Box className="flex flex-row items-center justify-between gap-2">
-          <Box
-            className="flex flex-row items-center gap-2"
-            sx={{ display: isMdUp ? 'flex' : 'none' }}
-          >
-            <CollectionsIcon
-              sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
-            />
-            <Typography
-              fontWeight={700}
-              fontSize={isMdUp ? 22 : 18}
-              className={fontClassName.className}
-            >
-              {t('promoBanners')}
-            </Typography>
-          </Box>
+    <AdminLayout titleKey="promoBanners">
+      <Box sx={{}} className="flex flex-col gap-6 w-full">
+        <Box className="flex flex-row items-center justify-end gap-2">
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -305,6 +243,6 @@ export default function BannersAdminPage() {
           {snackbarMessage}
         </Alert>
       </Snackbar>
-    </Layout>
+    </AdminLayout>
   );
 }

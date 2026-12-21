@@ -1197,5 +1197,7 @@
   "adminNavSystem": "System",
   "adminBackToStore": "Store",
   "adminComingSoon": "Nothing here yet",
-  "adminOpenMenu": "Open menu"
+  "adminOpenMenu": "Open menu",
+  "adminNavPriceList": "Price list",
+  "adminNavColors": "Colors"
 }

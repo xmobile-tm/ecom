@@ -17,11 +17,26 @@ import StarBorderOutlinedIcon from '@mui/icons-material/StarBorderOutlined';
 import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
 import { SvgIconComponent } from '@mui/icons-material';
 
+export type AdminBadgeKey = 'orders' | 'chat' | 'prices';
+
+export interface AdminNavChild {
+  /** i18n key of the label. */
+  labelKey: string;
+  href: string;
+}
+
 export interface AdminNavItem {
   /** i18n key of the label (a key that already exists in the locale files). */
   labelKey: string;
   href: string;
   icon: SvgIconComponent;
+  /** Which shared counter (useAdminBadges) shows next to this item. */
+  badge?: AdminBadgeKey;
+  /**
+   * Sub-pages. They show only while the user is inside this item's section
+   * (`/admin/prices` and below); the parent stays highlighted.
+   */
+  children?: AdminNavChild[];
 }
 
 export interface AdminNavGroup {
@@ -32,8 +47,13 @@ export interface AdminNavGroup {
   items: AdminNavItem[];
 }
 
-// Order follows the design prototype. Links with an existing page point at
-// that page; the rest are empty placeholders that later steps will fill in.
+/** Whether `pathname` is the item's own page or inside its section. */
+export function isNavPathActive(href: string, pathname: string): boolean {
+  if (href === '/admin') return pathname === '/admin';
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+// To add a menu item: add it here (and a label key in all 5 locale files).
 export const adminNav: AdminNavGroup[] = [
   {
     items: [
@@ -42,8 +62,14 @@ export const adminNav: AdminNavGroup[] = [
         labelKey: 'adminNavOrders',
         href: '/admin/orders',
         icon: ShoppingCartOutlinedIcon,
+        badge: 'orders',
       },
-      { labelKey: 'adminNavChat', href: '/admin/chat', icon: ChatOutlinedIcon },
+      {
+        labelKey: 'adminNavChat',
+        href: '/admin/chat',
+        icon: ChatOutlinedIcon,
+        badge: 'chat',
+      },
       {
         labelKey: 'products',
         href: '/admin/products',
@@ -74,16 +100,22 @@ export const adminNav: AdminNavGroup[] = [
         href: '/admin/banners',
         icon: ImageOutlinedIcon,
       },
-      { labelKey: 'prices', href: '/admin/prices', icon: PaidOutlinedIcon },
+      {
+        labelKey: 'prices',
+        href: '/admin/prices',
+        icon: PaidOutlinedIcon,
+        badge: 'prices',
+        children: [
+          { labelKey: 'updatePrices', href: '/admin/prices/update' },
+          { labelKey: 'bulkUpload', href: '/admin/prices/bulk-upload' },
+          { labelKey: 'adminNavPriceList', href: '/admin/prices/list' },
+          { labelKey: 'adminNavColors', href: '/admin/prices/colors' },
+        ],
+      },
       {
         labelKey: 'analytics',
         href: '/admin/analytics',
         icon: AnalyticsOutlinedIcon,
-      },
-      {
-        labelKey: 'adminActivity',
-        href: '/admin/activity',
-        icon: ShieldOutlinedIcon,
       },
       {
         labelKey: 'aiApps',
@@ -96,6 +128,11 @@ export const adminNav: AdminNavGroup[] = [
     titleKey: 'adminNavSystem',
     superuserOnly: true,
     items: [
+      {
+        labelKey: 'adminActivity',
+        href: '/admin/activity',
+        icon: ShieldOutlinedIcon,
+      },
       {
         labelKey: 'procurement',
         href: '/admin/procurement',
@@ -119,3 +156,8 @@ export const adminNav: AdminNavGroup[] = [
     ],
   },
 ];
+
+/** The menu a given grade sees (the System group is SUPERUSER-only). */
+export function visibleAdminNav(isSuperuser: boolean): AdminNavGroup[] {
+  return adminNav.filter((group) => !group.superuserOnly || isSuperuser);
+}

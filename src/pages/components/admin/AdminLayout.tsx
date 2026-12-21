@@ -1,3 +1,7 @@
+import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
+import NotificationBadge from '@/pages/components/NotificationBadge';
+import NotificationMenu from '@/pages/components/NotificationMenu';
+import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { fontClassName, hairline, fill, muted, navy } from '@/styles/theme';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
@@ -20,8 +24,9 @@ import { useTranslations } from 'next-intl';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ReactNode, useEffect, useState } from 'react';
-import { adminNav } from './adminNav';
+import { Fragment, ReactNode, useEffect, useState } from 'react';
+import AdminLanguageSelect from './AdminLanguageSelect';
+import { isNavPathActive, visibleAdminNav } from './adminNav';
 
 const SIDEBAR_WIDTH = 264;
 const TOPBAR_HEIGHT = 64;
@@ -40,8 +45,10 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
   const { user, isLoading } = useUserContext();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const isSuperuser = user?.grade === 'SUPERUSER';
-  const isStaff = isSuperuser || user?.grade === 'ADMIN';
+  const isSuperuser = isSuperuserGrade(user?.grade);
+  const isStaff = isStaffGrade(user?.grade);
+  const badges = useAdminBadges();
+  const [bellAnchor, setBellAnchor] = useState<null | HTMLElement>(null);
 
   // The server already blocks non-staff; this covers a session that ends
   // while the page is open.
@@ -53,74 +60,119 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
     setDrawerOpen(false);
   }, [router.pathname]);
 
-  const isActive = (href: string) =>
-    href === '/admin'
-      ? router.pathname === '/admin'
-      : router.pathname === href || router.pathname.startsWith(`${href}/`);
+  const isActive = (href: string) => isNavPathActive(href, router.pathname);
+
+  const itemSx = (active: boolean) => ({
+    borderRadius: 2,
+    mb: 0.25,
+    py: 1,
+    color: active ? navy : 'inherit',
+    '&.Mui-selected, &.Mui-selected:hover': {
+      backgroundColor: 'rgba(32,22,110,0.08)',
+      fontWeight: 600,
+    },
+  });
 
   const nav = (
     <Box
       component="nav"
       sx={{ px: 1.5, py: 2, overflowY: 'auto', height: '100%' }}
     >
-      {adminNav
-        .filter((group) => !group.superuserOnly || isSuperuser)
-        .map((group) => (
-          <Box key={group.titleKey ?? 'main'} sx={{ mb: 2 }}>
-            {group.titleKey && (
-              <Typography
-                sx={{
-                  px: 1.5,
-                  pt: 1,
-                  pb: 0.75,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  letterSpacing: 0.8,
-                  textTransform: 'uppercase',
-                  color: muted,
-                }}
-              >
-                {t(group.titleKey)}
-              </Typography>
-            )}
-            <List disablePadding>
-              {group.items.map(({ href, labelKey, icon: Icon }) => {
+      {visibleAdminNav(isSuperuser).map((group) => (
+        <Box key={group.titleKey ?? 'main'} sx={{ mb: 2 }}>
+          {group.titleKey && (
+            <Typography
+              sx={{
+                px: 1.5,
+                pt: 1,
+                pb: 0.75,
+                fontSize: 11,
+                fontWeight: 600,
+                letterSpacing: 0.8,
+                textTransform: 'uppercase',
+                color: muted,
+              }}
+            >
+              {t(group.titleKey)}
+            </Typography>
+          )}
+          <List disablePadding>
+            {group.items.map(
+              ({ href, labelKey, icon: Icon, badge, children: subItems }) => {
                 const active = isActive(href);
+                const count = badge ? badges[badge] : 0;
                 return (
-                  <ListItemButton
-                    key={href}
-                    component={Link}
-                    href={href}
-                    selected={active}
-                    sx={{
-                      borderRadius: 2,
-                      mb: 0.25,
-                      py: 1,
-                      color: active ? navy : 'inherit',
-                      '&.Mui-selected, &.Mui-selected:hover': {
-                        backgroundColor: 'rgba(32,22,110,0.08)',
-                        fontWeight: 600,
-                      },
-                    }}
-                  >
-                    <ListItemIcon
-                      sx={{ minWidth: 36, color: active ? navy : muted }}
+                  <Fragment key={href}>
+                    <ListItemButton
+                      component={Link}
+                      href={href}
+                      selected={active}
+                      sx={itemSx(active)}
                     >
-                      <Icon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={t(labelKey)}
-                      primaryTypographyProps={{
-                        fontSize: 14.5,
-                        fontWeight: active ? 600 : 500,
-                      }}
-                    />
-                  </ListItemButton>
+                      <ListItemIcon
+                        sx={{ minWidth: 36, color: active ? navy : muted }}
+                      >
+                        <Icon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText
+                        primary={t(labelKey)}
+                        primaryTypographyProps={{
+                          fontSize: 14.5,
+                          fontWeight: active ? 600 : 500,
+                        }}
+                      />
+                      {count > 0 && (
+                        <Box
+                          component="span"
+                          data-testid={`admin-badge-${badge}`}
+                          sx={{
+                            minWidth: 20,
+                            height: 20,
+                            px: 0.75,
+                            borderRadius: 10,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            lineHeight: '20px',
+                            textAlign: 'center',
+                            color: '#fff',
+                            backgroundColor: '#e53935',
+                          }}
+                        >
+                          {count > 99 ? '99+' : count}
+                        </Box>
+                      )}
+                    </ListItemButton>
+                    {active && subItems && (
+                      <List disablePadding sx={{ pl: 4.5, mb: 0.5 }}>
+                        {subItems.map((child) => {
+                          const childActive = isActive(child.href);
+                          return (
+                            <ListItemButton
+                              key={child.href}
+                              component={Link}
+                              href={child.href}
+                              selected={childActive}
+                              sx={{ ...itemSx(childActive), py: 0.5 }}
+                            >
+                              <ListItemText
+                                primary={t(child.labelKey)}
+                                primaryTypographyProps={{
+                                  fontSize: 13.5,
+                                  fontWeight: childActive ? 600 : 500,
+                                }}
+                              />
+                            </ListItemButton>
+                          );
+                        })}
+                      </List>
+                    )}
+                  </Fragment>
                 );
-              })}
-            </List>
-          </Box>
-        ))}
+              },
+            )}
+          </List>
+        </Box>
+      ))}
     </Box>
   );
 
@@ -210,6 +262,18 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
         </Button>
 
         <Box sx={{ flex: 1 }} />
+
+        <AdminLanguageSelect />
+        <NotificationBadge
+          onClick={(e: React.MouseEvent<HTMLElement>) =>
+            setBellAnchor(e.currentTarget)
+          }
+        />
+        <NotificationMenu
+          anchorEl={bellAnchor}
+          open={Boolean(bellAnchor)}
+          onClose={() => setBellAnchor(null)}
+        />
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
           <Avatar sx={{ width: 36, height: 36, bgcolor: navy, fontSize: 15 }}>

@@ -1,7 +1,7 @@
 import { verifyToken } from '@/pages/api/utils/authMiddleware';
 import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
+import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
 import { AUTH_REFRESH_COOKIE_NAME } from '@/pages/lib/constants';
-import { UserRole } from '@prisma/client';
 import { GetServerSideProps } from 'next';
 
 /**
@@ -22,9 +22,8 @@ export const adminServerSideProps =
     try {
       const decoded = await verifyToken(refreshToken, REFRESH_SECRET);
       const allowed = superuserOnly
-        ? decoded.grade === UserRole.SUPERUSER
-        : decoded.grade === UserRole.ADMIN ||
-          decoded.grade === UserRole.SUPERUSER;
+        ? isSuperuserGrade(decoded.grade)
+        : isStaffGrade(decoded.grade);
       if (!allowed) return redirectHome;
     } catch {
       return redirectHome;
