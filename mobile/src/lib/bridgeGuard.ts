@@ -44,12 +44,17 @@ export function makeBridgeCode(
   return `xmb:${code}:`;
 }
 
-/** `location.host` of each origin, without `www.`, as the script checks it. */
-function hostsOf(origins: readonly string[]): string[] {
+/**
+ * Each origin as `scheme//host`, without `www.`, as the script builds it from
+ * `location`. The scheme counts: an http page on our host is not ours.
+ */
+function sitesOf(origins: readonly string[]): string[] {
   return origins
-    .map(origin => /^https?:\/\/([^/?#]+)/i.exec(origin)?.[1] ?? '')
-    .filter(Boolean)
-    .map(host => host.toLowerCase().replace(/^www\./, ''));
+    .map(origin => /^(https?:)\/\/([^/?#]+)/i.exec(origin))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map(([, scheme, host]) =>
+      `${scheme}//${host.replace(/^www\./i, '')}`.toLowerCase(),
+    );
 }
 
 /**
@@ -69,9 +74,9 @@ export function bridgeGuardJs(
     var handlers = window.webkit && window.webkit.messageHandlers;
     var send = handlers && handlers.ReactNativeWebView;
     if (!rn || !send || rn.__xmobileGuard) { return; }
-    var hosts = ${JSON.stringify(hostsOf(origins))};
-    var host = String(location.host).toLowerCase().replace(/^www\\./, '');
-    if (!/^https?:$/.test(location.protocol) || hosts.indexOf(host) === -1) { return; }
+    var sites = ${JSON.stringify(sitesOf(origins))};
+    var site = (location.protocol + '//' + location.host.replace(/^www\\./i, '')).toLowerCase();
+    if (sites.indexOf(site) === -1) { return; }
     var code = ${JSON.stringify(code)};
     rn.postMessage = function (data) { send.postMessage(code + String(data)); };
     rn.__xmobileGuard = true;

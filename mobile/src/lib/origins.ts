@@ -54,11 +54,16 @@ function siteOf(url: string): string | null {
   return hostname ? hostname.replace(/^www\./, '') : null;
 }
 
-/** The origin from `origins` that `url` is on, or null if it isn't ours. */
-export function originOf(
-  url: string,
-  origins: readonly string[],
-): string | null {
+function schemeOf(url: string): string | null {
+  return /^(https?):/i.exec(url)?.[1].toLowerCase() ?? null;
+}
+
+/**
+ * The origin from `origins` whose host and port `url` has, whatever its
+ * scheme: `http://xmobile.com.tm/` finds the https origin. Only for moving a
+ * link onto an origin, never for trusting a page.
+ */
+function originOfHost(url: string, origins: readonly string[]): string | null {
   const site = siteOf(url);
   if (!site) return null;
   // Dev origins differ by port only on the same host, so compare the port too.
@@ -70,44 +75,69 @@ export function originOf(
   );
 }
 
-/** Path, query and fragment of a URL on one of our origins, else null. */
-export function pathOnOurSite(
+/**
+ * The origin from `origins` that `url` is on, or null if it isn't ours. The
+ * scheme counts: an `http://` page on our host could have been rewritten by
+ * anyone on the network, so it is not ours.
+ */
+export function originOf(
   url: string,
   origins: readonly string[],
 ): string | null {
-  if (!originOf(url, origins)) return null;
+  const origin = originOfHost(url, origins);
+  return origin && schemeOf(origin) === schemeOf(url) ? origin : null;
+}
+
+/** Path, query and fragment of a URL, with one leading slash. */
+function pathOf(url: string): string {
   const rest = url.replace(AUTHORITY, '');
   // One leading slash only: `//host` would leave the site.
   return `/${rest.replace(/^[/\\]+/, '')}`;
 }
 
+/** Path, query and fragment of a URL on one of our origins, else null. */
+export function pathOnOurSite(
+  url: string,
+  origins: readonly string[],
+): string | null {
+  return originOf(url, origins) ? pathOf(url) : null;
+}
+
 /**
  * Where to open a link to our site from the address in use: the same path on
- * `active`. Null when the link is already on `active`, or isn't ours.
+ * `active`. Null when the link is already on `active`, or isn't ours. An
+ * `http://` link on one of our hosts moves too, onto https.
  */
 export function redirectToActive(
   url: string,
   active: string,
   origins: readonly string[],
 ): string | null {
-  const origin = originOf(url, origins);
+  const origin = originOfHost(url, origins);
   if (!origin) return null;
   // Already there. `www.` on the address in use counts as elsewhere: the
   // cookies aren't on that host.
-  if (origin === active && hostnameOf(url) === hostnameOf(active)) return null;
-  return `${active}${pathOnOurSite(url, origins)}`;
+  if (
+    origin === active &&
+    schemeOf(url) === schemeOf(active) &&
+    hostnameOf(url) === hostnameOf(active)
+  ) {
+    return null;
+  }
+  return `${active}${pathOf(url)}`;
 }
 
 /**
- * A web page that isn't on one of our addresses: the app opens it in the
- * system browser, so no outside page ever runs next to the app's bridge.
+ * A web page that isn't on one of our hosts: the app opens it in the system
+ * browser, so no outside page ever runs next to the app's bridge. An `http://`
+ * link on our host is not outside: redirectToActive moves it onto https.
  * Other schemes (tel:, blob:, about:) are not web pages and stay as they are.
  */
 export function isOutsideLink(
   url: string,
   origins: readonly string[],
 ): boolean {
-  return /^https?:/i.test(url) && originOf(url, origins) === null;
+  return schemeOf(url) !== null && originOfHost(url, origins) === null;
 }
 
 /**

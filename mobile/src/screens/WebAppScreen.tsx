@@ -1166,11 +1166,14 @@ function WebAppScreen() {
               openOutside(url);
               return;
             }
-            if (pathOnOurSite(url, ORIGINS) === null) {
+            // Onto the address in use, and onto https. A link that is
+            // neither moved nor exactly ours (not a web page) goes nowhere.
+            const target =
+              redirectToActive(url, baseUrlRef.current, ORIGINS) ??
+              (pathOnOurSite(url, ORIGINS) !== null ? url : null);
+            if (target === null) {
               return;
             }
-            const target =
-              redirectToActive(url, baseUrlRef.current, ORIGINS) ?? url;
             webViewRef.current?.injectJavaScript(
               `window.location.assign(${JSON.stringify(target)}); true;`,
             );

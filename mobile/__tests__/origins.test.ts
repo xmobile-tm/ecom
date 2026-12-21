@@ -36,6 +36,9 @@ describe('originOf', () => {
     'https://xmobile.com.tm:@evil.example/',
     'https://xmobile.com.tm:pw@evil.example/x',
     'https://evil.example\\@xmobile.com.tm/',
+    // plain http on our host: anyone on the network can rewrite it
+    'http://xmobile.com.tm/',
+    'http://www.xmobiletm.com/cart',
   ])('%s is not ours', url => {
     expect(originOf(url, PRODUCTION_ORIGINS)).toBeNull();
   });
@@ -71,6 +74,7 @@ describe('isOutsideLink', () => {
       `${MAIN}/product/a`,
       'https://www.xmobile.com.tm/',
       `${RELAY}/cart`,
+      'http://xmobile.com.tm/a',
       'tel:+99312000000',
       'blob:https://xmobile.com.tm/9b1c',
       'about:blank',
@@ -119,6 +123,18 @@ describe('redirectToActive', () => {
         PRODUCTION_ORIGINS,
       ),
     ).toBe('https://xmobile.com.tm/a');
+  });
+
+  it('moves http links on our hosts onto https', () => {
+    expect(
+      redirectToActive('http://xmobile.com.tm/a', MAIN, PRODUCTION_ORIGINS),
+    ).toBe('https://xmobile.com.tm/a');
+    expect(
+      redirectToActive('HTTP://xmobiletm.com/b', MAIN, PRODUCTION_ORIGINS),
+    ).toBe('https://xmobile.com.tm/b');
+    expect(pathOnOurSite('http://xmobile.com.tm/a', PRODUCTION_ORIGINS)).toBe(
+      null,
+    );
   });
 
   it('leaves links on the address in use, and other sites, alone', () => {

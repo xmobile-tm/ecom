@@ -91,6 +91,7 @@ describe('bridgeGuardJs', () => {
       'https://evil.example/',
       'https://xmobile.com.tm.evil.example/',
       'http://xmobile.com.tm:8080/',
+      'http://xmobile.com.tm/',
     ]) {
       const page = runGuard(script, href);
       page.rn.postMessage('{"type":"LOGOUT"}');
