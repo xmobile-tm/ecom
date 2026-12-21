@@ -279,7 +279,9 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
             borderLeft: { md: `1px solid ${hairline}` },
           }}
         >
-          {t(titleKey)}
+          <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>
+            {t(titleKey)}
+          </Box>
         </Typography>
 
         {/* Phones: language switcher replaces the profile, left of Back to store. */}
