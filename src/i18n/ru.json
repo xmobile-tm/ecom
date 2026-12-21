@@ -1216,6 +1216,8 @@
   "adminOverviewHidden": "Не показаны покупателям",
   "adminOverviewHiddenNoImage": "Нет изображения",
   "adminOverviewHiddenNoPrice": "Нет цены",
+  "adminHiddenOutOfStock": "Будут ли эти товары когда-нибудь поставлены снова?",
+  "adminHiddenEmpty": "Здесь ничего нет",
   "adminOverviewMore": "и ещё {count}",
   "adminOverviewLoadError": "Не удалось загрузить обзор",
   "adminOverviewColCustomer": "Клиент",

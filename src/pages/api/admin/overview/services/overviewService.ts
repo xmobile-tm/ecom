@@ -8,9 +8,8 @@ import type {
   OverviewPrices,
 } from '@/lib/adminOverviewTypes';
 import { getStaleProducts } from '@/lib/priceStalenessQueries';
-import { whereActiveProduct } from '@/lib/prismaActiveScope';
+import { noImageWhere, noPriceWhere } from '@/lib/hiddenProducts';
 import { productThumbnailUrl } from '@/pages/lib/mediaUrls';
-import { Prisma } from '@prisma/client';
 
 export const ACTIONABLE_STATUSES: ActionableOrderStatus[] = [
   'PENDING',
@@ -163,18 +162,7 @@ export async function getPricesOverview(
   };
 }
 
-// The storefront lists a product only when it is active, has an image and a
-// shown price (whereListableProduct: imgUrls not empty, cachedPrice > 0).
-// Sold-out products stay listed (sorted last), so stock is not a reason.
-// A product missing both appears under both reasons.
-export const noImageWhere: Prisma.ProductWhereInput = {
-  ...whereActiveProduct,
-  imgUrls: { isEmpty: true },
-};
-export const noPriceWhere: Prisma.ProductWhereInput = {
-  ...whereActiveProduct,
-  OR: [{ cachedPrice: null }, { cachedPrice: { lte: 0 } }],
-};
+export { noImageWhere, noPriceWhere };
 
 export async function getHiddenProducts(
   limit: number,

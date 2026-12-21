@@ -72,6 +72,14 @@ export type OverviewHiddenGroup = {
   items: OverviewHiddenProduct[];
 };
 
+export type HiddenGroupReason = HiddenReason | 'outOfStock';
+
+export type HiddenProductGroup = {
+  reason: HiddenGroupReason;
+  count: number;
+  items: OverviewHiddenProduct[];
+};
+
 export type AdminOverview = {
   chats: OverviewChats;
   orders: OverviewOrders;
