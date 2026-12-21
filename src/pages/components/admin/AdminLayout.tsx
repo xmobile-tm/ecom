@@ -282,20 +282,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           {t(titleKey)}
         </Typography>
 
-        {isMdUp && <AdminLanguageSelect />}
-        <NotificationBadge
-          onClick={(e: React.MouseEvent<HTMLElement>) =>
-            setBellAnchor(e.currentTarget)
-          }
-        />
-        <NotificationMenu
-          anchorEl={bellAnchor}
-          open={Boolean(bellAnchor)}
-          onClose={() => setBellAnchor(null)}
-        />
-
-        {/* Same spot as the shop header's "Admin panel" button (Appbar.tsx):
-            right before the profile. */}
+        {/* Back to the store: left of the language switcher. */}
         <Link
           href="/"
           aria-label={t('adminBackToStore')}
@@ -323,6 +310,18 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
             {t('adminBackToStore')}
           </Box>
         </Link>
+
+        {isMdUp && <AdminLanguageSelect />}
+        <NotificationBadge
+          onClick={(e: React.MouseEvent<HTMLElement>) =>
+            setBellAnchor(e.currentTarget)
+          }
+        />
+        <NotificationMenu
+          anchorEl={bellAnchor}
+          open={Boolean(bellAnchor)}
+          onClose={() => setBellAnchor(null)}
+        />
 
         <Link
           href="/user"
