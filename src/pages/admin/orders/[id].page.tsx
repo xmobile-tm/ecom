@@ -36,6 +36,7 @@ import { UserOrder, UserOrderStatus } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
+import OrderBackButton from './components/OrderBackButton';
 import OrderStatusBadge from './components/OrderStatusBadge';
 import UpdateDeliveryPriceDialog from './components/UpdateDeliveryPriceDialog';
 import UpdateNotesDialog from './components/UpdateNotesDialog';
@@ -228,15 +229,13 @@ export default function UserOrderDetailPage() {
   if (!order) {
     return (
       <AdminLayout titleKey="orderDetails">
-        <Box
-          sx={{
-            p: platform === 'web' ? 2 : 1,
-          }}
-          className="flex justify-center items-center py-12"
-        >
-          <Typography className={fontClassName.className}>
-            {t('noOrdersFound')}
-          </Typography>
+        <Box sx={{ p: platform === 'web' ? 2 : 1 }}>
+          <OrderBackButton />
+          <Box className="flex justify-center items-center py-12">
+            <Typography className={fontClassName.className}>
+              {t('noOrdersFound')}
+            </Typography>
+          </Box>
         </Box>
       </AdminLayout>
     );
@@ -251,6 +250,9 @@ export default function UserOrderDetailPage() {
 
   return (
     <AdminLayout titleKey="orderDetails">
+      <Box sx={{ px: platform === 'web' ? 2 : 1, pt: 1 }}>
+        <OrderBackButton />
+      </Box>
       {isStaffGrade(user?.grade) && (
         <Box
           sx={{

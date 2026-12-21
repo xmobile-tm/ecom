@@ -51,14 +51,8 @@ export default function UserOrdersPage() {
   const [status, setStatus] = useState<UserOrderStatus | undefined>();
   const [searchKeyword, setSearchKeyword] = useState('');
   const [debouncedSearchKeyword, setDebouncedSearchKeyword] = useState('');
-  const [dateFrom, setDateFrom] = useState(() => {
-    const date = new Date();
-    date.setDate(date.getDate() - 30);
-    return date.toISOString().split('T')[0];
-  });
-  const [dateTo, setDateTo] = useState(() => {
-    return new Date().toISOString().split('T')[0];
-  });
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -132,10 +126,8 @@ export default function UserOrdersPage() {
     setStatus(undefined);
     setSearchKeyword('');
     setDebouncedSearchKeyword('');
-    const date = new Date();
-    date.setDate(date.getDate() - 30);
-    setDateFrom(date.toISOString().split('T')[0]);
-    setDateTo(new Date().toISOString().split('T')[0]);
+    setDateFrom('');
+    setDateTo('');
     setPage(1);
   };
 

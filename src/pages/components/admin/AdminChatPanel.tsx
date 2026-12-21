@@ -250,8 +250,8 @@ export default function AdminChatPanel() {
       <Box
         sx={{
           display: 'flex',
-          height: 'calc(100dvh - 170px)',
-          minHeight: 420,
+          height: 'calc(100dvh - 120px)',
+          minHeight: 480,
           backgroundColor: '#fff',
           border: `1px solid ${hairline}`,
           borderRadius: 3,

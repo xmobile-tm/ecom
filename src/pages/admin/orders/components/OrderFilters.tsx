@@ -44,16 +44,6 @@ export default function OrderFilters({
   const platform = usePlatform();
   const [filtersOpen, setFiltersOpen] = useState(platform === 'web');
 
-  const getDefaultDateFrom = () => {
-    const date = new Date();
-    date.setDate(date.getDate() - 30);
-    return date.toISOString().split('T')[0];
-  };
-
-  const getDefaultDateTo = () => {
-    return new Date().toISOString().split('T')[0];
-  };
-
   return (
     <Box className={userOrdersIndexClasses.filtersContainer[platform]}>
       {platform === 'mobile' && (
@@ -102,7 +92,7 @@ export default function OrderFilters({
           <TextField
             label={t('dateFrom')}
             type="date"
-            value={dateFrom || getDefaultDateFrom()}
+            value={dateFrom || ''}
             onChange={(e) => onDateFromChange(e.target.value)}
             className={userOrdersIndexClasses.filterField[platform]}
             size="small"
@@ -114,7 +104,7 @@ export default function OrderFilters({
           <TextField
             label={t('dateTo')}
             type="date"
-            value={dateTo || getDefaultDateTo()}
+            value={dateTo || ''}
             onChange={(e) => onDateToChange(e.target.value)}
             className={userOrdersIndexClasses.filterField[platform]}
             size="small"
