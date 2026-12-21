@@ -1229,5 +1229,9 @@
   "adminOverviewStatVisitors": "Bu gün gelenler",
   "adminOverviewStatRevenueWeek": "Bu hepdäniň wyruçkasy",
   "adminOverviewStatTopToday": "Bu gün iň köp seredilän",
-  "adminOverviewStatOrdersCompletedWeek": "Bu hepde tamamlanan zakazlar"
+  "adminOverviewStatOrdersCompletedWeek": "Bu hepde tamamlanan zakazlar",
+  "paginationRowsPerPage": "Stranisada setir",
+  "paginationRange": "{from}–{to} / {total}",
+  "paginationUnsavedTitle": "Sohranit edilmadik uytgashmalar",
+  "paginationUnsavedText": "Sohranit edilmadik baha uytgashmalary bar. Geçmänkä sohranit et ýa-da izina et."
 }

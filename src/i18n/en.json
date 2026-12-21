@@ -1227,5 +1227,9 @@
   "adminOverviewStatVisitors": "Visitors today",
   "adminOverviewStatRevenueWeek": "Revenue this week",
   "adminOverviewStatTopToday": "Most viewed today",
-  "adminOverviewStatOrdersCompletedWeek": "Orders completed this week"
+  "adminOverviewStatOrdersCompletedWeek": "Orders completed this week",
+  "paginationRowsPerPage": "Rows per page",
+  "paginationRange": "{from}–{to} of {total}",
+  "paginationUnsavedTitle": "Unsaved changes",
+  "paginationUnsavedText": "You have unsaved price edits. Save them before moving on, or discard them?"
 }

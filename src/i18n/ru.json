@@ -1229,5 +1229,9 @@
   "adminOverviewStatVisitors": "Посетителей сегодня",
   "adminOverviewStatRevenueWeek": "Выручка за неделю",
   "adminOverviewStatTopToday": "Больше всего просмотров сегодня",
-  "adminOverviewStatOrdersCompletedWeek": "Заказы, выполненные на этой неделе"
+  "adminOverviewStatOrdersCompletedWeek": "Заказы, выполненные на этой неделе",
+  "paginationRowsPerPage": "Строк на странице",
+  "paginationRange": "{from}–{to} из {total}",
+  "paginationUnsavedTitle": "Несохранённые изменения",
+  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?"
 }

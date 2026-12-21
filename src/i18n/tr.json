@@ -1227,5 +1227,9 @@
   "adminOverviewStatVisitors": "Bugünkü ziyaretçi",
   "adminOverviewStatRevenueWeek": "Bu haftaki gelir",
   "adminOverviewStatTopToday": "Bugün en çok görüntülenen",
-  "adminOverviewStatOrdersCompletedWeek": "Bu hafta tamamlanan siparişler"
+  "adminOverviewStatOrdersCompletedWeek": "Bu hafta tamamlanan siparişler",
+  "paginationRowsPerPage": "Sayfa başına satır",
+  "paginationRange": "{from}–{to} / {total}",
+  "paginationUnsavedTitle": "Kaydedilmemiş değişiklikler",
+  "paginationUnsavedText": "Kaydedilmemiş fiyat değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin."
 }

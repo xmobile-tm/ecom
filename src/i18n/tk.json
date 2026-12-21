@@ -1229,5 +1229,9 @@
   "adminOverviewStatVisitors": "Şu gün gelenler",
   "adminOverviewStatRevenueWeek": "Şu hepdäniň wyruçkasy",
   "adminOverviewStatTopToday": "Şu gün iň köp seredilen",
-  "adminOverviewStatOrdersCompletedWeek": "Sargytlar şu hepde tamamlandy"
+  "adminOverviewStatOrdersCompletedWeek": "Sargytlar şu hepde tamamlandy",
+  "paginationRowsPerPage": "Sahypada setir",
+  "paginationRange": "{from}–{to} / {total}",
+  "paginationUnsavedTitle": "Ýatda saklanmadyk üýtgeşmeler",
+  "paginationUnsavedText": "Ýatda saklanmadyk baha üýtgeşmeleri bar. Geçmezden ozal ýatda saklaň ýa-da ýatyryň."
 }
