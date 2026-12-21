@@ -1202,5 +1202,6 @@
   "adminOpenMenu": "Открыть меню",
   "adminNavPriceList": "Прайс-лист",
   "adminNavColors": "Цвета",
-  "adminPricesAllFresh": "Все цены актуальны"
+  "adminPricesAllFresh": "Все цены актуальны",
+  "adminChatSelectPrompt": "Выберите чат слева"
 }

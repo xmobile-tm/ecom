@@ -1200,5 +1200,6 @@
   "adminOpenMenu": "Menüyü aç",
   "adminNavPriceList": "Fiyat listesi",
   "adminNavColors": "Renkler",
-  "adminPricesAllFresh": "Tüm fiyatlar günceldir"
+  "adminPricesAllFresh": "Tüm fiyatlar günceldir",
+  "adminChatSelectPrompt": "Soldan bir sohbet seçin"
 }

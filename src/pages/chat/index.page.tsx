@@ -1,5 +1,7 @@
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
 import ChatWindow from '@/pages/components/chat/ChatWindow';
+import { chatPath } from '@/lib/chatLinks';
+import { isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
@@ -74,7 +76,15 @@ export default function ChatPage() {
   const initializedSessionIdRef = useRef<string | null>(null);
   const messagesLoadedRef = useRef<string | null>(null);
 
-  const isAdmin = !!user && ['ADMIN', 'SUPERUSER'].includes(user.grade);
+  const isAdmin = isStaffGrade(user?.grade);
+
+  // Staff work in /admin/chat; old links (push, bookmarks) land here first
+  useEffect(() => {
+    if (!isAdmin || !router.isReady) return;
+    router.replace(
+      typeof sessionId === 'string' ? chatPath(sessionId, true) : '/admin/chat',
+    );
+  }, [isAdmin, router, sessionId]);
   const isParticipant = currentSession?.users?.some((u) => u.id === user?.id);
   const canManageSession =
     isAdmin && isParticipant && currentSession?.status !== 'CLOSED';

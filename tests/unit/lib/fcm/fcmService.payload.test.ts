@@ -78,3 +78,21 @@ describe('createFCMNotificationPayload TELEKOM_BALANCE', () => {
     expect(p.data.type).toBe('TELEKOM_BALANCE');
   });
 });
+
+describe('createFCMNotificationPayload staff chat link', () => {
+  it('sends staff to /admin/chat?session=', () => {
+    const p = createFCMNotificationPayload(
+      {
+        id: 'n5',
+        type: NotificationType.CHAT_MESSAGE,
+        content: 'Hi',
+        sessionId: 'sess-1',
+      },
+      'https://app.example',
+      true,
+    );
+    expect(p.data.click_action).toBe(
+      'https://app.example/admin/chat?session=sess-1',
+    );
+  });
+});

@@ -1200,5 +1200,6 @@
   "adminOpenMenu": "Open menu",
   "adminNavPriceList": "Price list",
   "adminNavColors": "Colors",
-  "adminPricesAllFresh": "All prices are up to date"
+  "adminPricesAllFresh": "All prices are up to date",
+  "adminChatSelectPrompt": "Select a chat on the left"
 }

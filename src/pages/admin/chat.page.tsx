@@ -1,8 +1,13 @@
-import EmptyAdminPage from '@/pages/components/admin/EmptyAdminPage';
+import AdminChatPanel from '@/pages/components/admin/AdminChatPanel';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 
 export const getServerSideProps = adminServerSideProps();
 
 export default function Page() {
-  return <EmptyAdminPage titleKey="adminNavChat" />;
+  return (
+    <AdminLayout titleKey="adminNavChat">
+      <AdminChatPanel />
+    </AdminLayout>
+  );
 }
