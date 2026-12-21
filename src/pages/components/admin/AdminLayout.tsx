@@ -282,7 +282,9 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           {t(titleKey)}
         </Typography>
 
-        {/* Back to the store: left of the language switcher. */}
+        {/* Phones: language switcher replaces the profile, left of Back to store. */}
+        {!isMdUp && <AdminLanguageSelect />}
+        {/* Back to the store: left of the language switcher on desktop. */}
         <Link
           href="/"
           aria-label={t('adminBackToStore')}
@@ -327,7 +329,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           href="/user"
           aria-label={t('account')}
           style={{
-            display: 'flex',
+            display: isMdUp ? 'flex' : 'none',
             alignItems: 'center',
             gap: 10,
             color: 'inherit',
@@ -370,12 +372,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           onClose={() => setDrawerOpen(false)}
           PaperProps={{ sx: { width: SIDEBAR_WIDTH } }}
         >
-          <Box sx={{ pt: 1 }}>
-            <Box sx={{ px: 2, pt: 1 }}>
-              <AdminLanguageSelect />
-            </Box>
-            {nav}
-          </Box>
+          <Box sx={{ pt: 1 }}>{nav}</Box>
         </Drawer>
       )}
 
