@@ -20,6 +20,18 @@ export default function AdminLanguageSelect() {
       value={current}
       variant="standard"
       disableUnderline
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        '& .MuiSelect-select': {
+          display: 'flex',
+          alignItems: 'center',
+          py: 0,
+          minHeight: 0,
+          height: 'auto',
+          lineHeight: 1,
+        },
+      }}
       inputProps={{ 'aria-label': 'language' }}
       renderValue={(value) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
