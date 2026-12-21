@@ -116,7 +116,7 @@ export default function OrderDetailPage() {
     // Redirect admins to admin order detail page
     if (user && (user.grade === 'ADMIN' || user.grade === 'SUPERUSER')) {
       if (id && typeof id === 'string') {
-        router.push(`/orders/admin/${id}`);
+        router.push(`/admin/orders/${id}`);
       }
       return;
     }

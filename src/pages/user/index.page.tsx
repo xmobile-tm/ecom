@@ -258,7 +258,7 @@ export default function Profile() {
   };
   const handleToggle = () => setOpen(!open);
   const handleToggleMyOrders = () =>
-    router.push(isAdmin ? '/orders/admin' : '/orders');
+    router.push(isAdmin ? '/admin/orders' : '/orders');
 
   const signOut = async () => {
     try {
@@ -339,7 +339,7 @@ export default function Profile() {
     {
       icon: <Boxes className={profileClasses.icon.primary} />,
       label: t('productsOverview'),
-      onClick: () => router.push('/product/overview'),
+      onClick: () => router.push('/admin/products'),
     },
     {
       icon: <Upload className={profileClasses.icon.primary} />,
@@ -363,7 +363,7 @@ export default function Profile() {
       ? {
           icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
           label: t('bulkEditProducts'),
-          onClick: () => router.push('/product/bulk-edit'),
+          onClick: () => router.push('/admin/bulk-edit'),
         }
       : {
           icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
@@ -373,12 +373,12 @@ export default function Profile() {
     {
       icon: <FolderTree className={profileClasses.icon.primary} />,
       label: t('categoryHierarchy'),
-      onClick: () => router.push('/user/category-hierarchy'),
+      onClick: () => router.push('/admin/categories'),
     },
     {
       icon: <ListOrdered className={profileClasses.icon.primary} />,
       label: t('brandOrder'),
-      onClick: () => router.push('/user/brand-order'),
+      onClick: () => router.push('/admin/brands'),
     },
     {
       icon: <Images className={profileClasses.icon.primary} />,

@@ -70,14 +70,10 @@ export const EXCLUDED_PATH_PREFIXES = [
   '/analytics',
   '/server-logs',
   '/procurement',
-  '/orders/admin',
   '/product/bulk-edit',
-  '/product/overview',
   '/product/price-list',
   '/product/update-colors',
   '/product/update-prices',
-  '/user/brand-order',
-  '/user/category-hierarchy',
 ] as const;
 
 // Path prefixes Next adds for non-default locales (next.config.mjs i18n).

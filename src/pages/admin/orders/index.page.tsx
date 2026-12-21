@@ -1,5 +1,5 @@
-import Layout from '@/pages/components/Layout';
-import { appBarHeight, mobileAppBarHeight } from '@/pages/lib/constants';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { SnackbarProps } from '@/pages/lib/types';
@@ -17,7 +17,6 @@ import {
   Typography,
 } from '@mui/material';
 import { UserOrder, UserOrderStatus } from '@prisma/client';
-import { GetStaticProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
@@ -26,13 +25,7 @@ import OrderFilters from './components/OrderFilters';
 import OrderTable from './components/OrderTable';
 import { getOrdersList } from './lib/apiUtils';
 
-export const getStaticProps = (async (context) => {
-  return {
-    props: {
-      messages: (await import(`../../../i18n/${context.locale}.json`)).default,
-    },
-  };
-}) satisfies GetStaticProps<object>;
+export const getServerSideProps = adminServerSideProps();
 
 export default function UserOrdersPage() {
   const router = useRouter();
@@ -155,18 +148,10 @@ export default function UserOrdersPage() {
   }, [status, debouncedSearchKeyword, dateFrom, dateTo]);
 
   return (
-    <Layout
-      mobileBackButton
-      mobilePageTitle={t('userOrders')}
-      handleHeaderBackButton={() => router.push('/')}
-    >
+    <AdminLayout titleKey="adminNavOrders">
       {['ADMIN', 'SUPERUSER'].includes(user?.grade) && (
         <Box
           sx={{
-            mt:
-              platform === 'web'
-                ? `${appBarHeight}px`
-                : `${mobileAppBarHeight}px`,
             p: platform === 'web' ? 2 : 1,
           }}
           className={userOrdersIndexClasses.box[platform]}
@@ -274,6 +259,6 @@ export default function UserOrdersPage() {
           </Snackbar>
         </Box>
       )}
-    </Layout>
+    </AdminLayout>
   );
 }

@@ -24,16 +24,9 @@ const PAGES: { path: string; back: string }[] = [
   { path: '/admin/recommended', back: '/user' },
   { path: '/admin/activity', back: '/user' },
   { path: '/product/bulk-edit', back: '/' },
-  { path: '/product/overview', back: '/' },
   { path: '/product/price-list', back: '/' },
   { path: '/product/update-colors', back: '/' },
   { path: '/product/update-prices', back: '/' },
-  { path: '/orders/admin', back: '/' },
-  // An unknown order still renders its "not found" state inside Layout.
-  {
-    path: '/orders/admin/00000000-0000-4000-8000-00000000e2e0',
-    back: '/orders/admin',
-  },
   { path: '/server-logs', back: '/' },
 ];
 

@@ -52,7 +52,7 @@ describe('slack order notifications', () => {
     expect(message).toContain('ORD-001');
     expect(message).toContain('Jane');
     expect(message).toContain('99.50');
-    expect(message).toContain('/orders/admin/order-id-1');
+    expect(message).toContain('/admin/orders/order-id-1');
   });
 
   it('notifyOrderCancelledByUser includes optional reason', async () => {

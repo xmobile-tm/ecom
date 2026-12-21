@@ -67,7 +67,7 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
       key: 'orders',
       icon: <Package className={iconCls(active === 'orders')} />,
       label: isAdmin ? t('userOrders') : t('myOrders'),
-      onClick: () => router.push(isAdmin ? '/orders/admin' : '/orders'),
+      onClick: () => router.push(isAdmin ? '/admin/orders' : '/orders'),
     },
     {
       key: 'favorites',

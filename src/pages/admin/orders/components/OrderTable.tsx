@@ -81,7 +81,7 @@ export default function OrderTable({ orders }: OrderTableProps) {
             <TableRow
               key={order.id}
               className={userOrdersComponentClasses.tableRow[platform]}
-              onClick={() => router.push(`/orders/admin/${order.id}`)}
+              onClick={() => router.push(`/admin/orders/${order.id}`)}
             >
               <TableCell>
                 <Typography className={fontClassName.className}>

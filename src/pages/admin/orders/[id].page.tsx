@@ -1,6 +1,6 @@
-import Layout from '@/pages/components/Layout';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import VariantBadge from '@/pages/components/VariantBadge';
-import { appBarHeight, mobileAppBarHeight } from '@/pages/lib/constants';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import {
   deliveryFeeLabel,
@@ -32,7 +32,6 @@ import {
   Typography,
 } from '@mui/material';
 import { UserOrder, UserOrderStatus } from '@prisma/client';
-import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
@@ -47,13 +46,7 @@ import {
   updateOrderStatus,
 } from './lib/apiUtils';
 
-export const getServerSideProps: GetServerSideProps = async (context) => {
-  return {
-    props: {
-      messages: (await import(`../../../i18n/${context.locale}.json`)).default,
-    },
-  };
-};
+export const getServerSideProps = adminServerSideProps();
 
 export default function UserOrderDetailPage() {
   const router = useRouter();
@@ -218,40 +211,24 @@ export default function UserOrderDetailPage() {
 
   if (loading) {
     return (
-      <Layout
-        mobileBackButton
-        mobilePageTitle={t('orderDetails')}
-        handleHeaderBackButton={() => router.push('/orders/admin')}
-      >
+      <AdminLayout titleKey="orderDetails">
         <Box
           sx={{
-            mt:
-              platform === 'web'
-                ? `${appBarHeight}px`
-                : `${mobileAppBarHeight}px`,
             p: platform === 'web' ? 2 : 1,
           }}
           className="flex justify-center items-center py-12"
         >
           <CircularProgress />
         </Box>
-      </Layout>
+      </AdminLayout>
     );
   }
 
   if (!order) {
     return (
-      <Layout
-        mobileBackButton
-        mobilePageTitle={t('orderDetails')}
-        handleHeaderBackButton={() => router.push('/orders/admin')}
-      >
+      <AdminLayout titleKey="orderDetails">
         <Box
           sx={{
-            mt:
-              platform === 'web'
-                ? `${appBarHeight}px`
-                : `${mobileAppBarHeight}px`,
             p: platform === 'web' ? 2 : 1,
           }}
           className="flex justify-center items-center py-12"
@@ -260,7 +237,7 @@ export default function UserOrderDetailPage() {
             {t('noOrdersFound')}
           </Typography>
         </Box>
-      </Layout>
+      </AdminLayout>
     );
   }
 
@@ -272,18 +249,10 @@ export default function UserOrderDetailPage() {
   const canSetDeliveryPrice = !isPickup && !isClosedOrder(order);
 
   return (
-    <Layout
-      mobileBackButton
-      mobilePageTitle={t('orderDetails')}
-      handleHeaderBackButton={() => router.push('/orders/admin')}
-    >
+    <AdminLayout titleKey="orderDetails">
       {['ADMIN', 'SUPERUSER'].includes(user?.grade) && (
         <Box
           sx={{
-            mt:
-              platform === 'web'
-                ? `${appBarHeight}px`
-                : `${mobileAppBarHeight}px`,
             p: platform === 'web' ? 2 : 1,
           }}
           className={userOrdersDetailClasses.box[platform]}
@@ -695,6 +664,6 @@ export default function UserOrderDetailPage() {
           </Snackbar>
         </Box>
       )}
-    </Layout>
+    </AdminLayout>
   );
 }

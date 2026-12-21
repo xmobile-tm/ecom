@@ -42,7 +42,7 @@ export default function OrderCard({ order }: OrderCardProps) {
   return (
     <Box
       className={userOrdersComponentClasses.orderCard[platform]}
-      onClick={() => router.push(`/orders/admin/${order.id}`)}
+      onClick={() => router.push(`/admin/orders/${order.id}`)}
     >
       <Box className="flex flex-row justify-between items-start mb-2">
         <Typography className={`${fontClassName.className} font-bold text-lg`}>
