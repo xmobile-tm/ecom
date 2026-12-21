@@ -27,11 +27,11 @@ Short reference to major features and where they live.
 ## Orders
 
 - **Customer:** List/detail in `pages/orders/`; create via API from checkout.
-- **Admin:** `pages/orders/admin/`, `api/order/admin` — list, update status/notes.
+- **Admin:** `pages/admin/orders/`, `api/order/admin` — list, update status/notes.
 
 ## Procurement
 
-- **Suppliers/products:** `api/procurement/supplier`, `api/procurement/product`; UI in `pages/procurement/`.
+- **Suppliers/products:** `api/procurement/supplier`, `api/procurement/product`; UI in `pages/admin/procurement/`.
 - **Orders:** `api/procurement/order/*` (prices, quantities, etc.); procurement orders and history in schema.
 
 ## Chat
@@ -55,6 +55,6 @@ Short reference to major features and where they live.
 
 ## Other
 
-- **Analytics:** `pages/analytics/`.
-- **Server logs:** `api/server-logs`, `pages/server-logs/` (admin).
+- **Analytics:** `pages/admin/analytics/`.
+- **Server logs:** `api/server-logs`, `pages/admin/server-logs.page.tsx` (admin).
 - **Slack:** Order bot and health/telekom alerts use `lib/slack/`; batch-runner sends health/balance alerts (the balance is pushed to `POST /api/telekom/balance` by a laptop script, `tools/telekom-balance-pusher/`).
