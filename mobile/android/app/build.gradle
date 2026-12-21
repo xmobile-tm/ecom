@@ -113,8 +113,13 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            // The local Next server is plain http.
+            manifestPlaceholders = [usesCleartextTraffic: "true"]
         }
         release {
+            // Every production address is https; an http page could be rewritten
+            // on the way and would see the app's login token and bridge.
+            manifestPlaceholders = [usesCleartextTraffic: "false"]
             signingConfig project.hasProperty('MYAPP_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
