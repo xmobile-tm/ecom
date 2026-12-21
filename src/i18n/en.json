@@ -1226,5 +1226,6 @@
   "adminOverviewStaleBySubcategory": "By subcategory",
   "adminOverviewStatVisitors": "Visitors today",
   "adminOverviewStatRevenueWeek": "Revenue this week",
-  "adminOverviewStatTopToday": "Most viewed today"
+  "adminOverviewStatTopToday": "Most viewed today",
+  "adminOverviewTraffic": "Traffic, last 14 days"
 }

@@ -1226,5 +1226,6 @@
   "adminOverviewStaleBySubcategory": "Alt kategoriye göre",
   "adminOverviewStatVisitors": "Bugünkü ziyaretçi",
   "adminOverviewStatRevenueWeek": "Bu haftaki gelir",
-  "adminOverviewStatTopToday": "Bugün en çok görüntülenen"
+  "adminOverviewStatTopToday": "Bugün en çok görüntülenen",
+  "adminOverviewTraffic": "Trafik, son 14 gün"
 }
