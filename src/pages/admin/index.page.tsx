@@ -3,14 +3,14 @@ import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { fontClassName, hairline } from '@/styles/theme';
-import { Alert, Box, Button, Skeleton, Typography } from '@mui/material';
+import { isSuperuserGrade } from '@/lib/roles';
+import { Alert, Box, Button, Skeleton } from '@mui/material';
 import { useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 import OverviewBlocks from './overview/OverviewBlocks';
+import RecentActivity from './overview/RecentActivity';
 
 export const getServerSideProps = adminServerSideProps();
 
@@ -20,17 +20,10 @@ const AnalyticsDashboard = dynamic(
   { ssr: false, loading: () => <Skeleton variant="rounded" height={240} /> },
 );
 
-const QUICK_ACTIONS = [
-  { labelKey: 'adminOverviewAddProduct', href: '/admin/products' },
-  { labelKey: 'adminNavBulkEdit', href: '/admin/bulk-edit' },
-  { labelKey: 'addBanner', href: '/admin/banners' },
-  { labelKey: 'updatePrices', href: '/admin/prices/update' },
-];
-
 export default function AdminOverviewPage() {
   const t = useTranslations();
   const { locale } = useRouter();
-  const { accessToken } = useUserContext();
+  const { accessToken, user } = useUserContext();
   const fetchWithCreds = useFetchWithCreds();
   const [data, setData] = useState<AdminOverview | null>(null);
   const [failed, setFailed] = useState(false);
@@ -90,31 +83,9 @@ export default function AdminOverviewPage() {
           <OverviewBlocks data={data} now={Date.now()} locale={locale} />
         )}
 
-        <Box>
-          <Typography
-            className={fontClassName.className}
-            fontWeight={600}
-            sx={{ mb: 1 }}
-          >
-            {t('adminOverviewQuickActions')}
-          </Typography>
-          <Box className="flex flex-wrap gap-2">
-            {QUICK_ACTIONS.map((action) => (
-              <Button
-                key={action.href}
-                component={Link}
-                href={action.href}
-                variant="outlined"
-                className={fontClassName.className}
-                sx={{ textTransform: 'none', borderColor: hairline }}
-              >
-                {t(action.labelKey)}
-              </Button>
-            ))}
-          </Box>
-        </Box>
+        {data && <AnalyticsDashboard overview />}
 
-        {data && <AnalyticsDashboard />}
+        {isSuperuserGrade(user?.grade) && <RecentActivity />}
       </Box>
     </AdminLayout>
   );

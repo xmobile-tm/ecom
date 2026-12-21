@@ -13,14 +13,14 @@ import {
 const db = vi.hoisted(() => ({
   chatSession: { findMany: vi.fn() },
   userOrder: { groupBy: vi.fn(), findMany: vi.fn(), count: vi.fn() },
-  dollarRate: { findFirst: vi.fn() },
+  category: { findMany: vi.fn() },
   product: { count: vi.fn(), findMany: vi.fn() },
 }));
-const countStale = vi.hoisted(() => vi.fn());
+const getStale = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/dbClient', () => ({ default: db }));
 vi.mock('@/lib/priceStalenessQueries', () => ({
-  countStaleProducts: countStale,
+  getStaleProducts: getStale,
 }));
 
 const session = (
@@ -93,35 +93,63 @@ describe('overview service', () => {
     expect(res.latest[0].createdAt).toBe('2026-01-01T00:00:00.000Z');
   });
 
-  it('prices: sums tiers and handles a missing rate', async () => {
-    countStale.mockResolvedValue({ orange: 2, red: 1 });
-    db.dollarRate.findFirst.mockResolvedValue(null);
-    expect(await getPricesOverview()).toMatchObject({
+  it('prices: counts tiers and groups stale products by subcategory', async () => {
+    getStale.mockResolvedValue({
+      a: { tier: 'red', days: 120 },
+      b: { tier: 'orange', days: 40 },
+      c: { tier: 'orange', days: 35 },
+    });
+    db.product.findMany.mockResolvedValue([
+      { categoryId: 'c1' },
+      { categoryId: 'c1' },
+      { categoryId: 'c2' },
+    ]);
+    db.category.findMany.mockResolvedValue([
+      { id: 'c2', name: 'Cables' },
+      { id: 'c1', name: 'Phones' },
+    ]);
+    expect(await getPricesOverview()).toEqual({
       staleCount: 3,
       staleRed: 1,
       staleOrange: 2,
-      dollarRate: null,
+      staleBySubcategory: [
+        { id: 'c1', name: 'Phones', count: 2 },
+        { id: 'c2', name: 'Cables', count: 1 },
+      ],
     });
-    db.dollarRate.findFirst.mockResolvedValue({
-      rate: 19.5,
-      updatedAt: new Date('2026-01-01T00:00:00Z'),
+  });
+
+  it('prices: nothing stale makes no extra queries', async () => {
+    getStale.mockResolvedValue({});
+    expect(await getPricesOverview()).toEqual({
+      staleCount: 0,
+      staleRed: 0,
+      staleOrange: 0,
+      staleBySubcategory: [],
     });
-    expect((await getPricesOverview()).dollarRate).toEqual({
-      rate: 19.5,
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    });
+    expect(db.product.findMany).not.toHaveBeenCalled();
+    expect(db.category.findMany).not.toHaveBeenCalled();
   });
 
   it('hidden products: both reasons, soft-delete scope applied', async () => {
     db.product.count.mockResolvedValueOnce(4).mockResolvedValueOnce(7);
     db.product.findMany
-      .mockResolvedValueOnce([{ id: 'a', slug: 'a', name: 'A' }])
+      .mockResolvedValueOnce([
+        {
+          id: 'a',
+          slug: 'a',
+          name: 'A',
+          imgUrls: [],
+          cachedPrice: 0,
+        },
+      ])
       .mockResolvedValueOnce([]);
     const groups = await getHiddenProducts(5);
     expect(groups.map((g) => [g.reason, g.count])).toEqual([
       ['noImage', 4],
       ['noPrice', 7],
     ]);
+    expect(groups[0].items[0]).toMatchObject({ imageUrl: null, price: null });
     expect(noImageWhere).toMatchObject({ deletedAt: null });
     expect(noPriceWhere).toMatchObject({ deletedAt: null });
   });

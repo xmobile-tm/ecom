@@ -1209,13 +1209,16 @@
   "adminOverviewOrdersToday": "Orders today: {count}",
   "adminOverviewStale": "{count} stale prices",
   "adminOverviewStaleNone": "All prices are up to date",
-  "adminOverviewDollarRate": "Dollar rate",
-  "adminOverviewUpdatedAt": "Updated {date}",
   "adminOverviewHidden": "Not shown to customers",
   "adminOverviewHiddenNoImage": "No image",
   "adminOverviewHiddenNoPrice": "No price",
   "adminOverviewMore": "and {count} more",
-  "adminOverviewQuickActions": "Quick actions",
-  "adminOverviewAddProduct": "Add product",
-  "adminOverviewLoadError": "Could not load the overview"
+  "adminOverviewLoadError": "Could not load the overview",
+  "adminOverviewColCustomer": "Customer",
+  "adminOverviewColAmount": "Amount",
+  "adminOverviewColStatus": "Status",
+  "adminOverviewActivity": "Recent admin activity",
+  "adminOverviewActivityEmpty": "No recent activity",
+  "adminOverviewChatsAttention": "Needs a reply",
+  "adminOverviewStaleBySubcategory": "By subcategory"
 }

@@ -8,7 +8,10 @@ import {
 } from '../services/overviewService';
 import type { OverviewQuery } from '../validators/overviewValidators';
 
-export async function getOverviewController({ limit }: OverviewQuery): Promise<{
+export async function getOverviewController({
+  limit,
+  hiddenLimit,
+}: OverviewQuery): Promise<{
   resp: ResponseApi<AdminOverview>;
   status: number;
 }> {
@@ -17,7 +20,7 @@ export async function getOverviewController({ limit }: OverviewQuery): Promise<{
       getChatsNeedingAttention(limit),
       getOrdersOverview(limit),
       getPricesOverview(),
-      getHiddenProducts(limit),
+      getHiddenProducts(hiddenLimit),
     ]);
     return {
       resp: { success: true, data: { chats, orders, prices, hiddenProducts } },

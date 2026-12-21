@@ -37,12 +37,19 @@ export type OverviewOrders = {
   today: number;
 };
 
+export type OverviewStaleSubcategory = {
+  id: string;
+  name: string;
+  count: number;
+};
+
 export type OverviewPrices = {
   /** In-stock products with a stale price (orange + red tiers). */
   staleCount: number;
   staleRed: number;
   staleOrange: number;
-  dollarRate: { rate: number; updatedAt: string } | null;
+  /** Stale products per subcategory, most first, capped. */
+  staleBySubcategory: OverviewStaleSubcategory[];
 };
 
 /** Why the storefront hides a product (see whereListableProduct). */
@@ -52,6 +59,10 @@ export type OverviewHiddenProduct = {
   id: string;
   slug: string;
   name: string;
+  /** Thumbnail URL, null when the product has no image. */
+  imageUrl: string | null;
+  /** Shown price (cachedPrice), null when there is none. */
+  price: number | null;
 };
 
 export type OverviewHiddenGroup = {

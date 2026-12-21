@@ -1211,13 +1211,16 @@
   "adminOverviewOrdersToday": "Заказов сегодня: {count}",
   "adminOverviewStale": "Устаревших цен: {count}",
   "adminOverviewStaleNone": "Все цены актуальны",
-  "adminOverviewDollarRate": "Курс доллара",
-  "adminOverviewUpdatedAt": "Обновлено {date}",
   "adminOverviewHidden": "Не показаны покупателям",
   "adminOverviewHiddenNoImage": "Нет изображения",
   "adminOverviewHiddenNoPrice": "Нет цены",
   "adminOverviewMore": "и ещё {count}",
-  "adminOverviewQuickActions": "Быстрые действия",
-  "adminOverviewAddProduct": "Добавить товар",
-  "adminOverviewLoadError": "Не удалось загрузить обзор"
+  "adminOverviewLoadError": "Не удалось загрузить обзор",
+  "adminOverviewColCustomer": "Клиент",
+  "adminOverviewColAmount": "Сумма",
+  "adminOverviewColStatus": "Статус",
+  "adminOverviewActivity": "Последние действия админов",
+  "adminOverviewActivityEmpty": "Недавних действий нет",
+  "adminOverviewChatsAttention": "Нужен ответ",
+  "adminOverviewStaleBySubcategory": "По подкатегориям"
 }

@@ -73,7 +73,15 @@ const LIST_GRID = {
 type Props = {
   /** Today in Ashgabat, fixed; injectable for tests. */
   today?: string;
+  /**
+   * The slim version for the Overview page: last 30 days, no range controls,
+   * and only the customer count, Telekom balance, revenue chart (weekly by
+   * default) and most viewed products.
+   */
+  overview?: boolean;
 };
+
+const OVERVIEW_WIDGETS = ['revenue', 'top_products'] as const;
 
 type Range = { from: string; to: string };
 
@@ -217,7 +225,10 @@ function ChartCard({
   );
 }
 
-export default function AnalyticsDashboard({ today: todayProp }: Props) {
+export default function AnalyticsDashboard({
+  today: todayProp,
+  overview = false,
+}: Props) {
   const t = useTranslations();
   const label = useAnalyticsLabel();
   const hintFor = (id: string): string | undefined => {
@@ -241,7 +252,9 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
 
   // Charts open at an interval that suits the range; one picked on a chart
   // lasts until the range changes.
-  const defaultInterval = defaultChartInterval(range.from, range.to);
+  const defaultInterval: Granularity = overview
+    ? 'week'
+    : defaultChartInterval(range.from, range.to);
   const intervals = chartIntervals(range.from, range.to);
   const rangeKey = `${range.from}|${range.to}`;
   const [picked, setPicked] = useState<{
@@ -272,6 +285,7 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
     ...range,
     granularity: defaultInterval,
     locale,
+    widgets: overview ? OVERVIEW_WIDGETS : undefined,
   });
   const fetcher: Fetcher = async ([key, keyOwner]) => {
     const response = await fetchWithCreds<AnalyticsResponse>({
@@ -296,18 +310,20 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
   });
   const data = cached && cached.owner === owner ? cached.response : undefined;
 
-  const byKind = (kind: AnalyticsWidgetResult['kind']) =>
-    (data?.widgets ?? []).filter((widget) => widget.kind === kind);
-  const kpis = byKind('kpi');
-  const charts = (data?.widgets ?? []).filter(
+  // The server already limits the response to what was asked for; the
+  // overview also checks, so it can never grow past its four blocks.
+  const shown = (data?.widgets ?? []).filter(
+    (widget) =>
+      !overview || (OVERVIEW_WIDGETS as readonly string[]).includes(widget.id),
+  );
+  const kpis = shown.filter((widget) => widget.kind === 'kpi');
+  const charts = shown.filter(
     (widget) => widget.kind === 'timeseries' || widget.kind === 'funnel',
   );
-  const lists = (data?.widgets ?? []).filter(
+  const lists = shown.filter(
     (widget) => widget.kind === 'topN' || widget.kind === 'breakdown',
   );
-  const failedCount = (data?.widgets ?? []).filter(
-    (widget) => widget.data == null,
-  ).length;
+  const failedCount = shown.filter((widget) => widget.data == null).length;
 
   const renderWide = (widget: AnalyticsWidgetResult) => {
     const title = label(widget.labelKey, widget.id);
@@ -349,19 +365,21 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
 
   return (
     <Box className="flex flex-col gap-4">
-      <AnalyticsControls
-        choice={choice}
-        from={range.from}
-        to={range.to}
-        today={today}
-        onPreset={setChoice}
-        onCustom={() => {
-          // Start from the dates on screen.
-          setCustomRange(range);
-          setChoice('custom');
-        }}
-        onCustomRange={(from, to) => setCustomRange({ from, to })}
-      />
+      {!overview && (
+        <AnalyticsControls
+          choice={choice}
+          from={range.from}
+          to={range.to}
+          today={today}
+          onPreset={setChoice}
+          onCustom={() => {
+            // Start from the dates on screen.
+            setCustomRange(range);
+            setChoice('custom');
+          }}
+          onCustomRange={(from, to) => setCustomRange({ from, to })}
+        />
+      )}
 
       <Box sx={{ height: 4 }}>
         {isValidating && data && (

@@ -1211,13 +1211,16 @@
   "adminOverviewOrdersToday": "Bu gün zakaz: {count}",
   "adminOverviewStale": "Könelen praýslar: {count}",
   "adminOverviewStaleNone": "Hemme praýslar taza",
-  "adminOverviewDollarRate": "Dollar kursy",
-  "adminOverviewUpdatedAt": "Tazalandy {date}",
   "adminOverviewHidden": "Klientlere görkezilmidi",
   "adminOverviewHiddenNoImage": "Surat ýok",
   "adminOverviewHiddenNoPrice": "Praýs ýok",
   "adminOverviewMore": "ä ýene {count}",
-  "adminOverviewQuickActions": "Tez amallar",
-  "adminOverviewAddProduct": "Towar koş",
-  "adminOverviewLoadError": "Obzor zagruzit edilmädi"
+  "adminOverviewLoadError": "Obzor zagruzit edilmädi",
+  "adminOverviewColCustomer": "Klient",
+  "adminOverviewColAmount": "Summa",
+  "adminOverviewColStatus": "Status",
+  "adminOverviewActivity": "Adminleriň soňky häräkätleri",
+  "adminOverviewActivityEmpty": "Häräkät ýok",
+  "adminOverviewChatsAttention": "Jogap gäräk",
+  "adminOverviewStaleBySubcategory": "Podkategoriýa boýunça"
 }

@@ -7,8 +7,9 @@ import type {
   OverviewOrders,
   OverviewPrices,
 } from '@/lib/adminOverviewTypes';
-import { countStaleProducts } from '@/lib/priceStalenessQueries';
+import { getStaleProducts } from '@/lib/priceStalenessQueries';
 import { whereActiveProduct } from '@/lib/prismaActiveScope';
+import { productThumbnailUrl } from '@/pages/lib/mediaUrls';
 import { Prisma } from '@prisma/client';
 
 export const ACTIONABLE_STATUSES: ActionableOrderStatus[] = [
@@ -120,24 +121,45 @@ export async function getOrdersOverview(
   };
 }
 
+const STALE_SUBCATEGORY_LIMIT = 8;
+
 export async function getPricesOverview(
   now: Date = new Date(),
 ): Promise<OverviewPrices> {
-  const [stale, rate] = await Promise.all([
-    countStaleProducts(dbClient, now),
-    dbClient.dollarRate.findFirst({
-      where: { currency: 'TMT', isDefault: true },
-      select: { rate: true, updatedAt: true },
-    }),
-  ]);
+  const stale = await getStaleProducts(dbClient, now);
+  const ids = Object.keys(stale);
+  const staleRed = Object.values(stale).filter((s) => s.tier === 'red').length;
+
+  const countByCategory = new Map<string, number>();
+  if (ids.length > 0) {
+    const products = await dbClient.product.findMany({
+      where: { id: { in: ids } },
+      select: { categoryId: true },
+    });
+    products.forEach(({ categoryId }) =>
+      countByCategory.set(
+        categoryId,
+        (countByCategory.get(categoryId) ?? 0) + 1,
+      ),
+    );
+  }
+  const categories =
+    countByCategory.size === 0
+      ? []
+      : await dbClient.category.findMany({
+          where: { id: { in: [...countByCategory.keys()] } },
+          select: { id: true, name: true },
+        });
+  const staleBySubcategory = categories
+    .map(({ id, name }) => ({ id, name, count: countByCategory.get(id) ?? 0 }))
+    .sort((x, y) => y.count - x.count || x.name.localeCompare(y.name))
+    .slice(0, STALE_SUBCATEGORY_LIMIT);
+
   return {
-    staleCount: stale.orange + stale.red,
-    staleRed: stale.red,
-    staleOrange: stale.orange,
-    dollarRate:
-      rate == null
-        ? null
-        : { rate: rate.rate, updatedAt: rate.updatedAt.toISOString() },
+    staleCount: ids.length,
+    staleRed,
+    staleOrange: ids.length - staleRed,
+    staleBySubcategory,
   };
 }
 
@@ -157,7 +179,13 @@ export const noPriceWhere: Prisma.ProductWhereInput = {
 export async function getHiddenProducts(
   limit: number,
 ): Promise<OverviewHiddenGroup[]> {
-  const select = { id: true, slug: true, name: true } as const;
+  const select = {
+    id: true,
+    slug: true,
+    name: true,
+    imgUrls: true,
+    cachedPrice: true,
+  } as const;
   const orderBy = { updatedAt: 'desc' } as const;
   const [noImageCount, noImageItems, noPriceCount, noPriceItems] =
     await Promise.all([
@@ -176,8 +204,15 @@ export async function getHiddenProducts(
         take: limit,
       }),
     ]);
+  const toItem = (p: (typeof noImageItems)[number]) => ({
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    imageUrl: productThumbnailUrl(p.imgUrls[0]) ?? null,
+    price: p.cachedPrice != null && p.cachedPrice > 0 ? p.cachedPrice : null,
+  });
   return [
-    { reason: 'noImage', count: noImageCount, items: noImageItems },
-    { reason: 'noPrice', count: noPriceCount, items: noPriceItems },
+    { reason: 'noImage', count: noImageCount, items: noImageItems.map(toItem) },
+    { reason: 'noPrice', count: noPriceCount, items: noPriceItems.map(toItem) },
   ];
 }

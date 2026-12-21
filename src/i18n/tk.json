@@ -1211,13 +1211,16 @@
   "adminOverviewOrdersToday": "Şu gün sargyt: {count}",
   "adminOverviewStale": "Könelen bahalar: {count}",
   "adminOverviewStaleNone": "Ähli bahalar täze",
-  "adminOverviewDollarRate": "Dollar kursy",
-  "adminOverviewUpdatedAt": "Täzelendi {date}",
   "adminOverviewHidden": "Müşderilere görkezilmeýär",
   "adminOverviewHiddenNoImage": "Surat ýok",
   "adminOverviewHiddenNoPrice": "Baha ýok",
   "adminOverviewMore": "we ýene {count}",
-  "adminOverviewQuickActions": "Çalt amallar",
-  "adminOverviewAddProduct": "Haryt goş",
-  "adminOverviewLoadError": "Umumy syn ýüklenmedi"
+  "adminOverviewLoadError": "Umumy syn ýüklenmedi",
+  "adminOverviewColCustomer": "Müşderi",
+  "adminOverviewColAmount": "Mukdary",
+  "adminOverviewColStatus": "Ýagdaýy",
+  "adminOverviewActivity": "Administratorlaryň soňky hereketleri",
+  "adminOverviewActivityEmpty": "Soňky hereket ýok",
+  "adminOverviewChatsAttention": "Jogap gerek",
+  "adminOverviewStaleBySubcategory": "Kiçi kategoriýalar boýunça"
 }

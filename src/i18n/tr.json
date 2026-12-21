@@ -1209,13 +1209,16 @@
   "adminOverviewOrdersToday": "Bugünkü sipariş: {count}",
   "adminOverviewStale": "Eskiyen fiyatlar: {count}",
   "adminOverviewStaleNone": "Tüm fiyatlar güncel",
-  "adminOverviewDollarRate": "Dolar kuru",
-  "adminOverviewUpdatedAt": "Güncellendi {date}",
   "adminOverviewHidden": "Müşterilere gösterilmiyor",
   "adminOverviewHiddenNoImage": "Görsel yok",
   "adminOverviewHiddenNoPrice": "Fiyat yok",
   "adminOverviewMore": "ve {count} tane daha",
-  "adminOverviewQuickActions": "Hızlı işlemler",
-  "adminOverviewAddProduct": "Ürün ekle",
-  "adminOverviewLoadError": "Genel bakış yüklenemedi"
+  "adminOverviewLoadError": "Genel bakış yüklenemedi",
+  "adminOverviewColCustomer": "Müşteri",
+  "adminOverviewColAmount": "Tutar",
+  "adminOverviewColStatus": "Durum",
+  "adminOverviewActivity": "Son yönetici etkinliği",
+  "adminOverviewActivityEmpty": "Son etkinlik yok",
+  "adminOverviewChatsAttention": "Yanıt bekliyor",
+  "adminOverviewStaleBySubcategory": "Alt kategoriye göre"
 }
