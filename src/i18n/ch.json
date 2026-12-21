@@ -1218,7 +1218,6 @@
   "adminOverviewHiddenNoPrice": "Praýs ýok",
   "adminHiddenOutOfStock": "Bu towarlar ýene getirilermi?",
   "adminHiddenEmpty": "Bu ýerde towar ýok",
-  "adminOverviewMore": "ä ýene {count}",
   "adminOverviewLoadError": "Obzor zagruzit edilmädi",
   "adminOverviewColCustomer": "Klient",
   "adminOverviewColAmount": "Summa",

@@ -1216,7 +1216,6 @@
   "adminOverviewHiddenNoPrice": "Fiyat yok",
   "adminHiddenOutOfStock": "Bu ürünler bir daha getirilecek mi?",
   "adminHiddenEmpty": "Burada hiçbir şey yok",
-  "adminOverviewMore": "ve {count} tane daha",
   "adminOverviewLoadError": "Genel bakış yüklenemedi",
   "adminOverviewColCustomer": "Müşteri",
   "adminOverviewColAmount": "Tutar",

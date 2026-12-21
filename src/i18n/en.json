@@ -1216,7 +1216,6 @@
   "adminOverviewHiddenNoPrice": "No price",
   "adminHiddenOutOfStock": "Will these products ever be shipped again?",
   "adminHiddenEmpty": "Nothing here",
-  "adminOverviewMore": "and {count} more",
   "adminOverviewLoadError": "Could not load the overview",
   "adminOverviewColCustomer": "Customer",
   "adminOverviewColAmount": "Amount",
