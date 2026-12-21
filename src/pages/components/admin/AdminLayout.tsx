@@ -137,6 +137,19 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                         fontWeight: active ? 600 : 500,
                       }}
                     />
+                    {subItems && (
+                      <ExpandMoreIcon
+                        fontSize="small"
+                        sx={{
+                          mr: 0.5,
+                          color: muted,
+                          transition: 'transform 0.25s',
+                          transform: isExpanded(item)
+                            ? 'rotate(180deg)'
+                            : 'none',
+                        }}
+                      />
+                    )}
                     {count > 0 && (
                       <Box
                         component="span"
@@ -156,19 +169,6 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                       >
                         {count > 99 ? '99+' : count}
                       </Box>
-                    )}
-                    {subItems && (
-                      <ExpandMoreIcon
-                        fontSize="small"
-                        sx={{
-                          ml: 0.5,
-                          color: muted,
-                          transition: 'transform 0.25s',
-                          transform: isExpanded(item)
-                            ? 'rotate(180deg)'
-                            : 'none',
-                        }}
-                      />
                     )}
                   </ListItemButton>
                   {subItems && (
