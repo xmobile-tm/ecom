@@ -646,12 +646,9 @@ describe('normalizePath / isExcludedPath', () => {
     '/admin',
     '/admin/banners',
     '/analytics',
-    '/server-logs',
-    '/procurement',
-    '/product/update-prices',
-    '/product/bulk-edit',
-    '/product/price-list',
-    '/product/update-colors',
+    '/admin/prices/update',
+    '/admin/procurement',
+    '/admin/server-logs',
   ])('excludes staff route %s', (path) => {
     expect(analytics.isExcludedPath(path)).toBe(true);
   });
@@ -855,8 +852,8 @@ describe('automatic page views', () => {
     const router = createFakeRouter();
     analytics.initAnalytics(router);
     router.navigate('/analytics');
-    router.navigate('/en/server-logs');
-    router.navigate('/procurement');
+    router.navigate('/en/admin/server-logs');
+    router.navigate('/admin/procurement');
     router.navigate('/admin/orders/1');
     router.navigate('/cart');
     analytics.flush();

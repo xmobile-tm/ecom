@@ -1,7 +1,7 @@
 import {
   isDecimalDraft,
   parseDecimal,
-} from '@/pages/procurement/lib/decimalInput';
+} from '@/pages/admin/procurement/lib/decimalInput';
 import { describe, expect, it } from 'vitest';
 
 describe('decimalInput', () => {

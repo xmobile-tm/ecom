@@ -294,7 +294,7 @@ export function createFCMNotificationPayload(
   ) {
     clickAction = `${baseUrl}/orders/${notification.orderId}`;
   } else if (notification.type === 'PRICE_STALENESS') {
-    clickAction = `${baseUrl}/product/update-prices`;
+    clickAction = `${baseUrl}/admin/prices/update`;
   } else if (notification.type === 'TELEKOM_BALANCE') {
     clickAction = `${baseUrl}/admin/analytics`;
   }

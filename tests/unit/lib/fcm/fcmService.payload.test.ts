@@ -58,9 +58,7 @@ describe('createFCMNotificationPayload PRICE_STALENESS', () => {
       },
       'https://app.example',
     );
-    expect(p.data.click_action).toBe(
-      'https://app.example/product/update-prices',
-    );
+    expect(p.data.click_action).toBe('https://app.example/admin/prices/update');
     expect(p.data.type).toBe('PRICE_STALENESS');
   });
 });

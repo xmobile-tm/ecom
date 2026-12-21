@@ -65,16 +65,7 @@ export const STAFF_OPT_OUT_STORAGE_KEY = 'xa_staff';
  * Staff-only pages. Matched on whole path segments, so `/admin` and
  * `/admin/banners` are excluded but `/administrator` is not.
  */
-export const EXCLUDED_PATH_PREFIXES = [
-  '/admin',
-  '/analytics',
-  '/server-logs',
-  '/procurement',
-  '/product/bulk-edit',
-  '/product/price-list',
-  '/product/update-colors',
-  '/product/update-prices',
-] as const;
+export const EXCLUDED_PATH_PREFIXES = ['/admin', '/analytics'] as const;
 
 // Path prefixes Next adds for non-default locales (next.config.mjs i18n).
 const ROUTE_LOCALES = ['en', 'ru', 'tk', 'ch', 'tr'];

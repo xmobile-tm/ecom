@@ -344,32 +344,34 @@ export default function Profile() {
     {
       icon: <Upload className={profileClasses.icon.primary} />,
       label: t('updatePrices'),
-      onClick: () => router.push('/product/update-prices'),
+      onClick: () => router.push('/admin/prices/update'),
       dot: { show: staleCount > 0, label: t('stalePricesAttention') },
     },
     {
       icon: <Palette className={profileClasses.icon.primary} />,
       label: t('updateColors'),
-      onClick: () => router.push('/product/update-colors'),
+      onClick: () => router.push('/admin/prices/colors'),
     },
     {
       icon: <FileDown className={profileClasses.icon.primary} />,
       label: t('downloadPriceList'),
-      onClick: () => router.push('/product/price-list'),
+      onClick: () => router.push('/admin/prices/list'),
     },
-    // The bulk page's Products tab rewrites the whole catalog, so only
-    // superusers land there; admins get its Prices tab.
-    isSuperuser
-      ? {
-          icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
-          label: t('bulkEditProducts'),
-          onClick: () => router.push('/admin/bulk-edit'),
-        }
-      : {
-          icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
-          label: t('bulkUploadPrices'),
-          onClick: () => router.push('/product/bulk-edit?tab=prices'),
-        },
+    {
+      icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
+      label: t('bulkUploadPrices'),
+      onClick: () => router.push('/admin/prices/bulk-upload'),
+    },
+    // Rewrites the whole catalog, so superusers only.
+    ...(isSuperuser
+      ? [
+          {
+            icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
+            label: t('bulkEditProducts'),
+            onClick: () => router.push('/admin/bulk-edit'),
+          },
+        ]
+      : []),
     {
       icon: <FolderTree className={profileClasses.icon.primary} />,
       label: t('categoryHierarchy'),
@@ -398,7 +400,7 @@ export default function Profile() {
     {
       icon: <ScrollText className={profileClasses.icon.primary} />,
       label: t('serverLogs'),
-      onClick: () => router.push('/server-logs'),
+      onClick: () => router.push('/admin/server-logs'),
     },
     {
       icon: <Bot className={profileClasses.icon.primary} />,
@@ -410,7 +412,7 @@ export default function Profile() {
           {
             icon: <Truck className={profileClasses.icon.primary} />,
             label: t('procurement'),
-            onClick: () => router.push('/procurement'),
+            onClick: () => router.push('/admin/procurement'),
           },
           {
             icon: <Download className={profileClasses.icon.primary} />,

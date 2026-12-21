@@ -1,6 +1,6 @@
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
-import ProductsBulkTab from '@/pages/product/bulk-edit/ProductsBulkTab';
+import ProductsBulkTab from '@/pages/admin/bulkEdit/ProductsBulkTab';
 import { Box } from '@mui/material';
 
 // Rewrites the whole catalog, so SUPERUSER only (like /api/product/bulk).

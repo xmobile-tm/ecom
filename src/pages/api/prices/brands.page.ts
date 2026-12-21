@@ -5,7 +5,7 @@ import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
 import { ResponseApi } from '@/pages/lib/types';
-import { collectBrandPriceIds } from '@/pages/product/price-list/brandPrices';
+import { collectBrandPriceIds } from '@/pages/admin/prices/priceList/brandPrices';
 import { UserRole } from '@prisma/client';
 import type { NextApiResponse } from 'next';
 

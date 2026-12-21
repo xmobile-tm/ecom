@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExtendedCategory } from '@/pages/lib/types';
-import { collectBrandPriceIds } from '@/pages/product/price-list/brandPrices';
+import { collectBrandPriceIds } from '@/pages/admin/prices/priceList/brandPrices';
 import {
   buildBrandPriceSections,
   buildPriceListBlob,
@@ -15,7 +15,7 @@ import {
   PRICE_LIST_SHEET_NAME,
   toggleAllBrands,
   toggleAllCategories,
-} from '@/pages/product/price-list/lib';
+} from '@/pages/admin/prices/priceList/lib';
 import type { Prices } from '@prisma/client';
 
 const price = (over: Partial<Prices> = {}): Prices =>

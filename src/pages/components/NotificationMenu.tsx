@@ -110,7 +110,7 @@ export default function NotificationMenu({
       ) {
         router.push(`/chat?sessionId=${notification.sessionId}`);
       } else if (notification.type === 'PRICE_STALENESS') {
-        router.push('/product/update-prices');
+        router.push('/admin/prices/update');
       } else if (notification.type === 'TELEKOM_BALANCE') {
         router.push('/admin/analytics');
       } else {

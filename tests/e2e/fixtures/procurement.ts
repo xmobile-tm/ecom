@@ -1,7 +1,7 @@
 /**
  * Users and procurement data seeded in {@link ../seed-e2e-procurement.ts};
  * keep in sync with that file. Ids are fixed so specs can deep-link with
- * `/procurement?order=<id>`.
+ * `/admin/procurement?order=<id>`.
  */
 export const E2E_PASSWORD = 'e2e-procurement-password';
 

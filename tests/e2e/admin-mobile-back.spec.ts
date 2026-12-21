@@ -23,11 +23,6 @@ const PAGES: { path: string; back: string }[] = [
   { path: '/admin/push-retry-config', back: '/user' },
   { path: '/admin/recommended', back: '/user' },
   { path: '/admin/activity', back: '/user' },
-  { path: '/product/bulk-edit', back: '/' },
-  { path: '/product/price-list', back: '/' },
-  { path: '/product/update-colors', back: '/' },
-  { path: '/product/update-prices', back: '/' },
-  { path: '/server-logs', back: '/' },
 ];
 
 /** Layout's mobile back button (the desktop header's is labelled "back"). */

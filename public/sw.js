@@ -340,7 +340,7 @@ self.addEventListener('notificationclick', (event) => {
         } else if (sessionId) {
           url = `/chat?sessionId=${sessionId}`;
         } else if (isPriceStaleness) {
-          url = '/product/update-prices';
+          url = '/admin/prices/update';
         }
 
         // If there's an open window, focus it and navigate if needed
