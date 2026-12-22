@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import { sendChatAnsweredPush } from '@/lib/fcm/fcmService';
 import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
 import {
   ACCESS_SECRET,
@@ -18,6 +19,7 @@ import { AuthenticatedConnection } from '@/ws-server/lib/types';
 import {
   createNotificationsForSession,
   getUnreadNotificationsForUser,
+  resolveStaffChatNotifications,
   sendMessage,
   sendNotificationsToUser,
   sendNotificationWithFCMFallback,
@@ -357,6 +359,44 @@ const handleMessage = async (
         'Failed to create/send notifications:',
         notificationError,
       );
+    }
+
+    if (senderRole !== 'FREE') {
+      try {
+        const resolvedGroups = await resolveStaffChatNotifications(sessionId);
+        const customerName =
+          session.users.find((u) => u.grade === 'FREE')?.name || 'Гость';
+        const staffName = senderName || 'Поддержка';
+
+        resolvedGroups.forEach(({ userId, notificationIds }) => {
+          connections.get(userId)?.forEach((conn) => {
+            sendMessage(conn, {
+              type: 'notifications_resolved',
+              sessionId,
+              notificationIds,
+            });
+          });
+
+          sendChatAnsweredPush(userId, {
+            sessionId,
+            customerName,
+            staffName,
+            replyText: content,
+          }).catch((err) => {
+            console.error(
+              filepath,
+              `Failed to send chat answered push to user ${userId}:`,
+              err,
+            );
+          });
+        });
+      } catch (resolveError) {
+        console.error(
+          filepath,
+          'Failed to resolve staff chat notifications:',
+          resolveError,
+        );
+      }
     }
   } catch (error) {
     if (error instanceof ZodError) {

@@ -178,6 +178,15 @@ export type ChatEvent =
       success: boolean;
     }
   /**
+   * Sent to a staff member when another staff reply answered a chat: these
+   * CHAT_MESSAGE notifications were marked read on the server.
+   */
+  | {
+      type: 'notifications_resolved';
+      sessionId: string;
+      notificationIds: string[];
+    }
+  /**
    * Presence snapshot, sent once to every client right after it connects so a
    * freshly opened dashboard is not blind until the next transition happens.
    *

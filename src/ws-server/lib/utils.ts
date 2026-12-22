@@ -278,6 +278,67 @@ export async function createNotificationsForSession(
 }
 
 /**
+ * Marks all unread staff CHAT_MESSAGE notifications for a session as read
+ * and returns the resolved notification IDs grouped by userId.
+ */
+export async function resolveStaffChatNotifications(
+  sessionId: string,
+): Promise<Array<{ userId: string; notificationIds: string[] }>> {
+  try {
+    const unread = await dbClient.inAppNotification.findMany({
+      where: {
+        sessionId,
+        type: NotificationType.CHAT_MESSAGE,
+        isRead: false,
+        user: {
+          grade: {
+            in: [UserRole.ADMIN, UserRole.SUPERUSER],
+          },
+        },
+      },
+      select: {
+        id: true,
+        userId: true,
+      },
+    });
+
+    if (unread.length === 0) {
+      return [];
+    }
+
+    const ids = unread.map((n) => n.id);
+    await dbClient.inAppNotification.updateMany({
+      where: {
+        id: { in: ids },
+        isRead: false,
+      },
+      data: {
+        isRead: true,
+        readAt: new Date(),
+      },
+    });
+
+    const grouped = new Map<string, string[]>();
+    unread.forEach(({ id, userId }) => {
+      const existing = grouped.get(userId);
+      if (existing) {
+        existing.push(id);
+      } else {
+        grouped.set(userId, [id]);
+      }
+    });
+
+    return Array.from(grouped, ([userId, notificationIds]) => ({
+      userId,
+      notificationIds,
+    }));
+  } catch (error) {
+    console.error('resolveStaffChatNotifications error:', error);
+    return [];
+  }
+}
+
+/**
  * Sends notifications to a user via WebSocket if they are connected
  * @param connectionsMap - The connections map from the WebSocket server
  * @returns Number of unique notifications sent (not total sends)
