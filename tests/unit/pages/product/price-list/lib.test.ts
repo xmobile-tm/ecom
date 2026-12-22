@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExtendedCategory } from '@/pages/lib/types';
-import { collectBrandPriceIds } from '@/pages/product/price-list/brandPrices';
+import { collectBrandPriceIds } from '@/pages/admin/prices/priceList/brandPrices';
 import {
   buildBrandPriceSections,
   buildPriceListBlob,
@@ -15,7 +15,7 @@ import {
   PRICE_LIST_SHEET_NAME,
   toggleAllBrands,
   toggleAllCategories,
-} from '@/pages/product/price-list/lib';
+} from '@/pages/admin/prices/priceList/lib';
 import type { Prices } from '@prisma/client';
 
 const price = (over: Partial<Prices> = {}): Prices =>
@@ -742,13 +742,13 @@ describe('sold-out prices', () => {
   });
 
   it('are kept in brand mode too when asked', () => {
-    const brandList = [{ id: 'b1', name: 'Apple' }];
+    const oneBrand = [{ id: 'b1', name: 'Apple' }];
     const map = { b1: ['gone'] };
-    expect(buildBrandPriceSections([soldOut], brandList, ['b1'], map)).toEqual(
+    expect(buildBrandPriceSections([soldOut], oneBrand, ['b1'], map)).toEqual(
       [],
     );
     expect(
-      buildBrandPriceSections([soldOut], brandList, ['b1'], map, {
+      buildBrandPriceSections([soldOut], oneBrand, ['b1'], map, {
         includeOutOfStock: true,
       })[0].prices,
     ).toHaveLength(1);

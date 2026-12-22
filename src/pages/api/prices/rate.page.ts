@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import dbClient from '@/lib/dbClient';
 import {
   createRate,
@@ -44,7 +45,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
 
   if (method !== 'GET') {
     const user = await dbClient.user.findUnique({ where: { id: userId } });
-    if (user == null || !['SUPERUSER', 'ADMIN'].includes(user.grade)) {
+    if (user == null || !isStaffGrade(user.grade)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
   }

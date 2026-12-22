@@ -7,16 +7,17 @@ import {
 } from '@/pages/api/utils/authMiddleware';
 import { ACCESS_SECRET } from '@/pages/api/utils/tokenUtils';
 import type { ResponseApi } from '@/pages/lib/types';
-import { UserRole } from '@prisma/client';
+import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
+import type { UserRole } from '@prisma/client';
 
 /** ADMIN or SUPERUSER (shop staff with catalog admin access). */
 export function isStaff(grade: UserRole | undefined): boolean {
-  return grade === UserRole.ADMIN || grade === UserRole.SUPERUSER;
+  return isStaffGrade(grade);
 }
 
 /** SUPERUSER only (destructive / catalog-wide operations). */
 export function isSuperuser(grade: UserRole | undefined): boolean {
-  return grade === UserRole.SUPERUSER;
+  return isSuperuserGrade(grade);
 }
 
 /** Who passed a bearer check, for routes that log or scope by actor. */

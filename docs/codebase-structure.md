@@ -4,27 +4,27 @@ Where to find things.
 
 ## Root
 
-| Path | Purpose |
-|------|--------|
-| `src/` | Next.js app + WebSocket server |
-| `prisma/` | Schema and migrations |
+| Path       | Purpose                                   |
+| ---------- | ----------------------------------------- |
+| `src/`     | Next.js app + WebSocket server            |
+| `prisma/`  | Schema and migrations                     |
 | `scripts/` | Batch-runner, image scripts, prod helpers |
-| `mobile/` | React Native app (separate build) |
-| `public/` | Static assets |
+| `mobile/`  | React Native app (separate build)         |
+| `public/`  | Static assets                             |
 
 ## `src/`
 
-| Path | Purpose |
-|------|--------|
-| `pages/` | Next.js pages (`.page.tsx`) and API routes (`api/**/*.page.ts`) |
-| `lib/` | Shared server libs: DB client, FCM, Slack, logger |
-| `ws-server/` | WebSocket server entry and chat/FCM logic |
-| `styles/` | Theme, globals, MUI class maps |
-| `i18n/` | Locale JSON (ru, tr, ch, etc.) |
+| Path         | Purpose                                                         |
+| ------------ | --------------------------------------------------------------- |
+| `pages/`     | Next.js pages (`.page.tsx`) and API routes (`api/**/*.page.ts`) |
+| `lib/`       | Shared server libs: DB client, FCM, Slack, logger               |
+| `ws-server/` | WebSocket server entry and chat/FCM logic                       |
+| `styles/`    | Theme, globals, MUI class maps                                  |
+| `i18n/`      | Locale JSON (ru, tr, ch, etc.)                                  |
 
 ## `src/pages/`
 
-- **Routes:** `index`, `product/`, `category/`, `cart/`, `orders/`, `user/`, `chat/`, `procurement/`, `orders/admin/`, etc.
+- **Routes:** `index`, `product/`, `category/`, `cart/`, `orders/`, `user/`, `chat/`, `admin/` (staff tools; old addresses redirect there from `next.config.mjs`), etc.
 - **API:** `api/` mirrors URL structure (e.g. `api/order/index.page.ts` → `POST /api/order`).
 - **Shared:** `lib/` (hooks, contexts, API helpers), `components/` (Layout, ProductCard, chat, etc.).
 

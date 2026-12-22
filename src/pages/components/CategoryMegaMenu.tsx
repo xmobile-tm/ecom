@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { CategoryImage } from '@/pages/components/PopularCategoriesSection';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import {
@@ -165,7 +166,7 @@ export default function CategoryMegaMenu({
   const locale = router.locale ?? DEFAULT_LOCALE;
   const { selectedCategoryId, setSelectedCategoryId } = useCategoryContext();
   const { user } = useUserContext();
-  const isAdmin = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
+  const isAdmin = isStaffGrade(user?.grade);
   // null = "nothing hovered yet", which falls back to the category the current
   // route is under, then to the first root.
   const [hoveredId, setHoveredId] = useState<string | null>(null);

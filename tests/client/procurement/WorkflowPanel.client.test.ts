@@ -2,16 +2,19 @@
 
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import WorkflowPanel from '@/pages/procurement/components/WorkflowPanel';
-import { editProductPricesUtil } from '@/pages/procurement/lib/apiUtils';
+import WorkflowPanel from '@/pages/admin/procurement/components/WorkflowPanel';
+import { editProductPricesUtil } from '@/pages/admin/procurement/lib/apiUtils';
 import {
   buildEmptyOrderFiles,
   downloadFiles,
   toXlsxFile,
-} from '@/pages/procurement/lib/orderFiles';
-import { useProcurement } from '@/pages/procurement/lib/ProcurementContext';
-import type { HistoryPrice } from '@/pages/procurement/lib/types';
-import { ORDER_SHEET_NAME, priceHash } from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/orderFiles';
+import { useProcurement } from '@/pages/admin/procurement/lib/ProcurementContext';
+import type { HistoryPrice } from '@/pages/admin/procurement/lib/types';
+import {
+  ORDER_SHEET_NAME,
+  priceHash,
+} from '@/pages/admin/procurement/lib/utils';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as ExcelJS from 'exceljs';
@@ -22,13 +25,13 @@ import { renderWithProviders } from '../helpers/renderWithProviders';
 
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
-vi.mock('@/pages/procurement/lib/apiUtils', () => ({
+vi.mock('@/pages/admin/procurement/lib/apiUtils', () => ({
   editProductPricesUtil: vi.fn(),
 }));
-vi.mock('@/pages/procurement/lib/ProcurementContext', () => ({
+vi.mock('@/pages/admin/procurement/lib/ProcurementContext', () => ({
   useProcurement: vi.fn(),
 }));
-vi.mock('@/pages/procurement/lib/orderFiles', async (importOriginal) => ({
+vi.mock('@/pages/admin/procurement/lib/orderFiles', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   downloadFiles: vi.fn(),
 }));

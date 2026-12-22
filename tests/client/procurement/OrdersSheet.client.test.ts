@@ -3,15 +3,15 @@
 import { useDollarRateContext } from '@/pages/lib/DollarRateContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import OrdersSheet from '@/pages/procurement/components/OrdersSheet';
+import OrdersSheet from '@/pages/admin/procurement/components/OrdersSheet';
 import {
   suggestOrderName,
   formatOrderDate,
-} from '@/pages/procurement/components/orders/orderUtils';
+} from '@/pages/admin/procurement/components/orders/orderUtils';
 import {
   ProcurementProvider,
   useProcurement,
-} from '@/pages/procurement/lib/ProcurementContext';
+} from '@/pages/admin/procurement/lib/ProcurementContext';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import mockRouter from 'next-router-mock';
@@ -153,7 +153,7 @@ describe('OrdersSheet', () => {
     vi.clearAllMocks();
     db = [mkOrder('a', 1, 'USD'), mkOrder('b', 5, 'TMT')];
     installBackend();
-    mockRouter.setCurrentUrl('/procurement?tab=prices');
+    mockRouter.setCurrentUrl('/admin/procurement?tab=prices');
     vi.mocked(useUserContext).mockReturnValue({
       user: { id: 'me', grade: 'SUPERUSER' } as never,
       setUser: vi.fn(),
@@ -247,7 +247,7 @@ describe('OrdersSheet', () => {
 
   it('deleting the last order clears the screen', async () => {
     db = [mkOrder('b', 5, 'TMT')];
-    mockRouter.setCurrentUrl('/procurement?order=b');
+    mockRouter.setCurrentUrl('/admin/procurement?order=b');
     await renderSheet();
     await userEvent.click(screen.getByText('open-orders'));
     await userEvent.click(screen.getByLabelText('Order actions'));

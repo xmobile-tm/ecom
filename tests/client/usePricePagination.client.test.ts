@@ -6,7 +6,7 @@ import {
   getPageCount,
   readStoredPageSize,
   usePricePagination,
-} from '@/pages/product/update-prices/usePricePagination';
+} from '@/pages/admin/prices/usePricePagination';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

@@ -5,7 +5,7 @@ import {
   NO_BRAND_FILTER,
   resolveBrandSelection,
   sortOverviewProducts,
-} from '@/pages/product/overview/lib';
+} from '@/pages/admin/productsLib';
 import { describe, expect, it } from 'vitest';
 
 const product = (

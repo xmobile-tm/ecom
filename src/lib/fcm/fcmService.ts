@@ -1,4 +1,6 @@
+import { chatPath } from '@/lib/chatLinks';
 import dbClient from '@/lib/dbClient';
+import { isStaffGrade } from '@/lib/roles';
 import { NotificationType, Prisma } from '@prisma/client';
 import * as admin from 'firebase-admin';
 import fs from 'fs';
@@ -269,6 +271,19 @@ export async function sendFCMNotificationToUser(
   }
 }
 
+/** Whether a user is shop staff (their chat links point into /admin/chat). */
+export async function isStaffUser(userId: string): Promise<boolean> {
+  try {
+    const u = await dbClient.user.findUnique({
+      where: { id: userId },
+      select: { grade: true },
+    });
+    return isStaffGrade(u?.grade);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Create FCM notification payload from InAppNotification
  */
@@ -283,18 +298,19 @@ export function createFCMNotificationPayload(
   },
   baseUrl: string = process.env.NEXT_PUBLIC_BASE_URL ||
     'https://xmobile.com.tm',
+  recipientIsStaff: boolean = false,
 ): FCMNotificationPayload {
   let clickAction = `${baseUrl}/chat`;
 
   if (notification.type === 'CHAT_MESSAGE' && notification.sessionId) {
-    clickAction = `${baseUrl}/chat?sessionId=${notification.sessionId}`;
+    clickAction = `${baseUrl}${chatPath(notification.sessionId, recipientIsStaff)}`;
   } else if (
     notification.type === 'ORDER_STATUS_UPDATE' &&
     notification.orderId
   ) {
     clickAction = `${baseUrl}/orders/${notification.orderId}`;
   } else if (notification.type === 'PRICE_STALENESS') {
-    clickAction = `${baseUrl}/product/update-prices`;
+    clickAction = `${baseUrl}/admin/prices/update`;
   } else if (notification.type === 'TELEKOM_BALANCE') {
     clickAction = `${baseUrl}/admin/analytics`;
   }
@@ -393,7 +409,11 @@ export async function sendFCMWithCallbackFallback(
 ): Promise<boolean> {
   try {
     // Try FCM first
-    const fcmPayload = createFCMNotificationPayload(notification);
+    const fcmPayload = createFCMNotificationPayload(
+      notification,
+      undefined,
+      await isStaffUser(targetUserId),
+    );
     const fcmResult = await sendFCMNotificationToUser(targetUserId, fcmPayload);
 
     if (fcmResult.success && fcmResult.tokensSent > 0) {

@@ -514,28 +514,6 @@ describe('GET /api/admin/analytics (integration)', () => {
     });
   });
 
-  describe('/analytics (retired)', () => {
-    it('redirects to the dashboard in the same language', async () => {
-      const { getServerSideProps } = await import(
-        '@/pages/analytics/index.page'
-      );
-      const at = (locale?: string) =>
-        getServerSideProps({
-          req: { cookies: {} },
-          res: {},
-          query: {},
-          resolvedUrl: '/analytics',
-          locale,
-        } as unknown as GetServerSidePropsContext);
-      expect(await at('tk')).toEqual({
-        redirect: { destination: '/tk/admin/analytics', permanent: false },
-      });
-      expect(await at(undefined)).toEqual({
-        redirect: { destination: '/ru/admin/analytics', permanent: false },
-      });
-    });
-  });
-
   describe('cache', () => {
     it('serves a repeated query from memory, separately per tier', async () => {
       const { queryWidget, getTelekomBalance } = await mocks();

@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { useUserContext } from '@/pages/lib/UserContext';
+import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
+import { fireEvent, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { renderWithProviders } from './helpers/renderWithProviders';
+
+const routerState = vi.hoisted(() => ({ pathname: '/admin' }));
+
+vi.mock('next/router', () => ({
+  useRouter: () => ({
+    pathname: routerState.pathname,
+    asPath: routerState.pathname,
+    query: {},
+    locale: 'en',
+    defaultLocale: 'ru',
+    replace: vi.fn(),
+    push: vi.fn(),
+  }),
+}));
+vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
+vi.mock('@/pages/lib/hooks/useAdminBadges', () => ({ default: vi.fn() }));
+vi.mock('@/pages/components/NotificationBadge', () => ({
+  default: (): null => null,
+}));
+vi.mock('@/pages/components/NotificationMenu', () => ({
+  default: (): null => null,
+}));
+vi.mock('@/pages/components/admin/AdminLanguageSelect', () => ({
+  default: () => createElement('div', { 'data-testid': 'lang' }),
+}));
+vi.mock('@mui/material', async (orig) => ({
+  ...(await orig<typeof import('@mui/material')>()),
+  useMediaQuery: () => true,
+}));
+
+const renderAs = (grade: string, pathname = '/admin') => {
+  routerState.pathname = pathname;
+  vi.mocked(useUserContext).mockReturnValue({
+    user: { id: 'u', name: 'Aman', grade },
+    isLoading: false,
+  } as never);
+  return renderWithProviders(
+    createElement(AdminLayout, { titleKey: 'prices' }),
+  );
+};
+
+describe('AdminLayout', () => {
+  beforeEach(() => {
+    vi.mocked(useAdminBadges).mockReturnValue({
+      orders: 3,
+      chat: 0,
+      prices: 120,
+    });
+  });
+
+  it('shows the System group to a SUPERUSER only', () => {
+    const { unmount } = renderAs('SUPERUSER');
+    expect(screen.getByText('System')).toBeTruthy();
+    expect(screen.getByText('Admin Activity')).toBeTruthy();
+    unmount();
+    renderAs('ADMIN');
+    expect(screen.queryByText('System')).toBeNull();
+    expect(screen.queryByText('Admin Activity')).toBeNull();
+  });
+
+  it('titles the first group Main and puts Prices 4th, AI apps in System', () => {
+    renderAs('SUPERUSER');
+    expect(screen.getByText('Main')).toBeTruthy();
+    const labels = Array.from(
+      document.querySelectorAll('nav li, nav a, nav [role=button]'),
+    ).map((e) => e.textContent ?? '');
+    const idx = (label: RegExp) => labels.findIndex((l) => label.test(l));
+    expect(idx(/^Prices/)).toBeLessThan(idx(/^Products/));
+    expect(idx(/^Prices/)).toBeGreaterThan(idx(/^Chat/));
+    expect(idx(/Connected AI apps/)).toBeGreaterThan(idx(/^System/));
+  });
+
+  it('Products only toggles Edit / Not shown, open on a sub-page', () => {
+    const { unmount } = renderAs('ADMIN', '/admin/orders');
+    const products = screen.getByRole('button', { name: /Products/ });
+    expect(products.getAttribute('href')).toBeNull();
+    expect(screen.queryByText('Edit products')).toBeNull();
+    fireEvent.click(products);
+    expect(screen.getByText('Edit products')).toBeTruthy();
+    unmount();
+    renderAs('ADMIN', '/admin/products/edit');
+    expect(screen.getByText('Edit products')).toBeTruthy();
+  });
+
+  it('shows Bulk edit to a superuser only', () => {
+    const { unmount } = renderAs('ADMIN', '/admin/products/edit');
+    expect(screen.queryByText('Bulk edit')).toBeNull();
+    unmount();
+    renderAs('SUPERUSER', '/admin/bulk-edit');
+    expect(screen.getByText('Bulk edit')).toBeTruthy();
+  });
+
+  it('shows badges only when their count is above zero', () => {
+    renderAs('ADMIN');
+    expect(screen.getByTestId('admin-badge-orders').textContent).toBe('3');
+    expect(screen.getByTestId('admin-badge-prices').textContent).toBe('99+');
+    expect(screen.queryByTestId('admin-badge-chat')).toBeNull();
+  });
+
+  it('expands Prices children only inside /admin/prices/*', () => {
+    const { unmount } = renderAs('ADMIN', '/admin/orders');
+    expect(screen.queryByText('Update prices')).toBeNull();
+    unmount();
+    renderAs('ADMIN', '/admin/prices/update');
+    expect(screen.getByText('Update prices')).toBeTruthy();
+    expect(screen.getByText('Price list')).toBeTruthy();
+  });
+
+  it('Prices only toggles its children and does not link anywhere', () => {
+    renderAs('ADMIN', '/admin/orders');
+    const prices = screen.getByRole('button', { name: /Prices/ });
+    expect(prices?.getAttribute('href')).toBeNull();
+    expect(screen.queryByText('Update prices')).toBeNull();
+    fireEvent.click(prices as Element);
+    expect(screen.getByText('Update prices')).toBeTruthy();
+    fireEvent.click(prices as Element);
+    expect(prices?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('shows the page title in the top header and links the profile', () => {
+    renderAs('ADMIN');
+    expect(
+      screen.getByRole('heading', { level: 1 }).closest('header'),
+    ).toBeTruthy();
+    expect(screen.getByLabelText('Account').getAttribute('href')).toBe('/user');
+    expect(screen.getByLabelText('Store').getAttribute('href')).toBe('/');
+    // The Store switch sits right before the profile, like in the shop header.
+    const order = Array.from(document.querySelectorAll('header a')).map((a) =>
+      a.getAttribute('aria-label'),
+    );
+    expect(order.indexOf('Store')).toBeGreaterThan(-1);
+    expect(order.indexOf('Store')).toBeLessThan(order.indexOf('Account'));
+  });
+
+  it('has the language selector and no shop footer or chat bubble', () => {
+    renderAs('ADMIN');
+    expect(screen.getByTestId('lang')).toBeTruthy();
+    expect(screen.queryByLabelText(/chat/i)).toBeNull();
+  });
+});

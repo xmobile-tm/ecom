@@ -10,9 +10,7 @@ Disallow: /orders/
 Disallow: /*/orders/
 Disallow: /analytics/
 Disallow: /*/analytics/
-Disallow: /procurement/
-Disallow: /*/procurement/
-Disallow: /server-logs/
-Disallow: /*/server-logs/
+Disallow: /admin/
+Disallow: /*/admin/
 Disallow: /api/localImage?imgUrl=
 Sitemap: https://xmobile.com.tm/sitemap.xml

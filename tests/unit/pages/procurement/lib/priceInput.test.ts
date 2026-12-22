@@ -5,9 +5,9 @@ import {
   priceToInput,
   sanitizePriceInput,
   summarizePrices,
-} from '@/pages/procurement/lib/priceInput';
-import { HistoryPrice } from '@/pages/procurement/lib/types';
-import { priceHash } from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/priceInput';
+import { HistoryPrice } from '@/pages/admin/procurement/lib/types';
+import { priceHash } from '@/pages/admin/procurement/lib/utils';
 import { describe, expect, it } from 'vitest';
 
 describe('parsePriceInput', () => {

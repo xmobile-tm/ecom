@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { trackServer } from '@/lib/analytics/server';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
@@ -26,7 +27,7 @@ async function handler(
 
   if (method === 'GET') {
     try {
-      if (grade === 'SUPERUSER' || grade === 'ADMIN') {
+      if (isStaffGrade(grade)) {
         const allSessions = await dbClient.chatSession.findMany({
           orderBy: { updatedAt: 'desc' },
           include: {

@@ -8,7 +8,7 @@ import {
 } from './fixtures/procurement';
 
 /**
- * Users (one SUPERUSER, one FREE) that specs sign in as through the real
+ * Users (one SUPERUSER, one ADMIN, one FREE) that specs sign in as through the real
  * `/api/user/signin`, plus dollar rates and procurement orders for the
  * `/procurement` screen.
  */

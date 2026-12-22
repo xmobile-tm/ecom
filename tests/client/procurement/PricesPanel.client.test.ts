@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 
-import PricesPanel from '@/pages/procurement/components/PricesPanel';
+import PricesPanel from '@/pages/admin/procurement/components/PricesPanel';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   ProcurementContextValue,
   useProcurement,
-} from '@/pages/procurement/lib/ProcurementContext';
-import { HistoryPrice } from '@/pages/procurement/lib/types';
-import { priceHash } from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/ProcurementContext';
+import { HistoryPrice } from '@/pages/admin/procurement/lib/types';
+import { priceHash } from '@/pages/admin/procurement/lib/utils';
 import { ProcurementProduct, ProcurementSupplier } from '@prisma/client';
 import {
   act,
@@ -26,7 +26,7 @@ import { renderWithProviders } from '../helpers/renderWithProviders';
 
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
-vi.mock('@/pages/procurement/lib/ProcurementContext', () => ({
+vi.mock('@/pages/admin/procurement/lib/ProcurementContext', () => ({
   useProcurement: vi.fn(),
 }));
 vi.mock('@/pages/lib/PlatformContext', async (importOriginal) => ({

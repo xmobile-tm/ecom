@@ -22,7 +22,7 @@ vi.mock('@/pages/lib/apis', () => ({
   fetchProducts: vi.fn(),
 }));
 
-vi.mock('@/pages/components/Layout', () => ({
+vi.mock('@/pages/components/admin/AdminLayout', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
 

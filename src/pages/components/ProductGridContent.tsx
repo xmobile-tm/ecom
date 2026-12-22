@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import ActiveFilterChips from '@/pages/components/ActiveFilterChips';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import EndlessFeed, { FeedEndCard } from '@/pages/components/EndlessFeed';
@@ -906,9 +907,7 @@ export default function ProductGridContent({
                     />
                   );
                 }
-                const isAdmin = ['SUPERUSER', 'ADMIN'].includes(
-                  user?.grade || '',
-                );
+                const isAdmin = isStaffGrade(user?.grade);
                 // A new product isn't on sale, so the sale page has no
                 // "add product" card.
                 const showAddCard = isAdmin && !saleOnly;

@@ -1,24 +1,19 @@
 import type { RecommendedProductItem } from '@/pages/api/product/recommended.page';
-import { verifyToken } from '@/pages/api/utils/authMiddleware';
-import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
-import Layout from '@/pages/components/Layout';
+import { isStaffGrade } from '@/lib/roles';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import ListingOrderTab from '@/pages/components/ListingOrderTab';
 import SortableProductList, {
   ProductThumbnail,
 } from '@/pages/components/SortableProductList';
 import { fetchProducts } from '@/pages/lib/apis';
 import {
-  appBarHeight,
-  AUTH_REFRESH_COOKIE_NAME,
   DEFAULT_LOCALE,
-  mobileAppBarHeight,
   RECOMMENDED_PRODUCTS_MAX,
 } from '@/pages/lib/constants';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { parseName } from '@/pages/lib/utils';
-import { colors, fontClassName } from '@/styles/theme';
-import StarOutlineIcon from '@mui/icons-material/StarOutline';
 import {
   Alert,
   Box,
@@ -32,43 +27,15 @@ import {
   Tabs,
   TextField,
   Typography,
-  useMediaQuery,
-  useTheme,
 } from '@mui/material';
-import { UserRole } from '@prisma/client';
 import { Search } from 'lucide-react';
-import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type SnackbarSeverity = 'error' | 'warning' | 'success';
 
-export const getServerSideProps: GetServerSideProps = async (ctx) => {
-  const refreshToken = ctx.req.cookies[AUTH_REFRESH_COOKIE_NAME];
-  const redirectHome = {
-    redirect: { destination: `/${ctx.locale || 'ru'}/`, permanent: false },
-  };
-  if (!refreshToken) return redirectHome;
-
-  try {
-    const decoded = await verifyToken(refreshToken, REFRESH_SECRET);
-    if (
-      decoded.grade !== UserRole.ADMIN &&
-      decoded.grade !== UserRole.SUPERUSER
-    ) {
-      return redirectHome;
-    }
-  } catch {
-    return redirectHome;
-  }
-
-  return {
-    props: {
-      messages: (await import(`../../i18n/${ctx.locale}.json`)).default,
-    },
-  };
-};
+export const getServerSideProps = adminServerSideProps();
 
 const move = <T,>(list: T[], from: number, to: number): T[] => {
   const next = [...list];
@@ -86,8 +53,6 @@ const LISTING_ORDER_TAB = 'order';
 
 export default function RecommendedProductsAdminPage() {
   const router = useRouter();
-  const theme = useTheme();
-  const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
   const t = useTranslations();
   const locale = router.locale ?? DEFAULT_LOCALE;
   const { user, accessToken, isLoading: isUserLoading } = useUserContext();
@@ -118,9 +83,7 @@ export default function RecommendedProductsAdminPage() {
     setSnackbarOpen(true);
   };
 
-  const isAuthorized =
-    user &&
-    (user.grade === UserRole.ADMIN || user.grade === UserRole.SUPERUSER);
+  const isAuthorized = user && isStaffGrade(user.grade);
   const isDirty = !sameOrder(items, saved);
   const isFull = items.length >= RECOMMENDED_PRODUCTS_MAX;
 
@@ -261,21 +224,9 @@ export default function RecommendedProductsAdminPage() {
   };
 
   return (
-    <Layout
-      mobileBackButton
-      mobilePageTitle={
-        tab === LISTING_ORDER_TAB
-          ? t('listingOrderTab')
-          : t('recommendedProducts')
-      }
-      handleHeaderBackButton={() => router.push('/user')}
-    >
+    <AdminLayout titleKey="recommended">
       <Box
         sx={{
-          mt: isMdUp
-            ? `${appBarHeight * 1.25}px`
-            : `${mobileAppBarHeight * 1.25}px`,
-          px: isMdUp ? 4 : 2,
           pb: 4,
           maxWidth: 900,
         }}
@@ -319,20 +270,7 @@ export default function RecommendedProductsAdminPage() {
           className="flex-col gap-5"
         >
           <Box className="flex flex-row items-center justify-between gap-2 flex-wrap">
-            <Box
-              className="flex flex-row items-center gap-2"
-              sx={{ display: isMdUp ? 'flex' : 'none' }}
-            >
-              <StarOutlineIcon
-                sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
-              />
-              <Typography
-                fontWeight={700}
-                fontSize={isMdUp ? 22 : 18}
-                className={fontClassName.className}
-              >
-                {t('recommendedProducts')}
-              </Typography>
+            <Box className="flex flex-row items-center gap-2">
               <Typography fontSize={13} color="text.secondary">
                 {items.length}/{RECOMMENDED_PRODUCTS_MAX}
               </Typography>
@@ -499,6 +437,6 @@ export default function RecommendedProductsAdminPage() {
           {snackbarMessage}
         </Alert>
       </Snackbar>
-    </Layout>
+    </AdminLayout>
   );
 }
