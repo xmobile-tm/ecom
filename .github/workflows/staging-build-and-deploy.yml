@@ -228,6 +228,8 @@ jobs:
             cd $APP_DIR_ON_VM
             rm -rf src && mv $TAR_DIR_ON_VM/app/xmobile-staging/src .
             rm -rf scripts && mv $TAR_DIR_ON_VM/app/xmobile-staging/scripts .
+            # Branches from before systemd have no installer: keep the installed services.
+            if [ -f scripts/systemd/install.sh ]; then scripts/systemd/install.sh staging; fi
             rm -rf prisma && mv $TAR_DIR_ON_VM/app/xmobile-staging/prisma .
             if [ '$COPY_PROD_DATA' = 'true' ]; then
               $APP_DIR_ON_VM/scripts/staging_scripts/copy-prod-data.sh
@@ -246,7 +248,13 @@ jobs:
             mv $TAR_DIR_ON_VM/app/xmobile-staging/tailwind.config.ts .
             mv $TAR_DIR_ON_VM/app/xmobile-staging/.eslintrc.json .
 
-            /home/ubuntu/xmobile-staging/scripts/staging_scripts/restart-server.sh
+            # The installed copy, not this branch's: an older branch's script would start
+            # processes outside systemd.
+            if [ -x /usr/local/lib/xmobile/staging/services.sh ]; then
+              /usr/local/lib/xmobile/staging/services.sh staging restart
+            else
+              scripts/staging_scripts/restart-server.sh
+            fi
 
             cd $TAR_DIR_ON_VM
             rm -rf app
