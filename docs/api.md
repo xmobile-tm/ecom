@@ -25,7 +25,7 @@ REST API lives under **`src/pages/api/`**. File name `*.page.ts` → route by pa
 | Product feed  | `api/product/feed`                                               | One page of the endless "You might also like" feed (public); see features.md    |
 | Prices        | `api/prices`, `api/prices/rate`                                  | Prices list, rate (rate public)                                                 |
 | Brands        | `api/brand`                                                      | List (auth)                                                                     |
-| Chat          | `api/chat/session`, `api/chat/message`                           | Sessions and messages (auth)                                                    |
+| Chat          | `api/chat/{session,message,orders,products}`                     | Sessions, messages, and orders/products to mention (auth)                       |
 | Notifications | `api/notifications`, `api/notifications/count`, `mark-read`      | In-app notifications (auth)                                                     |
 | FCM           | `api/fcm/token`                                                  | Register FCM token (auth)                                                       |
 | Procurement   | `api/procurement/supplier`, `product`, `api/procurement/order/*` | Suppliers, products, orders (auth)                                              |

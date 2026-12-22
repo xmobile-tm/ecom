@@ -633,4 +633,493 @@ describe('ChatContextProvider', () => {
     expect(result.current.isLoadingOlder).toBe(false);
     expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 3);
   });
+
+  const sampleReply = {
+    messageId: 'orig-1',
+    senderId: 'admin-1',
+    senderRole: 'ADMIN' as const,
+    content: 'earlier message',
+  };
+
+  const sampleOrder = {
+    id: 'ord-1',
+    orderNumber: 'XM-1001',
+    status: 'PENDING' as const,
+    totalPrice: '150.00',
+    createdAt: '2026-12-20T10:00:00.000Z',
+    productNames: ['Phone'],
+  };
+
+  it('sends replyToId and orderId in the payload and attaches refs to the optimistic message', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    act(() => {
+      result.current.sendMessage('about this', {
+        replyTo: sampleReply,
+        order: sampleOrder,
+      });
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    const msg = result.current.messages[0];
+    expect(msg).toMatchObject({
+      content: 'about this',
+      status: 'sending',
+      replyTo: sampleReply,
+      replyToId: 'orig-1',
+      order: sampleOrder,
+      orderId: 'ord-1',
+    });
+
+    const payload = mockSend.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      type: 'message',
+      tempId: msg.tempId,
+      content: 'about this',
+      sessionId: 's1',
+      replyToId: 'orig-1',
+      orderId: 'ord-1',
+    });
+    expect('replyTo' in payload).toBe(false);
+    expect('order' in payload).toBe(false);
+  });
+
+  it('omits replyToId and orderId from the wire payload on a plain send', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    act(() => {
+      result.current.sendMessage('plain');
+      result.current.sendMessage('plain-nulls', {
+        replyTo: null,
+        order: null,
+        product: null,
+      });
+    });
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    const [firstPayload] = mockSend.mock.calls[0];
+    const [secondPayload] = mockSend.mock.calls[1];
+    expect('replyToId' in firstPayload).toBe(false);
+    expect('orderId' in firstPayload).toBe(false);
+    expect('productId' in firstPayload).toBe(false);
+    expect('replyToId' in secondPayload).toBe(false);
+    expect('orderId' in secondPayload).toBe(false);
+    expect('productId' in secondPayload).toBe(false);
+  });
+
+  it('retryMessage preserves replyToId and orderId on resend', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    act(() => {
+      result.current.sendMessage('with refs', {
+        replyTo: sampleReply,
+        order: sampleOrder,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: false,
+      tempId,
+      error: 'invalid_order',
+    });
+    expect(result.current.messages[0].status).toBe('error');
+    expect(result.current.currentSession?.status).toBe('ACTIVE');
+
+    mockSend.mockClear();
+    act(() => {
+      result.current.retryMessage(tempId!);
+    });
+
+    expect(result.current.messages[0].status).toBe('sending');
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'message',
+        tempId,
+        content: 'with refs',
+        sessionId: 's1',
+        replyToId: 'orig-1',
+        orderId: 'ord-1',
+      }),
+    );
+  });
+
+  it('reconnect resend preserves replyToId and orderId', async () => {
+    vi.stubGlobal('fetch', respondWith([session('s1')]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    wsState.isConnected = false;
+    rerender();
+    mockSend.mockClear();
+
+    act(() => {
+      result.current.sendMessage('offline refs', {
+        replyTo: sampleReply,
+        order: sampleOrder,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+
+    wsState.isConnected = true;
+    await act(async () => {
+      rerender();
+    });
+
+    const resent = mockSend.mock.calls
+      .map(([p]) => p)
+      .filter((p) => p.type === 'message');
+    expect(resent).toHaveLength(1);
+    expect(resent[0]).toMatchObject({
+      type: 'message',
+      tempId,
+      content: 'offline refs',
+      replyToId: 'orig-1',
+      orderId: 'ord-1',
+    });
+  });
+
+  it('ack with replyTo: null clears the quote on the optimistic message', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('quoted', {
+        replyTo: sampleReply,
+        order: sampleOrder,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: '2026-12-22T10:00:00.000Z',
+      replyTo: null,
+      replyToId: null,
+    });
+
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+      replyTo: null,
+      replyToId: null,
+      order: sampleOrder,
+      orderId: 'ord-1',
+    });
+  });
+
+  it('ack without ref keys keeps the optimistic refs', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('quoted', {
+        replyTo: sampleReply,
+        order: sampleOrder,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: '2026-12-22T10:00:00.000Z',
+    });
+
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+      replyTo: sampleReply,
+      replyToId: 'orig-1',
+      order: sampleOrder,
+      orderId: 'ord-1',
+    });
+  });
+
+  it('ack with replyTo: null clears the quote when deduplicating by messageId', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('quoted', { replyTo: sampleReply });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('message', {
+      type: 'message',
+      messageId: 'm1',
+      sessionId: 's1',
+      senderId: 'user-a',
+      senderRole: 'FREE',
+      content: 'quoted',
+      date: '2026-12-22T10:00:00.000Z',
+      replyTo: sampleReply,
+      replyToId: 'orig-1',
+    });
+
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: '2026-12-22T10:00:00.000Z',
+      replyTo: null,
+      replyToId: null,
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+      replyTo: null,
+      replyToId: null,
+    });
+  });
+
+  const sampleProduct = {
+    id: 'prod-1',
+    slug: 'phone-x',
+    name: '{"en":"Phone X"}',
+    imgUrl: '/media/phone-x.jpg',
+    price: 999,
+    outOfStock: false,
+  };
+
+  it('sends productId in the payload and attaches product ref to the optimistic message', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    act(() => {
+      result.current.sendMessage('is this in stock?', {
+        replyTo: sampleReply,
+        product: sampleProduct,
+      });
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    const msg = result.current.messages[0];
+    expect(msg).toMatchObject({
+      content: 'is this in stock?',
+      status: 'sending',
+      replyTo: sampleReply,
+      replyToId: 'orig-1',
+      product: sampleProduct,
+      productId: 'prod-1',
+    });
+
+    const payload = mockSend.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      type: 'message',
+      tempId: msg.tempId,
+      content: 'is this in stock?',
+      sessionId: 's1',
+      replyToId: 'orig-1',
+      productId: 'prod-1',
+    });
+    expect('product' in payload).toBe(false);
+    expect('orderId' in payload).toBe(false);
+  });
+
+  it('retryMessage preserves productId on resend', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    act(() => {
+      result.current.sendMessage('with product', {
+        product: sampleProduct,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: false,
+      tempId,
+      error: 'invalid_refs',
+    });
+    expect(result.current.messages[0].status).toBe('error');
+
+    mockSend.mockClear();
+    act(() => {
+      result.current.retryMessage(tempId!);
+    });
+
+    expect(result.current.messages[0].status).toBe('sending');
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'message',
+        tempId,
+        content: 'with product',
+        sessionId: 's1',
+        productId: 'prod-1',
+      }),
+    );
+  });
+
+  it('reconnect resend preserves productId', async () => {
+    vi.stubGlobal('fetch', respondWith([session('s1')]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    wsState.isConnected = false;
+    rerender();
+    mockSend.mockClear();
+
+    act(() => {
+      result.current.sendMessage('offline product', {
+        product: sampleProduct,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+
+    wsState.isConnected = true;
+    await act(async () => {
+      rerender();
+    });
+
+    const resent = mockSend.mock.calls
+      .map(([p]) => p)
+      .filter((p) => p.type === 'message');
+    expect(resent).toHaveLength(1);
+    expect(resent[0]).toMatchObject({
+      type: 'message',
+      tempId,
+      content: 'offline product',
+      productId: 'prod-1',
+    });
+  });
+
+  it('ack with product: null clears the product card on the optimistic message', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('about product', {
+        replyTo: sampleReply,
+        product: sampleProduct,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: '2026-12-22T10:00:00.000Z',
+      product: null,
+      productId: null,
+    });
+
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+      product: null,
+      productId: null,
+      replyTo: sampleReply,
+      replyToId: 'orig-1',
+    });
+  });
+
+  it('ack without product key keeps the optimistic product ref', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('about product', {
+        product: sampleProduct,
+      });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: '2026-12-22T10:00:00.000Z',
+    });
+
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+      product: sampleProduct,
+      productId: 'prod-1',
+    });
+  });
+
+  it('ack with product: null clears the product card when deduplicating by messageId', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('about product', { product: sampleProduct });
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('message', {
+      type: 'message',
+      messageId: 'm1',
+      sessionId: 's1',
+      senderId: 'user-a',
+      senderRole: 'FREE',
+      content: 'about product',
+      date: '2026-12-22T10:00:00.000Z',
+      product: sampleProduct,
+      productId: 'prod-1',
+    });
+
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: '2026-12-22T10:00:00.000Z',
+      product: null,
+      productId: null,
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+      product: null,
+      productId: null,
+    });
+  });
 });

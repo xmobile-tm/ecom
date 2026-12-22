@@ -1241,5 +1241,17 @@
   "paginationRowsPerPage": "Sayfa başına satır",
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Kaydedilmemiş değişiklikler",
-  "paginationUnsavedText": "Kaydedilmemiş fiyat değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin."
+  "paginationUnsavedText": "Kaydedilmemiş fiyat değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin.",
+  "chatReply": "Yanıtla",
+  "chatCancelReply": "Yanıtı iptal et",
+  "chatMessageDeleted": "Mesaj silindi",
+  "chatAttachMention": "Sipariş veya ürün ekle",
+  "chatRemoveOrder": "Siparişi kaldır",
+  "chatOrderLabel": "Sipariş #{number}",
+  "chatOrderUnavailable": "Sipariş artık kullanılamıyor",
+  "chatOrdersLoadFailed": "Siparişler yüklenemedi",
+  "chatOrdersTab": "Siparişler",
+  "chatRemoveProduct": "Ürünü kaldır",
+  "chatProductUnavailable": "Ürün artık kullanılamıyor",
+  "chatProductsLoadFailed": "Ürünler yüklenemedi"
 }

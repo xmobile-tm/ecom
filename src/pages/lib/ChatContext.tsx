@@ -4,7 +4,13 @@ import BASE_URL from '@/lib/ApiEndpoints';
 import { CHAT_MESSAGES_PAGE_SIZE } from '@/pages/lib/constants';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { useWebSocketContext } from '@/pages/lib/WebSocketContext';
-import { ChatMessage, ChatSession } from '@/pages/lib/types';
+import {
+  ChatMessage,
+  ChatOrderRef,
+  ChatProductRef,
+  ChatReplyPreview,
+  ChatSession,
+} from '@/pages/lib/types';
 import {
   createContext,
   ReactNode,
@@ -18,6 +24,19 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 
 export const CHAT_SEND_TIMEOUT_MS = 15000;
+
+const toWirePayload = (message: ChatMessage) => ({
+  type: 'message' as const,
+  tempId: message.tempId,
+  content: message.content,
+  sessionId: message.sessionId,
+  senderId: message.senderId,
+  senderRole: message.senderRole,
+  timestamp: message.timestamp || new Date().toISOString(),
+  ...(message.replyToId ? { replyToId: message.replyToId } : {}),
+  ...(message.orderId ? { orderId: message.orderId } : {}),
+  ...(message.productId ? { productId: message.productId } : {}),
+});
 
 interface ChatContextProps {
   isConnected: boolean;
@@ -34,7 +53,14 @@ interface ChatContextProps {
   currentSession: ChatSession | undefined;
   hasOlder: boolean;
   isLoadingOlder: boolean;
-  sendMessage: (content: string) => void;
+  sendMessage: (
+    content: string,
+    refs?: {
+      replyTo?: ChatReplyPreview | null;
+      order?: ChatOrderRef | null;
+      product?: ChatProductRef | null;
+    },
+  ) => void;
   retryMessage: (tempId: string) => void;
   loadOlder: () => void;
   joinSession: (sessionId: string) => Promise<boolean>;
@@ -260,6 +286,24 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
 
       if (data.success) {
         if (!data.tempId) return;
+        const refPatch: Partial<
+          Pick<
+            ChatMessage,
+            | 'replyTo'
+            | 'order'
+            | 'product'
+            | 'replyToId'
+            | 'orderId'
+            | 'productId'
+          >
+        > = {};
+        if ('replyTo' in data) refPatch.replyTo = data.replyTo;
+        if ('order' in data) refPatch.order = data.order;
+        if ('product' in data) refPatch.product = data.product;
+        if ('replyToId' in data) refPatch.replyToId = data.replyToId;
+        if ('orderId' in data) refPatch.orderId = data.orderId;
+        if ('productId' in data) refPatch.productId = data.productId;
+
         setMessages((prev) => {
           const hasOtherWithMessageId = Boolean(
             data.messageId &&
@@ -272,13 +316,16 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
             return prev
               .filter((m) => m.tempId !== data.tempId)
               .map((m) =>
-                m.messageId === data.messageId ? { ...m, status: 'sent' } : m,
+                m.messageId === data.messageId
+                  ? { ...m, ...refPatch, status: 'sent' }
+                  : m,
               );
           }
           return prev.map((m) =>
             m.tempId === data.tempId
               ? {
                   ...m,
+                  ...refPatch,
                   messageId: data.messageId ?? m.messageId,
                   date: data.date ?? m.date,
                   status: 'sent',
@@ -499,15 +546,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
             m.status === 'sending' &&
             m.tempId
           ) {
-            send({
-              type: 'message',
-              tempId: m.tempId,
-              content: m.content,
-              sessionId: m.sessionId,
-              senderId: m.senderId,
-              senderRole: m.senderRole,
-              timestamp: m.timestamp || new Date().toISOString(),
-            });
+            send(toWirePayload(m));
             startSendTimer(m.tempId);
           }
         });
@@ -535,7 +574,14 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   ]);
 
   const sendMessage = useCallback(
-    (content: string) => {
+    (
+      content: string,
+      refs?: {
+        replyTo?: ChatReplyPreview | null;
+        order?: ChatOrderRef | null;
+        product?: ChatProductRef | null;
+      },
+    ) => {
       if (!currentSession || !user) return;
 
       const tempId = uuidv4();
@@ -550,20 +596,19 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         timestamp: now,
         date: now,
         status: 'sending',
+        ...(refs?.replyTo
+          ? { replyTo: refs.replyTo, replyToId: refs.replyTo.messageId }
+          : {}),
+        ...(refs?.order ? { order: refs.order, orderId: refs.order.id } : {}),
+        ...(refs?.product
+          ? { product: refs.product, productId: refs.product.id }
+          : {}),
       };
 
       setMessages((prev) => [...prev, optimisticMessage]);
 
       if (isConnected) {
-        send({
-          type: 'message',
-          tempId,
-          content,
-          sessionId: currentSession.id,
-          senderId: user.id,
-          senderRole: user.grade,
-          timestamp: now,
-        });
+        send(toWirePayload(optimisticMessage));
         startSendTimer(tempId);
       }
     },
@@ -584,15 +629,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       );
 
       if (isConnected) {
-        send({
-          type: 'message',
-          tempId,
-          content: target.content,
-          sessionId: target.sessionId,
-          senderId: target.senderId,
-          senderRole: target.senderRole,
-          timestamp: target.timestamp || new Date().toISOString(),
-        });
+        send(toWirePayload(target));
         startSendTimer(tempId);
       }
     },

@@ -1243,5 +1243,17 @@
   "paginationRowsPerPage": "Строк на странице",
   "paginationRange": "{from}–{to} из {total}",
   "paginationUnsavedTitle": "Несохранённые изменения",
-  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?"
+  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?",
+  "chatReply": "Ответить",
+  "chatCancelReply": "Отменить ответ",
+  "chatMessageDeleted": "Сообщение удалено",
+  "chatAttachMention": "Упомянуть заказ или товар",
+  "chatRemoveOrder": "Убрать заказ",
+  "chatOrderLabel": "Заказ №{number}",
+  "chatOrderUnavailable": "Заказ недоступен",
+  "chatOrdersLoadFailed": "Не удалось загрузить заказы",
+  "chatOrdersTab": "Заказы",
+  "chatRemoveProduct": "Убрать товар",
+  "chatProductUnavailable": "Товар недоступен",
+  "chatProductsLoadFailed": "Не удалось загрузить товары"
 }

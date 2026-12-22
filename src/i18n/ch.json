@@ -1243,5 +1243,17 @@
   "paginationRowsPerPage": "Stranisada setir",
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Sohranit edilmadik uytgashmalar",
-  "paginationUnsavedText": "Sohranit edilmadik baha uytgashmalary bar. Geçmänkä sohranit et ýa-da izina et."
+  "paginationUnsavedText": "Sohranit edilmadik baha uytgashmalary bar. Geçmänkä sohranit et ýa-da izina et.",
+  "chatReply": "Jogap ber",
+  "chatCancelReply": "Jogaby otmenit et",
+  "chatMessageDeleted": "Soobşeniýa öçürildi",
+  "chatAttachMention": "Zakaz ýa towar koş",
+  "chatRemoveOrder": "Zakazy aýyr",
+  "chatOrderLabel": "Zakaz №{number}",
+  "chatOrderUnavailable": "Zakaz tapylmady",
+  "chatOrdersLoadFailed": "Zakazlary açyp bolmady",
+  "chatOrdersTab": "Zakazlar",
+  "chatRemoveProduct": "Towary aýyr",
+  "chatProductUnavailable": "Towar tapylmady",
+  "chatProductsLoadFailed": "Towarlary açyp bolmady"
 }

@@ -1,6 +1,7 @@
 import { isStaffGrade } from '@/lib/roles';
 import ChatBubble from '@/pages/components/chat/ChatBubble';
 import ChatInput from '@/pages/components/chat/ChatInput';
+import ChatMentionPicker from '@/pages/components/chat/ChatMentionPicker';
 import ChatWelcomeBanner from '@/pages/components/chat/ChatWelcomeBanner';
 import { useNotificationPrompt } from '@/pages/components/NotificationPrompt';
 import { useChatContext } from '@/pages/lib/ChatContext';
@@ -11,6 +12,13 @@ import {
   LOAD_OLDER_PX,
 } from '@/pages/lib/chatScroll';
 import { usePlatform } from '@/pages/lib/PlatformContext';
+import type {
+  ChatMessage,
+  ChatOrderRef,
+  ChatProductRef,
+  ChatReplyPreview,
+  ProtectedUser,
+} from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { chatClasses } from '@/styles/classMaps/components/chat';
 import {
@@ -30,10 +38,21 @@ import {
 } from '@mui/material';
 import { ArrowDown } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+const REPLY_PREVIEW_MAX_LEN = 200;
+const JUMP_HIGHLIGHT_MS = 1500;
+const MAX_JUMP_PAGES = 10;
 
 const scrollToBottom = (
   container: HTMLDivElement,
@@ -49,8 +68,67 @@ const scrollToBottom = (
   }
 };
 
+const findMessageElement = (
+  container: HTMLDivElement,
+  messageId: string,
+): HTMLElement | null => {
+  const nodes = container.querySelectorAll<HTMLElement>('[data-message-id]');
+  for (let i = 0; i < nodes.length; i += 1) {
+    if (nodes[i].getAttribute('data-message-id') === messageId) {
+      return nodes[i];
+    }
+  }
+  return null;
+};
+
+function resolveReplyAuthor(
+  reply: ChatReplyPreview,
+  opts: {
+    myId?: string;
+    isAdminView: boolean;
+    sessionUsers?: ProtectedUser[];
+    labels: {
+      you: string;
+      guest: string;
+      customerSupport: string;
+    };
+  },
+): string {
+  if (opts.myId && reply.senderId === opts.myId) {
+    return opts.labels.you;
+  }
+  if (reply.senderRole === 'FREE') {
+    if (opts.isAdminView) {
+      const customer =
+        opts.sessionUsers?.find((u) => u.id === reply.senderId) ??
+        opts.sessionUsers?.find((u) => u.grade === 'FREE');
+      const customerName = customer?.name?.trim();
+      return customerName || opts.labels.guest;
+    }
+    return opts.labels.guest;
+  }
+  if (!opts.isAdminView) {
+    return opts.labels.customerSupport;
+  }
+  return reply.senderName?.trim() || opts.labels.customerSupport;
+}
+
+function getOrderHref(
+  orderId: string | undefined,
+  isAdminView: boolean,
+): string | undefined {
+  if (!orderId) return undefined;
+  return isAdminView ? `/admin/orders/${orderId}` : `/orders/${orderId}`;
+}
+
+function getProductHref(slug: string | undefined): string | undefined {
+  if (!slug) return undefined;
+  return `/product/${slug}`;
+}
+
 const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
   const {
+    isConnected,
     messages,
     sendMessage,
     retryMessage,
@@ -64,6 +142,8 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
   const hasSentRef = useRef(false);
   const promptOnLeaveRef = useRef(promptNotifications);
   promptOnLeaveRef.current = promptNotifications;
+  const loadOlderRef = useRef(loadOlder);
+  loadOlderRef.current = loadOlder;
   const platform = usePlatform();
   const t = useTranslations();
   const locale = useLocale();
@@ -79,9 +159,72 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
   const distFromBottomRef = useRef(0);
   const [newCount, setNewCount] = useState(0);
 
+  const [replyDraft, setReplyDraft] = useState<ChatReplyPreview | null>(null);
+  const [orderDraft, setOrderDraft] = useState<ChatOrderRef | null>(null);
+  const [productDraft, setProductDraft] = useState<ChatProductRef | null>(null);
+  const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
+  const [draftSessionId, setDraftSessionId] = useState<string | undefined>(
+    currentSession?.id,
+  );
+
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpSearchRef = useRef<{
+    targetId: string;
+    pagesRequested: number;
+    sessionId?: string;
+  } | null>(null);
+
+  // Reset drafts and picker state synchronously when switching sessions so
+  // nothing from the previous session can ever be sent to the new one.
+  if (draftSessionId !== currentSession?.id) {
+    setDraftSessionId(currentSession?.id);
+    setReplyDraft(null);
+    setOrderDraft(null);
+    setProductDraft(null);
+    setMentionPickerOpen(false);
+  }
+
   const isSessionClosed = currentSession?.status === 'CLOSED';
   const isAdminView = isStaffGrade(user?.grade);
   const isSessionEmpty = messages.length === 0;
+  const isCurrentSessionDraft = draftSessionId === currentSession?.id;
+  const activeReplyDraft =
+    isCurrentSessionDraft && !isSessionClosed ? replyDraft : null;
+  const activeOrderDraft =
+    isCurrentSessionDraft && !isSessionClosed ? orderDraft : null;
+  const activeProductDraft =
+    isCurrentSessionDraft && !isSessionClosed ? productDraft : null;
+  const activePickerOpen =
+    isCurrentSessionDraft && !isSessionClosed && mentionPickerOpen;
+
+  const authorLabels = useMemo(
+    () => ({
+      you: t('chatYou'),
+      guest: t('chatGuest'),
+      customerSupport: t('chatCustomerSupport'),
+    }),
+    [t],
+  );
+
+  const replyDraftForInput = useMemo(() => {
+    if (!activeReplyDraft) return null;
+    return {
+      author: resolveReplyAuthor(activeReplyDraft, {
+        myId: user?.id,
+        isAdminView,
+        sessionUsers: currentSession?.users,
+        labels: authorLabels,
+      }),
+      content: activeReplyDraft.content,
+    };
+  }, [
+    activeReplyDraft,
+    user?.id,
+    isAdminView,
+    currentSession?.users,
+    authorLabels,
+  ]);
 
   const rows = useMemo(
     () =>
@@ -98,8 +241,64 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
     [messages, user?.id, isAdminView, locale, t],
   );
 
+  const clearHighlight = useCallback(() => {
+    if (highlightTimerRef.current !== null) {
+      clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+    setHighlightedId(null);
+  }, []);
+
+  const triggerHighlight = useCallback((messageId: string) => {
+    if (highlightTimerRef.current !== null) {
+      clearTimeout(highlightTimerRef.current);
+    }
+    setHighlightedId(messageId);
+    highlightTimerRef.current = setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightedId(null);
+    }, JUMP_HIGHLIGHT_MS);
+  }, []);
+
+  const scrollMessageToCenter = useCallback(
+    (container: HTMLDivElement, targetEl: HTMLElement) => {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      const targetHeight = targetRect.height || targetEl.offsetHeight;
+      const targetTopInContainer =
+        targetRect.top - containerRect.top + container.scrollTop;
+      const rawScrollTop =
+        targetTopInContainer - (container.clientHeight - targetHeight) / 2;
+      const maxScrollTop = Math.max(
+        0,
+        container.scrollHeight - container.clientHeight,
+      );
+      const nextScrollTop =
+        maxScrollTop > 0
+          ? Math.min(Math.max(0, rawScrollTop), maxScrollTop)
+          : Math.max(0, rawScrollTop);
+
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: nextScrollTop, behavior: 'smooth' });
+      } else {
+        container.scrollTop = nextScrollTop;
+      }
+
+      const distanceFromBottom =
+        container.scrollHeight - nextScrollTop - container.clientHeight;
+      isAtBottomRef.current = distanceFromBottom <= AT_BOTTOM_PX;
+      distFromBottomRef.current = container.scrollHeight - nextScrollTop;
+    },
+    [],
+  );
+
   useEffect(
     () => () => {
+      if (highlightTimerRef.current !== null) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+      jumpSearchRef.current = null;
       if (hasSentRef.current) promptOnLeaveRef.current('chat');
     },
     [],
@@ -114,6 +313,8 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
       isAtBottomRef.current = true;
       distFromBottomRef.current = 0;
       setNewCount(0);
+      jumpSearchRef.current = null;
+      clearHighlight();
     }
 
     const messageRows = rows.filter(
@@ -129,7 +330,23 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
     const prevMeta = prevScrollMetaRef.current;
     const action = decideScroll(prevMeta, nextMeta, isAtBottomRef.current);
 
-    if (container) {
+    let jumpedToTarget = false;
+    const pendingJump = jumpSearchRef.current;
+    if (
+      container &&
+      pendingJump &&
+      pendingJump.sessionId === currentSession?.id
+    ) {
+      const targetEl = findMessageElement(container, pendingJump.targetId);
+      if (targetEl) {
+        jumpSearchRef.current = null;
+        scrollMessageToCenter(container, targetEl);
+        triggerHighlight(pendingJump.targetId);
+        jumpedToTarget = true;
+      }
+    }
+
+    if (container && !jumpedToTarget) {
       if (action === 'jump-bottom') {
         scrollToBottom(container, 'auto');
         isAtBottomRef.current = true;
@@ -161,7 +378,113 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
       lastKey: nextMeta.lastKey,
       count: nextMeta.count,
     };
-  }, [rows, currentSession?.id]);
+  }, [
+    rows,
+    currentSession?.id,
+    clearHighlight,
+    scrollMessageToCenter,
+    triggerHighlight,
+  ]);
+
+  // Continue fetching older pages while searching for a quoted message that
+  // hasn't arrived yet. Drop any pending search if the socket disconnects.
+  useEffect(() => {
+    if (!isConnected) {
+      jumpSearchRef.current = null;
+      return;
+    }
+    const search = jumpSearchRef.current;
+    if (!search) return;
+    if (search.sessionId !== currentSession?.id) {
+      jumpSearchRef.current = null;
+      return;
+    }
+    if (!hasOlder || search.pagesRequested >= MAX_JUMP_PAGES) {
+      jumpSearchRef.current = null;
+      return;
+    }
+    if (isLoadingOlder) return;
+
+    search.pagesRequested += 1;
+    loadOlderRef.current();
+  }, [rows, hasOlder, isLoadingOlder, isConnected, currentSession?.id]);
+
+  const handleJumpToReply = useCallback(
+    (messageId: string) => {
+      const container = scrollRef.current;
+      if (!container) return;
+
+      const targetEl = findMessageElement(container, messageId);
+      if (targetEl) {
+        jumpSearchRef.current = null;
+        scrollMessageToCenter(container, targetEl);
+        triggerHighlight(messageId);
+        return;
+      }
+
+      if (!hasOlder || !isConnected) {
+        jumpSearchRef.current = null;
+        return;
+      }
+
+      jumpSearchRef.current = {
+        targetId: messageId,
+        pagesRequested: 0,
+        sessionId: currentSession?.id,
+      };
+      if (!isLoadingOlder) {
+        jumpSearchRef.current.pagesRequested = 1;
+        loadOlderRef.current();
+      }
+    },
+    [
+      currentSession?.id,
+      hasOlder,
+      isConnected,
+      isLoadingOlder,
+      scrollMessageToCenter,
+      triggerHighlight,
+    ],
+  );
+
+  const handleReply = useCallback(
+    (message: ChatMessage) => {
+      if (!message.messageId || isSessionClosed) return;
+      const preview: ChatReplyPreview = {
+        messageId: message.messageId,
+        senderId: message.senderId,
+        senderRole: message.senderRole,
+        content: message.content.slice(0, REPLY_PREVIEW_MAX_LEN),
+        ...(isAdminView &&
+        isStaffGrade(message.senderRole) &&
+        message.senderName
+          ? { senderName: message.senderName }
+          : {}),
+      };
+      setReplyDraft(preview);
+    },
+    [isAdminView, isSessionClosed],
+  );
+
+  const handleSendMessage = (content: string) => {
+    if (activeReplyDraft || activeOrderDraft || activeProductDraft) {
+      const refs: {
+        replyTo?: ChatReplyPreview;
+        order?: ChatOrderRef;
+        product?: ChatProductRef;
+      } = {};
+      if (activeReplyDraft) refs.replyTo = activeReplyDraft;
+      if (activeOrderDraft) refs.order = activeOrderDraft;
+      if (activeProductDraft) refs.product = activeProductDraft;
+      sendMessage(content, refs);
+    } else {
+      sendMessage(content);
+    }
+    setReplyDraft(null);
+    setOrderDraft(null);
+    setProductDraft(null);
+    if (!isAdminView) hasSentRef.current = true;
+  };
 
   const handleScroll = () => {
     const container = scrollRef.current;
@@ -319,6 +642,24 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
                   firstInRun={row.firstInRun}
                   showSender={row.showSender}
                   onRetry={retryMessage}
+                  replyAuthor={
+                    row.message.replyTo
+                      ? resolveReplyAuthor(row.message.replyTo, {
+                          myId: user?.id,
+                          isAdminView,
+                          sessionUsers: currentSession.users,
+                          labels: authorLabels,
+                        })
+                      : undefined
+                  }
+                  orderHref={getOrderHref(row.message.order?.id, isAdminView)}
+                  productHref={getProductHref(row.message.product?.slug)}
+                  onReply={isSessionClosed ? undefined : handleReply}
+                  onJumpToReply={handleJumpToReply}
+                  highlighted={
+                    Boolean(row.message.messageId) &&
+                    highlightedId === row.message.messageId
+                  }
                 />
               ),
             )}
@@ -438,13 +779,35 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
           </Box>
         </Box>
       ) : (
-        <ChatInput
-          onSendMessage={(content) => {
-            sendMessage(content);
-            if (!isAdminView) hasSentRef.current = true;
-          }}
-          disabled={!currentSession}
-        />
+        <>
+          <ChatInput
+            onSendMessage={handleSendMessage}
+            disabled={!currentSession}
+            replyDraft={replyDraftForInput}
+            onCancelReply={() => setReplyDraft(null)}
+            orderDraft={activeOrderDraft}
+            onCancelOrder={() => setOrderDraft(null)}
+            productDraft={activeProductDraft}
+            onCancelProduct={() => setProductDraft(null)}
+            onAttach={() => setMentionPickerOpen(true)}
+          />
+          <ChatMentionPicker
+            key={currentSession.id}
+            open={activePickerOpen}
+            onClose={() => setMentionPickerOpen(false)}
+            sessionId={currentSession.id}
+            onSelectOrder={(order) => {
+              setOrderDraft(order);
+              setProductDraft(null);
+              setMentionPickerOpen(false);
+            }}
+            onSelectProduct={(product) => {
+              setProductDraft(product);
+              setOrderDraft(null);
+              setMentionPickerOpen(false);
+            }}
+          />
+        </>
       )}
     </Box>
   );

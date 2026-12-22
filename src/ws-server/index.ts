@@ -15,6 +15,10 @@ import {
   adminUserIdsOnline,
   touchAdminLastSeen,
 } from '@/ws-server/lib/adminPresence';
+import {
+  attachMessageRefs,
+  resolveMessageRefs,
+} from '@/ws-server/lib/chatRefs';
 import { AuthenticatedConnection } from '@/ws-server/lib/types';
 import {
   createNotificationsForSession,
@@ -174,6 +178,21 @@ const authenticateConnection = async (
   }
 };
 
+const getStaffNameMapping = async (): Promise<Record<string, string>> => {
+  const staffMembers = await dbClient.user.findMany({
+    where: { grade: { in: ['ADMIN', 'SUPERUSER'] } },
+    select: { id: true, name: true },
+  });
+
+  return staffMembers.reduce(
+    (mapping, staffMember) => {
+      mapping[staffMember.id] = staffMember.name;
+      return mapping;
+    },
+    {} as Record<string, string>,
+  );
+};
+
 const handleMessage = async (
   incomingMessage: RawData,
   safeConnection: AuthenticatedConnection,
@@ -182,8 +201,17 @@ const handleMessage = async (
   try {
     const parsedMessage = JSON.parse(incomingMessage.toString());
 
-    const { senderId, senderRole, content, sessionId, timestamp, tempId } =
-      MessageSchema.parse(parsedMessage);
+    const {
+      senderId,
+      senderRole,
+      content,
+      sessionId,
+      timestamp,
+      tempId,
+      replyToId,
+      orderId,
+      productId,
+    } = MessageSchema.parse(parsedMessage);
     parsedTimestamp = timestamp;
 
     if (!tempId) {
@@ -261,6 +289,14 @@ const handleMessage = async (
         where: { tempId },
       });
       if (existing) {
+        const staffNames = existing.replyToId
+          ? await getStaffNameMapping()
+          : {};
+        const [existingWithRefs] = await attachMessageRefs(
+          [existing],
+          session,
+          staffNames,
+        );
         sendMessage(safeConnection, {
           type: 'ack',
           tempId,
@@ -268,10 +304,39 @@ const handleMessage = async (
           timestamp,
           date: existing.updatedAt,
           success: true,
+          replyToId: existingWithRefs.replyToId,
+          orderId: existingWithRefs.orderId,
+          productId: existingWithRefs.productId,
+          replyTo: existingWithRefs.replyTo,
+          order: existingWithRefs.order,
+          product: existingWithRefs.product,
         });
         return;
       }
     }
+
+    const resolvedRefs = await resolveMessageRefs(session, {
+      replyToId,
+      orderId,
+      productId,
+    });
+    if (resolvedRefs.ok === false) {
+      sendMessage(safeConnection, {
+        type: 'ack',
+        success: false,
+        tempId,
+        error: resolvedRefs.error,
+      });
+      return;
+    }
+
+    const resolvedReplyToId = resolvedRefs.replyTo
+      ? resolvedRefs.replyTo.messageId
+      : null;
+    const resolvedOrderId = resolvedRefs.order ? resolvedRefs.order.id : null;
+    const resolvedProductId = resolvedRefs.product
+      ? resolvedRefs.product.id
+      : null;
 
     const message = await dbClient.chatMessage.create({
       data: {
@@ -280,6 +345,9 @@ const handleMessage = async (
         content,
         senderRole,
         sessionId,
+        replyToId: resolvedReplyToId,
+        orderId: resolvedOrderId,
+        productId: resolvedProductId,
       },
     });
 
@@ -300,6 +368,12 @@ const handleMessage = async (
       timestamp,
       date: message.updatedAt,
       success: true,
+      replyToId: resolvedReplyToId,
+      orderId: resolvedOrderId,
+      productId: resolvedProductId,
+      replyTo: resolvedRefs.replyTo,
+      order: resolvedRefs.order,
+      product: resolvedRefs.product,
     });
 
     const outgoingMessage: ChatMessage = {
@@ -312,6 +386,12 @@ const handleMessage = async (
       content,
       isRead: message.isRead,
       date: message.updatedAt,
+      replyToId: resolvedReplyToId,
+      orderId: resolvedOrderId,
+      productId: resolvedProductId,
+      replyTo: resolvedRefs.replyTo,
+      order: resolvedRefs.order,
+      product: resolvedRefs.product,
     };
 
     broadcastToSession(connections, adminConnections, session, outgoingMessage);
@@ -451,23 +531,17 @@ const handleGetMessages = async (
     });
 
     // Fetch all admins and superusers at once to create a complete name mapping for staff
-    const staffMembers = await dbClient.user.findMany({
-      where: { grade: { in: ['ADMIN', 'SUPERUSER'] } },
-      select: { id: true, name: true },
-    });
-
-    const staffNameMapping = staffMembers.reduce(
-      (mapping, staffMember) => {
-        mapping[staffMember.id] = staffMember.name;
-        return mapping;
-      },
-      {} as Record<string, string>,
+    const staffNameMapping = await getStaffNameMapping();
+    const messagesWithRefs = await attachMessageRefs(
+      messages,
+      session,
+      staffNameMapping,
     );
 
     sendMessage(safeConnection, {
       type: 'history',
       sessionId,
-      messages: messages.map((message) => ({
+      messages: messagesWithRefs.map((message) => ({
         ...message,
         type: 'message',
         messageId: message.id,

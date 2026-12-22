@@ -5,7 +5,9 @@ import withAuth, {
 import { NextApiResponse } from 'next';
 
 import dbClient from '@/lib/dbClient';
+import { CHAT_MESSAGE_MAX_LENGTH } from '@/pages/lib/constants';
 import { ResponseApi } from '@/pages/lib/types';
+import { verifySessionParticipant } from '@/ws-server/lib/utils';
 import { ChatMessage } from '@prisma/client';
 
 const filepath = 'src/pages/api/chat/message.page.ts';
@@ -19,10 +21,75 @@ async function handler(
   const { method } = req;
   if (method === 'PATCH') {
     try {
-      const { isRead, content, messageId } = req.body;
+      const { isRead, content, messageId } = req.body ?? {};
+      if (typeof messageId !== 'string' || messageId.trim() === '') {
+        return res
+          .status(400)
+          .json({ success: false, message: 'messageId is required' });
+      }
+
+      const hasContent = typeof content !== 'undefined';
+      const hasIsRead = typeof isRead !== 'undefined';
+
+      if (
+        hasContent &&
+        (typeof content !== 'string' ||
+          content.length < 1 ||
+          content.length > CHAT_MESSAGE_MAX_LENGTH)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: `content must be a string of 1..${CHAT_MESSAGE_MAX_LENGTH} characters`,
+        });
+      }
+
+      if (hasIsRead && typeof isRead !== 'boolean') {
+        return res
+          .status(400)
+          .json({ success: false, message: 'isRead must be a boolean' });
+      }
+
+      if (!hasContent && !hasIsRead) {
+        return res.status(400).json({
+          success: false,
+          message: 'At least one of content or isRead is required',
+        });
+      }
+
+      const existing = await dbClient.chatMessage.findUnique({
+        where: { id: messageId },
+      });
+
+      if (!existing) {
+        return res
+          .status(404)
+          .json({ success: false, message: 'Message not found' });
+      }
+
+      if (hasContent) {
+        if (existing.senderId !== req.userId) {
+          return res.status(403).json({
+            success: false,
+            message: 'Unauthorized: Only the sender can edit message content',
+          });
+        }
+      } else if (existing.senderId !== req.userId) {
+        const { isParticipant } = await verifySessionParticipant(
+          existing.sessionId,
+          req.userId,
+          req.grade,
+        );
+        if (!isParticipant) {
+          return res.status(403).json({
+            success: false,
+            message: 'Unauthorized',
+          });
+        }
+      }
+
       const data: Partial<ChatMessage> = {};
-      if (typeof isRead !== 'undefined') data.isRead = isRead;
-      if (typeof content !== 'undefined') data.content = content;
+      if (hasIsRead) data.isRead = isRead;
+      if (hasContent) data.content = content;
 
       const message = await dbClient.chatMessage.update({
         where: {

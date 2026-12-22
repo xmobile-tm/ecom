@@ -1243,5 +1243,17 @@
   "paginationRowsPerPage": "Sahypada setir",
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Ýatda saklanmadyk üýtgeşmeler",
-  "paginationUnsavedText": "Ýatda saklanmadyk baha üýtgeşmeleri bar. Geçmezden ozal ýatda saklaň ýa-da ýatyryň."
+  "paginationUnsavedText": "Ýatda saklanmadyk baha üýtgeşmeleri bar. Geçmezden ozal ýatda saklaň ýa-da ýatyryň.",
+  "chatReply": "Jogap ber",
+  "chatCancelReply": "Jogaby ýatyr",
+  "chatMessageDeleted": "Habar pozuldy",
+  "chatAttachMention": "Sargyt ýa-da haryt goş",
+  "chatRemoveOrder": "Sargydy aýyr",
+  "chatOrderLabel": "Sargyt №{number}",
+  "chatOrderUnavailable": "Sargyt elýeterli däl",
+  "chatOrdersLoadFailed": "Sargytlary ýükläp bolmady",
+  "chatOrdersTab": "Sargytlar",
+  "chatRemoveProduct": "Harydy aýyr",
+  "chatProductUnavailable": "Haryt elýeterli däl",
+  "chatProductsLoadFailed": "Harytlary ýükläp bolmady"
 }

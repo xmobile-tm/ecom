@@ -1,25 +1,77 @@
+import ChatOrderCard from '@/pages/components/chat/ChatOrderCard';
+import ChatProductCard from '@/pages/components/chat/ChatProductCard';
+import ChatReplyQuote from '@/pages/components/chat/ChatReplyQuote';
 import {
   CHAT_MESSAGE_COUNTER_THRESHOLD,
   CHAT_MESSAGE_MAX_LENGTH,
 } from '@/pages/lib/constants';
 import { usePlatform } from '@/pages/lib/PlatformContext';
+import type { ChatOrderRef, ChatProductRef } from '@/pages/lib/types';
 import { chatClasses } from '@/styles/classMaps/components/chat';
 import { chatComposerBar, chatMeta, hairline, ink, navy } from '@/styles/theme';
 import { Box, IconButton, TextField, Typography } from '@mui/material';
-import { Send } from 'lucide-react';
+import { Package, Send, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-interface ChatInputProps {
-  onSendMessage: (content: string) => void;
-  disabled?: boolean;
+export interface ChatReplyDraft {
+  author: string;
+  content: string;
 }
 
-const ChatInput = ({ onSendMessage, disabled }: ChatInputProps) => {
+export interface ChatInputProps {
+  onSendMessage: (content: string) => void;
+  disabled?: boolean;
+  replyDraft?: ChatReplyDraft | null;
+  onCancelReply?: () => void;
+  orderDraft?: ChatOrderRef | null;
+  onCancelOrder?: () => void;
+  productDraft?: ChatProductRef | null;
+  onCancelProduct?: () => void;
+  onAttach?: () => void;
+}
+
+const ChatInput = ({
+  onSendMessage,
+  disabled,
+  replyDraft,
+  onCancelReply,
+  orderDraft,
+  onCancelOrder,
+  productDraft,
+  onCancelProduct,
+  onAttach,
+}: ChatInputProps) => {
   const [message, setMessage] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const prevReplyDraftRef = useRef<ChatReplyDraft | null | undefined>(
+    replyDraft,
+  );
+  const prevOrderDraftRef = useRef<ChatOrderRef | null | undefined>(orderDraft);
+  const prevProductDraftRef = useRef<ChatProductRef | null | undefined>(
+    productDraft,
+  );
   const platform = usePlatform();
   const t = useTranslations();
+
+  useEffect(() => {
+    const replyChanged = Boolean(
+      replyDraft && replyDraft !== prevReplyDraftRef.current,
+    );
+    const orderChanged = Boolean(
+      orderDraft && orderDraft !== prevOrderDraftRef.current,
+    );
+    const productChanged = Boolean(
+      productDraft && productDraft !== prevProductDraftRef.current,
+    );
+    prevReplyDraftRef.current = replyDraft;
+    prevOrderDraftRef.current = orderDraft;
+    prevProductDraftRef.current = productDraft;
+
+    if ((replyChanged || orderChanged || productChanged) && !disabled) {
+      inputRef.current?.focus();
+    }
+  }, [replyDraft, orderDraft, productDraft, disabled]);
 
   const { length } = message;
   const isOverLimit = length > CHAT_MESSAGE_MAX_LENGTH;
@@ -35,6 +87,13 @@ const ChatInput = ({ onSendMessage, disabled }: ChatInputProps) => {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      if (replyDraft && onCancelReply) {
+        e.preventDefault();
+        onCancelReply();
+      }
+      return;
+    }
     if (e.key !== 'Enter' || e.shiftKey) return;
     if (e.nativeEvent.isComposing) return;
     if (
@@ -47,6 +106,8 @@ const ChatInput = ({ onSendMessage, disabled }: ChatInputProps) => {
     e.preventDefault();
     handleSend();
   };
+
+  const hasPreviews = Boolean(replyDraft || orderDraft || productDraft);
 
   return (
     <Box
@@ -63,10 +124,115 @@ const ChatInput = ({ onSendMessage, disabled }: ChatInputProps) => {
           mx: 'auto',
         }}
       >
+        {hasPreviews && (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              mb: '8px',
+            }}
+          >
+            {replyDraft && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  minWidth: 0,
+                }}
+              >
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <ChatReplyQuote reply={replyDraft} />
+                </Box>
+                <IconButton
+                  aria-label={t('chatCancelReply')}
+                  onClick={onCancelReply}
+                  size="small"
+                  sx={{ flexShrink: 0, color: chatMeta }}
+                >
+                  <X size={16} aria-hidden="true" />
+                </IconButton>
+              </Box>
+            )}
+            {orderDraft && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  minWidth: 0,
+                }}
+              >
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <ChatOrderCard order={orderDraft} />
+                </Box>
+                <IconButton
+                  aria-label={t('chatRemoveOrder')}
+                  onClick={onCancelOrder}
+                  size="small"
+                  sx={{ flexShrink: 0, color: chatMeta }}
+                >
+                  <X size={16} aria-hidden="true" />
+                </IconButton>
+              </Box>
+            )}
+            {productDraft && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  minWidth: 0,
+                }}
+              >
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <ChatProductCard product={productDraft} />
+                </Box>
+                <IconButton
+                  aria-label={t('chatRemoveProduct')}
+                  onClick={onCancelProduct}
+                  size="small"
+                  sx={{ flexShrink: 0, color: chatMeta }}
+                >
+                  <X size={16} aria-hidden="true" />
+                </IconButton>
+              </Box>
+            )}
+          </Box>
+        )}
+
         <Box
           className={chatClasses.input.row[platform]}
           sx={{ display: 'flex', alignItems: 'flex-end' }}
         >
+          {onAttach && (
+            <IconButton
+              aria-label={t('chatAttachMention')}
+              onClick={onAttach}
+              disabled={Boolean(disabled)}
+              sx={{
+                width: 44,
+                height: 44,
+                mb: '2px',
+                flexShrink: 0,
+                borderRadius: '50%',
+                backgroundColor: '#fff',
+                border: `1px solid ${hairline}`,
+                color: navy,
+                '&:hover': {
+                  backgroundColor: 'rgba(32, 22, 110, 0.06)',
+                },
+                '&.Mui-disabled': {
+                  color: 'rgba(32, 22, 110, 0.35)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.6)',
+                },
+              }}
+            >
+              <Package size={20} aria-hidden="true" />
+            </IconButton>
+          )}
+
           <TextField
             inputRef={inputRef}
             fullWidth

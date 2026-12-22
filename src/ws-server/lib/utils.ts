@@ -27,10 +27,27 @@ export interface SessionVerificationResult {
   isParticipant: boolean;
 }
 
+function withoutReplyStaffName(replyTo: any) {
+  if (replyTo == null) {
+    return replyTo;
+  }
+  return { ...replyTo, senderName: undefined };
+}
+
 // Customers must not learn which staff member replied.
 function withoutStaffName(message: any) {
   if (message?.type === 'message') {
-    return { ...message, senderName: undefined };
+    return {
+      ...message,
+      senderName: undefined,
+      replyTo: withoutReplyStaffName(message.replyTo),
+    };
+  }
+  if (message?.type === 'ack') {
+    return {
+      ...message,
+      replyTo: withoutReplyStaffName(message.replyTo),
+    };
   }
   if (message?.type === 'history') {
     return { ...message, messages: message.messages.map(withoutStaffName) };
