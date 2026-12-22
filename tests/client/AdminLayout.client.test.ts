@@ -80,17 +80,24 @@ describe('AdminLayout', () => {
     expect(idx(/Connected AI apps/)).toBeGreaterThan(idx(/^System/));
   });
 
-  it('Products only toggles Edit / Not shown / Bulk edit, open on bulk-edit', () => {
+  it('Products only toggles Edit / Not shown, open on a sub-page', () => {
     const { unmount } = renderAs('ADMIN', '/admin/orders');
     const products = screen.getByRole('button', { name: /Products/ });
     expect(products.getAttribute('href')).toBeNull();
     expect(screen.queryByText('Edit products')).toBeNull();
     fireEvent.click(products);
     expect(screen.getByText('Edit products')).toBeTruthy();
-    expect(screen.getByText('Bulk edit')).toBeTruthy();
     unmount();
-    renderAs('ADMIN', '/admin/bulk-edit');
+    renderAs('ADMIN', '/admin/products/edit');
     expect(screen.getByText('Edit products')).toBeTruthy();
+  });
+
+  it('shows Bulk edit to a superuser only', () => {
+    const { unmount } = renderAs('ADMIN', '/admin/products/edit');
+    expect(screen.queryByText('Bulk edit')).toBeNull();
+    unmount();
+    renderAs('SUPERUSER', '/admin/bulk-edit');
+    expect(screen.getByText('Bulk edit')).toBeTruthy();
   });
 
   it('shows badges only when their count is above zero', () => {

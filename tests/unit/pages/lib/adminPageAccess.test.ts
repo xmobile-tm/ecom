@@ -31,6 +31,19 @@ describe('every /admin page is guarded on the server', () => {
     expect(src).toMatch(/adminServerSideProps|adminAnalyticsServerProps/);
   });
 
+  it('hides superuser-only sub-pages from admins, and only those', () => {
+    adminNav
+      .filter((g) => !g.superuserOnly)
+      .flatMap((g) => g.items.flatMap((i) => i.children ?? []))
+      .forEach(({ href, superuserOnly }) => {
+        const file = pages.find((f) => toHref(f) === href) as string;
+        expect(
+          /adminServerSideProps\(true\)/.test(readFileSync(file, 'utf8')),
+          href,
+        ).toBe(Boolean(superuserOnly));
+      });
+  });
+
   it('System pages in the menu are the superuser-only ones', () => {
     const systemHrefs = adminNav
       .filter((g) => g.superuserOnly)

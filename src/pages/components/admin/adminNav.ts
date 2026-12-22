@@ -22,6 +22,8 @@ export interface AdminNavChild {
   /** i18n key of the label. */
   labelKey: string;
   href: string;
+  /** Only SUPERUSER sees (and may open) this sub-page. */
+  superuserOnly?: boolean;
 }
 
 export interface AdminNavItem {
@@ -101,7 +103,11 @@ export const adminNav: AdminNavGroup[] = [
             labelKey: 'adminNavHiddenProducts',
             href: '/admin/products/hidden',
           },
-          { labelKey: 'adminNavBulkEdit', href: '/admin/bulk-edit' },
+          {
+            labelKey: 'adminNavBulkEdit',
+            href: '/admin/bulk-edit',
+            superuserOnly: true,
+          },
         ],
       },
       {
@@ -169,7 +175,20 @@ export const adminNav: AdminNavGroup[] = [
   },
 ];
 
-/** The menu a given grade sees (the System group is SUPERUSER-only). */
+/** The menu a given grade sees, without the SUPERUSER-only entries. */
 export function visibleAdminNav(isSuperuser: boolean): AdminNavGroup[] {
-  return adminNav.filter((group) => !group.superuserOnly || isSuperuser);
+  if (isSuperuser) return adminNav;
+  return adminNav
+    .filter((group) => !group.superuserOnly)
+    .map((group) => ({
+      ...group,
+      items: group.items.map((item) =>
+        item.children
+          ? {
+              ...item,
+              children: item.children.filter((c) => !c.superuserOnly),
+            }
+          : item,
+      ),
+    }));
 }
