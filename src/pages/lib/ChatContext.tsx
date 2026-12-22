@@ -1,6 +1,7 @@
 import { isStaffGrade } from '@/lib/roles';
 /* eslint-disable no-use-before-define */
 import BASE_URL from '@/lib/ApiEndpoints';
+import { CHAT_MESSAGES_PAGE_SIZE } from '@/pages/lib/constants';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { useWebSocketContext } from '@/pages/lib/WebSocketContext';
 import { ChatMessage, ChatSession } from '@/pages/lib/types';
@@ -16,6 +17,8 @@ import {
 } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 
+export const CHAT_SEND_TIMEOUT_MS = 15000;
+
 interface ChatContextProps {
   isConnected: boolean;
   /**
@@ -29,8 +32,11 @@ interface ChatContextProps {
   messages: ChatMessage[];
   sessions: ChatSession[];
   currentSession: ChatSession | undefined;
-  isSendingMessage: boolean;
+  hasOlder: boolean;
+  isLoadingOlder: boolean;
   sendMessage: (content: string) => void;
+  retryMessage: (tempId: string) => void;
+  loadOlder: () => void;
   joinSession: (sessionId: string) => Promise<boolean>;
   loadMessages: (sessionId: string, cursorId?: string) => Promise<void>;
   loadSessions: () => Promise<ChatSession[]>;
@@ -50,8 +56,11 @@ const ChatContext = createContext<ChatContextProps>({
   messages: [],
   sessions: [],
   currentSession: undefined,
-  isSendingMessage: false,
+  hasOlder: false,
+  isLoadingOlder: false,
   sendMessage: () => {},
+  retryMessage: () => {},
+  loadOlder: () => {},
   joinSession: async () => false,
   loadMessages: async () => {},
   loadSessions: async () => [],
@@ -70,7 +79,8 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSession, setCurrentSession] = useState<ChatSession>();
-  const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(
     () => new Set<string>(),
   );
@@ -78,29 +88,72 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
 
   const sessionRef = useRef<ChatSession | undefined>(currentSession);
   const sessionsRef = useRef<ChatSession[]>(sessions);
+  const messagesRef = useRef<ChatMessage[]>(messages);
+  const sendTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
+  const pendingOlderRef = useRef(false);
   const hasConnectedRef = useRef(false);
+  const wasConnectedRef = useRef(false);
   const needsResyncRef = useRef(false);
   const isAdminRef = useRef(false);
   isAdminRef.current = !!user && isStaffGrade(user.grade);
-
-  useEffect(() => {
-    sessionRef.current = currentSession;
-  }, [currentSession]);
+  sessionRef.current = currentSession;
+  messagesRef.current = messages;
 
   useEffect(() => {
     sessionsRef.current = sessions;
   }, [sessions]);
 
+  const clearSendTimer = useCallback((tempId?: string) => {
+    if (!tempId) return;
+    const timer = sendTimersRef.current.get(tempId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      sendTimersRef.current.delete(tempId);
+    }
+  }, []);
+
+  const clearAllSendTimers = useCallback(() => {
+    sendTimersRef.current.forEach((timer) => clearTimeout(timer));
+    sendTimersRef.current.clear();
+  }, []);
+
+  const startSendTimer = useCallback(
+    (tempId: string) => {
+      clearSendTimer(tempId);
+      const timer = setTimeout(() => {
+        sendTimersRef.current.delete(tempId);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.tempId === tempId && m.status === 'sending'
+              ? { ...m, status: 'error' }
+              : m,
+          ),
+        );
+      }, CHAT_SEND_TIMEOUT_MS);
+      sendTimersRef.current.set(tempId, timer);
+    },
+    [clearSendTimer],
+  );
+
+  useEffect(() => () => clearAllSendTimers(), [clearAllSendTimers]);
+
   // Reset all chat state when the signed-in user changes (e.g. sign-out then sign-in as different user)
   useEffect(() => {
+    clearAllSendTimers();
+    pendingOlderRef.current = false;
+    setIsLoadingOlder(false);
+    setHasOlder(false);
     setSessions([]);
+    messagesRef.current = [];
     setMessages([]);
     setCurrentSession(undefined);
     // Presence is scoped to who you are: an admin's roster must not survive
     // into a customer session on the same device.
     setOnlineUserIds(new Set<string>());
     setIsSupportOnline(false);
-  }, [user?.id]);
+  }, [user?.id, clearAllSendTimers]);
 
   const fetchSessions = useCallback(async (): Promise<ChatSession[] | null> => {
     try {
@@ -192,53 +245,166 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       // snapshot the moment we reconnect anyway.
       setOnlineUserIds(new Set<string>());
       setIsSupportOnline(false);
-      // An ack for an in-flight message will never arrive on a dead socket.
-      setIsSendingMessage(false);
+      // In-flight timers won't get an ack on a dead socket; status stays
+      // 'sending' so reconnect will resend them and restart their timers.
+      clearAllSendTimers();
+      pendingOlderRef.current = false;
+      setIsLoadingOlder(false);
+      wasConnectedRef.current = false;
       needsResyncRef.current = hasConnectedRef.current;
       return undefined;
     }
 
     const unsubscribeAck = subscribe('ack', (data) => {
-      setIsSendingMessage(false);
-      if (!data.success) {
-        setMessages([]);
-        if (data.error === 'closed_session') {
-          console.warn('Session closed error');
-          setCurrentSession(undefined);
-        } else if (data.error === 'wrong_session') {
-          console.warn('Not a participant error');
-          setCurrentSession(undefined);
-        }
+      clearSendTimer(data.tempId);
+
+      if (data.success) {
+        if (!data.tempId) return;
+        setMessages((prev) => {
+          const hasOtherWithMessageId = Boolean(
+            data.messageId &&
+              prev.some(
+                (m) =>
+                  m.messageId === data.messageId && m.tempId !== data.tempId,
+              ),
+          );
+          if (hasOtherWithMessageId) {
+            return prev
+              .filter((m) => m.tempId !== data.tempId)
+              .map((m) =>
+                m.messageId === data.messageId ? { ...m, status: 'sent' } : m,
+              );
+          }
+          return prev.map((m) =>
+            m.tempId === data.tempId
+              ? {
+                  ...m,
+                  messageId: data.messageId ?? m.messageId,
+                  date: data.date ?? m.date,
+                  status: 'sent',
+                }
+              : m,
+          );
+        });
+        return;
+      }
+
+      if (data.tempId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.tempId === data.tempId ? { ...m, status: 'error' } : m,
+          ),
+        );
+      }
+
+      if (data.error === 'closed_session') {
+        console.warn('Session closed error');
+        setCurrentSession((prev) =>
+          prev ? { ...prev, status: 'CLOSED' } : undefined,
+        );
+      } else if (data.error === 'wrong_session') {
+        console.warn('Not a participant error');
+        setCurrentSession(undefined);
       }
     });
 
     const unsubscribeHistory = subscribe('history', (data) => {
       const activeSession = sessionRef.current;
       if (activeSession && data.sessionId === activeSession.id) {
-        setMessages((prev) => {
-          const incomingMessages = data.messages.map((msg: any) => ({
+        const incomingMessages: ChatMessage[] = data.messages.map(
+          (msg: any) => ({
             ...msg,
             type: 'message',
-            messageId: msg.id,
-          }));
+            messageId: msg.messageId ?? msg.id,
+            status: 'sent',
+          }),
+        );
 
-          // Deduplicate by messageId
-          const existingIds = new Set(
-            prev
-              .filter((m) => m.type === 'message' && m.messageId)
-              .map((m: any) => m.messageId),
-          );
+        incomingMessages.forEach((msg) => {
+          if (msg.tempId) {
+            clearSendTimer(msg.tempId);
+          }
+        });
 
-          const uniqueNewMessages = incomingMessages.filter(
-            (msg: any) => !existingIds.has(msg.messageId),
-          );
+        const pageLength = incomingMessages.length;
+        const wasPendingOlder = pendingOlderRef.current;
+        const hadServerMessages = messagesRef.current.some((m) =>
+          Boolean(m.messageId),
+        );
 
-          // Combine and Sort by time
-          return [...prev, ...uniqueNewMessages].sort((a: any, b: any) => {
-            const timeA = new Date(a.date || a.createdAt).getTime();
-            const timeB = new Date(b.date || b.createdAt).getTime();
-            return timeA - timeB;
+        if (wasPendingOlder) {
+          pendingOlderRef.current = false;
+          setIsLoadingOlder(false);
+          setHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
+        } else if (!hadServerMessages) {
+          setHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
+        }
+
+        const incomingByTempId = new Map<string, ChatMessage>();
+        incomingMessages.forEach((msg) => {
+          if (msg.tempId) {
+            incomingByTempId.set(msg.tempId, msg);
+          }
+        });
+
+        setMessages((prev) => {
+          const matchedIncomingIds = new Set<string>();
+          const seenMessageIds = new Set<string>();
+          const updatedPrev: ChatMessage[] = [];
+
+          prev.forEach((m) => {
+            const matchedByTempId = m.tempId
+              ? incomingByTempId.get(m.tempId)
+              : undefined;
+            if (matchedByTempId) {
+              if (matchedByTempId.messageId) {
+                matchedIncomingIds.add(matchedByTempId.messageId);
+                if (seenMessageIds.has(matchedByTempId.messageId)) {
+                  return;
+                }
+                seenMessageIds.add(matchedByTempId.messageId);
+              }
+              updatedPrev.push({
+                ...m,
+                ...matchedByTempId,
+                messageId: matchedByTempId.messageId,
+                date:
+                  matchedByTempId.date ?? matchedByTempId.createdAt ?? m.date,
+                status: 'sent',
+              });
+              return;
+            }
+            if (m.type === 'message' && m.messageId) {
+              if (seenMessageIds.has(m.messageId)) return;
+              seenMessageIds.add(m.messageId);
+            }
+            updatedPrev.push(m);
           });
+
+          const uniqueNewMessages = incomingMessages.filter((msg) => {
+            if (
+              msg.messageId &&
+              (seenMessageIds.has(msg.messageId) ||
+                matchedIncomingIds.has(msg.messageId))
+            ) {
+              return false;
+            }
+            if (msg.messageId) {
+              seenMessageIds.add(msg.messageId);
+            }
+            return true;
+          });
+
+          const getTime = (msg: ChatMessage) => {
+            const raw = msg.date || msg.createdAt || msg.timestamp;
+            return raw ? new Date(raw).getTime() : 0;
+          };
+
+          const combined = wasPendingOlder
+            ? [...uniqueNewMessages, ...updatedPrev]
+            : [...updatedPrev, ...uniqueNewMessages];
+
+          return combined.sort((a, b) => getTime(a) - getTime(b));
         });
       }
     });
@@ -246,13 +412,33 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     const unsubscribeMessage = subscribe('message', (data) => {
       const activeSession = sessionRef.current;
       if (activeSession && data.sessionId === activeSession.id) {
+        if (data.tempId) {
+          clearSendTimer(data.tempId);
+        }
         setMessages((prev) => {
           if (
+            data.messageId &&
             prev.some(
               (m) => m.type === 'message' && m.messageId === data.messageId,
             )
-          )
+          ) {
             return prev;
+          }
+          if (
+            data.tempId &&
+            prev.some((m) => m.type === 'message' && m.tempId === data.tempId)
+          ) {
+            return prev.map((m) =>
+              m.tempId === data.tempId
+                ? {
+                    ...m,
+                    ...data,
+                    messageId: data.messageId ?? m.messageId,
+                    status: 'sent',
+                  }
+                : m,
+            );
+          }
           return [...prev, data];
         });
       }
@@ -262,16 +448,9 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       const activeSession = sessionRef.current;
 
       if (activeSession?.id === data.sessionId) {
-        if (data.status === 'CLOSED') {
-          setCurrentSession((prev) =>
-            prev ? { ...prev, status: 'CLOSED' } : undefined,
-          );
-          setMessages([]);
-        } else {
-          setCurrentSession((prev) =>
-            prev ? { ...prev, status: data.status } : undefined,
-          );
-        }
+        setCurrentSession((prev) =>
+          prev ? { ...prev, status: data.status } : undefined,
+        );
       }
 
       loadSessions();
@@ -303,12 +482,38 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
           );
         }
         if (status === 'CLOSED' && !isAdminRef.current) {
-          setMessages([]);
           return;
         }
         send({ type: 'get_messages', sessionId: activeSession.id });
       });
     }
+
+    if (!wasConnectedRef.current) {
+      wasConnectedRef.current = true;
+      const activeSession = sessionRef.current;
+      if (activeSession) {
+        messagesRef.current.forEach((m) => {
+          if (
+            m.type === 'message' &&
+            m.sessionId === activeSession.id &&
+            m.status === 'sending' &&
+            m.tempId
+          ) {
+            send({
+              type: 'message',
+              tempId: m.tempId,
+              content: m.content,
+              sessionId: m.sessionId,
+              senderId: m.senderId,
+              senderRole: m.senderRole,
+              timestamp: m.timestamp || new Date().toISOString(),
+            });
+            startSendTimer(m.tempId);
+          }
+        });
+      }
+    }
+
     hasConnectedRef.current = true;
 
     return () => {
@@ -318,26 +523,104 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       unsubscribeSessionUpdate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected, subscribe, send, loadSessions, fetchSessions]);
+  }, [
+    isConnected,
+    subscribe,
+    send,
+    loadSessions,
+    fetchSessions,
+    clearAllSendTimers,
+    clearSendTimer,
+    startSendTimer,
+  ]);
 
   const sendMessage = useCallback(
     (content: string) => {
-      if (!isConnected || !currentSession || !user) return;
+      if (!currentSession || !user) return;
 
-      setIsSendingMessage(true);
-
-      send({
+      const tempId = uuidv4();
+      const now = new Date().toISOString();
+      const optimisticMessage: ChatMessage = {
         type: 'message',
-        tempId: uuidv4(),
-        content,
+        tempId,
         sessionId: currentSession.id,
         senderId: user.id,
         senderRole: user.grade,
-        timestamp: new Date().toISOString(),
-      });
+        content,
+        timestamp: now,
+        date: now,
+        status: 'sending',
+      };
+
+      setMessages((prev) => [...prev, optimisticMessage]);
+
+      if (isConnected) {
+        send({
+          type: 'message',
+          tempId,
+          content,
+          sessionId: currentSession.id,
+          senderId: user.id,
+          senderRole: user.grade,
+          timestamp: now,
+        });
+        startSendTimer(tempId);
+      }
     },
-    [isConnected, currentSession, user, send],
+    [isConnected, currentSession, user, send, startSendTimer],
   );
+
+  const retryMessage = useCallback(
+    (tempId: string) => {
+      const target = messagesRef.current.find(
+        (m) => m.tempId === tempId && m.status === 'error',
+      );
+      if (!target) return;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.tempId === tempId ? { ...m, status: 'sending' } : m,
+        ),
+      );
+
+      if (isConnected) {
+        send({
+          type: 'message',
+          tempId,
+          content: target.content,
+          sessionId: target.sessionId,
+          senderId: target.senderId,
+          senderRole: target.senderRole,
+          timestamp: target.timestamp || new Date().toISOString(),
+        });
+        startSendTimer(tempId);
+      }
+    },
+    [isConnected, send, startSendTimer],
+  );
+
+  const loadOlder = useCallback(() => {
+    const activeSession = sessionRef.current;
+    if (
+      !isConnected ||
+      !activeSession ||
+      !hasOlder ||
+      pendingOlderRef.current
+    ) {
+      return;
+    }
+
+    const oldestWithId = messagesRef.current.find((m) => Boolean(m.messageId));
+    if (!oldestWithId?.messageId) return;
+
+    pendingOlderRef.current = true;
+    setIsLoadingOlder(true);
+    send({
+      type: 'get_messages',
+      sessionId: activeSession.id,
+      cursorId: oldestWithId.messageId,
+    });
+  }, [isConnected, hasOlder, send]);
 
   const joinSession = useCallback(
     async (sessionId: string) => {
@@ -353,6 +636,11 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
+      clearAllSendTimers();
+      pendingOlderRef.current = false;
+      setIsLoadingOlder(false);
+      setHasOlder(false);
+      messagesRef.current = [];
       setMessages([]);
 
       setCurrentSession(session);
@@ -364,7 +652,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       loadSessions();
       return true;
     },
-    [isConnected, loadMessages, loadSessions],
+    [isConnected, loadMessages, loadSessions, clearAllSendTimers],
   );
 
   const createSession = useCallback(async () => {
@@ -378,7 +666,20 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       });
       const data = await res.json();
       if (data.success) {
+        clearAllSendTimers();
+        pendingOlderRef.current = false;
+        setIsLoadingOlder(false);
+        setHasOlder(false);
+        messagesRef.current = [];
         setMessages([]);
+        const nextSessions = [
+          data.data,
+          ...sessionsRef.current.filter(
+            (existing) => existing.id !== data.data.id,
+          ),
+        ];
+        sessionsRef.current = nextSessions;
+        setSessions(nextSessions);
         setCurrentSession(data.data);
         return data.data;
       }
@@ -389,7 +690,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       console.error(err);
       return null;
     }
-  }, [accessToken]);
+  }, [accessToken, clearAllSendTimers]);
 
   const endSession = useCallback(
     async (sessionId: string) => {
@@ -442,8 +743,11 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       messages,
       sessions,
       currentSession,
-      isSendingMessage,
+      hasOlder,
+      isLoadingOlder,
       sendMessage,
+      retryMessage,
+      loadOlder,
       joinSession,
       loadMessages,
       loadSessions,
@@ -460,8 +764,11 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       messages,
       sessions,
       currentSession,
-      isSendingMessage,
+      hasOlder,
+      isLoadingOlder,
       sendMessage,
+      retryMessage,
+      loadOlder,
       joinSession,
       loadMessages,
       loadSessions,

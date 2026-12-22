@@ -1,42 +1,33 @@
+import ChatHeader, {
+  HeaderIconButton,
+} from '@/pages/components/chat/ChatHeader';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
 import ChatWindow from '@/pages/components/chat/ChatWindow';
 import { chatPath } from '@/lib/chatLinks';
 import { isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
-import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
+import { hasInAppHistory } from '@/pages/lib/inAppHistory';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { SUPPORT_PHONES } from '@/pages/lib/constants';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
-import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useVisualViewport } from '@/pages/lib/useVisualViewport';
 import { ChatSession } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { chatClasses } from '@/styles/classMaps/components/chat';
-import {
-  colors,
-  fill,
-  hairline,
-  ink,
-  muted,
-  navy,
-  onlineGreen,
-  red,
-} from '@/styles/theme';
+import { chatWallpaperBg, colors, ink, muted, navy } from '@/styles/theme';
 import {
   Alert,
   Box,
   Button,
   CircularProgress,
-  IconButton,
   Paper,
   Snackbar,
   Typography,
 } from '@mui/material';
-import { ArrowLeft, Headset, Phone } from 'lucide-react';
+import { Phone } from 'lucide-react';
 import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 
 // Store support line (primary of the three in SUPPORT_PHONES), dialed from the chat header
 const [STORE_PHONE] = SUPPORT_PHONES;
@@ -52,7 +43,6 @@ export default function ChatPage() {
   const router = useRouter();
   const { sessionId } = router.query;
   const { user, isLoading: userLoading } = useUserContext();
-  const platform = usePlatform();
   const t = useTranslations();
   const {
     isConnected,
@@ -89,8 +79,6 @@ export default function ChatPage() {
   const canManageSession =
     isAdmin && isParticipant && currentSession?.status !== 'CLOSED';
 
-  const { inSession, showPresence, online, statusLabel, title } =
-    useChatHeaderPresence(isAdmin);
   const closedNotice = useSessionClosedNotice(isAdmin);
 
   // Redirect to sign in if not authenticated
@@ -118,57 +106,46 @@ export default function ChatPage() {
     const initializeSession = async () => {
       // Wait for sessions to load if we have a sessionId
       if (sessionId && typeof sessionId === 'string') {
-        // If we've already initialized this session and we're in it, don't do it again
-        if (
-          initializedSessionIdRef.current === sessionId &&
-          currentSession?.id === sessionId
-        ) {
+        // Already in this session: no lookup, no error
+        if (currentSession?.id === sessionId) {
+          initializedSessionIdRef.current = sessionId;
+          setSessionError(null);
           setIsInitializing(false);
           return;
         }
 
-        // If sessions haven't loaded yet, trigger load and wait
-        let currentSessions = sessions;
-        if (currentSessions.length === 0) {
-          currentSessions = await loadSessions();
-          if (currentSessions.length === 0) {
-            setIsInitializing(false);
-            return;
-          }
+        // Already attempted initialization for this sessionId: settle without refetching
+        if (initializedSessionIdRef.current === sessionId) {
+          setIsInitializing(false);
+          return;
         }
 
+        initializedSessionIdRef.current = sessionId;
         setIsInitializing(true);
         setSessionError(null);
-        const session = currentSessions.find((s) => s.id === sessionId);
+
+        let session = sessions.find((s) => s.id === sessionId);
+        if (!session) {
+          const freshSessions = await loadSessions();
+          session = freshSessions.find((s) => s.id === sessionId);
+        }
+
         if (session) {
-          // Only join if we're not already in this session
-          if (currentSession?.id !== sessionId) {
-            try {
-              initializedSessionIdRef.current = sessionId;
-              // Reset messages loaded ref so we can load messages when WebSocket connects
+          try {
+            // Reset messages loaded ref so we can load messages when WebSocket connects
+            messagesLoadedRef.current = null;
+            const success = await joinSession(sessionId);
+            if (!success) {
+              setShowUnavailableAlert(true);
+              setSessionError('chatSessionUnavailable');
+            } else if (!isConnected) {
+              // If WebSocket isn't connected, messages weren't loaded
+              // They will be loaded when WebSocket connects via the useEffect
               messagesLoadedRef.current = null;
-              const success = await joinSession(sessionId);
-              if (!success) {
-                setShowUnavailableAlert(true);
-                setSessionError('chatSessionUnavailable');
-                initializedSessionIdRef.current = null;
-              } else if (!isConnected) {
-                // If WebSocket isn't connected, messages weren't loaded
-                // They will be loaded when WebSocket connects via the useEffect
-                messagesLoadedRef.current = null;
-              }
-            } catch (error) {
-              console.error('Failed to join session:', error);
-              setSessionError('chatNotParticipant');
-              initializedSessionIdRef.current = null;
             }
-          } else {
-            // Already in the correct session
-            initializedSessionIdRef.current = sessionId;
-            // If we're already in the session but have no messages, try to load them
-            if (messages.length === 0 && isConnected) {
-              messagesLoadedRef.current = null; // Reset to allow loading
-            }
+          } catch (error) {
+            console.error('Failed to join session:', error);
+            setSessionError('chatNotParticipant');
           }
         } else {
           // Closed, deleted, or not ours: the list only holds what we can open
@@ -262,6 +239,8 @@ export default function ChatPage() {
     setLoading(true);
     const newSession = await createSession();
     if (newSession) {
+      initializedSessionIdRef.current = newSession.id;
+      setSessionError(null);
       // Update URL to include sessionId
       router.replace(`/chat?sessionId=${newSession.id}`, undefined, {
         shallow: true,
@@ -303,130 +282,54 @@ export default function ChatPage() {
   };
 
   const handleBack = () => {
-    router.push('/');
+    if (hasInAppHistory()) {
+      router.back();
+    } else {
+      router.push('/');
+    }
   };
 
   const renderHeader = () => {
-    const onBack = inSession && isAdmin ? handleBackToSessionList : handleBack;
+    const onBack =
+      currentSession && isAdmin ? handleBackToSessionList : handleBack;
 
-    return (
-      <Box
-        className={chatClasses.header.container[platform]}
-        sx={{
-          backgroundColor: '#fff',
-          borderBottom: `1px solid ${hairline}`,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1.5,
-          flexShrink: 0,
-          minHeight: '64px',
-          px: 2,
-        }}
-      >
-        <Box
-          component="button"
-          onClick={onBack}
-          aria-label="Back"
-          sx={{
-            width: 40,
-            height: 40,
-            flexShrink: 0,
-            borderRadius: '999px',
-            backgroundColor: fill,
-            border: 'none',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <ArrowLeft size={20} color={navy} />
-        </Box>
-
-        {showPresence && (
-          <Box
-            sx={{ position: 'relative', width: 42, height: 42, flexShrink: 0 }}
-          >
-            <Box
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '999px',
-                backgroundColor: navy,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Headset size={22} color="#fff" />
-            </Box>
-            {online && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  bottom: 0,
-                  right: 0,
-                  width: 11,
-                  height: 11,
-                  borderRadius: '999px',
-                  backgroundColor: onlineGreen,
-                  border: '2px solid #fff',
-                }}
-              />
-            )}
-          </Box>
-        )}
-
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography
-            noWrap
-            sx={{ fontSize: '15px', fontWeight: 700, color: ink }}
-          >
-            {title}
-          </Typography>
-          {showPresence && (
-            <Typography
-              sx={{
-                fontSize: '12px',
-                fontWeight: 500,
-                color: online ? onlineGreen : muted,
-              }}
-            >
-              {statusLabel}
-            </Typography>
-          )}
-        </Box>
-
-        {isAdmin ? (
-          canManageSession && (
-            <Button
-              size="small"
-              variant="text"
-              onClick={handleEndSession}
-              sx={{
-                color: red,
-                minWidth: 'auto',
-                fontSize: '13px',
-                fontWeight: 600,
-                textTransform: 'none',
-              }}
-            >
-              {t('chatEndButton')}
-            </Button>
-          )
-        ) : (
-          <IconButton
-            component="a"
-            href={`tel:${STORE_PHONE.dial}`}
+    let actions: ReactNode;
+    if (isAdmin) {
+      if (canManageSession) {
+        actions = (
+          <Button
             size="small"
-            aria-label={STORE_PHONE.display}
-            sx={{ color: navy, flexShrink: 0 }}
+            variant="text"
+            onClick={handleEndSession}
+            sx={{
+              color: '#fff',
+              minWidth: 'auto',
+              minHeight: '44px',
+              px: 1.5,
+              fontSize: '14px',
+              fontWeight: 600,
+              textTransform: 'none',
+              '&:hover': {
+                backgroundColor: 'rgba(255, 255, 255, 0.12)',
+              },
+            }}
           >
-            <Phone size={20} />
-          </IconButton>
-        )}
-      </Box>
-    );
+            {t('chatEndButton')}
+          </Button>
+        );
+      }
+    } else {
+      actions = (
+        <HeaderIconButton
+          href={`tel:${STORE_PHONE.dial}`}
+          aria-label={STORE_PHONE.display}
+        >
+          <Phone size={20} />
+        </HeaderIconButton>
+      );
+    }
+
+    return <ChatHeader isAdmin={isAdmin} onBack={onBack} actions={actions} />;
   };
 
   const renderContent = () => {
@@ -478,50 +381,80 @@ export default function ChatPage() {
       );
     }
 
-    // Free user view
-    if (currentSession && currentSession.status !== 'CLOSED') {
-      return <ChatWindow />;
+    // Free user view (keep transcript visible when CLOSED)
+    if (currentSession) {
+      return <ChatWindow onStartNew={handleStartChatUser} />;
     }
 
-    // Show start view if session is CLOSED or no session exists
+    // Show start view when no session exists
     return (
       <Box
         sx={{
           flexGrow: 1,
+          position: 'relative',
           display: 'flex',
-          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
           p: 3,
-          gap: 2,
+          backgroundColor: chatWallpaperBg,
+          overflow: 'hidden',
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            inset: 0,
+            backgroundImage: 'url(/chat/wallpaper.webp)',
+            backgroundRepeat: 'repeat',
+            backgroundSize: '480px',
+            mixBlendMode: 'multiply',
+            opacity: 0.08,
+            pointerEvents: 'none',
+          },
         }}
       >
-        <Typography align="center" sx={{ fontSize: '14px', color: ink }}>
-          {t('chatNeedHelpPrompt')}
-        </Typography>
-        <Button
-          variant="contained"
-          onClick={handleStartChatUser}
-          disabled={loading || !isConnected}
+        <Box
           sx={{
-            backgroundColor: navy,
-            color: 'white',
-            textTransform: 'none',
+            position: 'relative',
+            zIndex: 1,
+            backgroundColor: '#fff',
             borderRadius: '12px',
-            fontSize: '14px',
-            fontWeight: 600,
-            px: 3,
-            '&:hover': {
-              backgroundColor: colors.buttonHoverBg,
-            },
+            p: '24px',
+            maxWidth: '360px',
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 2,
+            boxShadow: '0 1px 4px rgba(23, 22, 29, 0.08)',
           }}
         >
-          {loading ? (
-            <CircularProgress size={24} color="inherit" />
-          ) : (
-            t('chatStartChatButton')
-          )}
-        </Button>
+          <Typography align="center" sx={{ fontSize: '15px', color: ink }}>
+            {t('chatNeedHelpPrompt')}
+          </Typography>
+          <Button
+            variant="contained"
+            onClick={handleStartChatUser}
+            disabled={loading || !isConnected}
+            sx={{
+              backgroundColor: navy,
+              color: '#fff',
+              textTransform: 'none',
+              borderRadius: '24px',
+              minHeight: '48px',
+              fontSize: '15px',
+              fontWeight: 600,
+              px: 3,
+              '&:hover': {
+                backgroundColor: colors.buttonHoverBg,
+              },
+            }}
+          >
+            {loading ? (
+              <CircularProgress size={24} color="inherit" />
+            ) : (
+              t('chatStartChatButton')
+            )}
+          </Button>
+        </Box>
       </Box>
     );
   };

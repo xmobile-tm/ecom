@@ -1,4 +1,5 @@
 import { initAnalytics, setStaffOptOut } from '@/lib/analytics/client';
+import { recordNavigation } from '@/pages/lib/inAppHistory';
 import Loader from '@/pages/components/Loader';
 import NotificationPromptProvider from '@/pages/components/NotificationPrompt';
 import UpdateModal from '@/pages/components/UpdateModal';
@@ -89,6 +90,13 @@ export default function App({ Component, pageProps }: AppProps) {
 
   // First-party analytics: automatic page views, batched beacons.
   useEffect(() => initAnalytics(), []);
+
+  useEffect(() => {
+    const onDone = (_url: string, opts: { shallow?: boolean }) =>
+      recordNavigation(opts);
+    router.events.on('routeChangeComplete', onDone);
+    return () => router.events.off('routeChangeComplete', onDone);
+  }, [router.events]);
 
   // Register Service Worker for notifications (skip in WebView)
   useEffect(() => {

@@ -1,31 +1,26 @@
 import { isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
-import { Platform, usePlatform } from '@/pages/lib/PlatformContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { TK_MONTHS_SHORT } from '@/pages/lib/constants';
 import { ChatSession, ProtectedUser } from '@/pages/lib/types';
-import { chatClasses } from '@/styles/classMaps/components/chat';
-import { muted, onlineGreen } from '@/styles/theme';
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Badge,
-  Box,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemText,
-  Typography,
-} from '@mui/material';
-import { ChevronDown } from 'lucide-react';
+  chatBubbleOut,
+  chatMeta,
+  hairline,
+  ink,
+  navy,
+  onlineGreen,
+} from '@/styles/theme';
+import { Box, Divider, List, ListItemButton, Typography } from '@mui/material';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { useEffect } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 
 interface ChatSessionListProps {
   onSelectSession: (session: ChatSession) => void;
 }
+
+type SessionTab = 'open' | 'closed';
 
 const formatLastActiveDate = (dateString: string, locale: string = 'en') => {
   const date = new Date(dateString);
@@ -67,18 +62,83 @@ const formatLastActiveDate = (dateString: string, locale: string = 'en') => {
   });
 };
 
+const getInitials = (name?: string | null): string => {
+  if (!name) return '?';
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  return words
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase();
+};
+
+const FilterTabChip = ({
+  label,
+  count,
+  selected,
+  onClick,
+}: {
+  label: string;
+  count: number;
+  selected: boolean;
+  onClick: () => void;
+}) => (
+  <Box
+    component="button"
+    type="button"
+    role="tab"
+    aria-selected={selected}
+    onClick={onClick}
+    sx={{
+      minHeight: 44,
+      py: '4px',
+      px: 0,
+      border: 'none',
+      background: 'transparent',
+      cursor: 'pointer',
+      display: 'inline-flex',
+      alignItems: 'center',
+      outline: 'none',
+      '&:focus-visible > span': {
+        outline: `2px solid ${navy}`,
+        outlineOffset: '2px',
+      },
+    }}
+  >
+    <Box
+      component="span"
+      sx={{
+        height: 36,
+        borderRadius: '18px',
+        px: '14px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        backgroundColor: selected ? navy : chatBubbleOut,
+        color: selected ? '#fff' : navy,
+        fontSize: '13px',
+        fontWeight: 600,
+        lineHeight: 1,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <span>{label}</span>
+      <span>{count}</span>
+    </Box>
+  </Box>
+);
+
 const SessionListItem = ({
   session: chatSession,
   user,
   locale,
-  platform,
   onlineUserIds,
   onClick,
 }: {
   session: ChatSession;
   user: ProtectedUser | null;
   locale: string;
-  platform: Platform;
   onlineUserIds: Set<string>;
   onClick: (session: ChatSession) => void;
 }) => {
@@ -86,9 +146,11 @@ const SessionListItem = ({
   const sessionUser =
     chatSession.users?.find((u) => u.grade === 'FREE') ||
     chatSession.users?.[0];
-  const userInfo = sessionUser
-    ? `${sessionUser.name} (${sessionUser.email}${sessionUser.phoneNumber ? `, ${sessionUser.phoneNumber}` : ''})`
-    : 'User';
+  const displayName = sessionUser?.name?.trim() || t('chatGuest');
+  const initials = getInitials(sessionUser?.name);
+  const contactLine = [sessionUser?.email, sessionUser?.phoneNumber]
+    .filter(Boolean)
+    .join(' · ');
 
   const lastMessage = chatSession.messages?.[0];
   const awaitingAdminReply = lastMessage?.senderRole === 'FREE';
@@ -115,86 +177,157 @@ const SessionListItem = ({
 
   return (
     <ListItemButton
-      className={chatClasses.sessionList.listItem[platform]}
       onClick={() => onClick(chatSession)}
       sx={{
-        '&:hover': { backgroundColor: '#F5F5F8' },
+        minHeight: 72,
+        px: '16px',
+        py: '12px',
         display: 'flex',
-        alignItems: 'flex-start',
-        gap: 1,
+        alignItems: 'center',
+        gap: '12px',
+        '&:hover': { backgroundColor: '#F5F5F8' },
       }}
     >
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-          {/*
-            Presence dot, driven by the server's connection registry. Rendered
-            only when the user is actually connected -- an always-visible dot
-            that is merely grey when offline reads as decoration and is what
-            made the old indicator so easy to misread.
-          */}
-          {isOnline && (
-            <Box
-              aria-label={t('chatOnline')}
-              sx={{
-                width: 8,
-                height: 8,
-                borderRadius: '999px',
-                backgroundColor: onlineGreen,
-                flexShrink: 0,
-              }}
-            />
-          )}
+      <Box
+        sx={{
+          position: 'relative',
+          width: 48,
+          height: 48,
+          flexShrink: 0,
+        }}
+      >
+        <Box
+          aria-hidden="true"
+          sx={{
+            width: 48,
+            height: 48,
+            borderRadius: '50%',
+            backgroundColor: chatBubbleOut,
+            color: navy,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '16px',
+            fontWeight: 600,
+            userSelect: 'none',
+          }}
+        >
+          {initials}
+        </Box>
+        {isOnline && (
+          <Box
+            role="img"
+            aria-label={t('chatOnline')}
+            sx={{
+              position: 'absolute',
+              right: 0,
+              bottom: 0,
+              width: 12,
+              height: 12,
+              borderRadius: '50%',
+              backgroundColor: onlineGreen,
+              border: '2px solid #fff',
+              boxSizing: 'border-box',
+            }}
+          />
+        )}
+      </Box>
+
+      <Box
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '2px',
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: '15px',
+              fontWeight: 600,
+              color: ink,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              minWidth: 0,
+            }}
+          >
+            {displayName}
+          </Typography>
+          <Typography
+            sx={{
+              fontSize: '12px',
+              color: chatMeta,
+              flexShrink: 0,
+            }}
+          >
+            {messageDate}
+          </Typography>
+        </Box>
+
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
           <Typography
             sx={{
               fontSize: '14px',
-              fontWeight: 500,
+              color: chatMeta,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
+            {messageSnippet}
+          </Typography>
+          {awaitingAdminReply && (
+            <Box
+              component="span"
+              sx={{
+                backgroundColor: navy,
+                color: '#fff',
+                fontSize: '11px',
+                fontWeight: 600,
+                lineHeight: 1.3,
+                borderRadius: '10px',
+                px: '8px',
+                py: '2px',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
+              {t('chatAwaitingReply')}
+            </Box>
+          )}
+        </Box>
+
+        {contactLine && (
+          <Typography
+            sx={{
+              fontSize: '13px',
+              color: chatMeta,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
             }}
           >
-            {userInfo}
+            {contactLine}
           </Typography>
-        </Box>
-        <Typography
-          sx={{
-            fontSize: '12px',
-            color: '#8B8A98',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {messageSnippet}
-        </Typography>
-      </Box>
-
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'flex-end',
-          gap: 0.5,
-          flexShrink: 0,
-        }}
-      >
-        <Typography
-          sx={{
-            fontSize: '11px',
-            color: '#8B8A98',
-          }}
-        >
-          {messageDate}
-        </Typography>
-        {awaitingAdminReply && (
-          <Box
-            sx={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              backgroundColor: '#E41E2B',
-            }}
-          />
         )}
       </Box>
     </ListItemButton>
@@ -204,10 +337,10 @@ const SessionListItem = ({
 const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
   const { user } = useUserContext();
   const { sessions, loadSessions, onlineUserIds } = useChatContext();
-  const platform = usePlatform();
   const t = useTranslations();
   const router = useRouter();
   const locale = router.locale || 'en';
+  const [activeTab, setActiveTab] = useState<SessionTab>('open');
 
   useEffect(() => {
     loadSessions();
@@ -221,6 +354,12 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
   const closedSessions = sessions.filter((s) => s.status === 'CLOSED');
   const isAdminOrSuperuser = isStaffGrade(user?.grade);
 
+  const currentTab: SessionTab = isAdminOrSuperuser ? activeTab : 'open';
+  const displayedSessions =
+    currentTab === 'open' ? openSessions : closedSessions;
+  const emptyText =
+    currentTab === 'open' ? t('chatNoActiveChats') : t('chatNoClosedChats');
+
   const handleSessionClick = (session: ChatSession) => {
     onSelectSession(session);
   };
@@ -231,101 +370,72 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        overflowY: 'auto',
         backgroundColor: '#fff',
       }}
     >
-      {/* Open Chats */}
-      <Accordion
-        defaultExpanded
-        disableGutters
-        elevation={0}
-        sx={{ borderBottom: '1px solid #ECECF1' }}
+      <Box
+        role="tablist"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          px: '16px',
+          py: '6px',
+          borderBottom: `1px solid ${hairline}`,
+          flexShrink: 0,
+        }}
       >
-        <AccordionSummary expandIcon={<ChevronDown size={18} color={muted} />}>
-          <Typography sx={{ fontWeight: 600, fontSize: '14px' }}>
-            {t('chatOpenChats')}
-          </Typography>
-          {openSessions.length > 0 && (
-            <Badge
-              badgeContent={openSessions.length}
-              sx={{
-                ml: 2,
-                '& .MuiBadge-badge': {
-                  backgroundColor: '#E41E2B',
-                  color: '#fff',
-                  fontSize: '11px',
-                },
-              }}
-            />
-          )}
-        </AccordionSummary>
-        <AccordionDetails sx={{ p: 0 }}>
-          <List disablePadding>
-            {openSessions.length === 0 && (
-              <ListItem>
-                <ListItemText
-                  secondary={t('chatNoActiveChats')}
-                  secondaryTypographyProps={{
-                    fontSize: '13px',
-                    color: '#8B8A98',
-                  }}
-                />
-              </ListItem>
-            )}
-            {openSessions.map((session) => (
-              <SessionListItem
-                key={session.id}
-                session={session}
-                user={user}
-                locale={locale}
-                platform={platform}
-                onlineUserIds={onlineUserIds}
-                onClick={handleSessionClick}
-              />
-            ))}
-          </List>
-        </AccordionDetails>
-      </Accordion>
+        <FilterTabChip
+          label={t('chatOpenChats')}
+          count={openSessions.length}
+          selected={currentTab === 'open'}
+          onClick={() => setActiveTab('open')}
+        />
+        {isAdminOrSuperuser && (
+          <FilterTabChip
+            label={t('chatClosedChats')}
+            count={closedSessions.length}
+            selected={currentTab === 'closed'}
+            onClick={() => setActiveTab('closed')}
+          />
+        )}
+      </Box>
 
-      {/* Closed Chats */}
-      {isAdminOrSuperuser && (
-        <Accordion disableGutters elevation={0}>
-          <AccordionSummary
-            expandIcon={<ChevronDown size={18} color={muted} />}
+      <Box sx={{ flex: 1, overflowY: 'auto' }}>
+        {displayedSessions.length === 0 ? (
+          <Box
+            sx={{
+              px: '16px',
+              py: '32px',
+              textAlign: 'center',
+            }}
           >
-            <Typography sx={{ fontWeight: 600, fontSize: '14px' }}>
-              {t('chatClosedChats')}
+            <Typography sx={{ fontSize: '14px', color: chatMeta }}>
+              {emptyText}
             </Typography>
-          </AccordionSummary>
-          <AccordionDetails sx={{ p: 0 }}>
-            <List disablePadding>
-              {closedSessions.length === 0 && (
-                <ListItem>
-                  <ListItemText
-                    secondary={t('chatNoClosedChats')}
-                    secondaryTypographyProps={{
-                      fontSize: '13px',
-                      color: '#8B8A98',
-                    }}
-                  />
-                </ListItem>
-              )}
-              {closedSessions.map((session) => (
+          </Box>
+        ) : (
+          <List disablePadding>
+            {displayedSessions.map((session, index) => (
+              <Fragment key={session.id}>
                 <SessionListItem
-                  key={session.id}
                   session={session}
                   user={user}
                   locale={locale}
-                  platform={platform}
                   onlineUserIds={onlineUserIds}
                   onClick={handleSessionClick}
                 />
-              ))}
-            </List>
-          </AccordionDetails>
-        </Accordion>
-      )}
+                {index < displayedSessions.length - 1 && (
+                  <Divider
+                    component="li"
+                    sx={{ ml: '76px', borderColor: hairline }}
+                  />
+                )}
+              </Fragment>
+            ))}
+          </List>
+        )}
+      </Box>
     </Box>
   );
 };

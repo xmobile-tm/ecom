@@ -1,86 +1,214 @@
-import { usePlatform } from '@/pages/lib/PlatformContext';
+import { formatChatTime, messageDate } from '@/pages/lib/chatFormat';
 import { ChatMessage } from '@/pages/lib/types';
 import { linkify } from '@/pages/lib/utils';
-import { chatClasses } from '@/styles/classMaps/components/chat';
-import { hairline, ink, navy } from '@/styles/theme';
-import { Box, Paper, Typography } from '@mui/material';
+import { chatBubbleOut, chatError, chatMeta, ink, navy } from '@/styles/theme';
+import { Box, Typography } from '@mui/material';
+import { AlertCircle, Check, Clock } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import { KeyboardEvent } from 'react';
 
-interface ChatBubbleProps {
+export interface ChatBubbleProps {
   message: ChatMessage;
   isMe: boolean;
-  senderIndicator?: string;
+  outgoing: boolean;
+  firstInRun: boolean;
+  showSender: boolean;
+  onRetry?: (tempId: string) => void;
 }
 
-const ChatBubble = ({ message, isMe, senderIndicator }: ChatBubbleProps) => {
-  const platform = usePlatform();
-  const isUserMessage = message.senderRole === 'FREE';
-  const backgroundColor = isUserMessage ? navy : '#fff';
+function getBubbleRadius(outgoing: boolean, firstInRun: boolean): string {
+  if (!firstInRun) {
+    return '8px';
+  }
+  return outgoing ? '8px 0 8px 8px' : '0 8px 8px 8px';
+}
 
-  const alignSelf = isMe ? 'flex-end' : 'flex-start';
-  const borderRadius = isMe ? '16px 16px 4px 16px' : '16px 16px 16px 4px';
-  // Timestamp tone tracks the bubble fill, not the sender (mockup lines 1131/1134).
-  const metaColor = isUserMessage ? 'rgba(255,255,255,.6)' : '#B6B5C2';
+const ChatBubble = ({
+  message,
+  isMe,
+  outgoing,
+  firstInRun,
+  showSender,
+  onRetry,
+}: ChatBubbleProps) => {
+  const locale = useLocale();
+  const t = useTranslations();
 
-  const time = new Date(
-    message.timestamp || message.date || message.updatedAt || Date.now(),
-  ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const backgroundColor = outgoing ? chatBubbleOut : '#fff';
+  const effectiveStatus =
+    message.status ?? (message.messageId ? 'sent' : undefined);
+  const isFailed = isMe && effectiveStatus === 'error';
+
+  const borderRadius = getBubbleRadius(outgoing, firstInRun);
+
+  const tailSx = firstInRun
+    ? {
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          top: 0,
+          ...(outgoing
+            ? {
+                right: '-8px',
+                borderRight: '8px solid transparent',
+              }
+            : {
+                left: '-8px',
+                borderLeft: '8px solid transparent',
+              }),
+          width: 0,
+          height: 0,
+          borderTop: `10px solid ${backgroundColor}`,
+        },
+      }
+    : undefined;
+
+  const time = formatChatTime(messageDate(message), locale);
+  const hasStatusIcon = isMe && Boolean(effectiveStatus);
+
+  const handleRetry = () => {
+    if (isFailed && message.tempId && onRetry) {
+      onRetry(message.tempId);
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleRetry();
+    }
+  };
 
   return (
     <Box
-      className={chatClasses.bubble.container}
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        alignItems: alignSelf,
+        alignItems: outgoing ? 'flex-end' : 'flex-start',
+        mt: firstInRun ? '8px' : '2px',
+        px: '12px',
       }}
     >
-      {senderIndicator && (
-        <Typography
-          sx={{ fontSize: '11px', color: '#8A89A0', mb: '2px', px: 1 }}
-        >
-          {senderIndicator}
-        </Typography>
-      )}
-      <Paper
-        elevation={0}
-        className={chatClasses.bubble.paper[platform]}
+      <Box
+        role={isFailed ? 'button' : undefined}
+        tabIndex={isFailed ? 0 : undefined}
+        aria-label={isFailed ? t('chatNotSent') : undefined}
+        onClick={isFailed ? handleRetry : undefined}
+        onKeyDown={isFailed ? handleKeyDown : undefined}
         sx={{
+          position: 'relative',
           backgroundColor,
-          color: isUserMessage ? '#fff' : ink,
+          color: ink,
           borderRadius,
-          wordBreak: 'break-word',
-          border: !isUserMessage ? `1px solid ${hairline}` : 'none',
-          boxShadow: !isUserMessage ? '0 2px 8px rgba(20,16,60,.04)' : 'none',
-          maxWidth: '78%',
+          boxShadow: outgoing ? 'none' : '0 1px 1px rgba(0,0,0,.04)',
+          maxWidth: { xs: '78%', md: '65%' },
+          px: '10px',
+          py: '6px',
+          cursor: isFailed ? 'pointer' : 'default',
+          ...tailSx,
         }}
       >
-        <Typography
-          className={chatClasses.bubble.text[platform]}
-          sx={{ fontWeight: 400 }}
-        >
-          {linkify(message.content)}
-        </Typography>
+        {showSender && message.senderName && (
+          <Typography
+            sx={{
+              color: navy,
+              fontSize: '13px',
+              fontWeight: 600,
+              lineHeight: 1.3,
+              mb: '2px',
+            }}
+          >
+            {message.senderName}
+          </Typography>
+        )}
 
-        {/* Timestamp inside the bubble (mockup), tone matches the fill */}
-        <Box
+        <Typography
+          component="div"
           sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: isMe ? 'flex-end' : 'flex-start',
-            gap: 0.5,
-            mt: '4px',
+            color: ink,
+            fontSize: '15px',
+            lineHeight: 1.4,
+            fontWeight: 400,
+            wordBreak: 'break-word',
+            whiteSpace: 'pre-wrap',
           }}
         >
-          <Typography sx={{ fontSize: '10px', color: metaColor }}>
-            {time}
-          </Typography>
-          {isMe && message.status === 'error' && (
-            <Typography sx={{ color: '#ff5252', fontSize: '10px' }}>
-              !
-            </Typography>
+          {linkify(message.content)}
+          <Box
+            component="span"
+            aria-hidden="true"
+            sx={{
+              display: 'inline-block',
+              width: hasStatusIcon ? '76px' : '56px',
+              height: '1em',
+              verticalAlign: 'bottom',
+            }}
+          />
+        </Typography>
+
+        <Box
+          sx={{
+            position: 'absolute',
+            right: '8px',
+            bottom: '5px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '3px',
+            fontSize: '12px',
+            lineHeight: 1,
+            color: chatMeta,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <Box component="span">{time}</Box>
+          {isMe && effectiveStatus === 'sending' && (
+            <Box
+              component="span"
+              role="img"
+              aria-label={t('chatSending')}
+              sx={{ display: 'inline-flex', alignItems: 'center' }}
+            >
+              <Clock size={14} aria-hidden="true" />
+            </Box>
+          )}
+          {isMe && effectiveStatus === 'sent' && (
+            <Box
+              component="span"
+              role="img"
+              aria-label={t('chatSent')}
+              sx={{ display: 'inline-flex', alignItems: 'center' }}
+            >
+              <Check size={14} aria-hidden="true" />
+            </Box>
+          )}
+          {isFailed && (
+            <Box
+              component="span"
+              aria-hidden="true"
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                color: chatError,
+              }}
+            >
+              <AlertCircle size={14} />
+            </Box>
           )}
         </Box>
-      </Paper>
+      </Box>
+
+      {isFailed && (
+        <Typography
+          sx={{
+            color: chatError,
+            fontSize: '12px',
+            lineHeight: 1.3,
+            mt: '2px',
+          }}
+        >
+          {t('chatNotSent')}
+        </Typography>
+      )}
     </Box>
   );
 };

@@ -31,20 +31,20 @@ export const chatClasses = {
     },
     welcomeBanner: {
       container: {
-        web: 'px-[24px] pt-[24px] pb-[16px]',
-        mobile: 'px-[16px] pt-[20px] pb-[12px]',
+        web: 'px-[24px] py-[24px]',
+        mobile: 'px-[20px] py-[20px]',
       },
       iconWrapper: {
         web: 'w-[48px] h-[48px] mb-[12px]',
-        mobile: 'w-[40px] h-[40px] mb-[10px]',
+        mobile: 'w-[44px] h-[44px] mb-[10px]',
       },
       title: {
-        web: 'text-[14px] font-semibold mb-[4px]',
-        mobile: 'text-[13px] font-semibold mb-[4px]',
+        web: 'text-[16px] font-semibold mb-[6px]',
+        mobile: 'text-[15px] font-semibold mb-[6px]',
       },
       message: {
         web: 'text-[14px] leading-[1.5]',
-        mobile: 'text-[13px] leading-[1.5]',
+        mobile: 'text-[14px] leading-[1.5]',
       },
     },
   },
@@ -66,20 +66,20 @@ export const chatClasses = {
   // Input
   input: {
     container: {
-      web: 'p-[12px]',
-      mobile: 'p-[10px]',
+      web: 'px-[12px] py-[10px]',
+      mobile: 'px-[10px] py-[8px]',
     },
     row: {
       web: 'gap-[8px]',
-      mobile: 'gap-[6px]',
+      mobile: 'gap-[8px]',
     },
     button: {
-      web: 'w-[40px] h-[40px]',
-      mobile: 'w-[36px] h-[36px]',
+      web: 'w-[48px] h-[48px]',
+      mobile: 'w-[48px] h-[48px]',
     },
     counter: {
       web: 'text-[12px] pt-[6px] px-[4px] gap-[8px]',
-      mobile: 'text-[11px] pt-[5px] px-[4px] gap-[6px]',
+      mobile: 'text-[12px] pt-[6px] px-[4px] gap-[6px]',
     },
   },
 

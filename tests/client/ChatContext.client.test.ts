@@ -28,7 +28,19 @@ vi.mock('@/pages/lib/WebSocketContext', () => ({
 }));
 
 // eslint-disable-next-line import/first
-import { ChatContextProvider, useChatContext } from '@/pages/lib/ChatContext';
+import {
+  CHAT_SEND_TIMEOUT_MS,
+  ChatContextProvider,
+  useChatContext,
+} from '@/pages/lib/ChatContext';
+// eslint-disable-next-line import/first
+import { CHAT_MESSAGES_PAGE_SIZE } from '@/pages/lib/constants';
+
+const emit = (type: string, data: unknown) => {
+  act(() => {
+    handlers.get(type)?.forEach((h) => h(data));
+  });
+};
 
 const wrapper = ({ children }: { children: ReactNode }) =>
   createElement(ChatContextProvider, null, children);
@@ -116,6 +128,21 @@ describe('ChatContextProvider', () => {
     expect(result.current.messages).toEqual([]);
   });
 
+  it('adds a created session to the session list', async () => {
+    vi.stubGlobal('fetch', respondWith(session('s2')));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([session('s1', 'CLOSED'), session('s2')]);
+    });
+    await act(async () => {
+      await result.current.createSession();
+    });
+
+    expect(result.current.sessions[0].id).toBe('s2');
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s2', 's1']);
+  });
+
   const reconnect = async (rerender: () => void, whileOffline?: () => void) => {
     wsState.isConnected = false;
     rerender();
@@ -160,7 +187,8 @@ describe('ChatContextProvider', () => {
     });
 
     expect(result.current.currentSession?.status).toBe('CLOSED');
-    expect(result.current.messages).toEqual([]);
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0].messageId).toBe('m1');
     expect(mockSend).not.toHaveBeenCalled();
   });
 
@@ -216,8 +244,233 @@ describe('ChatContextProvider', () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it('stops showing a message as sending when the socket drops', () => {
-    vi.stubGlobal('fetch', respondWith([]));
+  it('inserts the message immediately as sending', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    act(() => {
+      result.current.sendMessage('hi');
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    const msg = result.current.messages[0];
+    expect(msg).toMatchObject({
+      type: 'message',
+      sessionId: 's1',
+      senderId: 'user-a',
+      senderRole: 'FREE',
+      content: 'hi',
+      status: 'sending',
+    });
+    expect(msg.tempId).toBeTruthy();
+    expect(msg.date).toBe(msg.timestamp);
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'message',
+        tempId: msg.tempId,
+        sessionId: 's1',
+        senderId: 'user-a',
+        senderRole: 'FREE',
+        content: 'hi',
+      }),
+    );
+  });
+
+  it('marks it sent on ack and ignores the echoed broadcast', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('hi');
+    });
+
+    const { tempId } = result.current.messages[0];
+    const serverDate = '2026-12-22T10:00:00.000Z';
+
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: serverDate,
+    });
+    emit('message', {
+      type: 'message',
+      messageId: 'm1',
+      sessionId: 's1',
+      senderId: 'user-a',
+      senderRole: 'FREE',
+      content: 'hi',
+      date: serverDate,
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+      date: serverDate,
+    });
+  });
+
+  it('marks only that message failed on a rejected ack', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('first');
+      result.current.sendMessage('second');
+    });
+
+    const [first, second] = result.current.messages;
+    emit('ack', {
+      type: 'ack',
+      success: false,
+      tempId: first.tempId,
+      error: 'invalid_sender',
+    });
+
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.messages[0]).toMatchObject({
+      tempId: first.tempId,
+      status: 'error',
+    });
+    expect(result.current.messages[1]).toMatchObject({
+      tempId: second.tempId,
+      status: 'sending',
+    });
+  });
+
+  it('closed_session ack fails the message and closes the session', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('hi');
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: false,
+      tempId,
+      error: 'closed_session',
+    });
+
+    expect(result.current.currentSession?.status).toBe('CLOSED');
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      tempId,
+      status: 'error',
+    });
+  });
+
+  it('fails a message with no ack after 15s', () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+      act(() => {
+        result.current.setCurrentSession(session('s1'));
+      });
+      act(() => {
+        result.current.sendMessage('hi');
+      });
+
+      expect(result.current.messages[0].status).toBe('sending');
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_SEND_TIMEOUT_MS - 1);
+      });
+      expect(result.current.messages[0].status).toBe('sending');
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.messages[0].status).toBe('error');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('queues while offline and resends with the same tempId on reconnect', async () => {
+    vi.stubGlobal('fetch', respondWith([session('s1')]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    wsState.isConnected = false;
+    rerender();
+    mockSend.mockClear();
+
+    act(() => {
+      result.current.sendMessage('a');
+      result.current.sendMessage('b');
+    });
+
+    expect(
+      mockSend.mock.calls.filter(([p]) => p.type === 'message'),
+    ).toHaveLength(0);
+    expect(result.current.messages).toHaveLength(2);
+    const [msgA, msgB] = result.current.messages;
+    expect(msgA).toMatchObject({ content: 'a', status: 'sending' });
+    expect(msgB).toMatchObject({ content: 'b', status: 'sending' });
+
+    wsState.isConnected = true;
+    await act(async () => {
+      rerender();
+    });
+
+    const resent = mockSend.mock.calls
+      .map(([p]) => p)
+      .filter((p) => p.type === 'message');
+    expect(resent).toHaveLength(2);
+    expect(resent[0]).toMatchObject({ content: 'a', tempId: msgA.tempId });
+    expect(resent[1]).toMatchObject({ content: 'b', tempId: msgB.tempId });
+    expect(result.current.messages.map((m) => m.content)).toEqual(['a', 'b']);
+  });
+
+  it('collapses a history row with the same tempId into the optimistic message', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('hi');
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      messages: [
+        {
+          id: 'm1',
+          tempId,
+          sessionId: 's1',
+          senderId: 'user-a',
+          senderRole: 'FREE',
+          content: 'hi',
+          createdAt: '2026-12-22T10:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+    });
+  });
+
+  it('collapses history row and resend ack when an ack is lost on disconnect', async () => {
+    vi.stubGlobal('fetch', respondWith([session('s1')]));
     const { result, rerender } = renderHook(() => useChatContext(), {
       wrapper,
     });
@@ -225,13 +478,159 @@ describe('ChatContextProvider', () => {
       result.current.setCurrentSession(session('s1'));
     });
     act(() => {
-      result.current.sendMessage('hello');
+      result.current.sendMessage('hi');
     });
-    expect(result.current.isSendingMessage).toBe(true);
 
-    wsState.isConnected = false;
-    rerender();
+    const { tempId } = result.current.messages[0];
+    await reconnect(rerender);
 
-    expect(result.current.isSendingMessage).toBe(false);
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      messages: [
+        {
+          id: 'm1',
+          tempId,
+          sessionId: 's1',
+          senderId: 'user-a',
+          senderRole: 'FREE',
+          content: 'hi',
+          createdAt: '2026-12-22T10:00:00.000Z',
+        },
+      ],
+    });
+
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId,
+      messageId: 'm1',
+      date: '2026-12-22T10:00:00.000Z',
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      messageId: 'm1',
+      status: 'sent',
+    });
+  });
+
+  it('retryMessage resends a failed message with its tempId', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+    act(() => {
+      result.current.sendMessage('hi');
+    });
+
+    const { tempId } = result.current.messages[0];
+    emit('ack', {
+      type: 'ack',
+      success: false,
+      tempId,
+      error: 'invalid_sender',
+    });
+    expect(result.current.messages[0].status).toBe('error');
+
+    mockSend.mockClear();
+    act(() => {
+      result.current.retryMessage(tempId!);
+    });
+
+    expect(result.current.messages[0].status).toBe('sending');
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'message',
+        tempId,
+        content: 'hi',
+        sessionId: 's1',
+      }),
+    );
+  });
+
+  it('keeps the transcript when the session is closed', () => {
+    vi.stubGlobal('fetch', respondWith([session('s1', 'CLOSED')]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+      result.current.setMessages([
+        {
+          type: 'message',
+          messageId: 'm1',
+          sessionId: 's1',
+          senderId: 'user-a',
+          senderRole: 'FREE',
+          content: 'keep me',
+          status: 'sent',
+        } as never,
+      ]);
+    });
+
+    emit('session_update', {
+      type: 'session_update',
+      sessionId: 's1',
+      status: 'CLOSED',
+    });
+
+    expect(result.current.currentSession?.status).toBe('CLOSED');
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0].content).toBe('keep me');
+  });
+
+  it('sets hasOlder from page size', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setCurrentSession(session('s1'));
+    });
+
+    const page = Array.from({ length: CHAT_MESSAGES_PAGE_SIZE }, (_, i) => ({
+      id: `m${i}`,
+      sessionId: 's1',
+      senderId: 'user-a',
+      senderRole: 'FREE',
+      content: `msg ${i}`,
+      createdAt: new Date(Date.UTC(2026, 11, 22, 10, 0, i)).toISOString(),
+    }));
+
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      messages: page,
+    });
+
+    expect(result.current.hasOlder).toBe(true);
+    expect(result.current.isLoadingOlder).toBe(false);
+
+    mockSend.mockClear();
+    act(() => {
+      result.current.loadOlder();
+    });
+
+    expect(result.current.isLoadingOlder).toBe(true);
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'get_messages',
+      sessionId: 's1',
+      cursorId: 'm0',
+    });
+
+    const olderPage = Array.from({ length: 3 }, (_, i) => ({
+      id: `older-${i}`,
+      sessionId: 's1',
+      senderId: 'user-a',
+      senderRole: 'FREE',
+      content: `older ${i}`,
+      createdAt: new Date(Date.UTC(2026, 11, 22, 9, 0, i)).toISOString(),
+    }));
+
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      messages: olderPage,
+    });
+
+    expect(result.current.hasOlder).toBe(false);
+    expect(result.current.isLoadingOlder).toBe(false);
+    expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 3);
   });
 });
