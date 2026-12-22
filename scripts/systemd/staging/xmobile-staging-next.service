@@ -1,0 +1,25 @@
+[Unit]
+Description=xmobile staging web app and API (port 3001)
+Wants=network-online.target
+After=network-online.target postgresql.service
+# Never give up restarting. By default systemd stops trying after 5 quick failures.
+StartLimitIntervalSec=0
+
+[Service]
+User=ubuntu
+Group=ubuntu
+UMask=0002
+WorkingDirectory=/home/ubuntu/xmobile-staging
+# Pages fetch from staging's own https address, whose certificate is self-signed.
+Environment=NODE_EXTRA_CA_CERTS=/home/ubuntu/certificates/2026-certs/dev.xmobile.com.tm.crt
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -p 3001
+Restart=always
+RestartSec=5
+# How node reports being stopped by SIGTERM.
+SuccessExitStatus=143
+TimeoutStopSec=15
+StandardOutput=append:/home/ubuntu/xmobile-staging/logs/next-server.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target
