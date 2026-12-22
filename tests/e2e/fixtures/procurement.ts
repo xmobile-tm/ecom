@@ -12,6 +12,12 @@ export const E2E_USERS = {
     name: 'E2E Superuser',
     grade: 'SUPERUSER',
   },
+  admin: {
+    id: '99999999-e2e0-4999-b999-999999999999',
+    email: 'e2e-admin@xmobile.test',
+    name: 'E2E Admin',
+    grade: 'ADMIN',
+  },
   free: {
     id: '77777777-e2e0-4777-b777-777777777777',
     email: 'e2e-free-user@xmobile.test',
