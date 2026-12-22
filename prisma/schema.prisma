@@ -330,6 +330,10 @@ model ChatMessage {
   senderRole      UserRole
   content         String
   isRead          Boolean       @default(false)
+  // Plain ids without FKs (optional quoted message, mentioned order or product)
+  replyToId       String?
+  orderId         String?
+  productId       String?
 
   session         ChatSession   @relation(references: [id], fields: [sessionId], onDelete: Cascade)
   sessionId       String
