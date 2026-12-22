@@ -111,17 +111,23 @@ function processPendingPushEvents() {
             'Новое уведомление';
           const notificationId =
             data.data?.notificationId || data.data?.id || 'fcm-pending';
-
-          self.registration.showNotification(title, {
+          const tag = data.data?.tag || notificationId;
+          const silent = data.data?.silent === '1';
+          const options = {
             body: body,
             icon: NOTIFICATION_ICON,
             badge: NOTIFICATION_BADGE,
-            tag: notificationId,
+            tag: tag,
             data: data.data || {},
             requireInteraction: false,
-            silent: false,
-            vibrate: [200, 100, 200],
-          });
+            silent: silent,
+            renotify: !silent,
+          };
+          if (!silent) {
+            options.vibrate = [200, 100, 200];
+          }
+
+          self.registration.showNotification(title, options);
         }
       } catch (e) {
         console.warn('[sw.js] Failed to process pending push event:', e);
@@ -192,6 +198,8 @@ function initializeFirebaseMessaging() {
           payload.data?.notificationId ||
           payload.data?.id ||
           'fcm-notification';
+        const tag = payload.data?.tag || notificationId;
+        const silent = payload.data?.silent === '1';
         const notificationData = {
           notificationId,
           type: payload.data?.type,
@@ -201,17 +209,22 @@ function initializeFirebaseMessaging() {
           ...payload.data,
         };
 
-        // Use notificationId as tag to prevent duplicate notifications
-        return self.registration.showNotification(notificationTitle, {
+        const options = {
           body: notificationBody,
           icon: payload.notification?.icon || NOTIFICATION_ICON,
           badge: payload.notification?.badge || NOTIFICATION_BADGE,
-          tag: notificationId, // Use notification ID as tag to prevent duplicates
+          tag: tag,
           data: notificationData,
           requireInteraction: false,
-          silent: false,
-          vibrate: [200, 100, 200],
-        });
+          silent: silent,
+          renotify: !silent,
+        };
+        if (!silent) {
+          options.vibrate = [200, 100, 200];
+        }
+
+        // Use tag when present (e.g. chat-<sessionId>), else notificationId to prevent duplicates
+        return self.registration.showNotification(notificationTitle, options);
       });
 
       firebaseInitialized = true;
