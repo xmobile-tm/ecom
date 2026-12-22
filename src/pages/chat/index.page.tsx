@@ -1,5 +1,6 @@
 import ChatHeader, {
   HeaderIconButton,
+  HeaderTextButton,
 } from '@/pages/components/chat/ChatHeader';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
 import ChatWindow from '@/pages/components/chat/ChatWindow';
@@ -297,25 +298,9 @@ export default function ChatPage() {
     if (isAdmin) {
       if (canManageSession) {
         actions = (
-          <Button
-            size="small"
-            variant="text"
-            onClick={handleEndSession}
-            sx={{
-              color: '#fff',
-              minWidth: 'auto',
-              minHeight: '44px',
-              px: 1.5,
-              fontSize: '14px',
-              fontWeight: 600,
-              textTransform: 'none',
-              '&:hover': {
-                backgroundColor: 'rgba(255, 255, 255, 0.12)',
-              },
-            }}
-          >
+          <HeaderTextButton onClick={handleEndSession}>
             {t('chatEndButton')}
-          </Button>
+          </HeaderTextButton>
         );
       }
     } else {

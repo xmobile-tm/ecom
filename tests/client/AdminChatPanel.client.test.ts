@@ -3,6 +3,7 @@
 import AdminChatPanel from '@/pages/components/admin/AdminChatPanel';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +11,9 @@ import { renderWithProviders } from './helpers/renderWithProviders';
 
 const routerState = vi.hoisted(() => ({
   query: {} as Record<string, string>,
+}));
+const mediaState = vi.hoisted(() => ({
+  isMdUp: true,
 }));
 
 vi.mock('next/router', () => ({
@@ -47,7 +51,7 @@ vi.mock('@/pages/components/chat/ChatWindow', () => ({
 }));
 vi.mock('@mui/material', async (orig) => ({
   ...(await orig<typeof import('@mui/material')>()),
-  useMediaQuery: () => true,
+  useMediaQuery: () => mediaState.isMdUp,
 }));
 
 const joinSession = vi.fn().mockResolvedValue(true);
@@ -69,6 +73,7 @@ describe('AdminChatPanel', () => {
   beforeEach(() => {
     joinSession.mockClear();
     routerState.query = {};
+    mediaState.isMdUp = true;
   });
 
   it('shows the list and a prompt when nothing is open', () => {
@@ -91,5 +96,22 @@ describe('AdminChatPanel', () => {
     expect(screen.getByText('WINDOW')).toBeTruthy();
     expect(screen.getByText('Customer')).toBeTruthy();
     expect(screen.getByText(/end/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+
+  it('shows a Back button on phone and clicking it clears currentSession', async () => {
+    mediaState.isMdUp = false;
+    const setCurrentSession = vi.fn();
+    const user = userEvent.setup();
+    ctx({
+      currentSession: { id: 's1', status: 'ACTIVE' },
+      setCurrentSession,
+    });
+    renderWithProviders(createElement(AdminChatPanel));
+
+    const backButton = screen.getByRole('button', { name: 'Back' });
+    expect(backButton).toBeTruthy();
+    await user.click(backButton);
+    expect(setCurrentSession).toHaveBeenCalledWith(undefined);
   });
 });

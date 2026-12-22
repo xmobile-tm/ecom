@@ -1,6 +1,6 @@
 import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
 import { navy, onlineGreen } from '@/styles/theme';
-import { Box, IconButton, Typography } from '@mui/material';
+import { Box, Button, IconButton, Typography } from '@mui/material';
 import { ArrowLeft, Headset } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
@@ -48,6 +48,35 @@ export function HeaderIconButton({
     <IconButton aria-label={ariaLabel} onClick={onClick} sx={sx}>
       {children}
     </IconButton>
+  );
+}
+
+export interface HeaderTextButtonProps {
+  onClick: () => void;
+  children: ReactNode;
+}
+
+export function HeaderTextButton({ onClick, children }: HeaderTextButtonProps) {
+  return (
+    <Button
+      size="small"
+      variant="text"
+      onClick={onClick}
+      sx={{
+        color: '#fff',
+        minWidth: 'auto',
+        minHeight: '44px',
+        px: 1.5,
+        fontSize: '14px',
+        fontWeight: 600,
+        textTransform: 'none',
+        '&:hover': {
+          backgroundColor: 'rgba(255, 255, 255, 0.12)',
+        },
+      }}
+    >
+      {children}
+    </Button>
   );
 }
 

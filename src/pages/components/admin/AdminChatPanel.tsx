@@ -1,29 +1,21 @@
+import ChatHeader, {
+  HeaderTextButton,
+} from '@/pages/components/chat/ChatHeader';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
 import ChatWindow from '@/pages/components/chat/ChatWindow';
 import { useChatContext } from '@/pages/lib/ChatContext';
-import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { ChatSession } from '@/pages/lib/types';
-import {
-  fill,
-  hairline,
-  ink,
-  muted,
-  navy,
-  onlineGreen,
-  red,
-} from '@/styles/theme';
+import { chatWallpaperBg, hairline, muted, navy } from '@/styles/theme';
 import {
   Alert,
   Box,
-  Button,
   Snackbar,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { ArrowLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
@@ -52,8 +44,6 @@ export default function AdminChatPanel() {
     messages,
   } = useChatContext();
   const { markSessionAsRead } = useNotificationContext();
-  const { showPresence, online, statusLabel, title } =
-    useChatHeaderPresence(true);
   const closedNotice = useSessionClosedNotice(true);
 
   const queryId = router.query.session;
@@ -155,74 +145,17 @@ export default function AdminChatPanel() {
 
   const conversation = currentSession ? (
     <>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1.5,
-          minHeight: 64,
-          px: 2,
-          flexShrink: 0,
-          borderBottom: `1px solid ${hairline}`,
-        }}
-      >
-        {!isMdUp && (
-          <Box
-            component="button"
-            onClick={handleBack}
-            aria-label="Back"
-            sx={{
-              width: 40,
-              height: 40,
-              flexShrink: 0,
-              borderRadius: '999px',
-              backgroundColor: fill,
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ArrowLeft size={20} color={navy} />
-          </Box>
-        )}
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography
-            noWrap
-            sx={{ fontSize: '15px', fontWeight: 700, color: ink }}
-          >
-            {title}
-          </Typography>
-          {showPresence && (
-            <Typography
-              sx={{
-                fontSize: '12px',
-                fontWeight: 500,
-                color: online ? onlineGreen : muted,
-              }}
-            >
-              {statusLabel}
-            </Typography>
-          )}
-        </Box>
-        {canEnd && (
-          <Button
-            size="small"
-            variant="text"
-            onClick={handleEnd}
-            sx={{
-              color: red,
-              minWidth: 'auto',
-              fontSize: '13px',
-              fontWeight: 600,
-              textTransform: 'none',
-            }}
-          >
-            {t('chatEndButton')}
-          </Button>
-        )}
-      </Box>
+      <ChatHeader
+        isAdmin
+        onBack={isMdUp ? undefined : handleBack}
+        actions={
+          canEnd ? (
+            <HeaderTextButton onClick={handleEnd}>
+              {t('chatEndButton')}
+            </HeaderTextButton>
+          ) : undefined
+        }
+      />
       <Box sx={{ flexGrow: 1, minHeight: 0 }}>
         <ChatWindow />
       </Box>
@@ -231,13 +164,39 @@ export default function AdminChatPanel() {
     <Box
       sx={{
         flexGrow: 1,
+        position: 'relative',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         p: 3,
+        backgroundColor: chatWallpaperBg,
+        overflow: 'hidden',
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: 'url(/chat/wallpaper.webp)',
+          backgroundRepeat: 'repeat',
+          backgroundSize: '480px',
+          mixBlendMode: 'multiply',
+          opacity: 0.08,
+          pointerEvents: 'none',
+        },
       }}
     >
-      <Typography align="center" sx={{ color: muted }}>
+      <Typography
+        align="center"
+        sx={{
+          position: 'relative',
+          zIndex: 1,
+          backgroundColor: '#fff',
+          borderRadius: '999px',
+          px: 2,
+          py: 1,
+          color: muted,
+          fontSize: '14px',
+        }}
+      >
         {sessionId && unavailable
           ? t('chatSessionUnavailable')
           : t('adminChatSelectPrompt')}
