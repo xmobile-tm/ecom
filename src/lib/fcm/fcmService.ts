@@ -368,7 +368,7 @@ export async function sendChatAnsweredPush(
           title,
           body,
           silent: '1',
-          click_action: `${baseUrl}/chat?sessionId=${sessionId}`,
+          click_action: `${baseUrl}${chatPath(sessionId, true)}`,
         },
         android: {
           priority: 'normal',

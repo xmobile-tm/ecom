@@ -194,7 +194,7 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
         title: '✓ Aman',
         body: 'Merjen: We have it in stock',
         silent: '1',
-        click_action: 'https://xmobile.com.tm/chat?sessionId=sess-55',
+        click_action: 'https://xmobile.com.tm/admin/chat?session=sess-55',
       });
 
       expect(message.android).toEqual({
@@ -301,7 +301,7 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
 
       const message = mockSendEachForMulticast.mock.calls[0][0];
       expect(message.data.click_action).toBe(
-        'https://staging.xmobile.com.tm/chat?sessionId=sess-99',
+        'https://staging.xmobile.com.tm/admin/chat?session=sess-99',
       );
       expect(message.apns.payload.aps.badge).toBe(1);
     });
