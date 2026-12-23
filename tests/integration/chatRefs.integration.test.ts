@@ -1026,4 +1026,146 @@ describe('Chat replies & order mentions (integration)', () => {
       await prisma.user.delete({ where: { id: admin.userId } });
     }
   });
+
+  it('enforces ChatMessage ref FKs, sets ref ids to null on target delete, and cascades session delete with replies', async () => {
+    const customer = await signupTestUser('chatrefs-fk');
+    const ts = Date.now();
+
+    const session = await prisma.chatSession.create({
+      data: {
+        status: 'ACTIVE',
+        users: { connect: { id: customer.userId } },
+      },
+    });
+
+    const cat = await prisma.category.create({
+      data: {
+        name: JSON.stringify({ en: `FK Cat ${ts}` }),
+        slug: `chatrefs-fk-cat-${ts}`,
+      },
+    });
+
+    const product = await prisma.product.create({
+      data: {
+        slug: `chatrefs-fk-prod-${ts}`,
+        name: JSON.stringify({ en: 'FK Phone' }),
+        categoryId: cat.id,
+        imgUrls: ['/media/fk-phone.webp'],
+        tags: [],
+        videoUrls: [],
+        cachedPrice: 250,
+      },
+    });
+
+    const order = await prisma.userOrder.create({
+      data: {
+        orderNumber: `FK-ORD-${ts}`,
+        status: UserOrderStatus.PENDING,
+        totalPrice: '250.00',
+        userId: customer.userId,
+        deliveryAddress: 'Ashgabat FK 1',
+        deliveryPhone: '+99361000031',
+        items: {
+          create: [{ productName: 'FK Phone', productPrice: '250.00' }],
+        },
+      },
+    });
+
+    try {
+      await expect(
+        prisma.chatMessage.create({
+          data: {
+            sessionId: session.id,
+            senderId: customer.userId,
+            senderRole: UserRole.FREE,
+            content: 'Bad order ref',
+            orderId: '00000000-0000-0000-0000-000000000000',
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'P2003' });
+
+      const quotedMsg = await prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          senderId: customer.userId,
+          senderRole: UserRole.FREE,
+          content: 'Quoted message',
+        },
+      });
+      const replyMsg = await prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          senderId: customer.userId,
+          senderRole: UserRole.FREE,
+          content: 'Reply to quoted message',
+          replyToId: quotedMsg.id,
+        },
+      });
+      const orderMsg = await prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          senderId: customer.userId,
+          senderRole: UserRole.FREE,
+          content: 'Mentioning order',
+          orderId: order.id,
+        },
+      });
+      const productMsg = await prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          senderId: customer.userId,
+          senderRole: UserRole.FREE,
+          content: 'Mentioning product',
+          productId: product.id,
+        },
+      });
+
+      await prisma.chatMessage.delete({ where: { id: quotedMsg.id } });
+      await prisma.userOrder.delete({ where: { id: order.id } });
+      await prisma.product.delete({ where: { id: product.id } });
+
+      const [afterReply, afterOrder, afterProduct] = await Promise.all([
+        prisma.chatMessage.findUnique({ where: { id: replyMsg.id } }),
+        prisma.chatMessage.findUnique({ where: { id: orderMsg.id } }),
+        prisma.chatMessage.findUnique({ where: { id: productMsg.id } }),
+      ]);
+
+      expect(afterReply).not.toBeNull();
+      expect(afterReply?.replyToId).toBeNull();
+      expect(afterOrder).not.toBeNull();
+      expect(afterOrder?.orderId).toBeNull();
+      expect(afterProduct).not.toBeNull();
+      expect(afterProduct?.productId).toBeNull();
+
+      const parentMsg = await prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          senderId: customer.userId,
+          senderRole: UserRole.FREE,
+          content: 'Parent before session delete',
+        },
+      });
+      const childReply = await prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          senderId: customer.userId,
+          senderRole: UserRole.FREE,
+          content: 'Child reply before session delete',
+          replyToId: parentMsg.id,
+        },
+      });
+
+      await prisma.chatSession.delete({ where: { id: session.id } });
+
+      const remaining = await prisma.chatMessage.findMany({
+        where: { id: { in: [parentMsg.id, childReply.id] } },
+      });
+      expect(remaining).toHaveLength(0);
+    } finally {
+      await prisma.product.deleteMany({ where: { id: product.id } });
+      await prisma.category.deleteMany({ where: { id: cat.id } });
+      await prisma.userOrder.deleteMany({ where: { id: order.id } });
+      await prisma.chatSession.deleteMany({ where: { id: session.id } });
+    }
+  });
 });
