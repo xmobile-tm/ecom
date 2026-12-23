@@ -53,13 +53,13 @@ describe('Favorites navigation', () => {
     });
   });
 
-  it('opens favorites from the bottom bar', () => {
+  it('no longer has a favorites tab in the bottom bar', () => {
     renderWithProviders(createElement(Footer));
     const bar = within(screen.getByRole('navigation'));
 
-    fireEvent.click(bar.getByRole('button', { name: 'Favorites' }));
-
-    expect(mockRouter.asPath).toBe('/favorites');
+    expect(
+      bar.queryByRole('button', { name: 'Favorites' }),
+    ).not.toBeInTheDocument();
   });
 
   it('no longer has a search tab in the bottom bar', () => {

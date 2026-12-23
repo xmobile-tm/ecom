@@ -726,4 +726,343 @@ describe('ChatMentionPicker', () => {
 
     expect(screen.getByText('Samsung Refreshed')).toBeInTheDocument();
   });
+
+  it('does not render an order search field when searchOrders is false', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, data: [makeOrder()] }),
+    });
+
+    renderWithProviders(
+      createElement(ChatMentionPicker, {
+        open: true,
+        onClose: vi.fn(),
+        sessionId: 'sess-no-search',
+        onSelectOrder: vi.fn(),
+        onSelectProduct: vi.fn(),
+        searchOrders: false,
+      }),
+      { locale: 'en' },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Order #5501')).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole('textbox', { name: enMessages.search }),
+    ).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/chat/orders?sessionId=sess-no-search',
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  it('when searchOrders is true, loads newest orders immediately, debounces search, aborts previous request, dims old results, and ignores out-of-order responses', async () => {
+    vi.useFakeTimers();
+
+    const initialDeferred = createDeferred<Response>();
+    const staleDeferred = createDeferred<Response>();
+    const freshDeferred = createDeferred<Response>();
+    const clearDeferred = createDeferred<Response>();
+
+    fetchMock
+      .mockReturnValueOnce(initialDeferred.promise)
+      .mockReturnValueOnce(staleDeferred.promise)
+      .mockReturnValueOnce(freshDeferred.promise)
+      .mockReturnValueOnce(clearDeferred.promise);
+
+    renderWithProviders(
+      createElement(ChatMentionPicker, {
+        open: true,
+        onClose: vi.fn(),
+        sessionId: 'staff-group',
+        onSelectOrder: vi.fn(),
+        onSelectProduct: vi.fn(),
+        searchOrders: true,
+      }),
+      { locale: 'en' },
+    );
+
+    // First load shows spinner and fetches newest orders without q param
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=staff-group',
+      expect.objectContaining({
+        method: 'GET',
+        headers: { Authorization: 'Bearer tok-customer' },
+      }),
+    );
+
+    const searchInput = screen.getByRole('textbox', {
+      name: enMessages.search,
+    });
+    expect(searchInput).toHaveStyle({ fontSize: '16px' });
+
+    await act(async () => {
+      initialDeferred.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-init', orderNumber: '1001' })],
+        }),
+      } as Response);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Order #1001')).toBeInTheDocument();
+
+    // Type query 1 with surrounding whitespace -> debounced 300ms, previous results stay dimmed
+    fireEvent.change(searchInput, { target: { value: '  ali & co  ' } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    const dimmedList = screen
+      .getByText('Order #1001')
+      .closest('[data-loading="true"]');
+    expect(dimmedList).not.toBeNull();
+    expect(dimmedList).toHaveStyle({ opacity: '0.5' });
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=staff-group&q=ali%20%26%20co',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    const staleSignal = (fetchMock.mock.calls[1][1] as RequestInit)
+      .signal as AbortSignal;
+    expect(staleSignal.aborted).toBe(false);
+
+    // Type query 2 while query 1 is still in flight -> aborts query 1
+    fireEvent.change(searchInput, { target: { value: '5509' } });
+    expect(staleSignal.aborted).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=staff-group&q=5509',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    // Newer response resolves first
+    await act(async () => {
+      freshDeferred.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-fresh', orderNumber: '5509' })],
+        }),
+      } as Response);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Order #5509')).toBeInTheDocument();
+
+    // Stale response arrives out of order -> ignored
+    await act(async () => {
+      staleDeferred.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-stale', orderNumber: '9999' })],
+        }),
+      } as Response);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Order #5509')).toBeInTheDocument();
+    expect(screen.queryByText('Order #9999')).not.toBeInTheDocument();
+
+    // Clearing to whitespace omits q from the URL
+    fireEvent.change(searchInput, { target: { value: '   ' } });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=staff-group',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    await act(async () => {
+      clearDeferred.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-reset', orderNumber: '1002' })],
+        }),
+      } as Response);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Order #1002')).toBeInTheDocument();
+  });
+
+  it('retries order search with the current query and resets query and results on close or session change', async () => {
+    vi.useFakeTimers();
+
+    fetchMock
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-1', orderNumber: '1111' })],
+        }),
+      })
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-2', orderNumber: '2222' })],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-3', orderNumber: '3333' })],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [makeOrder({ id: 'ord-4', orderNumber: '4444' })],
+        }),
+      });
+
+    const onClose = vi.fn();
+    const onSelectOrder = vi.fn();
+    const onSelectProduct = vi.fn();
+
+    const { rerender } = renderWithProviders(
+      createElement(ChatMentionPicker, {
+        open: true,
+        onClose,
+        sessionId: 'staff-group',
+        onSelectOrder,
+        onSelectProduct,
+        searchOrders: true,
+      }),
+      { locale: 'en' },
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Order #1111')).toBeInTheDocument();
+
+    const searchInput = screen.getByRole('textbox', {
+      name: enMessages.search,
+    });
+    fireEvent.change(searchInput, { target: { value: '  2222  ' } });
+
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getByText(enMessages.chatOrdersLoadFailed),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=staff-group&q=2222',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    // Try again repeats the current trimmed query
+    fireEvent.click(screen.getByRole('button', { name: enMessages.tryAgain }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=staff-group&q=2222',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(screen.getByText('Order #2222')).toBeInTheDocument();
+
+    // Changing session resets query and results and loads new session without q
+    rerender(
+      createElement(ChatMentionPicker, {
+        open: true,
+        onClose,
+        sessionId: 'sess-other',
+        onSelectOrder,
+        onSelectProduct,
+        searchOrders: true,
+      }),
+    );
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: enMessages.search,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('');
+    expect(screen.queryByText('Order #2222')).not.toBeInTheDocument();
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=sess-other',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(screen.getByText('Order #3333')).toBeInTheDocument();
+
+    // Type again, then close and reopen -> resets query and results
+    fireEvent.change(screen.getByRole('textbox', { name: enMessages.search }), {
+      target: { value: 'typed-before-close' },
+    });
+
+    rerender(
+      createElement(ChatMentionPicker, {
+        open: false,
+        onClose,
+        sessionId: 'sess-other',
+        onSelectOrder,
+        onSelectProduct,
+        searchOrders: true,
+      }),
+    );
+    expect(screen.queryByText('Order #3333')).not.toBeInTheDocument();
+
+    rerender(
+      createElement(ChatMentionPicker, {
+        open: true,
+        onClose,
+        sessionId: 'sess-other',
+        onSelectOrder,
+        onSelectProduct,
+        searchOrders: true,
+      }),
+    );
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: enMessages.search,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('');
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/chat/orders?sessionId=sess-other',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(screen.getByText('Order #4444')).toBeInTheDocument();
+  });
 });

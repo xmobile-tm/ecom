@@ -120,6 +120,23 @@ const ChatOrderCard = ({ order, href, showDate }: ChatOrderCardProps) => {
         </Box>
       </Box>
 
+      {order.customerName && (
+        <Typography
+          sx={{
+            color: chatMeta,
+            fontSize: '12px',
+            lineHeight: 1.3,
+            mt: '2px',
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {order.customerName}
+        </Typography>
+      )}
+
       {firstProductName && (
         <Box
           sx={{

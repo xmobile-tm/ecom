@@ -1255,5 +1255,12 @@
   "chatOrdersTab": "Sargytlar",
   "chatRemoveProduct": "Harydy aýyr",
   "chatProductUnavailable": "Haryt elýeterli däl",
-  "chatProductsLoadFailed": "Harytlary ýükläp bolmady"
+  "chatProductsLoadFailed": "Harytlary ýükläp bolmady",
+  "chatStaffGroup": "Dolandyryjylaryň çaty",
+  "chatAttachOrder": "Habara goş",
+  "chatOpenOrder": "Aç",
+  "chatGroupMembers": "Dolandyryjylar",
+  "chatRecentlyMentioned": "Soňky goşulanlar",
+  "chatNothingMentioned": "Entek sargyt ýa-da haryt goşulmady",
+  "chatGroupLoadFailed": "Ýükläp bolmady"
 }

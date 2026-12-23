@@ -1,5 +1,6 @@
 import dbClient from '@/lib/dbClient';
 import { sendChatAnsweredPush } from '@/lib/fcm/fcmService';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
 import {
   ACCESS_SECRET,
@@ -29,12 +30,14 @@ import {
   sendNotificationWithFCMFallback,
   verifySessionParticipant,
   broadcastToSession,
+  broadcastToStaffGroup,
   broadcastPresenceToAdmins,
   broadcastSupportPresence,
   getOnlineUserIds,
   isAdminGrade,
   isUserOnline,
 } from '@/ws-server/lib/utils';
+import { UserRole } from '@prisma/client';
 import cookie from 'cookie';
 import { createServer, IncomingMessage } from 'http';
 import { parse } from 'url';
@@ -178,9 +181,22 @@ const authenticateConnection = async (
   }
 };
 
-const getStaffNameMapping = async (): Promise<Record<string, string>> => {
+const getStaffNameMapping = async (
+  extraUserIds: string[] = [],
+): Promise<Record<string, string>> => {
+  const uniqueExtraIds = Array.from(new Set(extraUserIds));
+  const where =
+    uniqueExtraIds.length > 0
+      ? {
+          OR: [
+            { grade: { in: [UserRole.ADMIN, UserRole.SUPERUSER] } },
+            { id: { in: uniqueExtraIds } },
+          ],
+        }
+      : { grade: { in: [UserRole.ADMIN, UserRole.SUPERUSER] } };
+
   const staffMembers = await dbClient.user.findMany({
-    where: { grade: { in: ['ADMIN', 'SUPERUSER'] } },
+    where,
     select: { id: true, name: true },
   });
 
@@ -394,7 +410,17 @@ const handleMessage = async (
       product: resolvedRefs.product,
     };
 
-    broadcastToSession(connections, adminConnections, session, outgoingMessage);
+    const isStaffGroup = isStaffGroupSession(sessionId);
+    if (isStaffGroup) {
+      await broadcastToStaffGroup(adminConnections, outgoingMessage);
+    } else {
+      broadcastToSession(
+        connections,
+        adminConnections,
+        session,
+        outgoingMessage,
+      );
+    }
 
     // Bump session's updatedAt so admin chat lists sort by last message, not
     // session start. Done after broadcast so a failure here can't drop the
@@ -441,7 +467,7 @@ const handleMessage = async (
       );
     }
 
-    if (senderRole !== 'FREE') {
+    if (senderRole !== 'FREE' && !isStaffGroup) {
       try {
         const resolvedGroups = await resolveStaffChatNotifications(sessionId);
         const customerName =
@@ -530,8 +556,12 @@ const handleGetMessages = async (
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 
-    // Fetch all admins and superusers at once to create a complete name mapping for staff
-    const staffNameMapping = await getStaffNameMapping();
+    // Fetch all admins and superusers at once; for the staff group also include
+    // page senderIds so former staff keep their names in history.
+    const extraUserIds = isStaffGroupSession(sessionId)
+      ? messages.map((message) => message.senderId)
+      : [];
+    const staffNameMapping = await getStaffNameMapping(extraUserIds);
     const messagesWithRefs = await attachMessageRefs(
       messages,
       session,
@@ -570,6 +600,10 @@ const handleSessionRelay = async (
 
     if (!sessionId) {
       console.error(filepath, 'Relay message missing sessionId');
+      return;
+    }
+
+    if (isStaffGroupSession(sessionId)) {
       return;
     }
 

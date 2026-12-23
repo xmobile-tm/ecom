@@ -1253,5 +1253,12 @@
   "chatOrdersTab": "Orders",
   "chatRemoveProduct": "Remove product",
   "chatProductUnavailable": "Product unavailable",
-  "chatProductsLoadFailed": "Couldn't load products"
+  "chatProductsLoadFailed": "Couldn't load products",
+  "chatStaffGroup": "Admin chat",
+  "chatAttachOrder": "Attach to message",
+  "chatOpenOrder": "Open",
+  "chatGroupMembers": "Admins",
+  "chatRecentlyMentioned": "Recently mentioned",
+  "chatNothingMentioned": "No orders or products mentioned yet",
+  "chatGroupLoadFailed": "Couldn't load"
 }

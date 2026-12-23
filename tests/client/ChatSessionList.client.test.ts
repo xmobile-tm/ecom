@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 
+import { STAFF_GROUP_SESSION_ID } from '@/lib/staffGroupChat';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
-import type { ChatSession, ProtectedUser } from '@/pages/lib/types';
+import type {
+  ChatSession,
+  InAppNotification,
+  ProtectedUser,
+} from '@/pages/lib/types';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
@@ -15,6 +20,10 @@ const mockChatContext = {
   sessions: [] as ChatSession[],
   loadSessions: mockLoadSessions,
   onlineUserIds: new Set<string>(),
+};
+
+const mockNotificationContext = {
+  notifications: [] as InAppNotification[],
 };
 
 const mockAdminUser: ProtectedUser = {
@@ -37,6 +46,10 @@ vi.mock('@/pages/lib/ChatContext', () => ({
 
 vi.mock('@/pages/lib/UserContext', () => ({
   useUserContext: () => mockUserContext,
+}));
+
+vi.mock('@/pages/lib/NotificationContext', () => ({
+  useNotificationContext: () => mockNotificationContext,
 }));
 
 vi.mock('next/router', () => ({
@@ -77,11 +90,52 @@ function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
   };
 }
 
+function makeStaffGroupSession(
+  overrides: Partial<ChatSession> = {},
+): ChatSession {
+  return {
+    id: STAFF_GROUP_SESSION_ID,
+    status: 'ACTIVE',
+    createdAt: '2026-12-22T08:00:00Z',
+    updatedAt: '2026-12-22T09:00:00Z',
+    users: [],
+    messages: [
+      {
+        type: 'message',
+        sessionId: STAFF_GROUP_SESSION_ID,
+        senderId: 'admin-2',
+        senderRole: 'ADMIN',
+        senderName: 'Merdan',
+        content: 'Order #42 is ready',
+        createdAt: '2026-12-22T09:30:00Z',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeNotification(
+  overrides: Partial<InAppNotification> = {},
+): InAppNotification {
+  return {
+    id: 'n-1',
+    userId: 'admin-1',
+    sessionId: STAFF_GROUP_SESSION_ID,
+    type: 'CHAT_MESSAGE',
+    content: 'Order #42 is ready',
+    isRead: false,
+    createdAt: '2026-12-22T09:30:00Z',
+    updatedAt: '2026-12-22T09:30:00Z',
+    ...overrides,
+  };
+}
+
 describe('ChatSessionList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockChatContext.sessions = [];
     mockChatContext.onlineUserIds = new Set();
+    mockNotificationContext.notifications = [];
     mockUserContext.user = mockAdminUser;
   });
 
@@ -207,5 +261,105 @@ describe('ChatSessionList', () => {
     );
 
     expect(screen.getByText('No active chats')).toBeInTheDocument();
+  });
+
+  it('pins the staff group above the tabs, excludes it from tab counts, and stays visible across tabs', async () => {
+    const user = userEvent.setup();
+    const onSelectSession = vi.fn();
+    const groupSession = makeStaffGroupSession();
+    const openSession = makeSession({
+      id: 'sess-open',
+      status: 'ACTIVE',
+      users: [makeCustomer({ id: 'c-open', name: 'Aman Berdiyew' })],
+    });
+    const closedSession = makeSession({
+      id: 'sess-closed',
+      status: 'CLOSED',
+      users: [makeCustomer({ id: 'c-closed', name: 'Selbi Annayewa' })],
+    });
+    mockChatContext.sessions = [groupSession, openSession, closedSession];
+
+    renderWithProviders(createElement(ChatSessionList, { onSelectSession }));
+
+    const openTab = screen.getByRole('tab', { name: /Open/ });
+    const closedTab = screen.getByRole('tab', { name: /Closed/ });
+    expect(openTab).toHaveTextContent('1');
+    expect(closedTab).toHaveTextContent('1');
+
+    const groupTitle = screen.getByText('Admin chat');
+    expect(groupTitle).toBeInTheDocument();
+    expect(screen.getByText('Merdan: Order #42 is ready')).toBeInTheDocument();
+
+    // Pinned row appears before the tablist in DOM order
+    const tablist = screen.getByRole('tablist');
+    expect(groupTitle.compareDocumentPosition(tablist)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    // Still visible on Closed tab
+    await user.click(closedTab);
+    expect(screen.getByText('Admin chat')).toBeInTheDocument();
+    expect(screen.getByText('Selbi Annayewa')).toBeInTheDocument();
+
+    await user.click(screen.getByText('Admin chat'));
+    expect(onSelectSession).toHaveBeenCalledWith(groupSession);
+  });
+
+  it('formats own staff group message with You prefix and shows unread pill capped at 99+', () => {
+    const groupSession = makeStaffGroupSession({
+      messages: [
+        {
+          type: 'message',
+          sessionId: STAFF_GROUP_SESSION_ID,
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          senderName: 'Admin User',
+          content: 'On it',
+          createdAt: '2026-12-22T09:30:00Z',
+        },
+      ],
+    });
+    mockChatContext.sessions = [groupSession];
+    mockNotificationContext.notifications = [
+      makeNotification({ id: 'n-1' }),
+      makeNotification({ id: 'n-2' }),
+      makeNotification({ id: 'n-read', isRead: true }),
+      makeNotification({ id: 'n-other-session', sessionId: 'sess-1' }),
+      makeNotification({ id: 'n-other-type', type: 'ORDER_STATUS_UPDATE' }),
+    ];
+
+    const { rerender } = renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    expect(screen.getByText('You: On it')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(screen.queryByText('Awaiting reply')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: 'Online' }),
+    ).not.toBeInTheDocument();
+
+    // 105 unread notifications -> 99+
+    mockNotificationContext.notifications = Array.from(
+      { length: 105 },
+      (_, idx) => makeNotification({ id: `n-${idx}` }),
+    );
+    rerender(createElement(ChatSessionList, { onSelectSession: vi.fn() }));
+    expect(screen.getByText('99+')).toBeInTheDocument();
+
+    // 0 unread -> pill hidden
+    mockNotificationContext.notifications = [];
+    rerender(createElement(ChatSessionList, { onSelectSession: vi.fn() }));
+    expect(screen.queryByText('99+')).not.toBeInTheDocument();
+  });
+
+  it('omits the pinned row when the API did not return the group session', () => {
+    mockChatContext.sessions = [makeSession()];
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    expect(screen.queryByText('Admin chat')).not.toBeInTheDocument();
   });
 });

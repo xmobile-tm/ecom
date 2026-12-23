@@ -38,6 +38,43 @@ const toWirePayload = (message: ChatMessage) => ({
   ...(message.productId ? { productId: message.productId } : {}),
 });
 
+const applyMessageToSessions = (
+  sessions: ChatSession[],
+  data: ChatMessage,
+): ChatSession[] => {
+  const index = sessions.findIndex((s) => s.id === data.sessionId);
+  if (index === -1) return sessions;
+
+  const target = sessions[index];
+  const last = target.messages?.[0];
+  const currentRaw = last?.createdAt ?? last?.date;
+  const incomingRaw = data.date ?? data.createdAt;
+  const currentMs = currentRaw ? new Date(currentRaw).getTime() : NaN;
+  const incomingMs = incomingRaw ? new Date(incomingRaw).getTime() : NaN;
+  if (
+    !Number.isNaN(currentMs) &&
+    !Number.isNaN(incomingMs) &&
+    incomingMs < currentMs
+  ) {
+    return sessions;
+  }
+
+  const lastMessage: Partial<ChatMessage> = {
+    senderId: data.senderId,
+    senderRole: data.senderRole,
+    ...(data.senderName ? { senderName: data.senderName } : {}),
+    content: data.content,
+    createdAt: data.date,
+  };
+  const updated: ChatSession = {
+    ...target,
+    updatedAt: data.date ?? target.updatedAt,
+    messages: [lastMessage],
+  };
+
+  return [updated, ...sessions.slice(0, index), ...sessions.slice(index + 1)];
+};
+
 interface ChatContextProps {
   isConnected: boolean;
   /**
@@ -488,6 +525,18 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
           }
           return [...prev, data];
         });
+      }
+
+      // Keep the sidebar list and awaiting-reply badges live without refetching.
+      const currentSessions = sessionsRef.current;
+      if (currentSessions.some((s) => s.id === data.sessionId)) {
+        const nextSessions = applyMessageToSessions(currentSessions, data);
+        if (nextSessions !== currentSessions) {
+          sessionsRef.current = nextSessions;
+          setSessions(nextSessions);
+        }
+      } else if (isAdminRef.current) {
+        loadSessions();
       }
     });
 

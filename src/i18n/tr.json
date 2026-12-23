@@ -1253,5 +1253,12 @@
   "chatOrdersTab": "Siparişler",
   "chatRemoveProduct": "Ürünü kaldır",
   "chatProductUnavailable": "Ürün artık kullanılamıyor",
-  "chatProductsLoadFailed": "Ürünler yüklenemedi"
+  "chatProductsLoadFailed": "Ürünler yüklenemedi",
+  "chatStaffGroup": "Yönetici sohbeti",
+  "chatAttachOrder": "Mesaja ekle",
+  "chatOpenOrder": "Aç",
+  "chatGroupMembers": "Yöneticiler",
+  "chatRecentlyMentioned": "Son paylaşılanlar",
+  "chatNothingMentioned": "Henüz sipariş veya ürün paylaşılmadı",
+  "chatGroupLoadFailed": "Yüklenemedi"
 }

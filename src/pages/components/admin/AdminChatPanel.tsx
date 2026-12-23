@@ -1,26 +1,39 @@
+import {
+  isStaffGroupSession,
+  STAFF_GROUP_SESSION_ID,
+} from '@/lib/staffGroupChat';
+import ChatCustomerPanel from '@/pages/components/chat/ChatCustomerPanel';
+import ChatGroupPanel from '@/pages/components/chat/ChatGroupPanel';
 import ChatHeader, {
+  HeaderIconButton,
   HeaderTextButton,
 } from '@/pages/components/chat/ChatHeader';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
-import ChatWindow from '@/pages/components/chat/ChatWindow';
+import ChatWindow, {
+  type ChatWindowHandle,
+} from '@/pages/components/chat/ChatWindow';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
-import { ChatSession } from '@/pages/lib/types';
+import { ChatOrderRef, ChatProductRef, ChatSession } from '@/pages/lib/types';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { chatWallpaperBg, hairline, muted, navy } from '@/styles/theme';
 import {
   Alert,
   Box,
+  Drawer,
   Snackbar,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
+import { UserRound, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 
 const CHAT_PATH = '/admin/chat';
+const GROUP_MARK_READ_DEBOUNCE_MS = 1000;
 
 /**
  * Staff chat: session list on the left, conversation on the right. On phones
@@ -32,6 +45,7 @@ export default function AdminChatPanel() {
   const router = useRouter();
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
+  const isXlUp = useMediaQuery(theme.breakpoints.up('xl'));
   const {
     isConnected,
     currentSession,
@@ -44,13 +58,17 @@ export default function AdminChatPanel() {
     messages,
   } = useChatContext();
   const { markSessionAsRead } = useNotificationContext();
+  const { user } = useUserContext();
   const closedNotice = useSessionClosedNotice(true);
+  const isStaffGroup = isStaffGroupSession(currentSession?.id);
 
   const queryId = router.query.session;
   const sessionId = typeof queryId === 'string' ? queryId : undefined;
   const [unavailable, setUnavailable] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const joiningRef = useRef<string | null>(null);
   const loadedMessagesRef = useRef<string | null>(null);
+  const chatWindowRef = useRef<ChatWindowHandle>(null);
 
   useEffect(() => {
     loadSessions();
@@ -88,6 +106,48 @@ export default function AdminChatPanel() {
     }
   }, [currentSession?.id, markSessionAsRead]);
 
+  let latestIncomingGroupMessageId: string | undefined;
+  if (isStaffGroup) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.messageId && m.senderId !== user?.id) {
+        latestIncomingGroupMessageId = m.messageId;
+        break;
+      }
+    }
+  }
+
+  // Notification rows are stored slightly after the message arrives, so
+  // debounce mark-read while the group is open and visible.
+  useEffect(() => {
+    if (!isStaffGroup || !latestIncomingGroupMessageId) return undefined;
+    if (
+      typeof document === 'undefined' ||
+      document.visibilityState !== 'visible'
+    ) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible') {
+        markSessionAsRead(STAFF_GROUP_SESSION_ID).catch(() => {});
+      }
+    }, GROUP_MARK_READ_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [isStaffGroup, latestIncomingGroupMessageId, markSessionAsRead]);
+
+  useEffect(() => {
+    if (!isStaffGroup || typeof document === 'undefined') return undefined;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        markSessionAsRead(STAFF_GROUP_SESSION_ID).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isStaffGroup, markSessionAsRead]);
+
   // Load history once the socket is up and a conversation is open
   useEffect(() => {
     if (
@@ -106,6 +166,10 @@ export default function AdminChatPanel() {
       loadedMessagesRef.current = null;
     }
   }, [currentSession?.id]);
+
+  useEffect(() => {
+    setDetailsOpen(false);
+  }, [currentSession?.id, isXlUp, isMdUp]);
 
   const handleSelect = async (session: ChatSession) => {
     try {
@@ -139,25 +203,83 @@ export default function AdminChatPanel() {
     }
   };
 
-  const canEnd = currentSession != null && currentSession.status !== 'CLOSED';
+  const handleAttachOrder = (order: ChatOrderRef) => {
+    chatWindowRef.current?.attachOrder(order);
+    setDetailsOpen(false);
+  };
+
+  const handleAttachProduct = (product: ChatProductRef) => {
+    chatWindowRef.current?.attachProduct(product);
+    setDetailsOpen(false);
+  };
+
+  const canEnd =
+    currentSession != null &&
+    currentSession.status !== 'CLOSED' &&
+    !isStaffGroup;
   const showList = isMdUp || !currentSession;
   const showConversation = isMdUp || !!currentSession;
+  const showDetailsPanel = currentSession != null && isMdUp;
+  const showInlineDetailsPanel = showDetailsPanel && isXlUp;
+  const showDetailsDrawerButton = showDetailsPanel && !isXlUp;
+
+  const detailsButtonLabel = isStaffGroup
+    ? t('chatGroupMembers')
+    : t('customerDetails');
+  const detailsButtonIcon = isStaffGroup ? (
+    <Users size={20} aria-hidden="true" />
+  ) : (
+    <UserRound size={20} aria-hidden="true" />
+  );
+
+  const headerActions =
+    showDetailsDrawerButton || canEnd ? (
+      <>
+        {showDetailsDrawerButton && (
+          <HeaderIconButton
+            aria-label={detailsButtonLabel}
+            onClick={() => setDetailsOpen(true)}
+          >
+            {detailsButtonIcon}
+          </HeaderIconButton>
+        )}
+        {canEnd && (
+          <HeaderTextButton onClick={handleEnd}>
+            {t('chatEndButton')}
+          </HeaderTextButton>
+        )}
+      </>
+    ) : undefined;
+
+  const renderDetailsPanel = (onClose?: () => void) => {
+    if (!currentSession) return null;
+    if (isStaffGroup) {
+      return (
+        <ChatGroupPanel
+          onAttachOrder={handleAttachOrder}
+          onAttachProduct={handleAttachProduct}
+          onClose={onClose}
+        />
+      );
+    }
+    return (
+      <ChatCustomerPanel
+        session={currentSession}
+        onAttachOrder={handleAttachOrder}
+        onClose={onClose}
+      />
+    );
+  };
 
   const conversation = currentSession ? (
     <>
       <ChatHeader
         isAdmin
         onBack={isMdUp ? undefined : handleBack}
-        actions={
-          canEnd ? (
-            <HeaderTextButton onClick={handleEnd}>
-              {t('chatEndButton')}
-            </HeaderTextButton>
-          ) : undefined
-        }
+        actions={headerActions}
       />
       <Box sx={{ flexGrow: 1, minHeight: 0 }}>
-        <ChatWindow />
+        <ChatWindow ref={chatWindowRef} />
       </Box>
     </>
   ) : (
@@ -243,7 +365,32 @@ export default function AdminChatPanel() {
             {conversation}
           </Box>
         )}
+        {showInlineDetailsPanel && currentSession && (
+          <Box
+            sx={{
+              width: 300,
+              flexShrink: 0,
+              borderLeft: `1px solid ${hairline}`,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            {renderDetailsPanel()}
+          </Box>
+        )}
       </Box>
+      <Drawer
+        anchor="right"
+        open={detailsOpen && showDetailsDrawerButton}
+        onClose={() => setDetailsOpen(false)}
+        PaperProps={{ sx: { width: 320 } }}
+      >
+        {detailsOpen &&
+          showDetailsDrawerButton &&
+          currentSession &&
+          renderDetailsPanel(() => setDetailsOpen(false))}
+      </Drawer>
       <Snackbar
         open={closedNotice.open}
         autoHideDuration={5000}

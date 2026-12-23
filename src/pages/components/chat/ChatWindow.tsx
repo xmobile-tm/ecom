@@ -1,4 +1,5 @@
 import { isStaffGrade } from '@/lib/roles';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import ChatBubble from '@/pages/components/chat/ChatBubble';
 import ChatInput from '@/pages/components/chat/ChatInput';
 import ChatMentionPicker from '@/pages/components/chat/ChatMentionPicker';
@@ -39,12 +40,15 @@ import {
 import { ArrowDown } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
+  forwardRef,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ForwardedRef,
 } from 'react';
 
 const useIsomorphicLayoutEffect =
@@ -126,7 +130,15 @@ function getProductHref(slug: string | undefined): string | undefined {
   return `/product/${slug}`;
 }
 
-const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
+export interface ChatWindowHandle {
+  attachOrder(order: ChatOrderRef): void;
+  attachProduct(product: ChatProductRef): void;
+}
+
+const ChatWindowInner = (
+  { onStartNew }: { onStartNew?: () => void },
+  ref: ForwardedRef<ChatWindowHandle>,
+) => {
   const {
     isConnected,
     messages,
@@ -187,6 +199,7 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
 
   const isSessionClosed = currentSession?.status === 'CLOSED';
   const isAdminView = isStaffGrade(user?.grade);
+  const isStaffGroup = isStaffGroupSession(currentSession?.id);
   const isSessionEmpty = messages.length === 0;
   const isCurrentSessionDraft = draftSessionId === currentSession?.id;
   const activeReplyDraft =
@@ -231,6 +244,7 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
       buildChatRows(messages, {
         myId: user?.id,
         isAdminView,
+        isStaffGroup,
         now: new Date(),
         locale,
         labels: {
@@ -238,7 +252,7 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
           yesterday: t('chatYesterday'),
         },
       }),
-    [messages, user?.id, isAdminView, locale, t],
+    [messages, user?.id, isAdminView, isStaffGroup, locale, t],
   );
 
   const clearHighlight = useCallback(() => {
@@ -464,6 +478,35 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
       setReplyDraft(preview);
     },
     [isAdminView, isSessionClosed],
+  );
+
+  const handleSelectOrder = useCallback((order: ChatOrderRef) => {
+    setOrderDraft(order);
+    setProductDraft(null);
+    setMentionPickerOpen(false);
+  }, []);
+
+  const handleSelectProduct = useCallback((product: ChatProductRef) => {
+    setProductDraft(product);
+    setOrderDraft(null);
+    setMentionPickerOpen(false);
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      attachOrder(order: ChatOrderRef) {
+        if (!currentSession || isSessionClosed) return;
+        setDraftSessionId(currentSession.id);
+        handleSelectOrder(order);
+      },
+      attachProduct(product: ChatProductRef) {
+        if (!currentSession || isSessionClosed) return;
+        setDraftSessionId(currentSession.id);
+        handleSelectProduct(product);
+      },
+    }),
+    [currentSession, isSessionClosed, handleSelectOrder, handleSelectProduct],
   );
 
   const handleSendMessage = (content: string) => {
@@ -781,6 +824,7 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
       ) : (
         <>
           <ChatInput
+            key={`input-${currentSession?.id}`}
             onSendMessage={handleSendMessage}
             disabled={!currentSession}
             replyDraft={replyDraftForInput}
@@ -796,21 +840,19 @@ const ChatWindow = ({ onStartNew }: { onStartNew?: () => void }) => {
             open={activePickerOpen}
             onClose={() => setMentionPickerOpen(false)}
             sessionId={currentSession.id}
-            onSelectOrder={(order) => {
-              setOrderDraft(order);
-              setProductDraft(null);
-              setMentionPickerOpen(false);
-            }}
-            onSelectProduct={(product) => {
-              setProductDraft(product);
-              setOrderDraft(null);
-              setMentionPickerOpen(false);
-            }}
+            searchOrders={isStaffGroupSession(currentSession.id)}
+            onSelectOrder={handleSelectOrder}
+            onSelectProduct={handleSelectProduct}
           />
         </>
       )}
     </Box>
   );
 };
+
+const ChatWindow = forwardRef<ChatWindowHandle, { onStartNew?: () => void }>(
+  ChatWindowInner,
+);
+ChatWindow.displayName = 'ChatWindow';
 
 export default ChatWindow;

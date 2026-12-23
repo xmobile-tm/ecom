@@ -3,7 +3,6 @@ export const chatClasses = {
   widget: {
     fab: {
       web: 'fixed bottom-[24px] right-[24px] z-[1000]',
-      mobile: 'fixed bottom-[80px] right-[16px] z-[1000]',
     },
   },
 

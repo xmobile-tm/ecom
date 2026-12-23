@@ -87,6 +87,7 @@ export function buildChatRows(
   opts: {
     myId?: string;
     isAdminView: boolean;
+    isStaffGroup?: boolean;
     now: Date;
     locale: string;
     labels: { today: string; yesterday: string };
@@ -120,7 +121,10 @@ export function buildChatRows(
       !nextIsSameDay || messages[i + 1].senderId !== message.senderId;
 
     const isMe = Boolean(opts.myId) && message.senderId === opts.myId;
-    const outgoing = opts.isAdminView ? message.senderRole !== 'FREE' : isMe;
+    const outgoing =
+      opts.isAdminView && !opts.isStaffGroup
+        ? message.senderRole !== 'FREE'
+        : isMe;
     const showSender =
       opts.isAdminView && !isMe && message.senderRole !== 'FREE' && firstInRun;
 

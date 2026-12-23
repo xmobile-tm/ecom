@@ -1122,4 +1122,262 @@ describe('ChatContextProvider', () => {
       productId: null,
     });
   });
+
+  it('updates the last message and moves the chat to the front on a staff echoed reply without fetching', () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = respondWith([]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = {
+      id: 's1',
+      status: 'ACTIVE',
+      users: [{ id: 'u1' }],
+      updatedAt: '2026-12-22T10:05:00.000Z',
+      messages: [
+        {
+          senderId: 'u1',
+          senderRole: 'FREE',
+          content: 'first',
+          createdAt: '2026-12-22T10:05:00.000Z',
+        },
+      ],
+    } as never;
+    const second = {
+      id: 's2',
+      status: 'ACTIVE',
+      users: [{ id: 'u2' }],
+      updatedAt: '2026-12-22T10:00:00.000Z',
+      messages: [
+        {
+          senderId: 'u2',
+          senderRole: 'FREE',
+          content: 'need help',
+          createdAt: '2026-12-22T10:00:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([first, second]);
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm2',
+      sessionId: 's2',
+      senderId: 'admin-1',
+      senderRole: 'ADMIN',
+      senderName: 'Admin',
+      content: 'on it',
+      date: '2026-12-22T10:10:00.000Z',
+    });
+
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s2', 's1']);
+    expect(result.current.sessions[0]).toMatchObject({
+      id: 's2',
+      status: 'ACTIVE',
+      users: [{ id: 'u2' }],
+      updatedAt: '2026-12-22T10:10:00.000Z',
+      messages: [
+        {
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          senderName: 'Admin',
+          content: 'on it',
+          createdAt: '2026-12-22T10:10:00.000Z',
+        },
+      ],
+    });
+    expect(result.current.sessions[1]).toBe(first);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('updates a non-open chat on a customer message without touching open messages', () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = respondWith([]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const openChat = {
+      id: 's1',
+      status: 'ACTIVE',
+      users: [{ id: 'u1' }],
+      updatedAt: '2026-12-22T10:05:00.000Z',
+      messages: [
+        {
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          content: 'replied',
+          createdAt: '2026-12-22T10:05:00.000Z',
+        },
+      ],
+    } as never;
+    const otherChat = {
+      id: 's2',
+      status: 'ACTIVE',
+      users: [{ id: 'u2' }],
+      updatedAt: '2026-12-22T10:00:00.000Z',
+      messages: [
+        {
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          content: 'done',
+          createdAt: '2026-12-22T10:00:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([openChat, otherChat]);
+      result.current.setCurrentSession(openChat);
+      result.current.setMessages([
+        {
+          type: 'message',
+          messageId: 'm1',
+          sessionId: 's1',
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          content: 'replied',
+          status: 'sent',
+        } as never,
+      ]);
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm-other',
+      sessionId: 's2',
+      senderId: 'u2',
+      senderRole: 'FREE',
+      content: 'follow up',
+      date: '2026-12-22T10:15:00.000Z',
+    });
+
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s2', 's1']);
+    expect(result.current.sessions[0]).toMatchObject({
+      id: 's2',
+      updatedAt: '2026-12-22T10:15:00.000Z',
+      messages: [
+        {
+          senderId: 'u2',
+          senderRole: 'FREE',
+          content: 'follow up',
+          createdAt: '2026-12-22T10:15:00.000Z',
+        },
+      ],
+    });
+    expect(result.current.sessions[1]).toBe(openChat);
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0].messageId).toBe('m1');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores an older message so it cannot roll the session list back', () => {
+    const first = {
+      id: 's1',
+      status: 'ACTIVE',
+      users: [],
+      updatedAt: '2026-12-22T10:20:00.000Z',
+      messages: [
+        {
+          senderId: 'u1',
+          senderRole: 'FREE',
+          content: 'latest',
+          createdAt: '2026-12-22T10:20:00.000Z',
+        },
+      ],
+    } as never;
+    const second = {
+      id: 's2',
+      status: 'ACTIVE',
+      users: [],
+      updatedAt: '2026-12-22T10:10:00.000Z',
+      messages: [
+        {
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          content: 'newer',
+          createdAt: '2026-12-22T10:10:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([first, second]);
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm-old',
+      sessionId: 's2',
+      senderId: 'u2',
+      senderRole: 'FREE',
+      content: 'stale',
+      date: '2026-12-22T10:05:00.000Z',
+    });
+
+    expect(result.current.sessions).toEqual([first, second]);
+    expect(result.current.sessions[1]).toBe(second);
+  });
+
+  it('fetches sessions once when staff receives a message for an unknown session', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = respondWith([session('s-new'), session('s1')]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([session('s1')]);
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm-new',
+      sessionId: 's-new',
+      senderId: 'u-new',
+      senderRole: 'FREE',
+      content: 'brand new chat',
+      date: '2026-12-22T10:20:00.000Z',
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s-new', 's1']);
+  });
+
+  it('does not fetch when a customer receives a message for an unknown session', () => {
+    const fetchMock = respondWith([]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([session('s1')]);
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm-other',
+      sessionId: 's-unknown',
+      senderId: 'u-other',
+      senderRole: 'FREE',
+      content: 'hello',
+      date: '2026-12-22T10:20:00.000Z',
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s1']);
+  });
 });

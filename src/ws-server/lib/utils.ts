@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import {
   ChatMessageProps,
   HistoryResponseMessage,
@@ -219,6 +220,19 @@ export async function getAllAdminUsers(): Promise<string[]> {
   }
 }
 
+// Re-check current DB staff so a demoted admin still in adminConnections stops receiving.
+export async function broadcastToStaffGroup(
+  adminConnections: Set<AuthenticatedConnection>,
+  message: ChatMessageProps,
+): Promise<void> {
+  const currentStaffIds = new Set(await getAllAdminUsers());
+  adminConnections.forEach((conn) => {
+    if (currentStaffIds.has(conn.userId)) {
+      sendMessage(conn, message);
+    }
+  });
+}
+
 /**
  * Creates notifications for all session participants except the sender
  */
@@ -249,12 +263,24 @@ export async function createNotificationsForSession(
       select: { name: true, grade: true },
     });
 
-    const notificationTitle =
-      title || (sender ? `${sender.name}` : 'Новое сообщение');
+    const isGroup = isStaffGroupSession(sessionId);
+    let notificationTitle: string;
+    if (title) {
+      notificationTitle = title;
+    } else if (isGroup) {
+      notificationTitle = sender?.name
+        ? `${sender.name} · Чат админов`
+        : 'Чат админов';
+    } else {
+      notificationTitle = sender ? `${sender.name}` : 'Новое сообщение';
+    }
 
     let recipientIds: string[] = [];
 
-    if (sender?.grade === 'FREE') {
+    if (isGroup) {
+      const adminIds = await getAllAdminUsers();
+      recipientIds = adminIds.filter((id) => id !== senderId);
+    } else if (sender?.grade === 'FREE') {
       // Message from customer: Notify all admins
       const adminIds = await getAllAdminUsers();
       recipientIds = adminIds;

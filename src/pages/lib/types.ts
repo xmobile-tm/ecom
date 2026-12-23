@@ -70,6 +70,7 @@ export interface ChatOrderRef {
   totalPrice: string;
   createdAt: Date | string;
   productNames: string[];
+  customerName?: string; // staff group chat only
 }
 
 export interface ChatProductRef {
@@ -79,6 +80,13 @@ export interface ChatProductRef {
   imgUrl: string | null; // imgUrls[0], raw stored value; client uses productThumbnailUrl
   price: number | null; // Product.cachedPrice (shown TMT); null when missing or <= 0
   outOfStock: boolean;
+}
+
+/** Side panel of the staff group chat. Mentions are newest first. */
+export interface ChatGroupInfo {
+  members: Array<{ id: string; name: string }>;
+  orders: ChatOrderRef[];
+  products: ChatProductRef[];
 }
 
 export interface ChatMessage {

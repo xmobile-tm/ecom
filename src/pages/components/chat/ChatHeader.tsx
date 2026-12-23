@@ -1,7 +1,7 @@
 import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
 import { navy, onlineGreen } from '@/styles/theme';
 import { Box, Button, IconButton, Typography } from '@mui/material';
-import { ArrowLeft, Headset } from 'lucide-react';
+import { ArrowLeft, Headset, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
@@ -88,7 +88,7 @@ export interface ChatHeaderProps {
 
 const ChatHeader = ({ isAdmin, onBack, actions }: ChatHeaderProps) => {
   const t = useTranslations();
-  const { showPresence, online, statusLabel, title } =
+  const { showPresence, isStaffGroup, online, statusLabel, title } =
     useChatHeaderPresence(isAdmin);
 
   return (
@@ -124,9 +124,13 @@ const ChatHeader = ({ isAdmin, onBack, actions }: ChatHeaderProps) => {
               justifyContent: 'center',
             }}
           >
-            <Headset size={22} color="#fff" />
+            {isStaffGroup ? (
+              <Users size={22} color="#fff" />
+            ) : (
+              <Headset size={22} color="#fff" />
+            )}
           </Box>
-          {online && (
+          {online && !isStaffGroup && (
             <Box
               sx={{
                 position: 'absolute',
@@ -161,7 +165,7 @@ const ChatHeader = ({ isAdmin, onBack, actions }: ChatHeaderProps) => {
         >
           {title}
         </Typography>
-        {showPresence && (
+        {showPresence && statusLabel && (
           <Typography
             noWrap
             sx={{

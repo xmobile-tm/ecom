@@ -1,12 +1,15 @@
+import { isStaffGrade } from '@/lib/roles';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
 import StoreBadge from '@/pages/components/StoreBadge';
 import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { SUPPORT_EMAIL, SUPPORT_PHONES } from '@/pages/lib/constants';
+import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
 import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { ExtendedCategory } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
 import { appDownloadClasses } from '@/styles/classMaps/components/appDownload';
@@ -19,11 +22,11 @@ import {
   Banknote,
   Clock,
   Headset,
-  Heart,
   Home,
   LayoutGrid,
   Mail,
   MapPin,
+  MessageCircle,
   Phone,
   ShieldCheck,
   ShoppingBag,
@@ -48,7 +51,7 @@ const mapsUrl = 'https://maps.app.goo.gl/sYc6VJSSFJW1aUd76';
 const navItems = [
   { href: '/', labelKey: 'home', Icon: Home },
   { href: '/category', labelKey: 'categories', Icon: LayoutGrid },
-  { href: '/favorites', labelKey: 'favorites', Icon: Heart },
+  { href: '/chat', labelKey: 'adminNavChat', Icon: MessageCircle },
   { href: '/cart', labelKey: 'cart', Icon: ShoppingBag },
   { href: '/user', labelKey: 'profileNav', Icon: User },
 ] as const;
@@ -74,6 +77,16 @@ export default function Footer() {
   const { cartCount } = useCartContext();
   // Staff only: the count is always 0 for everyone else.
   const { staleCount } = useStalePrices();
+  const { user } = useUserContext();
+  const { notifications } = useNotificationContext();
+
+  let chatHref = '/chat';
+  if (!user) chatHref = '/user/signin';
+  else if (isStaffGrade(user.grade)) chatHref = '/admin/chat';
+
+  const unreadChatCount = user
+    ? notifications.filter((n) => n.type === 'CHAT_MESSAGE' && !n.isRead).length
+    : 0;
 
   const goTo = (href: string) => {
     router.push(href, href, { locale: router.locale });
@@ -132,19 +145,26 @@ export default function Footer() {
       >
         <Box className={footerClasses.boxes.bottomNavigation}>
           {navItems.map(({ href, labelKey, Icon }) => {
-            const active = router.pathname === href;
+            const targetHref = href === '/chat' ? chatHref : href;
+            const active =
+              href === '/chat'
+                ? Boolean(user) && router.pathname === chatHref
+                : router.pathname === href;
+            let badgeCount = 0;
+            if (href === '/cart') badgeCount = cartCount;
+            else if (href === '/chat') badgeCount = unreadChatCount;
             return (
               <button
                 key={href}
                 type="button"
-                onClick={() => goTo(href)}
+                onClick={() => goTo(targetHref)}
                 className={`${footerClasses.navItem.wrapper} ${
                   active
                     ? footerClasses.navItem.active
                     : footerClasses.navItem.inactive
                 }`}
               >
-                <CountBadge count={href === '/cart' ? cartCount : 0}>
+                <CountBadge count={badgeCount}>
                   <AttentionDot
                     show={href === '/user' && staleCount > 0}
                     label={t('stalePricesAttention')}

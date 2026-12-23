@@ -1255,5 +1255,12 @@
   "chatOrdersTab": "Zakazlar",
   "chatRemoveProduct": "Towary aýyr",
   "chatProductUnavailable": "Towar tapylmady",
-  "chatProductsLoadFailed": "Towarlary açyp bolmady"
+  "chatProductsLoadFailed": "Towarlary açyp bolmady",
+  "chatStaffGroup": "Adminleriň çaty",
+  "chatAttachOrder": "Soobşeniýä koş",
+  "chatOpenOrder": "Aç",
+  "chatGroupMembers": "Adminler",
+  "chatRecentlyMentioned": "Soňky koşulanlar",
+  "chatNothingMentioned": "Haly zakaz ýa towar koşulmady",
+  "chatGroupLoadFailed": "Alyp bolmady"
 }

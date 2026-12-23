@@ -24,11 +24,66 @@ import {
 } from '@mui/material';
 import { Search, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 
-const PRODUCT_SEARCH_DEBOUNCE_MS = 300;
+const SEARCH_DEBOUNCE_MS = 300;
 
 type PickerTab = 'orders' | 'products';
+
+interface PickerSearchFieldProps {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+  inputRef?: RefObject<HTMLInputElement>;
+}
+
+const PickerSearchField = ({
+  value,
+  onChange,
+  placeholder,
+  inputRef,
+}: PickerSearchFieldProps) => (
+  <TextField
+    inputRef={inputRef}
+    fullWidth
+    size="small"
+    placeholder={placeholder}
+    value={value}
+    onChange={(e) => onChange(e.target.value)}
+    inputProps={{ 'aria-label': placeholder }}
+    InputProps={{
+      startAdornment: (
+        <InputAdornment position="start">
+          <Search size={16} color={chatMeta} aria-hidden="true" />
+        </InputAdornment>
+      ),
+    }}
+    sx={{
+      mb: 1.5,
+      flexShrink: 0,
+      '& .MuiOutlinedInput-root': {
+        borderRadius: '12px',
+        backgroundColor: '#fff',
+        fontSize: '16px',
+        '& fieldset': { borderColor: hairline },
+        '&:hover fieldset': { borderColor: hairline },
+        '&.Mui-focused fieldset': {
+          borderColor: navy,
+          borderWidth: '1px',
+        },
+      },
+      '& .MuiInputBase-input': {
+        fontSize: '16px',
+      },
+    }}
+  />
+);
 
 export interface ChatMentionPickerProps {
   open: boolean;
@@ -36,6 +91,7 @@ export interface ChatMentionPickerProps {
   sessionId: string;
   onSelectOrder: (order: ChatOrderRef) => void;
   onSelectProduct: (product: ChatProductRef) => void;
+  searchOrders?: boolean;
 }
 
 const ChatMentionPicker = ({
@@ -44,6 +100,7 @@ const ChatMentionPicker = ({
   sessionId,
   onSelectOrder,
   onSelectProduct,
+  searchOrders = false,
 }: ChatMentionPickerProps) => {
   const { accessToken } = useUserContext();
   const t = useTranslations();
@@ -51,12 +108,12 @@ const ChatMentionPicker = ({
   const [tab, setTab] = useState<PickerTab>('orders');
   const [restoreFocus, setRestoreFocus] = useState(true);
 
+  const [orderQuery, setOrderQuery] = useState('');
   const [orders, setOrders] = useState<ChatOrderRef[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(
     Boolean(open && sessionId),
   );
   const [ordersError, setOrdersError] = useState(false);
-  const [ordersRetryCount, setOrdersRetryCount] = useState(0);
 
   const [productQuery, setProductQuery] = useState('');
   const [products, setProducts] = useState<ChatProductRef[]>([]);
@@ -66,6 +123,12 @@ const ChatMentionPicker = ({
   const [viewKey, setViewKey] = useState(`${open}:${sessionId}`);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const trimmedOrderQueryRef = useRef('');
+  trimmedOrderQueryRef.current = orderQuery.trim();
+  const orderFetchSeqRef = useRef(0);
+  const orderAbortRef = useRef<AbortController | null>(null);
+  const orderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const trimmedQueryRef = useRef('');
   trimmedQueryRef.current = productQuery.trim();
   const productsLoadedRef = useRef(false);
@@ -84,6 +147,7 @@ const ChatMentionPicker = ({
   if (viewKey !== currentViewKey) {
     setViewKey(currentViewKey);
     setTab('orders');
+    setOrderQuery('');
     setOrders([]);
     setOrdersError(false);
     setOrdersLoading(Boolean(open && sessionId));
@@ -95,6 +159,74 @@ const ChatMentionPicker = ({
       setRestoreFocus(true);
     }
   }
+
+  const cancelPendingOrderFetch = useCallback(() => {
+    if (orderDebounceRef.current !== null) {
+      clearTimeout(orderDebounceRef.current);
+      orderDebounceRef.current = null;
+    }
+    if (orderAbortRef.current) {
+      orderAbortRef.current.abort();
+      orderAbortRef.current = null;
+    }
+    orderFetchSeqRef.current += 1;
+  }, []);
+
+  const runOrderFetch = useCallback(
+    async (query: string) => {
+      if (!sessionId) return;
+      if (orderDebounceRef.current !== null) {
+        clearTimeout(orderDebounceRef.current);
+        orderDebounceRef.current = null;
+      }
+      if (orderAbortRef.current) {
+        orderAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      orderAbortRef.current = controller;
+      orderFetchSeqRef.current += 1;
+      const seq = orderFetchSeqRef.current;
+
+      setOrdersLoading(true);
+      setOrdersError(false);
+
+      const qParam =
+        searchOrders && query ? `&q=${encodeURIComponent(query)}` : '';
+
+      try {
+        const res = await fetch(
+          `${BASE_URL}/api/chat/orders?sessionId=${encodeURIComponent(sessionId)}${qParam}`,
+          {
+            method: 'GET',
+            headers: accessToken
+              ? { Authorization: `Bearer ${accessToken}` }
+              : undefined,
+            signal: controller.signal,
+          },
+        );
+        if (seq !== orderFetchSeqRef.current) return;
+        if (!res.ok) {
+          setOrdersError(true);
+          setOrdersLoading(false);
+          return;
+        }
+        const body: ResponseApi<ChatOrderRef[]> = await res.json();
+        if (seq !== orderFetchSeqRef.current) return;
+        if (!body?.success || !Array.isArray(body.data)) {
+          setOrdersError(true);
+          setOrdersLoading(false);
+          return;
+        }
+        setOrders(body.data);
+        setOrdersLoading(false);
+      } catch {
+        if (seq !== orderFetchSeqRef.current) return;
+        setOrdersError(true);
+        setOrdersLoading(false);
+      }
+    },
+    [sessionId, accessToken, searchOrders],
+  );
 
   const cancelPendingProductFetch = useCallback(() => {
     if (productDebounceRef.current !== null) {
@@ -166,64 +298,23 @@ const ChatMentionPicker = ({
     [accessToken],
   );
 
-  // Orders fetch: runs on every open (and sessionId / retry change).
+  // Orders fetch: runs on open, session change, or token change.
   useEffect(() => {
     if (!open || !sessionId) {
+      cancelPendingOrderFetch();
       setOrders([]);
       setOrdersLoading(false);
       setOrdersError(false);
       return undefined;
     }
 
-    let active = true;
-    const controller = new AbortController();
-
     setRestoreFocus(true);
-    setOrdersLoading(true);
-    setOrdersError(false);
-    setOrders([]);
-
-    const loadOrders = async () => {
-      try {
-        const res = await fetch(
-          `${BASE_URL}/api/chat/orders?sessionId=${encodeURIComponent(sessionId)}`,
-          {
-            method: 'GET',
-            headers: accessToken
-              ? { Authorization: `Bearer ${accessToken}` }
-              : undefined,
-            signal: controller.signal,
-          },
-        );
-        if (!active) return;
-        if (!res.ok) {
-          setOrdersError(true);
-          setOrdersLoading(false);
-          return;
-        }
-        const body: ResponseApi<ChatOrderRef[]> = await res.json();
-        if (!active) return;
-        if (!body?.success || !Array.isArray(body.data)) {
-          setOrdersError(true);
-          setOrdersLoading(false);
-          return;
-        }
-        setOrders(body.data);
-        setOrdersLoading(false);
-      } catch {
-        if (!active) return;
-        setOrdersError(true);
-        setOrdersLoading(false);
-      }
-    };
-
-    loadOrders();
+    runOrderFetch(trimmedOrderQueryRef.current);
 
     return () => {
-      active = false;
-      controller.abort();
+      cancelPendingOrderFetch();
     };
-  }, [open, sessionId, accessToken, ordersRetryCount]);
+  }, [open, sessionId, runOrderFetch, cancelPendingOrderFetch]);
 
   // Reset product state and abort pending fetches on close, session switch, or unmount.
   useEffect(() => {
@@ -270,6 +361,20 @@ const ChatMentionPicker = ({
     }
   }, [open, tab]);
 
+  const handleOrderQueryChange = (nextQuery: string) => {
+    const trimmed = nextQuery.trim();
+    trimmedOrderQueryRef.current = trimmed;
+    setOrderQuery(nextQuery);
+    cancelPendingOrderFetch();
+    setOrdersLoading(true);
+    setOrdersError(false);
+
+    orderDebounceRef.current = setTimeout(() => {
+      orderDebounceRef.current = null;
+      runOrderFetch(trimmed);
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
   const handleProductQueryChange = (nextQuery: string) => {
     const trimmed = nextQuery.trim();
     trimmedQueryRef.current = trimmed;
@@ -282,7 +387,7 @@ const ChatMentionPicker = ({
     productDebounceRef.current = setTimeout(() => {
       productDebounceRef.current = null;
       runProductFetch(trimmed);
-    }, PRODUCT_SEARCH_DEBOUNCE_MS);
+    }, SEARCH_DEBOUNCE_MS);
   };
 
   const handleSelectOrder = (order: ChatOrderRef) => {
@@ -368,131 +473,121 @@ const ChatMentionPicker = ({
         }}
       >
         {tab === 'orders' && (
-          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-            {ordersLoading && (
-              <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                <CircularProgress size={28} sx={{ color: navy }} />
-              </Box>
+          <>
+            {searchOrders && (
+              <PickerSearchField
+                value={orderQuery}
+                onChange={handleOrderQueryChange}
+                placeholder={t('search')}
+              />
             )}
 
-            {!ordersLoading && ordersError && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 1.5,
-                  py: 3,
-                  textAlign: 'center',
-                }}
-              >
-                <Typography sx={{ color: chatMeta, fontSize: '14px' }}>
-                  {t('chatOrdersLoadFailed')}
-                </Typography>
-                <Button
-                  variant="outlined"
-                  onClick={() => setOrdersRetryCount((c) => c + 1)}
+            <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+              {ordersLoading && orders.length === 0 && (
+                <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+                  <CircularProgress size={28} sx={{ color: navy }} />
+                </Box>
+              )}
+
+              {!ordersLoading && ordersError && (
+                <Box
                   sx={{
-                    textTransform: 'none',
-                    borderColor: navy,
-                    color: navy,
-                    '&:hover': {
-                      borderColor: navy,
-                      backgroundColor: 'rgba(32, 22, 110, 0.06)',
-                    },
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 1.5,
+                    py: 3,
+                    textAlign: 'center',
                   }}
                 >
-                  {t('tryAgain')}
-                </Button>
-              </Box>
-            )}
-
-            {!ordersLoading && !ordersError && orders.length === 0 && (
-              <Typography
-                sx={{
-                  color: chatMeta,
-                  fontSize: '14px',
-                  textAlign: 'center',
-                  py: 3,
-                }}
-              >
-                {t('noOrdersFound')}
-              </Typography>
-            )}
-
-            {!ordersLoading && !ordersError && orders.length > 0 && (
-              <Box
-                sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
-              >
-                {orders.map((order) => (
-                  <Box
-                    key={order.id}
-                    component="button"
-                    type="button"
-                    onClick={() => handleSelectOrder(order)}
+                  <Typography sx={{ color: chatMeta, fontSize: '14px' }}>
+                    {t('chatOrdersLoadFailed')}
+                  </Typography>
+                  <Button
+                    variant="outlined"
+                    onClick={() => runOrderFetch(orderQuery.trim())}
                     sx={{
-                      display: 'block',
-                      width: '100%',
-                      minWidth: 0,
-                      p: 0,
-                      border: 'none',
-                      borderRadius: '8px',
-                      background: 'transparent',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      '&:hover > div': {
+                      textTransform: 'none',
+                      borderColor: navy,
+                      color: navy,
+                      '&:hover': {
                         borderColor: navy,
-                        backgroundColor: 'rgba(32, 22, 110, 0.03)',
-                      },
-                      '&:focus-visible': {
-                        outline: `2px solid ${navy}`,
-                        outlineOffset: '2px',
+                        backgroundColor: 'rgba(32, 22, 110, 0.06)',
                       },
                     }}
                   >
-                    <ChatOrderCard order={order} showDate />
-                  </Box>
-                ))}
-              </Box>
-            )}
-          </Box>
+                    {t('tryAgain')}
+                  </Button>
+                </Box>
+              )}
+
+              {!ordersLoading && !ordersError && orders.length === 0 && (
+                <Typography
+                  sx={{
+                    color: chatMeta,
+                    fontSize: '14px',
+                    textAlign: 'center',
+                    py: 3,
+                  }}
+                >
+                  {t('noOrdersFound')}
+                </Typography>
+              )}
+
+              {!ordersError && orders.length > 0 && (
+                <Box
+                  data-loading={ordersLoading ? 'true' : undefined}
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    opacity: ordersLoading ? 0.5 : 1,
+                    transition: 'opacity 150ms ease',
+                  }}
+                >
+                  {orders.map((order) => (
+                    <Box
+                      key={order.id}
+                      component="button"
+                      type="button"
+                      onClick={() => handleSelectOrder(order)}
+                      sx={{
+                        display: 'block',
+                        width: '100%',
+                        minWidth: 0,
+                        p: 0,
+                        border: 'none',
+                        borderRadius: '8px',
+                        background: 'transparent',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                        '&:hover > div': {
+                          borderColor: navy,
+                          backgroundColor: 'rgba(32, 22, 110, 0.03)',
+                        },
+                        '&:focus-visible': {
+                          outline: `2px solid ${navy}`,
+                          outlineOffset: '2px',
+                        },
+                      }}
+                    >
+                      <ChatOrderCard order={order} showDate />
+                    </Box>
+                  ))}
+                </Box>
+              )}
+            </Box>
+          </>
         )}
 
         {tab === 'products' && (
           <>
-            <TextField
+            <PickerSearchField
               inputRef={searchInputRef}
-              fullWidth
-              size="small"
-              placeholder={t('search')}
               value={productQuery}
-              onChange={(e) => handleProductQueryChange(e.target.value)}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Search size={16} color={chatMeta} aria-hidden="true" />
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                mb: 1.5,
-                flexShrink: 0,
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: '12px',
-                  backgroundColor: '#fff',
-                  fontSize: '16px',
-                  '& fieldset': { borderColor: hairline },
-                  '&:hover fieldset': { borderColor: hairline },
-                  '&.Mui-focused fieldset': {
-                    borderColor: navy,
-                    borderWidth: '1px',
-                  },
-                },
-                '& .MuiInputBase-input': {
-                  fontSize: '16px',
-                },
-              }}
+              onChange={handleProductQueryChange}
+              placeholder={t('search')}
             />
 
             <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>

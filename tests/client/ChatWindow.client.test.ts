@@ -9,7 +9,7 @@ import type {
 } from '@/pages/lib/types';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createElement } from 'react';
+import { createElement, createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockUseChatContext = vi.fn();
@@ -30,7 +30,9 @@ vi.mock('@/pages/components/NotificationPrompt', () => ({
 }));
 
 // eslint-disable-next-line import/first
-import ChatWindow from '@/pages/components/chat/ChatWindow';
+import ChatWindow, {
+  type ChatWindowHandle,
+} from '@/pages/components/chat/ChatWindow';
 // eslint-disable-next-line import/first
 import { renderWithProviders } from './helpers/renderWithProviders';
 
@@ -584,6 +586,30 @@ describe('ChatWindow', () => {
     ).not.toBeInTheDocument();
 
     vi.unstubAllGlobals();
+  });
+
+  it('clears typed text when switching sessions', async () => {
+    const user = userEvent.setup();
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN', name: 'Admin' },
+      accessToken: 'tok-admin',
+    });
+    const open = (id: string) =>
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        currentSession: { ...makeSession('ACTIVE'), id },
+      });
+
+    open('session-A');
+    const { rerender } = renderWithProviders(createElement(ChatWindow), {
+      locale: 'en',
+    });
+    await user.type(screen.getByRole('textbox'), 'only for A');
+    expect(screen.getByRole('textbox')).toHaveValue('only for A');
+
+    open('session-B');
+    rerender(createElement(ChatWindow));
+    expect(screen.getByRole('textbox')).toHaveValue('');
   });
 
   it('clears reply draft, order draft and picker state when switching sessions', async () => {
@@ -1232,6 +1258,135 @@ describe('ChatWindow', () => {
       expect(
         screen.queryByRole('button', { name: enMessages.chatRemoveProduct }),
       ).not.toBeInTheDocument();
+    });
+  });
+
+  describe('imperative attachOrder ref handle', () => {
+    const refOrder: ChatOrderRef = {
+      id: 'ord-ref-1',
+      orderNumber: '9001',
+      status: 'IN_PROGRESS',
+      totalPrice: '250',
+      createdAt: '2026-12-22T10:00:00.000Z',
+      productNames: [JSON.stringify({ en: 'Tablet' })],
+    };
+
+    it('attaches an order draft via ref, focuses the textbox, and sends the order ref', async () => {
+      const user = userEvent.setup();
+      const sendMessage = vi.fn();
+      mockUseUserContext.mockReturnValue({
+        user: { id: 'admin-1', grade: 'ADMIN', name: 'Admin' },
+        accessToken: 'tok-admin',
+      });
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        sendMessage,
+      });
+
+      const ref = createRef<ChatWindowHandle>();
+      renderWithProviders(createElement(ChatWindow, { ref }), { locale: 'en' });
+
+      act(() => {
+        ref.current?.attachOrder(refOrder);
+      });
+
+      expect(screen.getByText('Order #9001')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: enMessages.chatRemoveOrder }),
+      ).toBeInTheDocument();
+
+      const field = screen.getByRole('textbox');
+      expect(field).toHaveFocus();
+
+      await user.type(field, 'Checking your order');
+      await user.keyboard('{Enter}');
+
+      expect(sendMessage).toHaveBeenCalledWith('Checking your order', {
+        order: refOrder,
+      });
+      expect(
+        screen.queryByRole('button', { name: enMessages.chatRemoveOrder }),
+      ).not.toBeInTheDocument();
+    });
+
+    const refProduct: ChatProductRef = {
+      id: 'prod-ref-1',
+      slug: 'galaxy-tab-s10',
+      name: JSON.stringify({ en: 'Galaxy Tab S10' }),
+      imgUrl: '/uploads/tab.webp',
+      price: 699,
+      outOfStock: false,
+    };
+
+    it('attaches a product draft via ref, replaces an order draft, and sends the product ref', async () => {
+      const user = userEvent.setup();
+      const sendMessage = vi.fn();
+      mockUseUserContext.mockReturnValue({
+        user: { id: 'admin-1', grade: 'ADMIN', name: 'Admin' },
+        accessToken: 'tok-admin',
+      });
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        sendMessage,
+      });
+
+      const ref = createRef<ChatWindowHandle>();
+      renderWithProviders(createElement(ChatWindow, { ref }), { locale: 'en' });
+
+      act(() => {
+        ref.current?.attachOrder(refOrder);
+      });
+      expect(
+        screen.getByRole('button', { name: enMessages.chatRemoveOrder }),
+      ).toBeInTheDocument();
+
+      act(() => {
+        ref.current?.attachProduct(refProduct);
+      });
+
+      expect(
+        screen.queryByRole('button', { name: enMessages.chatRemoveOrder }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('Galaxy Tab S10')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: enMessages.chatRemoveProduct }),
+      ).toBeInTheDocument();
+
+      const field = screen.getByRole('textbox');
+      expect(field).toHaveFocus();
+
+      await user.type(field, 'Checking stock on this');
+      await user.keyboard('{Enter}');
+
+      expect(sendMessage).toHaveBeenCalledWith('Checking stock on this', {
+        product: refProduct,
+      });
+      expect(
+        screen.queryByRole('button', { name: enMessages.chatRemoveProduct }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('ignores attachOrder and attachProduct when the session is closed', () => {
+      mockUseUserContext.mockReturnValue({
+        user: { id: 'admin-1', grade: 'ADMIN', name: 'Admin' },
+        accessToken: 'tok-admin',
+      });
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        currentSession: makeSession('CLOSED'),
+      });
+
+      const ref = createRef<ChatWindowHandle>();
+      renderWithProviders(createElement(ChatWindow, { ref }), { locale: 'en' });
+
+      act(() => {
+        ref.current?.attachOrder(refOrder);
+        ref.current?.attachProduct(refProduct);
+      });
+
+      expect(screen.queryByText('Order #9001')).not.toBeInTheDocument();
+      expect(screen.queryByText('Galaxy Tab S10')).not.toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
   });
 });

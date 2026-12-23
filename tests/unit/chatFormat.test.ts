@@ -429,4 +429,48 @@ describe('buildChatRows', () => {
       { outgoing: false, isMe: false },
     ]);
   });
+
+  it('aligns only own messages as outgoing in staff group chat while showing other staff names', () => {
+    const messages = [
+      makeMessage({
+        messageId: 'm1',
+        senderId: 'admin-1',
+        senderRole: 'ADMIN',
+        senderName: 'Me',
+      }),
+      makeMessage({
+        messageId: 'm2',
+        senderId: 'admin-2',
+        senderRole: 'ADMIN',
+        senderName: 'Aman',
+      }),
+      makeMessage({
+        messageId: 'm3',
+        senderId: 'admin-2',
+        senderRole: 'ADMIN',
+        senderName: 'Aman',
+      }),
+    ];
+
+    const rows = buildChatRows(messages, {
+      myId: 'admin-1',
+      isAdminView: true,
+      isStaffGroup: true,
+      now,
+      locale: 'en',
+      labels,
+    }).filter(isMessageRow);
+
+    expect(
+      rows.map((r) => ({
+        outgoing: r.outgoing,
+        isMe: r.isMe,
+        showSender: r.showSender,
+      })),
+    ).toEqual([
+      { outgoing: true, isMe: true, showSender: false },
+      { outgoing: false, isMe: false, showSender: true },
+      { outgoing: false, isMe: false, showSender: false },
+    ]);
+  });
 });

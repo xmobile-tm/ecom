@@ -7,20 +7,23 @@ import { Fab } from '@mui/material';
 import { MessageCircle } from 'lucide-react';
 import { useRouter } from 'next/router';
 
-interface ChatWidgetProps {
-  mobileFabBottom?: number;
-}
-
 /**
- * Floating chat bubble for customers and guests: opens the full /chat page.
- * Staff have no bubble; they work in /admin/chat.
+ * Floating chat bubble for web customers and guests: opens the full /chat page.
+ * Hidden on mobile (the bottom bar has the Chat tab), on /chat itself, and for
+ * staff (who work in /admin/chat).
  */
-const ChatWidget = ({ mobileFabBottom }: ChatWidgetProps) => {
+const ChatWidget = () => {
   const { user } = useUserContext();
   const platform = usePlatform();
   const router = useRouter();
 
-  if (isStaffGrade(user?.grade)) return null;
+  if (
+    platform === 'mobile' ||
+    isStaffGrade(user?.grade) ||
+    router.pathname === '/chat'
+  ) {
+    return null;
+  }
 
   const handleClick = () => {
     router.push(user ? '/chat' : '/user/signin');
@@ -30,12 +33,7 @@ const ChatWidget = ({ mobileFabBottom }: ChatWidgetProps) => {
     <Fab
       aria-label="chat"
       onClick={handleClick}
-      className={chatClasses.widget.fab[platform]}
-      style={
-        platform === 'mobile' && mobileFabBottom != null
-          ? { bottom: mobileFabBottom }
-          : undefined
-      }
+      className={chatClasses.widget.fab.web}
       sx={{
         backgroundColor: navy,
         color: 'white',

@@ -1,5 +1,10 @@
 import { isStaffGrade } from '@/lib/roles';
+import {
+  isStaffGroupSession,
+  STAFF_GROUP_SESSION_ID,
+} from '@/lib/staffGroupChat';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { TK_MONTHS_SHORT } from '@/pages/lib/constants';
 import { ChatSession, ProtectedUser } from '@/pages/lib/types';
@@ -12,6 +17,7 @@ import {
   onlineGreen,
 } from '@/styles/theme';
 import { Box, Divider, List, ListItemButton, Typography } from '@mui/material';
+import { Pin, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { Fragment, useEffect, useState } from 'react';
@@ -334,9 +340,182 @@ const SessionListItem = ({
   );
 };
 
+const StaffGroupListItem = ({
+  session: chatSession,
+  user,
+  locale,
+  unreadCount,
+  onClick,
+}: {
+  session: ChatSession;
+  user: ProtectedUser | null;
+  locale: string;
+  unreadCount: number;
+  onClick: (session: ChatSession) => void;
+}) => {
+  const t = useTranslations();
+  const lastMessage = chatSession.messages?.[0];
+
+  let messageSnippet = '';
+  if (lastMessage) {
+    const senderName =
+      lastMessage.senderId === user?.id
+        ? t('chatYou')
+        : lastMessage.senderName?.trim() || '';
+    messageSnippet = senderName
+      ? `${senderName}: ${lastMessage.content}`
+      : lastMessage.content || '';
+  }
+
+  const messageDate = lastMessage?.createdAt
+    ? formatLastActiveDate(lastMessage.createdAt as string, locale)
+    : '';
+  const unreadLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+
+  return (
+    <ListItemButton
+      onClick={() => onClick(chatSession)}
+      sx={{
+        minHeight: 72,
+        px: '16px',
+        py: '12px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '12px',
+        flex: '0 0 auto',
+        borderBottom: `1px solid ${hairline}`,
+        '&:hover': { backgroundColor: '#F5F5F8' },
+      }}
+    >
+      <Box
+        aria-hidden="true"
+        sx={{
+          width: 48,
+          height: 48,
+          borderRadius: '50%',
+          backgroundColor: navy,
+          color: '#fff',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}
+      >
+        <Users size={22} color="#fff" aria-hidden="true" />
+      </Box>
+
+      <Box
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '2px',
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              minWidth: 0,
+            }}
+          >
+            <Typography
+              sx={{
+                fontSize: '15px',
+                fontWeight: 600,
+                color: ink,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                minWidth: 0,
+              }}
+            >
+              {t('chatStaffGroup')}
+            </Typography>
+            <Pin
+              size={14}
+              color={chatMeta}
+              aria-hidden="true"
+              style={{ flexShrink: 0 }}
+            />
+          </Box>
+          {messageDate && (
+            <Typography
+              sx={{
+                fontSize: '12px',
+                color: chatMeta,
+                flexShrink: 0,
+              }}
+            >
+              {messageDate}
+            </Typography>
+          )}
+        </Box>
+
+        {(messageSnippet || unreadCount > 0) && (
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <Typography
+              sx={{
+                fontSize: '14px',
+                color: chatMeta,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                flex: 1,
+                minWidth: 0,
+              }}
+            >
+              {messageSnippet}
+            </Typography>
+            {unreadCount > 0 && (
+              <Box
+                component="span"
+                sx={{
+                  backgroundColor: navy,
+                  color: '#fff',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  lineHeight: 1.3,
+                  minWidth: 20,
+                  textAlign: 'center',
+                  borderRadius: '10px',
+                  px: '6px',
+                  py: '2px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                {unreadLabel}
+              </Box>
+            )}
+          </Box>
+        )}
+      </Box>
+    </ListItemButton>
+  );
+};
+
 const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
   const { user } = useUserContext();
   const { sessions, loadSessions, onlineUserIds } = useChatContext();
+  const { notifications } = useNotificationContext();
   const t = useTranslations();
   const router = useRouter();
   const locale = router.locale || 'en';
@@ -348,11 +527,25 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
     return () => clearInterval(interval);
   }, []);
 
-  const openSessions = sessions.filter(
+  const isAdminOrSuperuser = isStaffGrade(user?.grade);
+  const staffGroupSession = isAdminOrSuperuser
+    ? sessions.find((s) => isStaffGroupSession(s.id))
+    : undefined;
+  const regularSessions = isAdminOrSuperuser
+    ? sessions.filter((s) => !isStaffGroupSession(s.id))
+    : sessions;
+  const openSessions = regularSessions.filter(
     (s) => s.status === 'PENDING' || s.status === 'ACTIVE',
   );
-  const closedSessions = sessions.filter((s) => s.status === 'CLOSED');
-  const isAdminOrSuperuser = isStaffGrade(user?.grade);
+  const closedSessions = regularSessions.filter((s) => s.status === 'CLOSED');
+  const staffGroupUnreadCount = staffGroupSession
+    ? notifications.filter(
+        (n) =>
+          !n.isRead &&
+          n.type === 'CHAT_MESSAGE' &&
+          n.sessionId === STAFF_GROUP_SESSION_ID,
+      ).length
+    : 0;
 
   const currentTab: SessionTab = isAdminOrSuperuser ? activeTab : 'open';
   const displayedSessions =
@@ -373,6 +566,16 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
         backgroundColor: '#fff',
       }}
     >
+      {staffGroupSession && (
+        <StaffGroupListItem
+          session={staffGroupSession}
+          user={user}
+          locale={locale}
+          unreadCount={staffGroupUnreadCount}
+          onClick={handleSessionClick}
+        />
+      )}
+
       <Box
         role="tablist"
         sx={{

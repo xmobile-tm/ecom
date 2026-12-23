@@ -1255,5 +1255,12 @@
   "chatOrdersTab": "Заказы",
   "chatRemoveProduct": "Убрать товар",
   "chatProductUnavailable": "Товар недоступен",
-  "chatProductsLoadFailed": "Не удалось загрузить товары"
+  "chatProductsLoadFailed": "Не удалось загрузить товары",
+  "chatStaffGroup": "Чат админов",
+  "chatAttachOrder": "Прикрепить к сообщению",
+  "chatOpenOrder": "Открыть",
+  "chatGroupMembers": "Администраторы",
+  "chatRecentlyMentioned": "Недавно упомянутые",
+  "chatNothingMentioned": "Заказы и товары пока не упоминали",
+  "chatGroupLoadFailed": "Не удалось загрузить"
 }

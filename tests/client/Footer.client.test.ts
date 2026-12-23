@@ -2,10 +2,12 @@
 
 import Footer from '@/pages/components/Footer';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
+import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
 import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { screen } from '@testing-library/react';
+import { footerClasses } from '@/styles/classMaps/components/footer';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import mockRouter from 'next-router-mock';
 import { createElement } from 'react';
@@ -28,6 +30,10 @@ vi.mock('@/pages/lib/UserContext', () => ({
 
 vi.mock('@/pages/lib/StalePricesContext', () => ({
   useStalePrices: vi.fn(),
+}));
+
+vi.mock('@/pages/lib/NotificationContext', () => ({
+  useNotificationContext: vi.fn(),
 }));
 
 describe('Footer navigation (web category links)', () => {
@@ -75,6 +81,10 @@ describe('Footer navigation (web category links)', () => {
       staleCount: 0,
       refresh: vi.fn(),
     });
+
+    vi.mocked(useNotificationContext).mockReturnValue({
+      notifications: [],
+    } as never);
   });
 
   it('clears products, selects category, and navigates to /product-category/:slug', async () => {
@@ -99,6 +109,9 @@ describe('Footer profile tab red dot', () => {
     });
     vi.mocked(useProductContext).mockReturnValue({
       setProducts: vi.fn(),
+    } as never);
+    vi.mocked(useNotificationContext).mockReturnValue({
+      notifications: [],
     } as never);
   });
 
@@ -127,5 +140,121 @@ describe('Footer profile tab red dot', () => {
     expect(
       screen.queryByRole('status', { name: 'Some prices need updating' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('Footer mobile chat tab', () => {
+  beforeEach(() => {
+    mockRouter.setCurrentUrl('/');
+    mockRouter.locale = 'en';
+    vi.clearAllMocks();
+
+    vi.mocked(useCategoryContext).mockReturnValue({
+      categories: [],
+      setCategories: vi.fn(),
+      selectedCategoryId: undefined,
+      setSelectedCategoryId: vi.fn(),
+    });
+    vi.mocked(useProductContext).mockReturnValue({
+      setProducts: vi.fn(),
+    } as never);
+    vi.mocked(useStalePrices).mockReturnValue({
+      staleByProductId: {},
+      staleCount: 0,
+      refresh: vi.fn(),
+    });
+    vi.mocked(useUserContext).mockReturnValue({
+      user: undefined,
+      setUser: vi.fn(),
+      accessToken: '',
+      setAccessToken: vi.fn(),
+      isLoading: false,
+    });
+    vi.mocked(useNotificationContext).mockReturnValue({
+      notifications: [],
+    } as never);
+  });
+
+  it('has no Favorites button in the bottom bar', () => {
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    expect(
+      bar.queryByRole('button', { name: 'Favorites' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('routes a guest to /user/signin', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    await user.click(bar.getByRole('button', { name: 'Chat' }));
+    expect(mockRouter.asPath).toBe('/user/signin');
+  });
+
+  it('does not mark Chat active when a guest is on /user/signin', () => {
+    mockRouter.setCurrentUrl('/user/signin');
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+    const chatButton = bar.getByRole('button', { name: 'Chat' });
+
+    expect(chatButton.className).toContain(footerClasses.navItem.inactive);
+  });
+
+  it('routes a FREE user to /chat', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'u1', grade: 'FREE' },
+    } as never);
+    const user = userEvent.setup();
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    await user.click(bar.getByRole('button', { name: 'Chat' }));
+    expect(mockRouter.asPath).toBe('/chat');
+  });
+
+  it.each(['ADMIN', 'SUPERUSER'])('routes %s to /admin/chat', async (grade) => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 's1', grade },
+    } as never);
+    const user = userEvent.setup();
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    await user.click(bar.getByRole('button', { name: 'Chat' }));
+    expect(mockRouter.asPath).toBe('/admin/chat');
+  });
+
+  it('shows only unread CHAT_MESSAGE notifications on the Chat badge', () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'u1', grade: 'FREE' },
+    } as never);
+    vi.mocked(useNotificationContext).mockReturnValue({
+      notifications: [
+        { id: '1', type: 'CHAT_MESSAGE', isRead: false },
+        { id: '2', type: 'CHAT_MESSAGE', isRead: false },
+        { id: '3', type: 'CHAT_MESSAGE', isRead: true },
+        { id: '4', type: 'ORDER_STATUS_UPDATE', isRead: false },
+      ],
+    } as never);
+
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+    const chatButton = bar.getByRole('button', { name: /Chat/ });
+
+    expect(within(chatButton).getByText('2')).toBeInTheDocument();
+  });
+
+  it('shows 0 badge count for a guest', () => {
+    vi.mocked(useNotificationContext).mockReturnValue({
+      notifications: [{ id: '1', type: 'CHAT_MESSAGE', isRead: false }],
+    } as never);
+
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+    const chatButton = bar.getByRole('button', { name: 'Chat' });
+
+    expect(within(chatButton).queryByText('1')).not.toBeInTheDocument();
   });
 });

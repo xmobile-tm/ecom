@@ -3,7 +3,11 @@ import ChatHeader, {
   HeaderTextButton,
 } from '@/pages/components/chat/ChatHeader';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
-import ChatWindow from '@/pages/components/chat/ChatWindow';
+import ChatSupportPanel from '@/pages/components/chat/ChatSupportPanel';
+import ChatWindow, {
+  type ChatWindowHandle,
+} from '@/pages/components/chat/ChatWindow';
+import Layout from '@/pages/components/Layout';
 import { chatPath } from '@/lib/chatLinks';
 import { isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
@@ -12,9 +16,16 @@ import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice
 import { SUPPORT_PHONES } from '@/pages/lib/constants';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useVisualViewport } from '@/pages/lib/useVisualViewport';
-import { ChatSession } from '@/pages/lib/types';
+import { ChatOrderRef, ChatSession } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { chatWallpaperBg, colors, ink, muted, navy } from '@/styles/theme';
+import {
+  chatWallpaperBg,
+  colors,
+  hairline,
+  ink,
+  muted,
+  navy,
+} from '@/styles/theme';
 import {
   Alert,
   Box,
@@ -23,6 +34,8 @@ import {
   Paper,
   Snackbar,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import { Phone } from 'lucide-react';
 import { GetServerSideProps } from 'next';
@@ -42,6 +55,8 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
 export default function ChatPage() {
   const router = useRouter();
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   const { sessionId } = router.query;
   const { user, isLoading: userLoading } = useUserContext();
   const t = useTranslations();
@@ -66,8 +81,10 @@ export default function ChatPage() {
   const [isInitializing, setIsInitializing] = useState(true);
   const initializedSessionIdRef = useRef<string | null>(null);
   const messagesLoadedRef = useRef<string | null>(null);
+  const chatWindowRef = useRef<ChatWindowHandle>(null);
 
   const isAdmin = isStaffGrade(user?.grade);
+  const showDesktopCard = isDesktop && !isAdmin;
 
   // Staff work in /admin/chat; old links (push, bookmarks) land here first
   useEffect(() => {
@@ -290,7 +307,15 @@ export default function ChatPage() {
     }
   };
 
+  const handleAttachOrder = (order: ChatOrderRef) => {
+    chatWindowRef.current?.attachOrder(order);
+  };
+
   const renderHeader = () => {
+    if (showDesktopCard) {
+      return <ChatHeader isAdmin={false} />;
+    }
+
     const onBack =
       currentSession && isAdmin ? handleBackToSessionList : handleBack;
 
@@ -368,7 +393,9 @@ export default function ChatPage() {
 
     // Free user view (keep transcript visible when CLOSED)
     if (currentSession) {
-      return <ChatWindow onStartNew={handleStartChatUser} />;
+      return (
+        <ChatWindow ref={chatWindowRef} onStartNew={handleStartChatUser} />
+      );
     }
 
     // Show start view when no session exists
@@ -449,35 +476,100 @@ export default function ChatPage() {
     return null;
   }
 
-  return (
-    <>
-      <Paper
+  const panelSession =
+    currentSession && !sessionError ? currentSession : undefined;
+
+  const mainView = showDesktopCard ? (
+    <Layout>
+      <Box sx={{ width: '100%', px: 2, boxSizing: 'border-box' }}>
+        <Box
+          sx={{
+            width: '100%',
+            maxWidth: 1100,
+            mx: 'auto',
+            my: '24px',
+            height: 'calc(100dvh - 240px)',
+            minHeight: 520,
+            maxHeight: 760,
+            backgroundColor: '#fff',
+            border: `1px solid ${hairline}`,
+            borderRadius: 3,
+            overflow: 'hidden',
+            display: 'flex',
+          }}
+        >
+          <Box
+            sx={{
+              flexGrow: 1,
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            {renderHeader()}
+            <Box
+              sx={{
+                flexGrow: 1,
+                minHeight: 0,
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              {renderContent()}
+            </Box>
+          </Box>
+          <Box
+            sx={{
+              width: 300,
+              flexShrink: 0,
+              borderLeft: `1px solid ${hairline}`,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            <ChatSupportPanel
+              session={panelSession}
+              onAttachOrder={handleAttachOrder}
+            />
+          </Box>
+        </Box>
+      </Box>
+    </Layout>
+  ) : (
+    <Paper
+      sx={{
+        position: 'fixed',
+        top: visualViewport ? visualViewport.offsetTop : 0,
+        left: 0,
+        right: 0,
+        width: '100%',
+        height: visualViewport ? visualViewport.height : '100%',
+        zIndex: 1300,
+        borderRadius: 0,
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {renderHeader()}
+      <Box
         sx={{
-          position: 'fixed',
-          top: visualViewport ? visualViewport.offsetTop : 0,
-          left: 0,
-          right: 0,
-          width: '100%',
-          height: visualViewport ? visualViewport.height : '100%',
-          zIndex: 1300,
-          borderRadius: 0,
+          flexGrow: 1,
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
         }}
       >
-        {renderHeader()}
-        <Box
-          sx={{
-            flexGrow: 1,
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          {renderContent()}
-        </Box>
-      </Paper>
+        {renderContent()}
+      </Box>
+    </Paper>
+  );
+
+  return (
+    <>
+      {mainView}
 
       <Snackbar
         open={closedNotice.open}
