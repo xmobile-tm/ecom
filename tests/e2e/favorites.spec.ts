@@ -37,10 +37,13 @@ const MOBILE = {
 };
 
 const productPath = `/product/${E2E_CATALOG.productSlug}`;
-const addHeart = (page: Page) =>
-  page.getByRole('button', { name: 'Добавить в избранное' });
-const removeHeart = (page: Page) =>
-  page.getByRole('button', { name: 'Удалить из избранного' });
+// Ignore hearts on "You might also like" cards inside the mobile endless feed.
+const heartButton = (page: Page, name: string) =>
+  page
+    .getByRole('button', { name })
+    .and(page.locator('button:not([data-testid="endless-feed"] *)'));
+const addHeart = (page: Page) => heartButton(page, 'Добавить в избранное');
+const removeHeart = (page: Page) => heartButton(page, 'Удалить из избранного');
 
 /** Opens a page and waits for UserContext, which ignores taps until then. */
 async function openSignedIn(page: Page, path: string) {
