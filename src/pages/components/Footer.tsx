@@ -5,6 +5,7 @@ import StoreBadge from '@/pages/components/StoreBadge';
 import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { SUPPORT_EMAIL, SUPPORT_PHONES } from '@/pages/lib/constants';
+import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
@@ -79,6 +80,7 @@ export default function Footer() {
   const { staleCount } = useStalePrices();
   const { user } = useUserContext();
   const { notifications } = useNotificationContext();
+  const handleHelpChatClick = useChatLinkClick();
 
   let chatHref = '/chat';
   if (!user) chatHref = '/user/signin';
@@ -296,6 +298,7 @@ export default function Footer() {
                 <Link
                   key={href}
                   href={href}
+                  onClick={href === '/chat' ? handleHelpChatClick : undefined}
                   className={`${fontClassName.className} ${web.colLink}`}
                 >
                   {t(labelKey)}

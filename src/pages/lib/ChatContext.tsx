@@ -110,6 +110,10 @@ interface ChatContextProps {
     React.SetStateAction<ChatSession | undefined>
   >;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  isChatPopupOpen: boolean;
+  chatPopupSessionId?: string;
+  openChatPopup: (sessionId?: string) => void;
+  closeChatPopup: () => void;
 }
 
 const ChatContext = createContext<ChatContextProps>({
@@ -132,6 +136,10 @@ const ChatContext = createContext<ChatContextProps>({
   setSessions: () => {},
   setCurrentSession: () => {},
   setMessages: () => {},
+  isChatPopupOpen: false,
+  chatPopupSessionId: undefined,
+  openChatPopup: () => {},
+  closeChatPopup: () => {},
 });
 
 export const useChatContext = () => useContext(ChatContext);
@@ -148,7 +156,22 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     () => new Set<string>(),
   );
   const [isSupportOnline, setIsSupportOnline] = useState(false);
+  const [isChatPopupOpen, setIsChatPopupOpen] = useState(false);
+  const [chatPopupSessionId, setChatPopupSessionId] = useState<
+    string | undefined
+  >(undefined);
 
+  const openChatPopup = useCallback((sessionId?: string) => {
+    setChatPopupSessionId(sessionId);
+    setIsChatPopupOpen(true);
+  }, []);
+
+  const closeChatPopup = useCallback(() => {
+    setIsChatPopupOpen(false);
+    setChatPopupSessionId(undefined);
+  }, []);
+
+  const popupUserIdRef = useRef<string | undefined>(undefined);
   const sessionRef = useRef<ChatSession | undefined>(currentSession);
   const sessionsRef = useRef<ChatSession[]>(sessions);
   const messagesRef = useRef<ChatMessage[]>(messages);
@@ -216,6 +239,13 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     // into a customer session on the same device.
     setOnlineUserIds(new Set<string>());
     setIsSupportOnline(false);
+    // Not when the user first loads: /chat asks for the popup in that same
+    // commit, and closing it here would undo that.
+    if (popupUserIdRef.current && popupUserIdRef.current !== user?.id) {
+      setIsChatPopupOpen(false);
+      setChatPopupSessionId(undefined);
+    }
+    popupUserIdRef.current = user?.id;
   }, [user?.id, clearAllSendTimers]);
 
   const fetchSessions = useCallback(async (): Promise<ChatSession[] | null> => {
@@ -842,6 +872,10 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       setSessions,
       setCurrentSession,
       setMessages,
+      isChatPopupOpen,
+      chatPopupSessionId,
+      openChatPopup,
+      closeChatPopup,
     }),
     [
       isConnected,
@@ -860,6 +894,10 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       loadSessions,
       createSession,
       endSession,
+      isChatPopupOpen,
+      chatPopupSessionId,
+      openChatPopup,
+      closeChatPopup,
     ],
   );
 

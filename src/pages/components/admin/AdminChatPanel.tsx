@@ -13,10 +13,10 @@ import ChatWindow, {
   type ChatWindowHandle,
 } from '@/pages/components/chat/ChatWindow';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { ChatOrderRef, ChatProductRef, ChatSession } from '@/pages/lib/types';
-import { useUserContext } from '@/pages/lib/UserContext';
 import { chatWallpaperBg, hairline, muted, navy } from '@/styles/theme';
 import {
   Alert,
@@ -33,7 +33,6 @@ import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 
 const CHAT_PATH = '/admin/chat';
-const GROUP_MARK_READ_DEBOUNCE_MS = 1000;
 
 /**
  * Staff chat: session list on the left, conversation on the right. On phones
@@ -58,7 +57,6 @@ export default function AdminChatPanel() {
     messages,
   } = useChatContext();
   const { markSessionAsRead } = useNotificationContext();
-  const { user } = useUserContext();
   const closedNotice = useSessionClosedNotice(true);
   const isStaffGroup = isStaffGroupSession(currentSession?.id);
 
@@ -106,47 +104,7 @@ export default function AdminChatPanel() {
     }
   }, [currentSession?.id, markSessionAsRead]);
 
-  let latestIncomingGroupMessageId: string | undefined;
-  if (isStaffGroup) {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const m = messages[i];
-      if (m.messageId && m.senderId !== user?.id) {
-        latestIncomingGroupMessageId = m.messageId;
-        break;
-      }
-    }
-  }
-
-  // Notification rows are stored slightly after the message arrives, so
-  // debounce mark-read while the group is open and visible.
-  useEffect(() => {
-    if (!isStaffGroup || !latestIncomingGroupMessageId) return undefined;
-    if (
-      typeof document === 'undefined' ||
-      document.visibilityState !== 'visible'
-    ) {
-      return undefined;
-    }
-    const timer = setTimeout(() => {
-      if (document.visibilityState === 'visible') {
-        markSessionAsRead(STAFF_GROUP_SESSION_ID).catch(() => {});
-      }
-    }, GROUP_MARK_READ_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [isStaffGroup, latestIncomingGroupMessageId, markSessionAsRead]);
-
-  useEffect(() => {
-    if (!isStaffGroup || typeof document === 'undefined') return undefined;
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        markSessionAsRead(STAFF_GROUP_SESSION_ID).catch(() => {});
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [isStaffGroup, markSessionAsRead]);
+  useMarkChatRead(isStaffGroup ? STAFF_GROUP_SESSION_ID : undefined);
 
   // Load history once the socket is up and a conversation is open
   useEffect(() => {

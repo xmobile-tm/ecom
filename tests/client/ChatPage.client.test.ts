@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
-import enMessages from '@/i18n/en.json';
 import ChatPage from '@/pages/chat/index.page';
 import { useChatContext } from '@/pages/lib/ChatContext';
-import { SUPPORT_PHONES } from '@/pages/lib/constants';
-import type { ChatOrderRef, ChatSession } from '@/pages/lib/types';
-import { screen, waitFor } from '@testing-library/react';
+import { hasInAppHistory } from '@/pages/lib/inAppHistory';
+import { theme } from '@/pages/lib/utils';
+import { ThemeProvider } from '@mui/material/styles';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createElement, type ReactNode } from 'react';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
@@ -31,10 +32,8 @@ const userState = vi.hoisted(() => ({
   isLoading: false,
   accessToken: 'tok-cust',
 }));
-const mockAttachOrder = vi.hoisted(() => vi.fn());
-const mockMarkSessionAsRead = vi.hoisted(() =>
-  vi.fn().mockResolvedValue(undefined),
-);
+const mockOpenChatPopup = vi.hoisted(() => vi.fn());
+const mockCustomerChatRender = vi.hoisted(() => vi.fn());
 
 vi.mock('next/router', () => ({
   useRouter: () => ({
@@ -48,90 +47,50 @@ vi.mock('next/router', () => ({
   }),
 }));
 vi.mock('@/pages/lib/ChatContext', () => ({ useChatContext: vi.fn() }));
-vi.mock('@/pages/lib/NotificationContext', () => ({
-  useNotificationContext: () => ({
-    markSessionAsRead: mockMarkSessionAsRead,
-  }),
-}));
 vi.mock('@/pages/lib/UserContext', () => ({
   useUserContext: () => userState,
-}));
-vi.mock('@/pages/lib/hooks/useChatHeaderPresence', () => ({
-  useChatHeaderPresence: () => ({
-    inSession: true,
-    showPresence: true,
-    online: true,
-    statusLabel: 'Online',
-    title: 'Support Chat',
-  }),
-}));
-vi.mock('@/pages/lib/hooks/useSessionClosedNotice', () => ({
-  useSessionClosedNotice: () => ({ open: false, close: vi.fn() }),
 }));
 vi.mock('@/pages/lib/useVisualViewport', () => ({
   useVisualViewport: (): null => null,
 }));
-vi.mock('@/pages/components/Layout', async () => {
+vi.mock('@/pages/lib/inAppHistory', () => ({
+  hasInAppHistory: vi.fn(() => false),
+}));
+vi.mock('@/pages/components/chat/CustomerChat', async () => {
   const react = await vi.importActual<typeof import('react')>('react');
-  const MockLayout = ({ children }: { children: ReactNode }) =>
-    react.createElement('div', { 'data-testid': 'shop-layout' }, children);
-  MockLayout.displayName = 'MockLayout';
-  return { default: MockLayout };
-});
-vi.mock('@/pages/components/chat/ChatSessionList', async () => {
-  const react = await vi.importActual<typeof import('react')>('react');
-  const MockChatSessionList = () => react.createElement('div', null, 'LIST');
-  MockChatSessionList.displayName = 'MockChatSessionList';
-  return { default: MockChatSessionList };
-});
-vi.mock('@/pages/components/chat/ChatWindow', async () => {
-  const react = await vi.importActual<typeof import('react')>('react');
-  const MockChatWindow = react.forwardRef((_props, ref) => {
-    react.useImperativeHandle(ref, () => ({ attachOrder: mockAttachOrder }));
-    return react.createElement('div', null, 'WINDOW');
-  });
-  MockChatWindow.displayName = 'MockChatWindow';
-  return { default: MockChatWindow };
+  const MockCustomerChat = (props: {
+    requestedSessionId?: string;
+    onSessionChange?: (id: string) => void;
+    onBack?: () => void;
+  }) => {
+    mockCustomerChatRender(props);
+    return react.createElement(
+      'div',
+      { 'data-testid': 'customer-chat' },
+      react.createElement(
+        'button',
+        { type: 'button', onClick: props.onBack },
+        'back-btn',
+      ),
+      react.createElement(
+        'button',
+        {
+          type: 'button',
+          onClick: () => props.onSessionChange?.('sess-next'),
+        },
+        'change-session-btn',
+      ),
+    );
+  };
+  MockCustomerChat.displayName = 'MockCustomerChat';
+  return { default: MockCustomerChat };
 });
 vi.mock('@mui/material', async (orig) => ({
   ...(await orig<typeof import('@mui/material')>()),
   useMediaQuery: () => mediaState.isDesktop,
 }));
 
-const sampleOrder: ChatOrderRef = {
-  id: 'ord-chat-1',
-  orderNumber: '3301',
-  status: 'IN_PROGRESS',
-  totalPrice: '250',
-  createdAt: '2026-12-22T10:00:00.000Z',
-  productNames: [JSON.stringify({ en: 'AirPods' })],
-};
-
-const activeSession: ChatSession = {
-  id: 'sess-1',
-  status: 'ACTIVE',
-  createdAt: '2026-12-22T10:00:00.000Z',
-  updatedAt: '2026-12-22T10:00:00.000Z',
-};
-
-const mockChatCtx = (overrides: Record<string, unknown> = {}) =>
-  vi.mocked(useChatContext).mockReturnValue({
-    isConnected: true,
-    currentSession: undefined,
-    createSession: vi.fn(),
-    setCurrentSession: vi.fn(),
-    endSession: vi.fn(),
-    loadSessions: vi.fn().mockResolvedValue([]),
-    loadMessages: vi.fn(),
-    sessions: [],
-    joinSession: vi.fn().mockResolvedValue(true),
-    messages: [],
-    ...overrides,
-  } as never);
-
 describe('ChatPage', () => {
-  const fetchMock = vi.fn();
-
   beforeEach(() => {
     routerState.query = {};
     routerState.isReady = true;
@@ -142,128 +101,115 @@ describe('ChatPage', () => {
     userState.user = { id: 'cust-1', grade: 'FREE', name: 'Customer' };
     userState.isLoading = false;
     userState.accessToken = 'tok-cust';
-    mockAttachOrder.mockClear();
-    mockMarkSessionAsRead.mockClear();
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ success: true, data: [sampleOrder] }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    mockOpenChatPopup.mockClear();
+    mockCustomerChatRender.mockClear();
+    vi.mocked(hasInAppHistory).mockReturnValue(false);
+    vi.mocked(useChatContext).mockReturnValue({
+      openChatPopup: mockOpenChatPopup,
+    } as never);
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 
-  it('renders desktop customer inside Layout with side panel, no back button, and forwards attachOrder to ChatWindow', async () => {
+  it('renders CustomerChat on phone and wires onBack and onSessionChange', async () => {
     const user = userEvent.setup();
-    mockChatCtx({ currentSession: activeSession, sessions: [activeSession] });
-
-    renderWithProviders(createElement(ChatPage), { locale: 'en' });
-
-    expect(screen.getByTestId('shop-layout')).toBeInTheDocument();
-    expect(screen.getByText('WINDOW')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: enMessages.chatBack }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('link', { name: SUPPORT_PHONES[0].display }),
-    ).toBeNull();
-    expect(
-      screen.getByRole('heading', { name: enMessages.myOrders }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { name: enMessages.supportPhoneLabel }),
-    ).toBeInTheDocument();
-
-    const attachBtn = await screen.findByRole('button', {
-      name: `${enMessages.chatAttachOrder} #3301`,
-    });
-    await user.click(attachBtn);
-    expect(mockAttachOrder).toHaveBeenCalledTimes(1);
-    expect(mockAttachOrder).toHaveBeenCalledWith(sampleOrder);
-  });
-
-  it('renders phone customer without Layout or side panel, with back button and header phone link', () => {
     mediaState.isDesktop = false;
-    mockChatCtx({ currentSession: activeSession, sessions: [activeSession] });
+    routerState.query = { sessionId: 'sess-1' };
 
     renderWithProviders(createElement(ChatPage), { locale: 'en' });
 
-    expect(screen.queryByTestId('shop-layout')).toBeNull();
-    expect(
-      screen.queryByRole('heading', { name: enMessages.myOrders }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('heading', { name: enMessages.supportPhoneLabel }),
-    ).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('customer-chat')).toBeInTheDocument();
+    expect(mockCustomerChatRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        requestedSessionId: 'sess-1',
+        onBack: expect.any(Function),
+        onSessionChange: expect.any(Function),
+      }),
+    );
+    expect(mockOpenChatPopup).not.toHaveBeenCalled();
 
-    expect(
-      screen.getByRole('button', { name: enMessages.chatBack }),
-    ).toBeInTheDocument();
-    const phoneLink = screen.getByRole('link', {
-      name: SUPPORT_PHONES[0].display,
-    });
-    expect(phoneLink).toHaveAttribute('href', `tel:${SUPPORT_PHONES[0].dial}`);
+    await user.click(
+      screen.getByRole('button', { name: 'change-session-btn' }),
+    );
+    expect(routerState.replace).toHaveBeenCalledWith(
+      '/chat?sessionId=sess-next',
+      undefined,
+      { shallow: true },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'back-btn' }));
+    expect(routerState.push).toHaveBeenCalledWith('/');
+
+    vi.mocked(hasInAppHistory).mockReturnValue(true);
+    await user.click(screen.getByRole('button', { name: 'back-btn' }));
+    expect(routerState.back).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps full-screen view without Layout for staff on desktop', () => {
+  it('opens the popup with the query sessionId and replaces to / once for a desktop customer', () => {
+    mediaState.isDesktop = true;
+    routerState.query = { sessionId: 'sess-42' };
+
+    const { rerender } = renderWithProviders(createElement(ChatPage), {
+      locale: 'en',
+    });
+
+    expect(mockOpenChatPopup).toHaveBeenCalledTimes(1);
+    expect(mockOpenChatPopup).toHaveBeenCalledWith('sess-42');
+    expect(routerState.replace).toHaveBeenCalledTimes(1);
+    expect(routerState.replace).toHaveBeenCalledWith('/');
+    expect(screen.queryByTestId('customer-chat')).toBeNull();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+
+    rerender(createElement(ChatPage));
+    expect(mockOpenChatPopup).toHaveBeenCalledTimes(1);
+    expect(routerState.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('redirects staff to /admin/chat without opening the popup or CustomerChat', () => {
     mediaState.isDesktop = true;
     userState.user = { id: 'admin-1', grade: 'ADMIN', name: 'Admin' };
-    mockChatCtx({ currentSession: activeSession, sessions: [activeSession] });
+    routerState.query = { sessionId: 'sess-7' };
 
     renderWithProviders(createElement(ChatPage), { locale: 'en' });
 
-    expect(screen.queryByTestId('shop-layout')).toBeNull();
-    expect(
-      screen.queryByRole('heading', { name: enMessages.supportPhoneLabel }),
-    ).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(routerState.replace).toHaveBeenCalledWith(
+      '/admin/chat?session=sess-7',
+    );
+    expect(mockOpenChatPopup).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('customer-chat')).toBeNull();
   });
 
-  it('shows start button and support phones without orders on desktop when there is no session', () => {
-    mediaState.isDesktop = true;
-    mockChatCtx({ currentSession: undefined, sessions: [] });
+  it('redirects guests to /user/signin and renders nothing', () => {
+    mediaState.isDesktop = false;
+    userState.user = null;
+    userState.isLoading = false;
 
-    renderWithProviders(createElement(ChatPage), { locale: 'en' });
+    const { container } = renderWithProviders(createElement(ChatPage), {
+      locale: 'en',
+    });
 
-    expect(screen.getByTestId('shop-layout')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: enMessages.chatStartChatButton }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { name: enMessages.supportPhoneLabel }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { name: enMessages.myOrders }),
-    ).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(routerState.push).toHaveBeenCalledWith('/user/signin');
+    expect(mockOpenChatPopup).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('customer-chat')).toBeNull();
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it('does not pass session to the side panel when sessionError is present', async () => {
-    mediaState.isDesktop = true;
-    routerState.query = { sessionId: 'missing-session' };
-    mockChatCtx({
-      currentSession: activeSession,
-      sessions: [],
-      loadSessions: vi.fn().mockResolvedValue([]),
-    });
+  it('renders only a spinner and nothing chat-like before mount or while user is loading', () => {
+    mediaState.isDesktop = false;
 
+    const markup = renderToStaticMarkup(
+      createElement(ThemeProvider, { theme }, createElement(ChatPage)),
+    );
+    expect(markup).toContain('role="progressbar"');
+    expect(markup).not.toContain('customer-chat');
+    expect(mockCustomerChatRender).not.toHaveBeenCalled();
+    expect(mockOpenChatPopup).not.toHaveBeenCalled();
+
+    userState.isLoading = true;
     renderWithProviders(createElement(ChatPage), { locale: 'en' });
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(enMessages.chatSessionUnavailable),
-      ).toBeInTheDocument();
-    });
-    expect(
-      screen.queryByRole('heading', { name: enMessages.myOrders }),
-    ).toBeNull();
-    expect(
-      screen.getByRole('heading', { name: enMessages.supportPhoneLabel }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.queryByTestId('customer-chat')).toBeNull();
   });
 });

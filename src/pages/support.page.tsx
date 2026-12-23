@@ -5,6 +5,7 @@ import {
   SUPPORT_EMAIL,
   SUPPORT_PHONES,
 } from '@/pages/lib/constants';
+import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { generateHreflangLinks, getCanonicalUrl } from '@/pages/lib/seo';
 import { PageSeoData } from '@/pages/lib/types';
@@ -83,6 +84,7 @@ export default function SupportPage() {
   const platform = usePlatform();
   const t = useTranslations();
   const router = useRouter();
+  const handleChatLinkClick = useChatLinkClick();
 
   const faqItems = [
     { id: 'faq1', question: t('supportFaq1'), answer: t('supportFaq1Answer') },
@@ -193,6 +195,7 @@ export default function SupportPage() {
                 <Box className={supportClasses.support.heroRow}>
                   <Link
                     href="/chat"
+                    onClick={handleChatLinkClick}
                     className={supportClasses.support.heroChat}
                   >
                     <MessageCircle
@@ -363,7 +366,11 @@ export default function SupportPage() {
                     className={`${fontClassName.className} ${supportClasses.p[platform]}`}
                   >
                     {t('supportChatNote')}:{' '}
-                    <Link href="/chat" className={supportClasses.link}>
+                    <Link
+                      href="/chat"
+                      onClick={handleChatLinkClick}
+                      className={supportClasses.link}
+                    >
                       {t('supportChatLink')}
                     </Link>
                   </Typography>

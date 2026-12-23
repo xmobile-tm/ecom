@@ -2,12 +2,14 @@
 
 import Footer from '@/pages/components/Footer';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
+import { useChatContext } from '@/pages/lib/ChatContext';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
+import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
 import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { footerClasses } from '@/styles/classMaps/components/footer';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import mockRouter from 'next-router-mock';
 import { createElement } from 'react';
@@ -15,6 +17,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { rootPopularCategory } from './helpers/categoryFixtures';
 import { renderWithProviders } from './helpers/renderWithProviders';
+
+const mockOpenChatPopup = vi.hoisted(() => vi.fn());
 
 vi.mock('@/pages/lib/CategoryContext', () => ({
   useCategoryContext: vi.fn(),
@@ -34,6 +38,15 @@ vi.mock('@/pages/lib/StalePricesContext', () => ({
 
 vi.mock('@/pages/lib/NotificationContext', () => ({
   useNotificationContext: vi.fn(),
+}));
+
+vi.mock('@/pages/lib/ChatContext', () => ({
+  useChatContext: vi.fn(),
+}));
+
+vi.mock('@/pages/lib/PlatformContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/pages/lib/PlatformContext')>()),
+  usePlatform: vi.fn(),
 }));
 
 describe('Footer navigation (web category links)', () => {
@@ -85,6 +98,10 @@ describe('Footer navigation (web category links)', () => {
     vi.mocked(useNotificationContext).mockReturnValue({
       notifications: [],
     } as never);
+    vi.mocked(useChatContext).mockReturnValue({
+      openChatPopup: mockOpenChatPopup,
+    } as never);
+    vi.mocked(usePlatform).mockReturnValue('web');
   });
 
   it('clears products, selects category, and navigates to /product-category/:slug', async () => {
@@ -113,6 +130,10 @@ describe('Footer profile tab red dot', () => {
     vi.mocked(useNotificationContext).mockReturnValue({
       notifications: [],
     } as never);
+    vi.mocked(useChatContext).mockReturnValue({
+      openChatPopup: mockOpenChatPopup,
+    } as never);
+    vi.mocked(usePlatform).mockReturnValue('web');
   });
 
   it('shows while any price is stale', () => {
@@ -173,6 +194,10 @@ describe('Footer mobile chat tab', () => {
     vi.mocked(useNotificationContext).mockReturnValue({
       notifications: [],
     } as never);
+    vi.mocked(useChatContext).mockReturnValue({
+      openChatPopup: mockOpenChatPopup,
+    } as never);
+    vi.mocked(usePlatform).mockReturnValue('web');
   });
 
   it('has no Favorites button in the bottom bar', () => {
@@ -256,5 +281,69 @@ describe('Footer mobile chat tab', () => {
     const chatButton = bar.getByRole('button', { name: 'Chat' });
 
     expect(within(chatButton).queryByText('1')).not.toBeInTheDocument();
+  });
+});
+
+describe('Footer desktop help chat link', () => {
+  beforeEach(() => {
+    mockRouter.setCurrentUrl('/');
+    mockRouter.locale = 'en';
+    vi.clearAllMocks();
+
+    vi.mocked(useCategoryContext).mockReturnValue({
+      categories: [],
+      setCategories: vi.fn(),
+      selectedCategoryId: undefined,
+      setSelectedCategoryId: vi.fn(),
+    });
+    vi.mocked(useProductContext).mockReturnValue({
+      setProducts: vi.fn(),
+    } as never);
+    vi.mocked(useStalePrices).mockReturnValue({
+      staleByProductId: {},
+      staleCount: 0,
+      refresh: vi.fn(),
+    });
+    vi.mocked(useNotificationContext).mockReturnValue({
+      notifications: [],
+    } as never);
+    vi.mocked(useChatContext).mockReturnValue({
+      openChatPopup: mockOpenChatPopup,
+    } as never);
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'u1', grade: 'FREE' },
+    } as never);
+    vi.mocked(usePlatform).mockReturnValue('web');
+  });
+
+  it('opens the popup without navigating on plain left click for a web customer', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(createElement(Footer));
+
+    const link = screen.getByRole('link', { name: 'Support Chat' });
+    expect(link).toHaveAttribute('href', '/chat');
+
+    await user.click(link);
+    expect(mockOpenChatPopup).toHaveBeenCalledWith(undefined);
+    expect(mockRouter.asPath).toBe('/');
+  });
+
+  it('does not intercept modifier clicks so the link can open in a new tab', () => {
+    renderWithProviders(createElement(Footer));
+
+    const link = screen.getByRole('link', { name: 'Support Chat' });
+    fireEvent.click(link, { ctrlKey: true, button: 0 });
+    expect(mockOpenChatPopup).not.toHaveBeenCalled();
+  });
+
+  it('lets the link navigate on phone without opening the popup', () => {
+    vi.mocked(usePlatform).mockReturnValue('mobile');
+    renderWithProviders(createElement(Footer));
+
+    const link = screen.getByRole('link', { name: 'Support Chat' });
+    // fireEvent returns false when a handler called preventDefault
+    expect(fireEvent.click(link)).toBe(true);
+    expect(link).toHaveAttribute('href', '/chat');
+    expect(mockOpenChatPopup).not.toHaveBeenCalled();
   });
 });

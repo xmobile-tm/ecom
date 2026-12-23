@@ -1380,4 +1380,71 @@ describe('ChatContextProvider', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.current.sessions.map((s) => s.id)).toEqual(['s1']);
   });
+
+  it('opens, updates sessionId while open, and closes the chat popup', () => {
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    expect(result.current.isChatPopupOpen).toBe(false);
+    expect(result.current.chatPopupSessionId).toBeUndefined();
+
+    act(() => {
+      result.current.openChatPopup('s1');
+    });
+    expect(result.current.isChatPopupOpen).toBe(true);
+    expect(result.current.chatPopupSessionId).toBe('s1');
+
+    act(() => {
+      result.current.openChatPopup('s2');
+    });
+    expect(result.current.isChatPopupOpen).toBe(true);
+    expect(result.current.chatPopupSessionId).toBe('s2');
+
+    act(() => {
+      result.current.closeChatPopup();
+    });
+    expect(result.current.isChatPopupOpen).toBe(false);
+    expect(result.current.chatPopupSessionId).toBeUndefined();
+  });
+
+  it('keeps the popup open when it was requested before the user loaded', () => {
+    mockUseUserContext.mockReturnValue({
+      user: undefined,
+      accessToken: undefined,
+    });
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.openChatPopup('s1');
+    });
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'user-a', grade: 'FREE' },
+      accessToken: 'token-a',
+    });
+    rerender();
+
+    expect(result.current.isChatPopupOpen).toBe(true);
+    expect(result.current.chatPopupSessionId).toBe('s1');
+  });
+
+  it('closes the chat popup when the signed-in user changes', () => {
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.openChatPopup('s1');
+    });
+    expect(result.current.isChatPopupOpen).toBe(true);
+
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'user-b', grade: 'FREE' },
+      accessToken: 'token-b',
+    });
+    rerender();
+
+    expect(result.current.isChatPopupOpen).toBe(false);
+    expect(result.current.chatPopupSessionId).toBeUndefined();
+  });
 });
