@@ -48,9 +48,11 @@ async function handler(
               orderBy: { createdAt: 'desc' },
               take: 1,
               select: {
+                id: true,
                 senderId: true,
                 senderRole: true,
                 content: true,
+                isRead: true,
                 createdAt: true,
               },
             },

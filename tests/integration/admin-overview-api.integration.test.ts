@@ -192,6 +192,66 @@ describe('Admin Overview and Hidden products APIs (integration)', () => {
     expect(latest).not.toContain(orderIds[1]);
   });
 
+  it('leaves out a chat marked as answered and lists it again after a newer customer message', async () => {
+    const customerId = userIds[0];
+    const session = await prisma.chatSession.create({
+      data: {
+        status: 'ACTIVE',
+        users: { connect: { id: customerId } },
+      },
+    });
+    sessionIds.push(session.id);
+
+    const firstMsg = await prisma.chatMessage.create({
+      data: {
+        sessionId: session.id,
+        senderId: customerId,
+        senderRole: 'FREE',
+        content: 'Thanks',
+        createdAt: new Date(Date.now() - 60_000),
+      },
+    });
+
+    const beforeMark = await call(OVERVIEW, tokens.ADMIN, {
+      query: { limit: '10' },
+    });
+    const idsBefore = beforeMark.body.data.chats.items.map(
+      (c: { sessionId: string }) => c.sessionId,
+    );
+    expect(idsBefore).toContain(session.id);
+
+    await prisma.chatMessage.update({
+      where: { id: firstMsg.id },
+      data: { isRead: true },
+    });
+
+    const afterMark = await call(OVERVIEW, tokens.ADMIN, {
+      query: { limit: '10' },
+    });
+    const idsAfterMark = afterMark.body.data.chats.items.map(
+      (c: { sessionId: string }) => c.sessionId,
+    );
+    expect(idsAfterMark).not.toContain(session.id);
+
+    await prisma.chatMessage.create({
+      data: {
+        sessionId: session.id,
+        senderId: customerId,
+        senderRole: 'FREE',
+        content: 'One more question',
+        createdAt: new Date(),
+      },
+    });
+
+    const afterFollowUp = await call(OVERVIEW, tokens.ADMIN, {
+      query: { limit: '10' },
+    });
+    const idsAfterFollowUp = afterFollowUp.body.data.chats.items.map(
+      (c: { sessionId: string }) => c.sessionId,
+    );
+    expect(idsAfterFollowUp).toContain(session.id);
+  });
+
   it('rejects a list size outside its limits', async () => {
     const tooBig = await call(OVERVIEW, tokens.ADMIN, {
       query: { limit: '11' },

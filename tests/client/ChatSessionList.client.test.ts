@@ -362,4 +362,31 @@ describe('ChatSessionList', () => {
 
     expect(screen.queryByText('Admin chat')).not.toBeInTheDocument();
   });
+
+  it('hides the awaiting reply badge when the last customer message is marked as answered', () => {
+    const markedSession = makeSession({
+      id: 'sess-marked',
+      status: 'ACTIVE',
+      users: [makeCustomer({ id: 'c-1', name: 'Aman Berdiyew' })],
+      messages: [
+        {
+          type: 'message',
+          id: 'm1',
+          sessionId: 'sess-marked',
+          senderId: 'c-1',
+          senderRole: 'FREE',
+          content: 'Thanks!',
+          isRead: true,
+          createdAt: '2026-12-22T09:00:00Z',
+        },
+      ],
+    });
+    mockChatContext.sessions = [markedSession];
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    expect(screen.queryByText('Awaiting reply')).not.toBeInTheDocument();
+  });
 });

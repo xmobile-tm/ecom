@@ -505,4 +505,111 @@ describe('Chat API (integration)', () => {
 
     await prisma.user.delete({ where: { id: su.userId } });
   });
+
+  it('staff PATCH /api/chat/message marks customer last message read without changing session status or updatedAt', async () => {
+    const free = await signupTestUser('chat-mark-read');
+    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const messageHandler = (await import('@/pages/api/chat/message.page'))
+      .default;
+    const sessionHandler = (await import('@/pages/api/chat/session.page'))
+      .default;
+
+    const initialUpdatedAt = new Date('2025-01-01T00:00:00.000Z');
+    const session = await prisma.chatSession.create({
+      data: {
+        status: 'ACTIVE',
+        updatedAt: initialUpdatedAt,
+        users: { connect: { id: free.userId } },
+      },
+    });
+    const customerMsg = await prisma.chatMessage.create({
+      data: {
+        sessionId: session.id,
+        senderId: free.userId,
+        senderRole: UserRole.FREE,
+        content: 'thanks',
+        isRead: false,
+      },
+    });
+
+    const patch = createMocks({
+      method: 'PATCH',
+      url: '/api/chat/message',
+      headers: { authorization: `Bearer ${admin.accessToken}` },
+      body: { messageId: customerMsg.id, isRead: true },
+    });
+    await messageHandler(
+      patch.req as unknown as NextApiRequest,
+      patch.res as unknown as NextApiResponse,
+    );
+    expect(patch.res._getStatusCode()).toBe(200);
+    expect(JSON.parse(patch.res._getData() as string).data.isRead).toBe(true);
+
+    const refreshed = await prisma.chatSession.findUnique({
+      where: { id: session.id },
+    });
+    expect(refreshed?.status).toBe('ACTIVE');
+    expect(refreshed?.updatedAt.getTime()).toBe(initialUpdatedAt.getTime());
+
+    const list = createMocks({
+      method: 'GET',
+      url: '/api/chat/session',
+      headers: { authorization: `Bearer ${admin.accessToken}` },
+    });
+    await sessionHandler(
+      list.req as unknown as NextApiRequest,
+      list.res as unknown as NextApiResponse,
+    );
+    expect(list.res._getStatusCode()).toBe(200);
+    const listed = JSON.parse(list.res._getData() as string).data.find(
+      (s: { id: string }) => s.id === session.id,
+    );
+    expect(listed.messages[0].id).toBe(customerMsg.id);
+    expect(listed.messages[0].isRead).toBe(true);
+
+    await prisma.chatSession.delete({ where: { id: session.id } });
+    await prisma.user.delete({ where: { id: admin.userId } });
+  });
+
+  it('PATCH /api/chat/message returns 403 for a FREE user not in the session', async () => {
+    const owner = await signupTestUser('chat-read-owner');
+    const outsider = await signupTestUser('chat-read-outsider');
+    const messageHandler = (await import('@/pages/api/chat/message.page'))
+      .default;
+
+    const session = await prisma.chatSession.create({
+      data: {
+        status: 'ACTIVE',
+        users: { connect: { id: owner.userId } },
+      },
+    });
+    const customerMsg = await prisma.chatMessage.create({
+      data: {
+        sessionId: session.id,
+        senderId: owner.userId,
+        senderRole: UserRole.FREE,
+        content: 'hello',
+        isRead: false,
+      },
+    });
+
+    const patch = createMocks({
+      method: 'PATCH',
+      url: '/api/chat/message',
+      headers: { authorization: `Bearer ${outsider.accessToken}` },
+      body: { messageId: customerMsg.id, isRead: true },
+    });
+    await messageHandler(
+      patch.req as unknown as NextApiRequest,
+      patch.res as unknown as NextApiResponse,
+    );
+    expect(patch.res._getStatusCode()).toBe(403);
+
+    const unchanged = await prisma.chatMessage.findUnique({
+      where: { id: customerMsg.id },
+    });
+    expect(unchanged?.isRead).toBe(false);
+
+    await prisma.chatSession.delete({ where: { id: session.id } });
+  });
 });

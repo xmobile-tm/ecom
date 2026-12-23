@@ -96,6 +96,7 @@ const ctx = (over: Record<string, unknown> = {}) =>
     currentSession: undefined,
     setCurrentSession: vi.fn(),
     endSession: vi.fn(),
+    markSessionAnswered: vi.fn().mockResolvedValue(undefined),
     loadSessions: vi.fn(),
     loadMessages: vi.fn(),
     joinSession,
@@ -629,5 +630,123 @@ describe('AdminChatPanel', () => {
     renderWithProviders(createElement(AdminChatPanel));
 
     expect(loadMessages).toHaveBeenCalledWith('s1');
+  });
+
+  describe('mark as answered header action', () => {
+    const unansweredSession: ChatSession = {
+      id: 's1',
+      status: 'ACTIVE',
+      createdAt: '2026-12-22T08:00:00.000Z',
+      updatedAt: '2026-12-22T09:00:00.000Z',
+      messages: [
+        {
+          id: 'm1',
+          senderId: 'cust-1',
+          senderRole: 'FREE',
+          content: 'Thanks!',
+          createdAt: '2026-12-22T09:00:00.000Z',
+        },
+      ],
+    };
+
+    it('shows the button before End on md+, calls markSessionAnswered, and ignores clicks while in flight', async () => {
+      const user = userEvent.setup();
+      let resolveMark!: () => void;
+      const markSessionAnswered = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveMark = resolve;
+          }),
+      );
+
+      ctx({
+        currentSession: unansweredSession,
+        sessions: [unansweredSession],
+        markSessionAnswered,
+      });
+
+      const { container } = renderWithProviders(createElement(AdminChatPanel), {
+        locale: 'en',
+      });
+
+      const markBtn = screen.getByRole('button', {
+        name: enMessages.chatMarkAnswered,
+      });
+      const endBtn = screen.getByRole('button', {
+        name: enMessages.chatEndButton,
+      });
+      const buttons: Element[] = Array.from(
+        container.querySelectorAll('button'),
+      );
+      expect(buttons.indexOf(markBtn)).toBeLessThan(buttons.indexOf(endBtn));
+
+      await user.click(markBtn);
+      await user.click(markBtn);
+      expect(markSessionAnswered).toHaveBeenCalledTimes(1);
+      expect(markSessionAnswered).toHaveBeenCalledWith('s1');
+
+      await act(async () => {
+        resolveMark();
+      });
+    });
+
+    it('shows an icon button with aria-label on phones and calls markSessionAnswered', async () => {
+      const user = userEvent.setup();
+      mediaState.isMdUp = false;
+      const markSessionAnswered = vi.fn().mockResolvedValue(undefined);
+
+      ctx({
+        currentSession: unansweredSession,
+        sessions: [unansweredSession],
+        markSessionAnswered,
+      });
+
+      renderWithProviders(createElement(AdminChatPanel), { locale: 'en' });
+
+      const markBtn = screen.getByRole('button', {
+        name: enMessages.chatMarkAnswered,
+      });
+      await user.click(markBtn);
+      expect(markSessionAnswered).toHaveBeenCalledWith('s1');
+    });
+
+    it('hides the button when answered, staff group, or closed', () => {
+      const answered: ChatSession = {
+        ...unansweredSession,
+        messages: [
+          {
+            ...unansweredSession.messages![0],
+            isRead: true,
+          },
+        ],
+      };
+      ctx({ currentSession: answered, sessions: [answered] });
+      const { rerender } = renderWithProviders(createElement(AdminChatPanel), {
+        locale: 'en',
+      });
+      expect(
+        screen.queryByRole('button', { name: enMessages.chatMarkAnswered }),
+      ).toBeNull();
+
+      const staffGroup: ChatSession = {
+        ...unansweredSession,
+        id: STAFF_GROUP_SESSION_ID,
+      };
+      ctx({ currentSession: staffGroup, sessions: [staffGroup] });
+      rerender(createElement(AdminChatPanel));
+      expect(
+        screen.queryByRole('button', { name: enMessages.chatMarkAnswered }),
+      ).toBeNull();
+
+      const closed: ChatSession = {
+        ...unansweredSession,
+        status: 'CLOSED',
+      };
+      ctx({ currentSession: closed, sessions: [closed] });
+      rerender(createElement(AdminChatPanel));
+      expect(
+        screen.queryByRole('button', { name: enMessages.chatMarkAnswered }),
+      ).toBeNull();
+    });
   });
 });

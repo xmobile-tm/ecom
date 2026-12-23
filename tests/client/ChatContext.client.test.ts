@@ -28,6 +28,8 @@ vi.mock('@/pages/lib/WebSocketContext', () => ({
 }));
 
 // eslint-disable-next-line import/first
+import { isChatUnanswered } from '@/pages/lib/adminBadges';
+// eslint-disable-next-line import/first
 import {
   CHAT_LOAD_OLDER_TIMEOUT_MS,
   CHAT_SEND_TIMEOUT_MS,
@@ -1779,5 +1781,229 @@ describe('ChatContextProvider', () => {
 
     expect(loaded).toBeNull();
     expect(joined).toBe(false);
+  });
+
+  it('markSessionAnswered PATCHes /api/chat/message, marks last message read without reordering, broadcasts session_update, and keeps the chat open', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({
+        success: true,
+        data: { id: 'm2', isRead: true },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const s1 = {
+      id: 's1',
+      status: 'ACTIVE',
+      createdAt: '2026-12-22T08:00:00.000Z',
+      updatedAt: '2026-12-22T09:00:00.000Z',
+      messages: [
+        {
+          id: 'm1',
+          senderId: 'cust-1',
+          senderRole: 'FREE',
+          content: 'hi',
+          isRead: false,
+          createdAt: '2026-12-22T09:00:00.000Z',
+        },
+      ],
+    } as never;
+    const s2 = {
+      id: 's2',
+      status: 'PENDING',
+      createdAt: '2026-12-22T08:00:00.000Z',
+      updatedAt: '2026-12-22T08:30:00.000Z',
+      messages: [
+        {
+          id: 'm2',
+          senderId: 'cust-2',
+          senderRole: 'FREE',
+          content: 'thanks',
+          isRead: false,
+          createdAt: '2026-12-22T08:30:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([s1, s2]);
+      result.current.setCurrentSession(s2);
+    });
+
+    await act(async () => {
+      await result.current.markSessionAnswered('s2');
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/chat/message'),
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ messageId: 'm2', isRead: true }),
+      }),
+    );
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s1', 's2']);
+    expect(result.current.sessions[1].messages?.[0]?.isRead).toBe(true);
+    expect(result.current.sessions[1].messages?.[0]?.content).toBe('thanks');
+    expect(isChatUnanswered(result.current.sessions[1])).toBe(false);
+    expect(result.current.currentSession?.id).toBe('s2');
+    expect(result.current.currentSession?.status).toBe('PENDING');
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'session_update',
+      sessionId: 's2',
+      status: 'PENDING',
+    });
+  });
+
+  it('markSessionAnswered leaves state unchanged on failure', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
+      const s1 = {
+        id: 's1',
+        status: 'ACTIVE',
+        createdAt: '2026-12-22T08:00:00.000Z',
+        updatedAt: '2026-12-22T09:00:00.000Z',
+        messages: [
+          {
+            id: 'm1',
+            senderId: 'cust-1',
+            senderRole: 'FREE',
+            content: 'thanks',
+            isRead: false,
+            createdAt: '2026-12-22T09:00:00.000Z',
+          },
+        ],
+      } as never;
+
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+      act(() => {
+        result.current.setSessions([s1]);
+      });
+
+      await act(async () => {
+        await result.current.markSessionAnswered('s1');
+      });
+
+      expect(errorSpy).toHaveBeenCalled();
+      expect(result.current.sessions[0].messages?.[0]?.isRead).toBe(false);
+      expect(isChatUnanswered(result.current.sessions[0])).toBe(true);
+      expect(mockSend).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('a new customer message after marking makes the session unanswered again', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({
+        success: true,
+        data: { id: 'm1', isRead: true },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const s1 = {
+      id: 's1',
+      status: 'ACTIVE',
+      createdAt: '2026-12-22T08:00:00.000Z',
+      updatedAt: '2026-12-22T09:00:00.000Z',
+      messages: [
+        {
+          id: 'm1',
+          senderId: 'cust-1',
+          senderRole: 'FREE',
+          content: 'thanks',
+          isRead: false,
+          createdAt: '2026-12-22T09:00:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([s1]);
+    });
+
+    await act(async () => {
+      await result.current.markSessionAnswered('s1');
+    });
+    expect(isChatUnanswered(result.current.sessions[0])).toBe(false);
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm2',
+      sessionId: 's1',
+      senderId: 'cust-1',
+      senderRole: 'FREE',
+      content: 'one more question',
+      date: '2026-12-22T09:05:00.000Z',
+    });
+
+    expect(result.current.sessions[0].messages?.[0]?.messageId).toBe('m2');
+    expect(isChatUnanswered(result.current.sessions[0])).toBe(true);
+  });
+
+  it('a newer customer message arriving while markSessionAnswered is in flight stays unanswered', async () => {
+    let resolveFetch!: (value: unknown) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const s1 = {
+      id: 's1',
+      status: 'ACTIVE',
+      createdAt: '2026-12-22T08:00:00.000Z',
+      updatedAt: '2026-12-22T09:00:00.000Z',
+      messages: [
+        {
+          id: 'm1',
+          senderId: 'cust-1',
+          senderRole: 'FREE',
+          content: 'thanks',
+          isRead: false,
+          createdAt: '2026-12-22T09:00:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([s1]);
+    });
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.markSessionAnswered('s1');
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm2',
+      sessionId: 's1',
+      senderId: 'cust-1',
+      senderRole: 'FREE',
+      content: 'actually wait',
+      date: '2026-12-22T09:01:00.000Z',
+    });
+
+    await act(async () => {
+      resolveFetch({
+        json: async () => ({ success: true, data: { id: 'm1', isRead: true } }),
+      });
+      await pending;
+    });
+
+    expect(result.current.sessions[0].messages?.[0]?.messageId).toBe('m2');
+    expect(result.current.sessions[0].messages?.[0]?.isRead).not.toBe(true);
+    expect(isChatUnanswered(result.current.sessions[0])).toBe(true);
   });
 });

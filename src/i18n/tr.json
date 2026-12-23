@@ -642,6 +642,7 @@
   "chatScrollToLatest": "En son mesajlara kaydır",
   "chatStartNewConversation": "Yeni konuşma başlat",
   "chatAwaitingReply": "Yanıt bekleniyor",
+  "chatMarkAnswered": "Yanıtlandı olarak işaretle",
   "chatMessagesLabel": "Mesajlar",
   "supportTitle": "Xmobile Destek",
   "supportMetaDescription": "Siparişler, ödemeler, teslimat, hesap ve teknik sorunlar için Xmobile desteğiyle iletişime geçin.",

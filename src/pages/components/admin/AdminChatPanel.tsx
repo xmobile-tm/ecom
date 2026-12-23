@@ -12,6 +12,7 @@ import ChatSessionList from '@/pages/components/chat/ChatSessionList';
 import ChatWindow, {
   type ChatWindowHandle,
 } from '@/pages/components/chat/ChatWindow';
+import { isChatUnanswered } from '@/pages/lib/adminBadges';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
@@ -27,7 +28,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { UserRound, Users } from 'lucide-react';
+import { CheckCheck, UserRound, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
@@ -50,6 +51,7 @@ export default function AdminChatPanel() {
     currentSession,
     setCurrentSession,
     endSession,
+    markSessionAnswered,
     loadSessions,
     loadMessages,
     joinSession,
@@ -66,6 +68,7 @@ export default function AdminChatPanel() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const joiningRef = useRef<string | null>(null);
   const loadedMessagesRef = useRef<string | null>(null);
+  const markingAnsweredRef = useRef(false);
   const chatWindowRef = useRef<ChatWindowHandle>(null);
 
   useEffect(() => {
@@ -163,6 +166,16 @@ export default function AdminChatPanel() {
     }
   };
 
+  const handleMarkAnswered = async () => {
+    if (!currentSession || markingAnsweredRef.current) return;
+    markingAnsweredRef.current = true;
+    try {
+      await markSessionAnswered(currentSession.id);
+    } finally {
+      markingAnsweredRef.current = false;
+    }
+  };
+
   const handleAttachOrder = (order: ChatOrderRef) => {
     chatWindowRef.current?.attachOrder(order);
     setDetailsOpen(false);
@@ -173,6 +186,15 @@ export default function AdminChatPanel() {
     setDetailsOpen(false);
   };
 
+  const liveSession = currentSession
+    ? sessions.find((s) => s.id === currentSession.id)
+    : undefined;
+  const canMarkAnswered =
+    currentSession != null &&
+    currentSession.status !== 'CLOSED' &&
+    !isStaffGroup &&
+    liveSession != null &&
+    isChatUnanswered(liveSession);
   const canEnd =
     currentSession != null &&
     currentSession.status !== 'CLOSED' &&
@@ -193,7 +215,7 @@ export default function AdminChatPanel() {
   );
 
   const headerActions =
-    showDetailsDrawerButton || canEnd ? (
+    showDetailsDrawerButton || canMarkAnswered || canEnd ? (
       <>
         {showDetailsDrawerButton && (
           <HeaderIconButton
@@ -203,6 +225,19 @@ export default function AdminChatPanel() {
             {detailsButtonIcon}
           </HeaderIconButton>
         )}
+        {canMarkAnswered &&
+          (isMdUp ? (
+            <HeaderTextButton onClick={handleMarkAnswered}>
+              {t('chatMarkAnswered')}
+            </HeaderTextButton>
+          ) : (
+            <HeaderIconButton
+              aria-label={t('chatMarkAnswered')}
+              onClick={handleMarkAnswered}
+            >
+              <CheckCheck size={20} aria-hidden="true" />
+            </HeaderIconButton>
+          ))}
         {canEnd && (
           <HeaderTextButton onClick={handleEnd}>
             {t('chatEndButton')}

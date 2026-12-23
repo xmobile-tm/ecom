@@ -106,6 +106,7 @@ export interface ChatMessage {
   product?: ChatProductRef | null;
 
   isRead?: boolean;
+  id?: string;
   messageId?: string;
   date?: Date | string;
   timestamp?: string;

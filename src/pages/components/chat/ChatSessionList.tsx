@@ -3,6 +3,7 @@ import {
   isStaffGroupSession,
   STAFF_GROUP_SESSION_ID,
 } from '@/lib/staffGroupChat';
+import { isChatUnanswered } from '@/pages/lib/adminBadges';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -159,7 +160,7 @@ const SessionListItem = ({
     .join(' · ');
 
   const lastMessage = chatSession.messages?.[0];
-  const awaitingAdminReply = lastMessage?.senderRole === 'FREE';
+  const awaitingAdminReply = isChatUnanswered(chatSession);
   const isOnline = sessionUser != null && onlineUserIds.has(sessionUser.id);
 
   let senderName = '';

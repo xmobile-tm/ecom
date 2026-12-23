@@ -1,6 +1,7 @@
 import { isStaffGrade } from '@/lib/roles';
 /* eslint-disable no-use-before-define */
 import BASE_URL from '@/lib/ApiEndpoints';
+import { unansweredMessageId } from '@/pages/lib/adminBadges';
 import { CHAT_MESSAGES_PAGE_SIZE } from '@/pages/lib/constants';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { useWebSocketContext } from '@/pages/lib/WebSocketContext';
@@ -61,6 +62,7 @@ const applyMessageToSessions = (
   }
 
   const lastMessage: Partial<ChatMessage> = {
+    ...(data.messageId ? { messageId: data.messageId } : {}),
     senderId: data.senderId,
     senderRole: data.senderRole,
     ...(data.senderName ? { senderName: data.senderName } : {}),
@@ -106,6 +108,7 @@ interface ChatContextProps {
   loadSessions: () => Promise<ChatSession[] | null>;
   createSession: () => Promise<ChatSession | null>;
   endSession: (sessionId: string) => Promise<void>;
+  markSessionAnswered: (sessionId: string) => Promise<void>;
   setSessions: React.Dispatch<React.SetStateAction<ChatSession[]>>;
   setCurrentSession: React.Dispatch<
     React.SetStateAction<ChatSession | undefined>
@@ -134,6 +137,7 @@ const ChatContext = createContext<ChatContextProps>({
   loadSessions: async () => null,
   createSession: async () => null,
   endSession: async () => {},
+  markSessionAnswered: async () => {},
   setSessions: () => {},
   setCurrentSession: () => {},
   setMessages: () => {},
@@ -968,6 +972,55 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     [accessToken, currentSession, user, loadSessions, isConnected, send],
   );
 
+  const markSessionAnswered = useCallback(
+    async (sessionId: string) => {
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
+      const messageId = target ? unansweredMessageId(target) : undefined;
+      if (!messageId) return;
+
+      try {
+        const res = await fetch(`${BASE_URL}/api/chat/message`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ messageId, isRead: true }),
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          const patch = (list: ChatSession[]) =>
+            list.map((s) => {
+              if (s.id !== sessionId) return s;
+              const last = s.messages?.[0];
+              if (!last || (last.messageId ?? last.id) !== messageId) return s;
+              return {
+                ...s,
+                messages: [{ ...last, isRead: true }, ...s.messages!.slice(1)],
+              };
+            });
+          sessionsRef.current = patch(sessionsRef.current);
+          setSessions(patch);
+
+          const current = sessionsRef.current.find((s) => s.id === sessionId);
+          if (isConnected && current) {
+            send({
+              type: 'session_update',
+              sessionId,
+              status: current.status,
+            });
+          }
+        } else {
+          console.error('Failed to mark session answered:', data.message);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    },
+    [accessToken, isConnected, send],
+  );
+
   const contextValue = useMemo(
     () => ({
       isConnected,
@@ -986,6 +1039,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       loadSessions,
       createSession,
       endSession,
+      markSessionAnswered,
       setSessions,
       setCurrentSession,
       setMessages,
@@ -1011,6 +1065,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       loadSessions,
       createSession,
       endSession,
+      markSessionAnswered,
       isChatPopupOpen,
       chatPopupSessionId,
       openChatPopup,
