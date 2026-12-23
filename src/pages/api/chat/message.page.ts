@@ -2,6 +2,7 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { isStaff } from '@/pages/api/utils/staffAuth';
 import { NextApiResponse } from 'next';
 
 import dbClient from '@/lib/dbClient';
@@ -66,6 +67,15 @@ async function handler(
           .json({ success: false, message: 'Message not found' });
       }
 
+      // isRead on customer messages marks them answered for staff, so customers cannot set it.
+      if (hasIsRead && existing.senderRole === 'FREE' && !isStaff(req.grade)) {
+        return res.status(403).json({
+          success: false,
+          message:
+            'Unauthorized: Only staff can change isRead on customer messages',
+        });
+      }
+
       if (hasContent) {
         if (existing.senderId !== req.userId) {
           return res.status(403).json({
@@ -89,7 +99,10 @@ async function handler(
 
       const data: Partial<ChatMessage> = {};
       if (hasIsRead) data.isRead = isRead;
-      if (hasContent) data.content = content;
+      if (hasContent) {
+        data.content = content;
+        if (existing.senderRole === 'FREE') data.isRead = false;
+      }
 
       const message = await dbClient.chatMessage.update({
         where: {

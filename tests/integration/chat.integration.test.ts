@@ -323,6 +323,7 @@ describe('Chat API (integration)', () => {
 
   it('PATCH chat message updates isRead', async () => {
     const free = await signupTestUser('chat-msg');
+    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
     const session = await prisma.chatSession.create({
       data: {
         status: 'ACTIVE',
@@ -332,8 +333,8 @@ describe('Chat API (integration)', () => {
     const msg = await prisma.chatMessage.create({
       data: {
         sessionId: session.id,
-        senderId: free.userId,
-        senderRole: UserRole.FREE,
+        senderId: admin.userId,
+        senderRole: UserRole.ADMIN,
         content: 'hello',
         isRead: false,
       },
@@ -352,6 +353,97 @@ describe('Chat API (integration)', () => {
     );
     expect(patch.res._getStatusCode()).toBe(200);
     expect(JSON.parse(patch.res._getData() as string).data.isRead).toBe(true);
+
+    await prisma.chatSession.delete({ where: { id: session.id } });
+    await prisma.user.delete({ where: { id: admin.userId } });
+  });
+
+  it('PATCH /api/chat/message blocks a FREE customer from setting isRead on their own message', async () => {
+    const free = await signupTestUser('chat-own-read-forbidden');
+    const session = await prisma.chatSession.create({
+      data: {
+        status: 'ACTIVE',
+        users: { connect: { id: free.userId } },
+      },
+    });
+    const msg = await prisma.chatMessage.create({
+      data: {
+        sessionId: session.id,
+        senderId: free.userId,
+        senderRole: UserRole.FREE,
+        content: 'original',
+        isRead: false,
+      },
+    });
+
+    const handler = (await import('@/pages/api/chat/message.page')).default;
+
+    const isReadOnly = createMocks({
+      method: 'PATCH',
+      url: '/api/chat/message',
+      headers: { authorization: `Bearer ${free.accessToken}` },
+      body: { messageId: msg.id, isRead: true },
+    });
+    await handler(
+      isReadOnly.req as unknown as NextApiRequest,
+      isReadOnly.res as unknown as NextApiResponse,
+    );
+    expect(isReadOnly.res._getStatusCode()).toBe(403);
+
+    const withContent = createMocks({
+      method: 'PATCH',
+      url: '/api/chat/message',
+      headers: { authorization: `Bearer ${free.accessToken}` },
+      body: { messageId: msg.id, isRead: true, content: 'sneaky edit' },
+    });
+    await handler(
+      withContent.req as unknown as NextApiRequest,
+      withContent.res as unknown as NextApiResponse,
+    );
+    expect(withContent.res._getStatusCode()).toBe(403);
+
+    const unchanged = await prisma.chatMessage.findUnique({
+      where: { id: msg.id },
+    });
+    expect(unchanged?.isRead).toBe(false);
+    expect(unchanged?.content).toBe('original');
+
+    await prisma.chatSession.delete({ where: { id: session.id } });
+  });
+
+  it('PATCH /api/chat/message resets isRead to false when a customer edits their message content', async () => {
+    const free = await signupTestUser('chat-edit-resets-read');
+    const session = await prisma.chatSession.create({
+      data: {
+        status: 'ACTIVE',
+        users: { connect: { id: free.userId } },
+      },
+    });
+    const msg = await prisma.chatMessage.create({
+      data: {
+        sessionId: session.id,
+        senderId: free.userId,
+        senderRole: UserRole.FREE,
+        content: 'thanks',
+        isRead: true,
+      },
+    });
+
+    const handler = (await import('@/pages/api/chat/message.page')).default;
+    const patch = createMocks({
+      method: 'PATCH',
+      url: '/api/chat/message',
+      headers: { authorization: `Bearer ${free.accessToken}` },
+      body: { messageId: msg.id, content: 'actually one more thing' },
+    });
+    await handler(
+      patch.req as unknown as NextApiRequest,
+      patch.res as unknown as NextApiResponse,
+    );
+    expect(patch.res._getStatusCode()).toBe(200);
+    const updated = JSON.parse(patch.res._getData() as string).data;
+    expect(updated.content).toBe('actually one more thing');
+    expect(updated.isRead).toBe(false);
 
     await prisma.chatSession.delete({ where: { id: session.id } });
   });
