@@ -4,7 +4,7 @@ vi.mock('@/lib/dbClient', () => ({ default: {} }));
 
 describe('MCP catalog tools: text in five languages', () => {
   it('reads a stored locale map, and old plain text as every language', async () => {
-    const { parseLocaleText } = await import('@/lib/mcp/catalogTools');
+    const { parseLocaleText } = await import('@/lib/mcp/catalogKit');
     expect(
       parseLocaleText(JSON.stringify({ en: 'Phone', ru: 'Телефон', tk: '' })),
     ).toEqual({ en: 'Phone', ru: 'Телефон' });
@@ -22,7 +22,7 @@ describe('MCP catalog tools: text in five languages', () => {
 
   it('keeps what the other languages showed when one of a plain-text name changes', async () => {
     const { mergeLocaleText, parseLocaleText } = await import(
-      '@/lib/mcp/catalogTools'
+      '@/lib/mcp/catalogKit'
     );
     const merged = mergeLocaleText(parseLocaleText('Galaxy S24'), {
       ru: 'Галакси',
@@ -32,7 +32,7 @@ describe('MCP catalog tools: text in five languages', () => {
   });
 
   it('changes only the languages given, and removes the ones given empty', async () => {
-    const { mergeLocaleText } = await import('@/lib/mcp/catalogTools');
+    const { mergeLocaleText } = await import('@/lib/mcp/catalogKit');
     expect(
       mergeLocaleText(
         { en: 'Phone', ru: 'Телефон' },
@@ -42,7 +42,7 @@ describe('MCP catalog tools: text in five languages', () => {
   });
 
   it('stores languages in the order the admin form writes them', async () => {
-    const { storedLocaleText } = await import('@/lib/mcp/catalogTools');
+    const { storedLocaleText } = await import('@/lib/mcp/catalogKit');
     expect(
       storedLocaleText({ en: 'Phone', tk: 'Telefon', ch: 'Telefon' }),
     ).toBe('{"tk":"Telefon","ch":"Telefon","en":"Phone"}');

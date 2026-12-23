@@ -1,7 +1,7 @@
 import { logAdminActivity } from '@/lib/adminActivity';
+import { brandProductPaths, createBrand, renameBrand } from '@/lib/brandWrites';
 import dbClient from '@/lib/dbClient';
 import { revalidateInBackground } from '@/lib/revalidate';
-import { productRevalidationPaths } from '@/lib/revalidateTargets';
 import { hasUnbrandedClash, lockUnbrandedColors } from '@/lib/unbrandedColors';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
@@ -13,20 +13,6 @@ import { NextApiResponse } from 'next';
 import { z } from 'zod';
 
 const BrandOrderSchema = z.object({ order: z.array(z.string().min(1)) });
-
-/**
- * A brand has no page of its own — its name is baked into each product's
- * `<title>` and JSON-LD — so a rename or delete has to reach the product pages
- * to show up at all. Brands with more than ~25 products overshoot the batch cap
- * and fall back to the TTL, which renames are rare enough to tolerate.
- */
-async function brandProductPaths(brandId: string): Promise<string[]> {
-  const products = await dbClient.product.findMany({
-    where: { brandId, deletedAt: null },
-    select: { id: true },
-  });
-  return productRevalidationPaths(products.map((product) => product.id));
-}
 
 async function handler(
   req: AuthenticatedRequest,
@@ -60,30 +46,13 @@ async function handler(
           .json({ success: false, message: 'Name is required' });
       }
 
-      const existing = await dbClient.brand.findUnique({ where: { name } });
-      if (existing) {
+      const result = await createBrand({ userId: req.userId }, name);
+      if (!result.success) {
         return res
-          .status(400)
-          .json({ success: false, message: 'Brand already exists' });
+          .status(result.status)
+          .json({ success: false, message: result.message });
       }
-
-      const last = await dbClient.brand.findFirst({
-        orderBy: { sortOrder: 'desc' },
-        select: { sortOrder: true },
-      });
-      const brand = await dbClient.brand.create({
-        data: { name, sortOrder: (last?.sortOrder ?? -1) + 1 },
-      });
-
-      logAdminActivity({
-        userId: req.userId,
-        entity: 'BRAND',
-        action: 'CREATE',
-        entityId: brand.id,
-        meta: { name: brand.name },
-      });
-
-      return res.status(201).json({ success: true, data: brand });
+      return res.status(201).json({ success: true, data: result.data });
     }
 
     if (method === 'PUT') {
@@ -94,32 +63,13 @@ async function handler(
           .json({ success: false, message: 'ID and Name are required' });
       }
 
-      const previous = await dbClient.brand.findUnique({
-        where: { id },
-        select: { name: true },
-      });
-
-      const brand = await dbClient.brand.update({
-        where: { id },
-        data: { name },
-      });
-
-      if (previous && previous.name !== brand.name) {
-        logAdminActivity({
-          userId: req.userId,
-          entity: 'BRAND',
-          action: 'UPDATE',
-          entityId: id,
-          meta: {
-            name: brand.name,
-            changes: { name: { from: previous.name, to: brand.name } },
-          },
-        });
+      const result = await renameBrand({ userId: req.userId }, id, name, res);
+      if (!result.success) {
+        return res
+          .status(result.status)
+          .json({ success: false, message: result.message });
       }
-
-      revalidateInBackground(res, () => brandProductPaths(id));
-
-      return res.status(200).json({ success: true, data: brand });
+      return res.status(200).json({ success: true, data: result.data });
     }
 
     if (method === 'DELETE') {
