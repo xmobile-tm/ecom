@@ -106,18 +106,20 @@ export default function AdminChatPanel() {
 
   useMarkChatRead(isStaffGroup ? STAFF_GROUP_SESSION_ID : undefined);
 
+  const hasServerMessages = messages.some((m) => Boolean(m.messageId));
+
   // Load history once the socket is up and a conversation is open
   useEffect(() => {
     if (
       isConnected &&
       currentSession?.id &&
-      messages.length === 0 &&
+      !hasServerMessages &&
       loadedMessagesRef.current !== currentSession.id
     ) {
       loadedMessagesRef.current = currentSession.id;
       loadMessages(currentSession.id);
     }
-  }, [isConnected, currentSession?.id, messages.length, loadMessages]);
+  }, [isConnected, currentSession?.id, hasServerMessages, loadMessages]);
 
   useEffect(() => {
     if (currentSession?.id !== loadedMessagesRef.current) {

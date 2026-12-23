@@ -168,6 +168,26 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
       const message = mockSendEachForMulticast.mock.calls[0][0];
       expect(message.apns.payload.aps.badge).toBe(1);
     });
+
+    it('queries all active user tokens without excluding native app tokens', async () => {
+      const payload: FCMNotificationPayload = {
+        title: 'Title',
+        body: 'Body',
+        data: {
+          notificationId: 'notif-5',
+          type: 'CHAT_MESSAGE',
+          sessionId: 'sess-2',
+          click_action: 'https://xmobile.com.tm/chat?sessionId=sess-2',
+        },
+      };
+
+      await sendFCMNotificationToUser('user-9', payload);
+
+      expect(mockFindMany).toHaveBeenCalledWith({
+        where: { userId: 'user-9' },
+        select: { id: true, token: true },
+      });
+    });
   });
 
   describe('sendChatAnsweredPush', () => {
@@ -324,6 +344,39 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
         noTokens: true,
       });
       expect(mockSendEachForMulticast).not.toHaveBeenCalled();
+    });
+
+    it('excludes native APP: tokens when CHAT_ANSWERED_ANDROID_PUSH is unset', async () => {
+      await sendChatAnsweredPush('staff-web-only', {
+        sessionId: 'sess-filter-1',
+        customerName: 'Aman',
+        staffName: 'Merjen',
+        replyText: 'Handled',
+      });
+
+      expect(mockFindMany).toHaveBeenCalledWith({
+        where: {
+          userId: 'staff-web-only',
+          NOT: { deviceInfo: { startsWith: 'APP:' } },
+        },
+        select: { id: true, token: true },
+      });
+    });
+
+    it('queries all tokens including APP: when CHAT_ANSWERED_ANDROID_PUSH is 1', async () => {
+      process.env.CHAT_ANSWERED_ANDROID_PUSH = '1';
+
+      await sendChatAnsweredPush('staff-all-tokens', {
+        sessionId: 'sess-filter-2',
+        customerName: 'Aman',
+        staffName: 'Merjen',
+        replyText: 'Handled',
+      });
+
+      expect(mockFindMany).toHaveBeenCalledWith({
+        where: { userId: 'staff-all-tokens' },
+        select: { id: true, token: true },
+      });
     });
 
     it('logs with the chat-answered session label on send failure', async () => {

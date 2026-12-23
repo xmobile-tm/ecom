@@ -98,11 +98,15 @@ function initializeOrGetFirebaseApp(): admin.app.App {
  */
 export async function getActiveFCMTokensForUser(
   userId: string,
+  options?: { excludeAppTokens?: boolean },
 ): Promise<Array<{ id: string; token: string }>> {
   try {
     const tokens = await dbClient.fCMToken.findMany({
       where: {
         userId,
+        ...(options?.excludeAppTokens && {
+          NOT: { deviceInfo: { startsWith: 'APP:' } },
+        }),
       },
       select: {
         id: true,
@@ -138,13 +142,14 @@ async function sendToUserTokens(
     | admin.messaging.MulticastMessage
     | Promise<admin.messaging.MulticastMessage>,
   logLabel: string,
+  options?: { excludeAppTokens?: boolean },
 ): Promise<FCMSendResult> {
   try {
     const app = initializeOrGetFirebaseApp();
     const messaging = admin.messaging(app);
 
     // Get active tokens for user
-    const tokens = await getActiveFCMTokensForUser(userId);
+    const tokens = await getActiveFCMTokensForUser(userId, options);
 
     if (tokens.length === 0) {
       return {
@@ -400,6 +405,9 @@ export async function sendChatAnsweredPush(
       };
     },
     `Chat-answered push for session ${sessionId}`,
+    // The released mobile app shows CHAT_ANSWERED data messages as a loud
+    // in-app banner; exclude APP: tokens until the app handles it silently.
+    { excludeAppTokens: !includeAndroidNotification },
   );
 }
 

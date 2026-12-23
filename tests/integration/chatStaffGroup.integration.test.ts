@@ -1165,4 +1165,73 @@ describe('Staff group chat (integration)', () => {
       });
     }
   });
+
+  it('createNotificationsForSession for staff group notifies active ADMIN and skips soft-deleted ADMIN', async () => {
+    const senderAdmin = await createNamedStaff(
+      prisma,
+      UserRole.ADMIN,
+      'Group Notif Sender',
+    );
+    const activeAdmin = await createNamedStaff(
+      prisma,
+      UserRole.ADMIN,
+      'Group Notif Active',
+    );
+    const deletedAdmin = await createNamedStaff(
+      prisma,
+      UserRole.ADMIN,
+      'Group Notif Deleted',
+    );
+    await prisma.user.update({
+      where: { id: deletedAdmin.userId },
+      data: { deletedAt: new Date() },
+    });
+
+    await prisma.chatSession.upsert({
+      where: { id: STAFF_GROUP_SESSION_ID },
+      create: { id: STAFF_GROUP_SESSION_ID, status: 'ACTIVE' },
+      update: { status: 'ACTIVE' },
+    });
+
+    try {
+      const { createNotificationsForSession } = await import(
+        '@/ws-server/lib/utils'
+      );
+
+      const notifications = await createNotificationsForSession(
+        STAFF_GROUP_SESSION_ID,
+        senderAdmin.userId,
+        'Staff group update',
+      );
+
+      const recipientIds = notifications.map((n) => n.userId);
+      expect(recipientIds).toContain(activeAdmin.userId);
+      expect(recipientIds).not.toContain(deletedAdmin.userId);
+      expect(recipientIds).not.toContain(senderAdmin.userId);
+
+      const dbNotifs = await prisma.inAppNotification.findMany({
+        where: {
+          sessionId: STAFF_GROUP_SESSION_ID,
+          userId: {
+            in: [senderAdmin.userId, activeAdmin.userId, deletedAdmin.userId],
+          },
+        },
+      });
+      expect(dbNotifs.map((n) => n.userId)).toEqual([activeAdmin.userId]);
+    } finally {
+      await prisma.inAppNotification.deleteMany({
+        where: { sessionId: STAFF_GROUP_SESSION_ID },
+      });
+      await prisma.chatSession.deleteMany({
+        where: { id: STAFF_GROUP_SESSION_ID },
+      });
+      await prisma.user.deleteMany({
+        where: {
+          id: {
+            in: [senderAdmin.userId, activeAdmin.userId, deletedAdmin.userId],
+          },
+        },
+      });
+    }
+  });
 });

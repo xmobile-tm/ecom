@@ -207,6 +207,7 @@ export async function getAllAdminUsers(): Promise<string[]> {
         grade: {
           in: ['ADMIN', 'SUPERUSER'],
         },
+        deletedAt: null,
       },
       select: {
         id: true,

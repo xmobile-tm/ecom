@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import enMessages from '@/i18n/en.json';
-import CustomerChat from '@/pages/components/chat/CustomerChat';
+import CustomerChat, {
+  CHAT_SESSION_RETRY_MS,
+} from '@/pages/components/chat/CustomerChat';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { SUPPORT_PHONES } from '@/pages/lib/constants';
 import type { ChatSession } from '@/pages/lib/types';
@@ -308,5 +310,176 @@ describe('CustomerChat', () => {
     });
     expect(mockMarkSessionAsRead).toHaveBeenCalledTimes(1);
     expect(mockMarkSessionAsRead).toHaveBeenCalledWith('s1');
+  });
+
+  it('retries on null loadSessions and joins when a list containing the session arrives', async () => {
+    vi.useFakeTimers();
+    const target = makeSession('s1');
+    const joinSession = vi.fn().mockResolvedValue(true);
+    let rerenderChat!: () => void;
+    const loadSessions = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        // Real ChatContext.loadSessions updates `sessions` before resolving.
+        mockChatCtx({
+          sessions: [target],
+          loadSessions,
+          joinSession,
+        });
+        rerenderChat();
+        return [target];
+      });
+
+    mockChatCtx({
+      sessions: [],
+      loadSessions,
+      joinSession,
+    });
+
+    const { rerender } = renderWithProviders(
+      createElement(CustomerChat, { requestedSessionId: 's1' }),
+      { locale: 'en' },
+    );
+    rerenderChat = () =>
+      rerender(createElement(CustomerChat, { requestedSessionId: 's1' }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.queryByText(enMessages.chatSessionUnavailable)).toBeNull();
+    expect(joinSession).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(CHAT_SESSION_RETRY_MS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(joinSession).toHaveBeenCalledWith('s1');
+    expect(screen.queryByText(enMessages.chatSessionUnavailable)).toBeNull();
+  });
+
+  it('shows unavailable when a list without the session arrives, then joins if a later list includes it', async () => {
+    vi.useFakeTimers();
+    const other = makeSession('s-other');
+    const target = makeSession('s-missing');
+    const joinSession = vi.fn().mockResolvedValue(true);
+    let rerenderChat!: () => void;
+    const loadSessions = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        mockChatCtx({
+          sessions: [other],
+          loadSessions,
+          joinSession,
+        });
+        rerenderChat();
+        return [other];
+      });
+
+    mockChatCtx({
+      sessions: [],
+      loadSessions,
+      joinSession,
+    });
+
+    const { rerender } = renderWithProviders(
+      createElement(CustomerChat, { requestedSessionId: 's-missing' }),
+      { locale: 'en' },
+    );
+    rerenderChat = () =>
+      rerender(
+        createElement(CustomerChat, { requestedSessionId: 's-missing' }),
+      );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.queryByText(enMessages.chatSessionUnavailable)).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(CHAT_SESSION_RETRY_MS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(joinSession).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(enMessages.chatSessionUnavailable),
+    ).toBeInTheDocument();
+
+    // A later list containing the session still joins and clears the error.
+    mockChatCtx({
+      sessions: [other, target],
+      loadSessions,
+      joinSession,
+    });
+    await act(async () => {
+      rerenderChat();
+      await Promise.resolve();
+    });
+
+    expect(joinSession).toHaveBeenCalledWith('s-missing');
+    expect(screen.queryByText(enMessages.chatSessionUnavailable)).toBeNull();
+  });
+
+  it('does not retry after unmount', async () => {
+    vi.useFakeTimers();
+    const loadSessions = vi.fn().mockResolvedValue(null);
+
+    mockChatCtx({
+      sessions: [],
+      loadSessions,
+    });
+
+    const { unmount } = renderWithProviders(
+      createElement(CustomerChat, { requestedSessionId: 's1' }),
+      { locale: 'en' },
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(loadSessions).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    await act(async () => {
+      vi.advanceTimersByTime(CHAT_SESSION_RETRY_MS * 3);
+      await Promise.resolve();
+    });
+
+    expect(loadSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads server history even when restored unsent messages are present', () => {
+    const session = makeSession('s1');
+    const loadMessages = vi.fn();
+    mockChatCtx({
+      isConnected: true,
+      currentSession: session,
+      sessions: [session],
+      loadMessages,
+      messages: [
+        {
+          type: 'message',
+          sessionId: 's1',
+          tempId: 'tmp-1',
+          senderId: 'cust-1',
+          senderRole: 'FREE',
+          content: 'queued',
+          status: 'sending',
+        },
+      ],
+    });
+
+    renderWithProviders(createElement(CustomerChat), { locale: 'en' });
+
+    expect(loadMessages).toHaveBeenCalledWith('s1');
   });
 });

@@ -280,6 +280,8 @@ self.addEventListener('push', (event) => {
     badge: NOTIFICATION_BADGE,
     tag: 'notification',
     data: {},
+    requireInteraction: false,
+    silent: false,
   };
 
   if (event.data) {
@@ -305,10 +307,14 @@ self.addEventListener('push', (event) => {
         icon: data.icon || NOTIFICATION_ICON,
         badge: data.badge || NOTIFICATION_BADGE,
         tag:
-          data.tag || data.id || fcmData.notificationId || notificationData.tag,
+          data.tag ||
+          data.id ||
+          fcmData.tag ||
+          fcmData.notificationId ||
+          notificationData.tag,
         data: fcmData,
         requireInteraction: data.requireInteraction || false,
-        silent: data.silent || false,
+        silent: Boolean(data.silent || fcmData.silent === '1'),
       };
     } catch (e) {
       // If data is text, use it as body
@@ -316,17 +322,23 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const silent = Boolean(notificationData.silent);
+  const options = {
+    body: notificationData.body,
+    icon: notificationData.icon,
+    badge: notificationData.badge,
+    tag: notificationData.tag,
+    data: notificationData.data,
+    requireInteraction: notificationData.requireInteraction,
+    silent,
+    renotify: !silent,
+  };
+  if (!silent) {
+    options.vibrate = [200, 100, 200]; // Vibration pattern for mobile
+  }
+
   event.waitUntil(
-    self.registration.showNotification(notificationData.title, {
-      body: notificationData.body,
-      icon: notificationData.icon,
-      badge: notificationData.badge,
-      tag: notificationData.tag,
-      data: notificationData.data,
-      requireInteraction: notificationData.requireInteraction,
-      silent: notificationData.silent,
-      vibrate: [200, 100, 200], // Vibration pattern for mobile
-    }),
+    self.registration.showNotification(notificationData.title, options),
   );
 });
 

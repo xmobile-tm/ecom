@@ -24,6 +24,7 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 
 export const CHAT_SEND_TIMEOUT_MS = 15000;
+export const CHAT_LOAD_OLDER_TIMEOUT_MS = 15000;
 
 const toWirePayload = (message: ChatMessage) => ({
   type: 'message' as const,
@@ -102,7 +103,7 @@ interface ChatContextProps {
   loadOlder: () => void;
   joinSession: (sessionId: string) => Promise<boolean>;
   loadMessages: (sessionId: string, cursorId?: string) => Promise<void>;
-  loadSessions: () => Promise<ChatSession[]>;
+  loadSessions: () => Promise<ChatSession[] | null>;
   createSession: () => Promise<ChatSession | null>;
   endSession: (sessionId: string) => Promise<void>;
   setSessions: React.Dispatch<React.SetStateAction<ChatSession[]>>;
@@ -130,7 +131,7 @@ const ChatContext = createContext<ChatContextProps>({
   loadOlder: () => {},
   joinSession: async () => false,
   loadMessages: async () => {},
-  loadSessions: async () => [],
+  loadSessions: async () => null,
   createSession: async () => null,
   endSession: async () => {},
   setSessions: () => {},
@@ -175,10 +176,12 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   const sessionRef = useRef<ChatSession | undefined>(currentSession);
   const sessionsRef = useRef<ChatSession[]>(sessions);
   const messagesRef = useRef<ChatMessage[]>(messages);
+  const unsentRef = useRef<Map<string, ChatMessage[]>>(new Map());
   const sendTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
   );
   const pendingOlderRef = useRef(false);
+  const loadOlderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasConnectedRef = useRef(false);
   const wasConnectedRef = useRef(false);
   const needsResyncRef = useRef(false);
@@ -205,6 +208,81 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     sendTimersRef.current.clear();
   }, []);
 
+  const resetLoadOlder = useCallback(() => {
+    if (loadOlderTimerRef.current !== null) {
+      clearTimeout(loadOlderTimerRef.current);
+      loadOlderTimerRef.current = null;
+    }
+    pendingOlderRef.current = false;
+    setIsLoadingOlder(false);
+  }, []);
+
+  const findUnsentSession = useCallback((tempId: string): string | null => {
+    let found: string | null = null;
+    unsentRef.current.forEach((list, sid) => {
+      if (found === null && list.some((m) => m.tempId === tempId)) {
+        found = sid;
+      }
+    });
+    return found;
+  }, []);
+
+  const removeUnsentByTempId = useCallback(
+    (tempId: string): boolean => {
+      const sid = findUnsentSession(tempId);
+      if (!sid) return false;
+      const remaining = (unsentRef.current.get(sid) ?? []).filter(
+        (m) => m.tempId !== tempId,
+      );
+      if (remaining.length > 0) {
+        unsentRef.current.set(sid, remaining);
+      } else {
+        unsentRef.current.delete(sid);
+      }
+      return true;
+    },
+    [findUnsentSession],
+  );
+
+  const markUnsentError = useCallback(
+    (tempId: string, onlyIfSending = false): boolean => {
+      const sid = findUnsentSession(tempId);
+      if (!sid) return false;
+      const list = unsentRef.current.get(sid) ?? [];
+      unsentRef.current.set(
+        sid,
+        list.map((m) =>
+          m.tempId === tempId && (!onlyIfSending || m.status === 'sending')
+            ? { ...m, status: 'error' }
+            : m,
+        ),
+      );
+      return true;
+    },
+    [findUnsentSession],
+  );
+
+  const stashAndRestoreUnsent = useCallback((targetSessionId: string) => {
+    const map = unsentRef.current;
+    messagesRef.current.forEach((m) => {
+      if (
+        m.type === 'message' &&
+        m.tempId &&
+        !m.messageId &&
+        (m.status === 'sending' || m.status === 'error')
+      ) {
+        const existing = map.get(m.sessionId) ?? [];
+        if (!existing.some((e) => e.tempId === m.tempId)) {
+          map.set(m.sessionId, [...existing, m]);
+        }
+      }
+    });
+    const restored = map.get(targetSessionId) ?? [];
+    map.delete(targetSessionId);
+    messagesRef.current = restored;
+    setMessages(restored);
+  }, []);
+
   const startSendTimer = useCallback(
     (tempId: string) => {
       clearSendTimer(tempId);
@@ -217,19 +295,29 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
               : m,
           ),
         );
+        markUnsentError(tempId, true);
       }, CHAT_SEND_TIMEOUT_MS);
       sendTimersRef.current.set(tempId, timer);
     },
-    [clearSendTimer],
+    [clearSendTimer, markUnsentError],
   );
 
-  useEffect(() => () => clearAllSendTimers(), [clearAllSendTimers]);
+  useEffect(
+    () => () => {
+      clearAllSendTimers();
+      if (loadOlderTimerRef.current !== null) {
+        clearTimeout(loadOlderTimerRef.current);
+        loadOlderTimerRef.current = null;
+      }
+    },
+    [clearAllSendTimers],
+  );
 
   // Reset all chat state when the signed-in user changes (e.g. sign-out then sign-in as different user)
   useEffect(() => {
     clearAllSendTimers();
-    pendingOlderRef.current = false;
-    setIsLoadingOlder(false);
+    unsentRef.current.clear();
+    resetLoadOlder();
     setHasOlder(false);
     setSessions([]);
     messagesRef.current = [];
@@ -246,9 +334,9 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       setChatPopupSessionId(undefined);
     }
     popupUserIdRef.current = user?.id;
-  }, [user?.id, clearAllSendTimers]);
+  }, [user?.id, clearAllSendTimers, resetLoadOlder]);
 
-  const fetchSessions = useCallback(async (): Promise<ChatSession[] | null> => {
+  const loadSessions = useCallback(async (): Promise<ChatSession[] | null> => {
     try {
       const res = await fetch(`${BASE_URL}/api/chat/session`, {
         method: 'GET',
@@ -265,11 +353,6 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     }
     return null;
   }, [accessToken]);
-
-  const loadSessions = useCallback(
-    async () => (await fetchSessions()) ?? [],
-    [fetchSessions],
-  );
 
   const loadMessages = useCallback(
     async (sessionId: string, cursorId?: string) => {
@@ -341,8 +424,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       // In-flight timers won't get an ack on a dead socket; status stays
       // 'sending' so reconnect will resend them and restart their timers.
       clearAllSendTimers();
-      pendingOlderRef.current = false;
-      setIsLoadingOlder(false);
+      resetLoadOlder();
       wasConnectedRef.current = false;
       needsResyncRef.current = hasConnectedRef.current;
       return undefined;
@@ -350,6 +432,16 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
 
     const unsubscribeAck = subscribe('ack', (data) => {
       clearSendTimer(data.tempId);
+
+      // An ack for a backgrounded chat must not mutate currentSession (e.g. closing it).
+      if (data.tempId && findUnsentSession(data.tempId) !== null) {
+        if (data.success) {
+          removeUnsentByTempId(data.tempId);
+        } else {
+          markUnsentError(data.tempId);
+        }
+        return;
+      }
 
       if (data.success) {
         if (!data.tempId) return;
@@ -447,8 +539,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         );
 
         if (wasPendingOlder) {
-          pendingOlderRef.current = false;
-          setIsLoadingOlder(false);
+          resetLoadOlder();
           setHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
         } else if (!hadServerMessages) {
           setHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
@@ -524,6 +615,10 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     });
 
     const unsubscribeMessage = subscribe('message', (data) => {
+      if (data.tempId && removeUnsentByTempId(data.tempId)) {
+        clearSendTimer(data.tempId);
+      }
+
       const activeSession = sessionRef.current;
       if (activeSession && data.sessionId === activeSession.id) {
         if (data.tempId) {
@@ -590,7 +685,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     if (needsResyncRef.current) {
       needsResyncRef.current = false;
       const activeSession = sessionRef.current;
-      fetchSessions().then((freshSessions) => {
+      loadSessions().then((freshSessions) => {
         if (!activeSession) return;
         if (sessionRef.current?.id !== activeSession.id) return;
         // Without a fresh list the status can't be checked, but the messages
@@ -630,6 +725,14 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
           }
         });
       }
+      unsentRef.current.forEach((list) => {
+        list.forEach((m) => {
+          if (m.type === 'message' && m.status === 'sending' && m.tempId) {
+            send(toWirePayload(m));
+            startSendTimer(m.tempId);
+          }
+        });
+      });
     }
 
     hasConnectedRef.current = true;
@@ -646,10 +749,13 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     subscribe,
     send,
     loadSessions,
-    fetchSessions,
     clearAllSendTimers,
     clearSendTimer,
     startSendTimer,
+    resetLoadOlder,
+    findUnsentSession,
+    removeUnsentByTempId,
+    markUnsentError,
   ]);
 
   const sendMessage = useCallback(
@@ -684,6 +790,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
           : {}),
       };
 
+      messagesRef.current = [...messagesRef.current, optimisticMessage];
       setMessages((prev) => [...prev, optimisticMessage]);
 
       if (isConnected) {
@@ -701,6 +808,9 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       );
       if (!target) return;
 
+      messagesRef.current = messagesRef.current.map((m) =>
+        m.tempId === tempId ? { ...m, status: 'sending' } : m,
+      );
       setMessages((prev) =>
         prev.map((m) =>
           m.tempId === tempId ? { ...m, status: 'sending' } : m,
@@ -731,12 +841,18 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
 
     pendingOlderRef.current = true;
     setIsLoadingOlder(true);
+    if (loadOlderTimerRef.current !== null) {
+      clearTimeout(loadOlderTimerRef.current);
+    }
+    loadOlderTimerRef.current = setTimeout(() => {
+      resetLoadOlder();
+    }, CHAT_LOAD_OLDER_TIMEOUT_MS);
     send({
       type: 'get_messages',
       sessionId: activeSession.id,
       cursorId: oldestWithId.messageId,
     });
-  }, [isConnected, hasOlder, send]);
+  }, [isConnected, hasOlder, send, resetLoadOlder]);
 
   const joinSession = useCallback(
     async (sessionId: string) => {
@@ -744,7 +860,8 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       // loadSessions(), before a re-render has refreshed this closure.
       let session = sessionsRef.current.find((s) => s.id === sessionId);
       if (!session) {
-        const freshSessions: ChatSession[] = await loadSessions();
+        const freshSessions = await loadSessions();
+        if (!freshSessions) return false;
         session = freshSessions.find((s) => s.id === sessionId);
       }
       if (!session) {
@@ -752,12 +869,9 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
-      clearAllSendTimers();
-      pendingOlderRef.current = false;
-      setIsLoadingOlder(false);
+      resetLoadOlder();
       setHasOlder(false);
-      messagesRef.current = [];
-      setMessages([]);
+      stashAndRestoreUnsent(sessionId);
 
       setCurrentSession(session);
 
@@ -768,7 +882,13 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       loadSessions();
       return true;
     },
-    [isConnected, loadMessages, loadSessions, clearAllSendTimers],
+    [
+      isConnected,
+      loadMessages,
+      loadSessions,
+      resetLoadOlder,
+      stashAndRestoreUnsent,
+    ],
   );
 
   const createSession = useCallback(async () => {
@@ -782,12 +902,9 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       });
       const data = await res.json();
       if (data.success) {
-        clearAllSendTimers();
-        pendingOlderRef.current = false;
-        setIsLoadingOlder(false);
+        resetLoadOlder();
         setHasOlder(false);
-        messagesRef.current = [];
-        setMessages([]);
+        stashAndRestoreUnsent(data.data.id);
         const nextSessions = [
           data.data,
           ...sessionsRef.current.filter(
@@ -806,7 +923,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       console.error(err);
       return null;
     }
-  }, [accessToken, clearAllSendTimers]);
+  }, [accessToken, resetLoadOlder, stashAndRestoreUnsent]);
 
   const endSession = useCallback(
     async (sessionId: string) => {

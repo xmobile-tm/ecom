@@ -483,6 +483,10 @@ const handleMessage = async (
             });
           });
 
+          if (userId === senderId) {
+            return;
+          }
+
           sendChatAnsweredPush(userId, {
             sessionId,
             customerName,

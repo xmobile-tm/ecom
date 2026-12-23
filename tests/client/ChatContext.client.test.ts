@@ -29,6 +29,7 @@ vi.mock('@/pages/lib/WebSocketContext', () => ({
 
 // eslint-disable-next-line import/first
 import {
+  CHAT_LOAD_OLDER_TIMEOUT_MS,
   CHAT_SEND_TIMEOUT_MS,
   ChatContextProvider,
   useChatContext,
@@ -1446,5 +1447,337 @@ describe('ChatContextProvider', () => {
 
     expect(result.current.isChatPopupOpen).toBe(false);
     expect(result.current.chatPopupSessionId).toBeUndefined();
+  });
+
+  it('keeps unsent messages when switching to another chat while offline and back', async () => {
+    const s1 = session('s1');
+    const s2 = session('s2');
+    vi.stubGlobal('fetch', respondWith([s1, s2]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.setSessions([s1, s2]);
+      result.current.setCurrentSession(s1);
+    });
+
+    wsState.isConnected = false;
+    rerender();
+
+    act(() => {
+      result.current.sendMessage('queued offline');
+    });
+    const { tempId } = result.current.messages[0];
+
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+    expect(result.current.currentSession?.id).toBe('s2');
+    expect(result.current.messages).toEqual([]);
+
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(result.current.currentSession?.id).toBe('s1');
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      tempId,
+      sessionId: 's1',
+      content: 'queued offline',
+      status: 'sending',
+    });
+  });
+
+  it('resends hidden sending messages on reconnect while another chat is open', async () => {
+    const s1 = session('s1');
+    const s2 = session('s2');
+    vi.stubGlobal('fetch', respondWith([s1, s2]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.setSessions([s1, s2]);
+      result.current.setCurrentSession(s1);
+    });
+
+    wsState.isConnected = false;
+    rerender();
+
+    act(() => {
+      result.current.sendMessage('from s1');
+    });
+    const { tempId } = result.current.messages[0];
+
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+    mockSend.mockClear();
+
+    wsState.isConnected = true;
+    await act(async () => {
+      rerender();
+    });
+
+    const resent = mockSend.mock.calls
+      .map(([p]) => p)
+      .filter((p) => p.type === 'message');
+    expect(resent).toHaveLength(1);
+    expect(resent[0]).toMatchObject({
+      type: 'message',
+      tempId,
+      sessionId: 's1',
+      content: 'from s1',
+    });
+  });
+
+  it('removes a hidden unsent message on success ack and on incoming message broadcast', async () => {
+    const s1 = session('s1');
+    const s2 = session('s2');
+    vi.stubGlobal('fetch', respondWith([s1, s2]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([s1, s2]);
+      result.current.setCurrentSession(s1);
+    });
+    act(() => {
+      result.current.sendMessage('acked hidden');
+      result.current.sendMessage('broadcast hidden');
+    });
+    const [first, second] = result.current.messages;
+
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+
+    emit('ack', {
+      type: 'ack',
+      success: true,
+      tempId: first.tempId,
+      messageId: 'm-first',
+      date: '2026-12-22T10:00:00.000Z',
+    });
+    emit('message', {
+      type: 'message',
+      messageId: 'm-second',
+      tempId: second.tempId,
+      sessionId: 's1',
+      senderId: 'user-a',
+      senderRole: 'FREE',
+      content: 'broadcast hidden',
+      date: '2026-12-22T10:00:01.000Z',
+    });
+
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('closed_session ack for a hidden message marks it error and leaves the open session ACTIVE', async () => {
+    const s1 = session('s1');
+    const s2 = session('s2');
+    vi.stubGlobal('fetch', respondWith([s1, s2]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([s1, s2]);
+      result.current.setCurrentSession(s1);
+    });
+    act(() => {
+      result.current.sendMessage('to closed s1');
+    });
+    const { tempId } = result.current.messages[0];
+
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+
+    emit('ack', {
+      type: 'ack',
+      success: false,
+      tempId,
+      error: 'closed_session',
+    });
+
+    expect(result.current.currentSession?.id).toBe('s2');
+    expect(result.current.currentSession?.status).toBe('ACTIVE');
+
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      tempId,
+      status: 'error',
+    });
+  });
+
+  it('marks a hidden message error on timeout and shows it on return', async () => {
+    vi.useFakeTimers();
+    try {
+      const s1 = session('s1');
+      const s2 = session('s2');
+      vi.stubGlobal('fetch', respondWith([s1, s2]));
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+
+      act(() => {
+        result.current.setSessions([s1, s2]);
+        result.current.setCurrentSession(s1);
+      });
+      act(() => {
+        result.current.sendMessage('slow msg');
+      });
+      const { tempId } = result.current.messages[0];
+
+      await act(async () => {
+        await result.current.joinSession('s2');
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_SEND_TIMEOUT_MS);
+      });
+
+      await act(async () => {
+        await result.current.joinSession('s1');
+      });
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        tempId,
+        status: 'error',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps unsent messages when rejoining the same chat', async () => {
+    const s1 = session('s1');
+    vi.stubGlobal('fetch', respondWith([s1]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([s1]);
+      result.current.setCurrentSession(s1);
+    });
+    act(() => {
+      result.current.sendMessage('still here');
+    });
+    const { tempId } = result.current.messages[0];
+
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0]).toMatchObject({
+      tempId,
+      content: 'still here',
+      status: 'sending',
+    });
+  });
+
+  it('drops hidden unsent messages when the signed-in user changes', async () => {
+    const s1 = session('s1');
+    const s2 = session('s2');
+    vi.stubGlobal('fetch', respondWith([s1, s2]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.setSessions([s1, s2]);
+      result.current.setCurrentSession(s1);
+    });
+    act(() => {
+      result.current.sendMessage('user a draft');
+    });
+
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'user-b', grade: 'FREE' },
+      accessToken: 'token-b',
+    });
+    rerender();
+
+    act(() => {
+      result.current.setSessions([s1, s2]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('resets loadOlder after timeout so it can be called again', () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+      act(() => {
+        result.current.setCurrentSession(session('s1'));
+      });
+
+      const page = Array.from({ length: CHAT_MESSAGES_PAGE_SIZE }, (_, i) => ({
+        id: `m${i}`,
+        sessionId: 's1',
+        senderId: 'user-a',
+        senderRole: 'FREE',
+        content: `msg ${i}`,
+        createdAt: new Date(Date.UTC(2026, 11, 22, 10, 0, i)).toISOString(),
+      }));
+      emit('history', { type: 'history', sessionId: 's1', messages: page });
+
+      mockSend.mockClear();
+      act(() => {
+        result.current.loadOlder();
+      });
+      expect(result.current.isLoadingOlder).toBe(true);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_LOAD_OLDER_TIMEOUT_MS - 1);
+      });
+      expect(result.current.isLoadingOlder).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.isLoadingOlder).toBe(false);
+      expect(result.current.hasOlder).toBe(true);
+
+      act(() => {
+        result.current.loadOlder();
+      });
+      expect(result.current.isLoadingOlder).toBe(true);
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      expect(mockSend).toHaveBeenLastCalledWith({
+        type: 'get_messages',
+        sessionId: 's1',
+        cursorId: 'm0',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('loadSessions returns null on failure and joinSession returns false', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    let loaded: unknown = 'unset';
+    let joined = true;
+    await act(async () => {
+      loaded = await result.current.loadSessions();
+      joined = await result.current.joinSession('s1');
+    });
+
+    expect(loaded).toBeNull();
+    expect(joined).toBe(false);
   });
 });

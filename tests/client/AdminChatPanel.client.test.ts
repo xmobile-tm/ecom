@@ -606,4 +606,28 @@ describe('AdminChatPanel', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
+
+  it('loads history when open session only has restored unsent messages without messageId', () => {
+    const loadMessages = vi.fn();
+    ctx({
+      isConnected: true,
+      currentSession: { id: 's1', status: 'ACTIVE' },
+      loadMessages,
+      messages: [
+        {
+          type: 'message',
+          sessionId: 's1',
+          tempId: 'tmp-1',
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          content: 'unsent draft',
+          status: 'sending',
+        },
+      ],
+    });
+
+    renderWithProviders(createElement(AdminChatPanel));
+
+    expect(loadMessages).toHaveBeenCalledWith('s1');
+  });
 });

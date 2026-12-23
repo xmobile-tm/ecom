@@ -24,6 +24,8 @@ import { useEffect, useRef, useState } from 'react';
 // Store support line (primary of the three in SUPPORT_PHONES), dialed from the chat header
 const [STORE_PHONE] = SUPPORT_PHONES;
 
+export const CHAT_SESSION_RETRY_MS = 3000;
+
 export interface CustomerChatProps {
   requestedSessionId?: string;
   onSessionChange?: (id: string) => void;
@@ -56,17 +58,40 @@ export default function CustomerChat({
   const [showUnavailableAlert, setShowUnavailableAlert] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [listLoadedFor, setListLoadedFor] = useState<string | null>(null);
   const initializedSessionIdRef = useRef<string | null>(null);
+  const joiningSessionIdRef = useRef<string | null>(null);
+  const requestedSessionIdRef = useRef(requestedSessionId);
+  requestedSessionIdRef.current = requestedSessionId;
   const messagesLoadedRef = useRef<string | null>(null);
 
   const closedNotice = useSessionClosedNotice(false);
 
-  // Load sessions on mount
+  // Load sessions on mount or request change, retrying when a requested session fetch fails
   useEffect(() => {
-    if (user && !userLoading) {
-      loadSessions();
-    }
-  }, [user, userLoading, loadSessions]);
+    if (!user || userLoading) return undefined;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const key = requestedSessionId ?? '';
+    setListLoadedFor(null);
+
+    const load = async () => {
+      const list = await loadSessions();
+      if (cancelled) return;
+      if (list) {
+        setListLoadedFor(key);
+      } else if (requestedSessionId) {
+        timer = setTimeout(load, CHAT_SESSION_RETRY_MS);
+      }
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [user, userLoading, loadSessions, requestedSessionId]);
 
   // Join the requested session or auto-select the first active one
   useEffect(() => {
@@ -86,24 +111,25 @@ export default function CustomerChat({
         }
 
         if (initializedSessionIdRef.current === requestedSessionId) {
-          setIsInitializing(false);
+          if (joiningSessionIdRef.current !== requestedSessionId) {
+            setIsInitializing(false);
+          }
           return;
         }
 
-        initializedSessionIdRef.current = requestedSessionId;
-        setIsInitializing(true);
-        setSessionError(null);
-
-        let session = sessions.find((s) => s.id === requestedSessionId);
-        if (!session) {
-          const freshSessions = await loadSessions();
-          session = freshSessions.find((s) => s.id === requestedSessionId);
-        }
+        const session = sessions.find((s) => s.id === requestedSessionId);
 
         if (session) {
+          initializedSessionIdRef.current = requestedSessionId;
+          joiningSessionIdRef.current = requestedSessionId;
+          setIsInitializing(true);
+          setSessionError(null);
           try {
             messagesLoadedRef.current = null;
             const success = await joinSession(requestedSessionId);
+            if (requestedSessionIdRef.current !== requestedSessionId) {
+              return;
+            }
             if (!success) {
               setShowUnavailableAlert(true);
               setSessionError('chatSessionUnavailable');
@@ -111,13 +137,28 @@ export default function CustomerChat({
               messagesLoadedRef.current = null;
             }
           } catch (error) {
+            if (requestedSessionIdRef.current !== requestedSessionId) {
+              return;
+            }
             console.error('Failed to join session:', error);
             setSessionError('chatNotParticipant');
+          } finally {
+            if (joiningSessionIdRef.current === requestedSessionId) {
+              joiningSessionIdRef.current = null;
+            }
           }
-        } else {
-          setSessionError('chatSessionUnavailable');
+          setIsInitializing(false);
+          return;
         }
-        setIsInitializing(false);
+
+        if (listLoadedFor === requestedSessionId) {
+          setSessionError('chatSessionUnavailable');
+          setIsInitializing(false);
+          return;
+        }
+
+        setSessionError(null);
+        setIsInitializing(true);
         return;
       }
 
@@ -142,7 +183,7 @@ export default function CustomerChat({
 
     initializeSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedSessionId, user, userLoading, sessions]);
+  }, [requestedSessionId, user, userLoading, sessions, listLoadedFor]);
 
   // Mark session notifications as read when a session opens
   useEffect(() => {
@@ -156,14 +197,16 @@ export default function CustomerChat({
   // Mark replies arriving while the chat is open as read
   useMarkChatRead(currentSession?.id);
 
-  // Load messages when WebSocket connects and we have a session but no messages
+  const hasServerMessages = messages.some((m) => Boolean(m.messageId));
+
+  // Load messages when WebSocket connects and we have a session without server history
   useEffect(() => {
     if (
       isConnected &&
       currentSession &&
       currentSession.id &&
       currentSession.status !== 'CLOSED' &&
-      messages.length === 0 &&
+      !hasServerMessages &&
       !isInitializing &&
       messagesLoadedRef.current !== currentSession.id
     ) {
@@ -175,7 +218,7 @@ export default function CustomerChat({
     isConnected,
     currentSession?.id,
     currentSession?.status,
-    messages.length,
+    hasServerMessages,
     isInitializing,
     loadMessages,
   ]);
