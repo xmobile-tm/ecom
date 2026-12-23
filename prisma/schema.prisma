@@ -201,6 +201,7 @@ model Product {
   colors          Color[]
 
   promoBanners    PromoBanner[]
+  chatMessages    ChatMessage[]
 
   deletedAt       DateTime?
 
@@ -330,9 +331,15 @@ model ChatMessage {
   senderRole      UserRole
   content         String
   isRead          Boolean       @default(false)
-  // Plain ids without FKs (optional quoted message, mentioned order or product)
+
+  replyTo         ChatMessage?  @relation("ChatMessageReplies", references: [id], fields: [replyToId], onDelete: SetNull)
   replyToId       String?
+  replies         ChatMessage[] @relation("ChatMessageReplies")
+
+  order           UserOrder?    @relation(references: [id], fields: [orderId], onDelete: SetNull)
   orderId         String?
+
+  product         Product?      @relation(references: [id], fields: [productId], onDelete: SetNull)
   productId       String?
 
   session         ChatSession   @relation(references: [id], fields: [sessionId], onDelete: Cascade)
@@ -345,6 +352,9 @@ model ChatMessage {
   @@index([sessionId, isRead])
   @@index([tempId])
   @@index([senderId, createdAt])
+  @@index([replyToId])
+  @@index([orderId])
+  @@index([productId])
 }
 
 enum ChatStatus {
@@ -591,6 +601,7 @@ model UserOrder {
   
   items               UserOrderItem[]
   notifications       InAppNotification[]
+  chatMessages        ChatMessage[]
   
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
