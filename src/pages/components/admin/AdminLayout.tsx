@@ -243,7 +243,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           </IconButton>
         )}
         <Link
-          href="/admin"
+          href="/"
           style={{
             display: 'flex',
             alignItems: 'center',
