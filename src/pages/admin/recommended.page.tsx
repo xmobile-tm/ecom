@@ -1,5 +1,5 @@
 import type { RecommendedProductItem } from '@/pages/api/product/recommended.page';
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import ListingOrderTab from '@/pages/components/ListingOrderTab';
@@ -83,7 +83,9 @@ export default function RecommendedProductsAdminPage() {
     setSnackbarOpen(true);
   };
 
-  const isAuthorized = user && isStaffGrade(user.grade);
+  const isAuthorized = user && canViewAdminPanel(user.grade);
+  // A Helper only looks: every control that changes the lists stays hidden.
+  const canEdit = isStaffGrade(user?.grade);
   const isDirty = !sameOrder(items, saved);
   const isFull = items.length >= RECOMMENDED_PRODUCTS_MAX;
 
@@ -263,6 +265,7 @@ export default function RecommendedProductsAdminPage() {
           <ListingOrderTab
             accessToken={accessToken}
             showSnackbar={showSnackbar}
+            readOnly={!canEdit}
           />
         </Box>
 
@@ -276,102 +279,106 @@ export default function RecommendedProductsAdminPage() {
                 {items.length}/{RECOMMENDED_PRODUCTS_MAX}
               </Typography>
             </Box>
-            <Box className="flex flex-row items-center gap-2">
-              {isDirty && (
+            {canEdit && (
+              <Box className="flex flex-row items-center gap-2">
+                {isDirty && (
+                  <Button
+                    sx={{ textTransform: 'none' }}
+                    disabled={saving}
+                    onClick={() => setItems(saved)}
+                  >
+                    {t('cancel')}
+                  </Button>
+                )}
                 <Button
-                  sx={{ textTransform: 'none' }}
-                  disabled={saving}
-                  onClick={() => setItems(saved)}
+                  variant="contained"
+                  sx={{ textTransform: 'none', minWidth: 96 }}
+                  disabled={!isDirty || saving}
+                  onClick={handleSave}
                 >
-                  {t('cancel')}
+                  {saving ? <CircularProgress size={20} /> : t('save')}
                 </Button>
-              )}
-              <Button
-                variant="contained"
-                sx={{ textTransform: 'none', minWidth: 96 }}
-                disabled={!isDirty || saving}
-                onClick={handleSave}
-              >
-                {saving ? <CircularProgress size={20} /> : t('save')}
-              </Button>
-            </Box>
+              </Box>
+            )}
           </Box>
 
           <Typography fontSize={13} color="text.secondary">
             {t('recommendedProductsHint')}
           </Typography>
 
-          <Box className="flex flex-col gap-2">
-            <TextField
-              size="small"
-              fullWidth
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('recommendedSearchPlaceholder')}
-              disabled={isFull}
-              helperText={
-                isFull
-                  ? t('recommendedLimitReached', {
-                      max: RECOMMENDED_PRODUCTS_MAX,
-                    })
-                  : undefined
-              }
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Search size={18} />
-                  </InputAdornment>
-                ),
-                endAdornment: searching ? (
-                  <InputAdornment position="end">
-                    <CircularProgress size={16} />
-                  </InputAdornment>
-                ) : undefined,
-              }}
-            />
-            {query.trim().length >= 2 && !searching && (
-              <Box className="flex flex-col border border-[#eee] rounded-[10px] max-h-[320px] overflow-y-auto">
-                {results.length === 0 && (
-                  <Typography
-                    fontSize={13}
-                    color="text.secondary"
-                    sx={{ p: 2 }}
-                  >
-                    {t('noProductsFound')}
-                  </Typography>
-                )}
-                {results.map((product) => {
-                  const picked = pickedIds.has(product.id);
-                  return (
-                    <Box
-                      key={product.id}
-                      className="flex flex-row items-center gap-3 px-3 py-2 border-b border-[#f3f3f3] last:border-b-0"
+          {canEdit && (
+            <Box className="flex flex-col gap-2">
+              <TextField
+                size="small"
+                fullWidth
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('recommendedSearchPlaceholder')}
+                disabled={isFull}
+                helperText={
+                  isFull
+                    ? t('recommendedLimitReached', {
+                        max: RECOMMENDED_PRODUCTS_MAX,
+                      })
+                    : undefined
+                }
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Search size={18} />
+                    </InputAdornment>
+                  ),
+                  endAdornment: searching ? (
+                    <InputAdornment position="end">
+                      <CircularProgress size={16} />
+                    </InputAdornment>
+                  ) : undefined,
+                }}
+              />
+              {query.trim().length >= 2 && !searching && (
+                <Box className="flex flex-col border border-[#eee] rounded-[10px] max-h-[320px] overflow-y-auto">
+                  {results.length === 0 && (
+                    <Typography
+                      fontSize={13}
+                      color="text.secondary"
+                      sx={{ p: 2 }}
                     >
-                      <ProductThumbnail imgUrl={product.imgUrl} size={40} />
-                      <Typography
-                        fontSize={14}
-                        className="flex-1 min-w-0 truncate"
+                      {t('noProductsFound')}
+                    </Typography>
+                  )}
+                  {results.map((product) => {
+                    const picked = pickedIds.has(product.id);
+                    return (
+                      <Box
+                        key={product.id}
+                        className="flex flex-row items-center gap-3 px-3 py-2 border-b border-[#f3f3f3] last:border-b-0"
                       >
-                        {parseName(product.name, locale)}
-                      </Typography>
-                      {product.isOutOfStock && (
-                        <Chip size="small" label={t('outOfStock')} />
-                      )}
-                      <Button
-                        size="small"
-                        variant={picked ? 'text' : 'outlined'}
-                        disabled={picked || isFull}
-                        sx={{ textTransform: 'none', flexShrink: 0 }}
-                        onClick={() => add(product)}
-                      >
-                        {picked ? t('recommendedAdded') : t('add')}
-                      </Button>
-                    </Box>
-                  );
-                })}
-              </Box>
-            )}
-          </Box>
+                        <ProductThumbnail imgUrl={product.imgUrl} size={40} />
+                        <Typography
+                          fontSize={14}
+                          className="flex-1 min-w-0 truncate"
+                        >
+                          {parseName(product.name, locale)}
+                        </Typography>
+                        {product.isOutOfStock && (
+                          <Chip size="small" label={t('outOfStock')} />
+                        )}
+                        <Button
+                          size="small"
+                          variant={picked ? 'text' : 'outlined'}
+                          disabled={picked || isFull}
+                          sx={{ textTransform: 'none', flexShrink: 0 }}
+                          onClick={() => add(product)}
+                        >
+                          {picked ? t('recommendedAdded') : t('add')}
+                        </Button>
+                      </Box>
+                    );
+                  })}
+                </Box>
+              )}
+            </Box>
+          )}
 
           <Divider />
 
@@ -383,13 +390,15 @@ export default function RecommendedProductsAdminPage() {
 
           {!loading && items.length === 0 && (
             <Typography color="text.secondary">
-              {t('recommendedEmpty')}
+              {/* The empty text points at the search box only staff have. */}
+              {t(canEdit ? 'recommendedEmpty' : 'noProductsFound')}
             </Typography>
           )}
 
           {!loading && items.length > 0 && (
             <SortableProductList
               items={items}
+              readOnly={!canEdit}
               imgUrl={(item) => item.imgUrl}
               onReorder={reorder}
               onRemove={(_, index) => remove(index)}
