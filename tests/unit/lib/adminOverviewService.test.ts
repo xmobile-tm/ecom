@@ -90,7 +90,19 @@ describe('overview service', () => {
       ON_THE_WAY: 0,
     });
     expect(res.today).toBe(2);
-    expect(res.latest[0].createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(res.oldest[0].createdAt).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('orders: takes the longest waiting unfinished ones, oldest first', async () => {
+    db.userOrder.groupBy.mockResolvedValue([]);
+    db.userOrder.findMany.mockResolvedValue([]);
+    db.userOrder.count.mockResolvedValue(0);
+    await getOrdersOverview(5);
+    expect(db.userOrder.findMany.mock.calls[0][0]).toMatchObject({
+      where: { status: { in: ['PENDING', 'IN_PROGRESS', 'ON_THE_WAY'] } },
+      orderBy: { createdAt: 'asc' },
+      take: 5,
+    });
   });
 
   it('prices: counts tiers and groups stale products by subcategory', async () => {

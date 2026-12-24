@@ -187,9 +187,35 @@ describe('Admin Overview and Hidden products APIs (integration)', () => {
       before.orders.countsByStatus.PENDING + 1,
     );
     expect(orders.today).toBe(before.orders.today + 2);
-    const latest = orders.latest.map((o: { id: string }) => o.id);
-    expect(latest).toContain(orderIds[0]);
-    expect(latest).not.toContain(orderIds[1]);
+  });
+
+  it('lists the longest waiting unfinished orders, oldest first', async () => {
+    // Dated far back, so they are the oldest whatever else is in the database.
+    const make = async (year: number, status: 'PENDING' | 'COMPLETED') => {
+      const order = await prisma.userOrder.create({
+        data: {
+          orderNumber: `OV-${year}-${stamp}`,
+          status,
+          createdAt: new Date(Date.UTC(year, 0, 1)),
+          totalPrice: '100',
+          deliveryAddress: 'Somewhere 1',
+          deliveryPhone: '+99361000000',
+        },
+      });
+      orderIds.push(order.id);
+      return order.id;
+    };
+    const newer = await make(2003, 'PENDING');
+    const oldest = await make(2001, 'PENDING');
+    await make(2000, 'COMPLETED');
+    const middle = await make(2002, 'PENDING');
+
+    const { body } = await call(OVERVIEW, tokens.ADMIN, {
+      query: { limit: '2' },
+    });
+    const ids = body.data.orders.oldest.map((o: { id: string }) => o.id);
+    expect(ids).toEqual([oldest, middle]);
+    expect(ids).not.toContain(newer);
   });
 
   it('rejects a list size outside its limits', async () => {
