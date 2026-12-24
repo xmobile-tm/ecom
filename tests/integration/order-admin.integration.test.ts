@@ -363,4 +363,57 @@ describe('Admin order API (integration)', () => {
     expect(res._getStatusCode()).toBe(404);
     await prisma.user.delete({ where: { id: admin.userId } });
   });
+
+  it('filters by shop (Ashgabat) days, and still takes a full timestamp dateTo', async () => {
+    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const tag = `DAYS-${Date.now()}`;
+    // 15 Dec 00:00, 01:41 and 23:59 local, plus a minute on either side.
+    const orders: [string, string][] = [
+      ['before', '2025-12-14T18:59:00.000Z'],
+      ['start', '2025-12-14T19:00:00.000Z'],
+      ['night', '2025-12-14T20:41:00.000Z'],
+      ['end', '2025-12-15T18:59:00.000Z'],
+      ['after', '2025-12-15T19:00:00.000Z'],
+    ];
+    await prisma.userOrder.createMany({
+      data: orders.map(([name, createdAt]) => ({
+        orderNumber: `ORD-${tag}-${name}`,
+        userName: tag,
+        totalPrice: '10',
+        deliveryAddress: 'Addr',
+        deliveryPhone: '+99361000009',
+        createdAt: new Date(createdAt),
+      })),
+    });
+
+    const handler = (await import('@/pages/api/order/admin/index.page'))
+      .default;
+    const listed = async (query: Record<string, string>) => {
+      const { req, res } = createMocks({
+        method: 'GET',
+        url: '/api/order/admin',
+        headers: { authorization: `Bearer ${admin.accessToken}` },
+        query: { searchKeyword: tag, ...query },
+      });
+      await handler(
+        req as unknown as NextApiRequest,
+        res as unknown as NextApiResponse,
+      );
+      expect(res._getStatusCode()).toBe(200);
+      return (res._getJSONData().data.orders as { orderNumber: string }[])
+        .map((o) => o.orderNumber.replace(`ORD-${tag}-`, ''))
+        .sort();
+    };
+
+    expect(
+      await listed({ dateFrom: '2025-12-15', dateTo: '2025-12-15' }),
+    ).toEqual(['end', 'night', 'start']);
+    expect(await listed({ dateTo: '2025-12-14' })).toEqual(['before']);
+    expect(await listed({ dateFrom: '2025-12-16' })).toEqual(['after']);
+    expect(await listed({ dateTo: '2025-12-14T23:59:59.999Z' })).toEqual([
+      'before',
+      'night',
+      'start',
+    ]);
+  });
 });
