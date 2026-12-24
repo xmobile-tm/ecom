@@ -21,6 +21,9 @@ export default function OrderCard({ order }: OrderCardProps) {
   const t = useTranslations();
   const platform = usePlatform();
 
+  // The name typed at checkout; guests have no user record.
+  const customerName = order.userName || order.user?.name;
+
   const formatDate = (date: Date | string) => {
     const d = new Date(date);
     if (platform === 'mobile') {
@@ -50,14 +53,14 @@ export default function OrderCard({ order }: OrderCardProps) {
         </Typography>
         <OrderStatusBadge status={order.status} />
       </Box>
-      {order.user && (
+      {(customerName || order.user) && (
         <Box className="mb-2">
           <Typography
             className={`${fontClassName.className} text-sm text-gray-600`}
           >
-            {t('userName')}: {order.user.name}
+            {t('userName')}: {customerName || '-'}
           </Typography>
-          {order.user.phoneNumber && (
+          {order.user?.phoneNumber && (
             <Typography
               className={`${fontClassName.className} text-sm text-gray-600`}
             >

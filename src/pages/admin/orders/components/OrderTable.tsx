@@ -90,7 +90,7 @@ export default function OrderTable({ orders }: OrderTableProps) {
               </TableCell>
               <TableCell>
                 <Typography className={fontClassName.className}>
-                  {order.user?.name || '-'}
+                  {order.userName || order.user?.name || '-'}
                 </Typography>
               </TableCell>
               <TableCell>
