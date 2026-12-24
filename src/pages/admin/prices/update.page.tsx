@@ -62,7 +62,6 @@ import {
   IconButton,
   InputLabel,
   MenuItem,
-  Pagination,
   Paper,
   Select,
   Snackbar,
@@ -98,10 +97,9 @@ import {
 } from '@/pages/product/components/categoryOptions';
 import SaleFeedback from '@/pages/product/components/SaleFeedback';
 import SelectCell from '@/pages/product/components/SelectCell';
-import {
-  PAGE_SIZE_OPTIONS,
-  usePricePagination,
-} from '@/pages/admin/prices/usePricePagination';
+import TablePaginationBar from '@/pages/components/admin/TablePaginationBar';
+import UnsavedEditsDialog from '@/pages/components/admin/UnsavedEditsDialog';
+import { useTablePagination } from '@/pages/components/admin/useTablePagination';
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -300,7 +298,7 @@ export default function UpdatePrices() {
     cancelNavigation,
     confirmDiscard,
     confirmSave,
-  } = usePricePagination(totalRows);
+  } = useTablePagination(totalRows, 'updatePricesPageSize');
 
   // Search, sort and every filter start over at the first page.
   useEffect(() => {
@@ -1373,75 +1371,27 @@ export default function UpdatePrices() {
                   </TableBody>
                 </Table>
               </TableContainer>
-              <Box className="flex flex-row flex-wrap items-center justify-between gap-2">
-                <Box className="flex flex-row items-center gap-2">
-                  <Typography color="text.secondary" fontSize={14}>
-                    {t('paginationRowsPerPage')}
-                  </Typography>
-                  <FormControl size="small">
-                    <Select
-                      value={pageSize}
-                      onChange={(e) =>
-                        changePageSize(Number(e.target.value), pendingCount > 0)
-                      }
-                      inputProps={{ 'aria-label': t('paginationRowsPerPage') }}
-                    >
-                      {PAGE_SIZE_OPTIONS.map((size) => (
-                        <MenuItem key={size} value={size}>
-                          {size}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  <Typography color="text.secondary" fontSize={14}>
-                    {t('paginationRange', {
-                      from: (currentPage - 1) * pageSize + 1,
-                      to: Math.min(currentPage * pageSize, totalRows),
-                      total: totalRows,
-                    })}
-                  </Typography>
-                </Box>
-                <Pagination
-                  count={totalPages}
-                  page={currentPage}
-                  onChange={(_event, value) =>
-                    goToPage(value, pendingCount > 0)
-                  }
-                  color="primary"
-                  showFirstButton
-                  showLastButton
-                  siblingCount={isMdUp ? 1 : 0}
-                  size={isMdUp ? 'medium' : 'small'}
-                />
-              </Box>
+              <TablePaginationBar
+                page={currentPage}
+                pageCount={totalPages}
+                pageSize={pageSize}
+                totalRows={totalRows}
+                onPageChange={(next) => goToPage(next, pendingCount > 0)}
+                onPageSizeChange={(next) =>
+                  changePageSize(next, pendingCount > 0)
+                }
+              />
             </>
           )}
 
           {hasPendingNavigation && (
-            <Dialog open onClose={cancelNavigation}>
-              <DialogTitle>{t('paginationUnsavedTitle')}</DialogTitle>
-              <DialogContent>
-                <DialogContentText>
-                  {t('paginationUnsavedText')}
-                </DialogContentText>
-              </DialogContent>
-              <DialogActions>
-                <Button onClick={cancelNavigation}>{t('cancel')}</Button>
-                <Button
-                  color="error"
-                  onClick={() => confirmDiscard(handleDiscard)}
-                >
-                  {t('discard')}
-                </Button>
-                <Button
-                  variant="contained"
-                  disabled={isSaving}
-                  onClick={() => confirmSave(handleSave)}
-                >
-                  {t('save')}
-                </Button>
-              </DialogActions>
-            </Dialog>
+            <UnsavedEditsDialog
+              text={t('paginationUnsavedText')}
+              isSaving={isSaving}
+              onCancel={cancelNavigation}
+              onDiscard={() => confirmDiscard(handleDiscard)}
+              onSave={() => confirmSave(handleSave)}
+            />
           )}
 
           {/* Pinned to the bottom so Save is always in reach, however far down
