@@ -47,3 +47,19 @@ tried live.
   customer of a chat by `grade === 'FREE'`. Include `HELPER`.
 - `src/ws-server/lib/utils.ts` picks who to notify by `grade === 'FREE'`. Count a
   Helper as a customer there too.
+
+### Hidden for a Helper until the chat works for them
+
+Re-enable these once the items above are done (each one is an `isHelperGrade`
+check; `tests/client/HelperShop*.client.test.ts` covers them):
+
+- `src/pages/components/Layout.tsx`: the floating chat button (`ChatWidget`) is
+  not mounted.
+- `src/pages/components/Footer.tsx`: the "Support Chat" link is left out.
+- `src/pages/support.page.tsx`: the "Open chat" card (phone) and link (web) are
+  left out.
+- `src/pages/components/NotificationMenu.tsx`: clicking a chat notification only
+  marks it read, without opening `/chat`.
+
+Still reachable for a Helper, not changed: the `/chat` page by its address, and
+the browser notification click in `src/pages/lib/serviceWorker.ts`.

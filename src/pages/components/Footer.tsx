@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
 import StoreBadge from '@/pages/components/StoreBadge';
@@ -7,6 +8,7 @@ import { SUPPORT_EMAIL, SUPPORT_PHONES } from '@/pages/lib/constants';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
 import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { ExtendedCategory } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
 import { appDownloadClasses } from '@/styles/classMaps/components/appDownload';
@@ -72,6 +74,12 @@ export default function Footer() {
     useCategoryContext();
   const { setProducts } = useProductContext();
   const { cartCount } = useCartContext();
+  const { user } = useUserContext();
+  // A Helper can't open a customer chat yet (docs/chat-handoff.md).
+  const isHelper = isHelperGrade(user?.grade);
+  const shownHelpLinks = helpLinks.filter(
+    ({ href }) => !(isHelper && href === '/chat'),
+  );
   // Staff only: the count is always 0 for everyone else.
   const { staleCount } = useStalePrices();
 
@@ -272,7 +280,7 @@ export default function Footer() {
               {t('help')}
             </Typography>
             <Box className={web.colList}>
-              {helpLinks.map(({ href, labelKey }) => (
+              {shownHelpLinks.map(({ href, labelKey }) => (
                 <Link
                   key={href}
                   href={href}

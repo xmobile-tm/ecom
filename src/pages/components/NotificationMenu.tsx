@@ -1,5 +1,5 @@
 import { chatPath } from '@/lib/chatLinks';
-import { isStaffGrade } from '@/lib/roles';
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { groupChatNotifications } from '@/pages/lib/notificationGrouping';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -87,13 +87,23 @@ export default function NotificationMenu({
     });
   }, []);
 
+  // A Helper can't open a customer chat yet (docs/chat-handoff.md), so their
+  // chat notifications are only marked as read.
+  const openChat = useCallback(
+    (sessionId: string) => {
+      if (isHelperGrade(user?.grade)) return;
+      router.push(chatPath(sessionId, isStaffGrade(user?.grade)));
+    },
+    [router, user?.grade],
+  );
+
   const openSession = useCallback(
     async (sessionId: string) => {
       await markSessionAsRead(sessionId);
       onClose();
-      router.push(chatPath(sessionId, isStaffGrade(user?.grade)));
+      openChat(sessionId);
     },
-    [markSessionAsRead, onClose, router, user?.grade],
+    [markSessionAsRead, onClose, openChat],
   );
 
   const handleNotificationClick = useCallback(
@@ -110,9 +120,7 @@ export default function NotificationMenu({
         notification.type === 'CHAT_MESSAGE' &&
         notification.sessionId
       ) {
-        router.push(
-          chatPath(notification.sessionId, isStaffGrade(user?.grade)),
-        );
+        openChat(notification.sessionId);
       } else if (notification.type === 'PRICE_STALENESS') {
         router.push('/admin/prices/update');
       } else if (notification.type === 'TELEKOM_BALANCE') {
@@ -121,7 +129,7 @@ export default function NotificationMenu({
         router.push('/');
       }
     },
-    [markAsRead, onClose, router, user?.grade],
+    [markAsRead, onClose, openChat, router],
   );
 
   const handleMarkAllRead = useCallback(async () => {
