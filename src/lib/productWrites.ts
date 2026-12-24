@@ -37,6 +37,7 @@ import {
   categoryListingPaths,
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
+import { isBlankLocaleName, trimLocaleName } from '@/lib/trimName';
 import { RECOMMENDED_FULL_MESSAGE } from '@/pages/lib/constants';
 import { baseCachedPriceFrom, storedPrice } from '@/pages/lib/priceDisplay';
 import { slugify } from '@/pages/lib/utils';
@@ -136,10 +137,10 @@ export async function createProduct(
     return refuse(brandError ?? 'brandRequired', 400);
   }
 
-  const parsedName = JSON.parse(input.name || '{}');
-  const productEnglishName = parsedName?.en;
+  const name = trimLocaleName(input.name || '{}');
+  const productEnglishName = JSON.parse(name)?.en;
 
-  if (!productEnglishName || productEnglishName.trim() === '') {
+  if (!productEnglishName) {
     return refuse('englishNameRequired', 400);
   }
 
@@ -183,7 +184,7 @@ export async function createProduct(
       if (wantsRecommended) await lockRecommendedList(tx);
       let created = await tx.product.create({
         data: {
-          name: input.name,
+          name,
           slug: productSlug,
           categoryId,
           brandId,
@@ -289,7 +290,10 @@ export async function editProduct(
     data.categoryId = edit.categoryId;
   }
   if (edit.name !== undefined) {
-    data.name = edit.name;
+    if (isBlankLocaleName(edit.name)) {
+      return refuse('englishNameRequired', 400);
+    }
+    data.name = trimLocaleName(edit.name);
   }
   if (edit.description !== undefined) {
     data.description = edit.description;

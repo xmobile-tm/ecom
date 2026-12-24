@@ -16,6 +16,7 @@ import {
   categoryRevalidationPaths,
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
+import { isBlankLocaleName, trimLocaleName } from '@/lib/trimName';
 import {
   POPULAR_CATEGORIES_SECTION_MAX,
   POPULAR_ROOT_LIMIT_CODE,
@@ -83,10 +84,10 @@ export async function createCategory(
     }
   }
 
-  const parsedName = JSON.parse(input.name || '{}');
-  const categoryEnglishName = parsedName?.en;
+  const name = trimLocaleName(input.name || '{}');
+  const categoryEnglishName = JSON.parse(name)?.en;
 
-  if (!categoryEnglishName || categoryEnglishName.trim() === '') {
+  if (!categoryEnglishName) {
     return { success: false, message: 'englishNameRequired', status: 400 };
   }
 
@@ -130,7 +131,7 @@ export async function createCategory(
 
   const category = await dbClient.category.create({
     data: {
-      name: input.name,
+      name,
       slug: categorySlug,
       predecessorId: predecessorKey,
       sortOrder,
@@ -244,7 +245,12 @@ export async function editCategory(
   }
 
   const data: Partial<Category> = {};
-  if (edit.name !== undefined) data.name = edit.name;
+  if (edit.name !== undefined) {
+    if (isBlankLocaleName(edit.name)) {
+      return { success: false, message: 'englishNameRequired', status: 400 };
+    }
+    data.name = trimLocaleName(edit.name);
+  }
   if (popular !== undefined) data.popular = popular;
 
   if (predId !== undefined) {
