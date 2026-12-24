@@ -31,29 +31,19 @@ describe('every /admin page is guarded on the server', () => {
     expect(src).toMatch(/adminServerSideProps|adminAnalyticsServerProps/);
   });
 
-  it('hides superuser-only sub-pages from admins, and only those', () => {
+  it('hides superuser-only pages from admins, and only those', () => {
     adminNav
-      .filter((g) => !g.superuserOnly)
-      .flatMap((g) => g.items.flatMap((i) => i.children ?? []))
+      .flatMap((g) => g.items)
+      .flatMap((i) => i.children ?? [i])
       .forEach(({ href, superuserOnly }) => {
-        const file = pages.find((f) => toHref(f) === href) as string;
+        const file = pages.find((f) => toHref(f) === href);
+        expect(file, href).toBeTruthy();
         expect(
-          /adminServerSideProps\(true\)/.test(readFileSync(file, 'utf8')),
+          /adminServerSideProps\(true\)/.test(
+            readFileSync(file as string, 'utf8'),
+          ),
           href,
         ).toBe(Boolean(superuserOnly));
       });
-  });
-
-  it('System pages in the menu are the superuser-only ones', () => {
-    const systemHrefs = adminNav
-      .filter((g) => g.superuserOnly)
-      .flatMap((g) => g.items.map((i) => i.href));
-    systemHrefs.forEach((href) => {
-      const file = pages.find((f) => toHref(f) === href);
-      expect(file, href).toBeTruthy();
-      expect(readFileSync(file as string, 'utf8')).toMatch(
-        /adminServerSideProps\(true\)/,
-      );
-    });
   });
 });

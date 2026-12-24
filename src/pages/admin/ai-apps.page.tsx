@@ -1,6 +1,6 @@
 import { MCP_SCOPES, McpScope } from '@/lib/mcp/config';
 import { scopeLabelKey } from '@/lib/mcp/scopeLabels';
-import { isSuperuserGrade } from '@/lib/roles';
+import { isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { formatActivityTime } from '@/pages/lib/adminActivity';
@@ -49,7 +49,7 @@ type Grant = {
 
 type Pending = { kind: 'one'; grant: Grant } | { kind: 'all' } | null;
 
-export const getServerSideProps = adminServerSideProps(true);
+export const getServerSideProps = adminServerSideProps();
 
 /**
  * AI apps connected to the MCP server (`/api/mcp`). A superuser sees and
@@ -77,7 +77,7 @@ export default function AiAppsAdminPage() {
   } | null>(null);
   const loaded = useRef(false);
 
-  const isAuthorized = user != null && isSuperuserGrade(user.grade);
+  const isAuthorized = user != null && isStaffGrade(user.grade);
   const seesEveryone = user?.grade === UserRole.SUPERUSER;
 
   const load = useCallback(

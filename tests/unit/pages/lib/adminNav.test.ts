@@ -41,10 +41,10 @@ describe('adminNav', () => {
     ]);
   });
 
-  it('hides the whole System group (incl. Admin activity) from ADMIN', () => {
+  it('shows ADMIN only Connected AI apps out of the System group', () => {
     const adminHrefs = hrefs(false);
-    expect(adminHrefs).not.toContain('/admin/activity');
-    expect(adminHrefs).not.toContain('/admin/server-logs');
+    const system = visibleAdminNav(false)[1].items.map((i) => i.href);
+    expect(system).toEqual(['/admin/ai-apps']);
     expect(adminHrefs).toContain('/admin/prices');
   });
 

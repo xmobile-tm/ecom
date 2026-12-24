@@ -60,14 +60,16 @@ describe('AdminLayout', () => {
     });
   });
 
-  it('shows the System group to a SUPERUSER only', () => {
+  it('shows an ADMIN only Connected AI apps in the System group', () => {
     const { unmount } = renderAs('SUPERUSER');
     expect(screen.getByText('System')).toBeTruthy();
     expect(screen.getByText('Admin Activity')).toBeTruthy();
     unmount();
     renderAs('ADMIN');
-    expect(screen.queryByText('System')).toBeNull();
+    expect(screen.getByText('System')).toBeTruthy();
+    expect(screen.getByText('Connected AI apps')).toBeTruthy();
     expect(screen.queryByText('Admin Activity')).toBeNull();
+    expect(screen.queryByText('Server Logs')).toBeNull();
   });
 
   it('titles the first group Main and puts Prices 4th, AI apps in System', () => {
