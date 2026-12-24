@@ -37,6 +37,7 @@ import {
   isAdminGrade,
   isUserOnline,
 } from '@/ws-server/lib/utils';
+import { notifyUnlessReading } from '@/ws-server/lib/viewing';
 import { UserRole } from '@prisma/client';
 import cookie from 'cookie';
 import { createServer, IncomingMessage } from 'http';
@@ -45,6 +46,7 @@ import {
   GetMessagesSchema,
   MarkNotificationReadSchema,
   MessageSchema,
+  ViewingSessionSchema,
 } from '@/ws-server/messageSchemas';
 import { RawData, WebSocket, WebSocketServer } from 'ws';
 import { ZodError } from 'zod';
@@ -445,10 +447,12 @@ const handleMessage = async (
       // Send notifications with FCM first, fallback to WebSocket
       notifications.forEach((notification) => {
         if (notification.userId !== senderId) {
-          sendNotificationWithFCMFallback(
-            connections,
-            notification.userId,
-            notification,
+          notifyUnlessReading(connections, notification, () =>
+            sendNotificationWithFCMFallback(
+              connections,
+              notification.userId,
+              notification,
+            ),
           ).catch((error) => {
             console.error(
               filepath,
@@ -873,6 +877,17 @@ wsServer.on('connection', async (connection, request) => {
             handleMessage(message, safeConnection);
           } else if (parsed.type === 'mark_notification_read') {
             handleMarkNotificationRead(message, safeConnection);
+          } else if (parsed.type === 'viewing_session') {
+            const result = ViewingSessionSchema.safeParse(parsed);
+            if (result.success) {
+              safeConnection.viewingSessionId = result.data.viewingSessionId;
+            } else {
+              console.warn(
+                filepath,
+                'Invalid viewing_session message:',
+                result.error.errors,
+              );
+            }
           } else if (parsed.sessionId) {
             handleSessionRelay(message, safeConnection);
           } else {

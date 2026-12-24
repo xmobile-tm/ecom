@@ -1,7 +1,4 @@
-import {
-  isStaffGroupSession,
-  STAFF_GROUP_SESSION_ID,
-} from '@/lib/staffGroupChat';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import ChatCustomerPanel from '@/pages/components/chat/ChatCustomerPanel';
 import ChatGroupPanel from '@/pages/components/chat/ChatGroupPanel';
 import ChatHeader, {
@@ -15,6 +12,7 @@ import ChatWindow, {
 import { isChatUnanswered } from '@/pages/lib/adminBadges';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
+import { useReportViewingChat } from '@/pages/lib/hooks/useReportViewingChat';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { ChatOrderRef, ChatProductRef, ChatSession } from '@/pages/lib/types';
@@ -28,19 +26,27 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { CheckCheck, UserRound, Users } from 'lucide-react';
+import { ArrowLeft, CheckCheck, UserRound, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 
 const CHAT_PATH = '/admin/chat';
 
+export interface AdminChatPanelProps {
+  fullScreen?: boolean;
+  onExit?: () => void;
+}
+
 /**
  * Staff chat: session list on the left, conversation on the right. On phones
  * the two are separate screens with a back button. All chat logic stays in
  * ChatContext; this component only wires the existing pieces together.
  */
-export default function AdminChatPanel() {
+export default function AdminChatPanel({
+  fullScreen = false,
+  onExit,
+}: AdminChatPanelProps) {
   const t = useTranslations();
   const router = useRouter();
   const theme = useTheme();
@@ -69,11 +75,21 @@ export default function AdminChatPanel() {
   const joiningRef = useRef<string | null>(null);
   const loadedMessagesRef = useRef<string | null>(null);
   const markingAnsweredRef = useRef(false);
+  const pushedFromListRef = useRef(false);
+  const setCurrentSessionRef = useRef(setCurrentSession);
+  setCurrentSessionRef.current = setCurrentSession;
   const chatWindowRef = useRef<ChatWindowHandle>(null);
 
   useEffect(() => {
     loadSessions();
   }, [loadSessions]);
+
+  // Clear stale or popped conversation when a full-screen URL has no ?session=
+  useEffect(() => {
+    if (!router.isReady || !fullScreen || sessionId) return;
+    pushedFromListRef.current = false;
+    setCurrentSessionRef.current(undefined);
+  }, [router.isReady, sessionId, fullScreen]);
 
   // Open the conversation named in the address
   useEffect(() => {
@@ -107,7 +123,8 @@ export default function AdminChatPanel() {
     }
   }, [currentSession?.id, markSessionAsRead]);
 
-  useMarkChatRead(isStaffGroup ? STAFF_GROUP_SESSION_ID : undefined);
+  useMarkChatRead(currentSession?.id);
+  useReportViewingChat(currentSession?.id);
 
   const hasServerMessages = messages.some((m) => Boolean(m.messageId));
 
@@ -143,17 +160,28 @@ export default function AdminChatPanel() {
       }
       setUnavailable(false);
       joiningRef.current = session.id;
-      router.replace(`${CHAT_PATH}?session=${session.id}`, undefined, {
-        shallow: true,
-      });
+      const target = `${CHAT_PATH}?session=${session.id}`;
+      if (fullScreen) {
+        pushedFromListRef.current = true;
+        router.push(target, undefined, { shallow: true });
+      } else {
+        router.replace(target, undefined, { shallow: true });
+      }
     } catch {
       setUnavailable(true);
     }
   };
 
   const handleBack = () => {
+    // Keep the URL-join effect guarded until ?session= clears so it doesn't
+    // re-join the chat we are leaving.
+    joiningRef.current = sessionId ?? null;
+    if (fullScreen && pushedFromListRef.current) {
+      pushedFromListRef.current = false;
+      router.back();
+      return;
+    }
     setCurrentSession(undefined);
-    joiningRef.current = null;
     router.replace(CHAT_PATH, undefined, { shallow: true });
   };
 
@@ -324,15 +352,24 @@ export default function AdminChatPanel() {
   return (
     <>
       <Box
-        sx={{
-          display: 'flex',
-          height: 'calc(100dvh - 120px)',
-          minHeight: 480,
-          backgroundColor: '#fff',
-          border: `1px solid ${hairline}`,
-          borderRadius: 3,
-          overflow: 'hidden',
-        }}
+        sx={
+          fullScreen
+            ? {
+                display: 'flex',
+                height: '100%',
+                backgroundColor: '#fff',
+                overflow: 'hidden',
+              }
+            : {
+                display: 'flex',
+                height: 'calc(100dvh - 120px)',
+                minHeight: 480,
+                backgroundColor: '#fff',
+                border: `1px solid ${hairline}`,
+                borderRadius: 3,
+                overflow: 'hidden',
+              }
+        }
       >
         {showList && (
           <Box
@@ -345,7 +382,48 @@ export default function AdminChatPanel() {
               flexDirection: 'column',
             }}
           >
-            <ChatSessionList onSelectSession={handleSelect} />
+            {fullScreen && (
+              <Box
+                sx={{
+                  backgroundColor: navy,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flexShrink: 0,
+                  minHeight: '64px',
+                  px: '8px',
+                }}
+              >
+                <HeaderIconButton aria-label={t('chatBack')} onClick={onExit}>
+                  <ArrowLeft size={22} />
+                </HeaderIconButton>
+                <Typography
+                  component="h1"
+                  noWrap
+                  sx={{
+                    fontSize: '16px',
+                    fontWeight: 600,
+                    color: '#fff',
+                    lineHeight: 1.25,
+                    flexGrow: 1,
+                    minWidth: 0,
+                  }}
+                >
+                  {t('adminNavChat')}
+                </Typography>
+              </Box>
+            )}
+            <Box
+              sx={{
+                flexGrow: 1,
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+            >
+              <ChatSessionList onSelectSession={handleSelect} />
+            </Box>
           </Box>
         )}
         {showConversation && (

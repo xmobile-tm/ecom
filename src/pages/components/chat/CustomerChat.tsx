@@ -5,6 +5,7 @@ import ChatWindow from '@/pages/components/chat/ChatWindow';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { SUPPORT_PHONES } from '@/pages/lib/constants';
 import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
+import { useReportViewingChat } from '@/pages/lib/hooks/useReportViewingChat';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -196,6 +197,7 @@ export default function CustomerChat({
 
   // Mark replies arriving while the chat is open as read
   useMarkChatRead(currentSession?.id);
+  useReportViewingChat(currentSession?.id);
 
   const hasServerMessages = messages.some((m) => Boolean(m.messageId));
 

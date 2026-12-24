@@ -41,6 +41,7 @@ import {
   handleFilesRequest,
   NATIVE_FILES_FLAG_JS,
 } from '../lib/nativeFiles';
+import { NATIVE_BANNER_FLAG_JS } from '../lib/nativeBanner';
 import {
   handleShareLinkRequest,
   NATIVE_SHARE_FLAG_JS,
@@ -271,6 +272,7 @@ function WebAppScreen() {
   );
   const [isWebAppReady, setIsWebAppReady] = useState(false);
   const isWebAppReadyRef = useRef(false);
+  const webBannerReadyRef = useRef(false);
   const fcmTokenFetchedRef = useRef(false);
 
   // Notification queue: multiple foreground notifications are queued and shown one at a time
@@ -441,7 +443,10 @@ function WebAppScreen() {
     const unsubscribeOnMessage = messaging().onMessage(async remoteMessage => {
       console.log('[Native] Foreground FCM message received:', remoteMessage);
 
-      if (remoteMessage.data?.type !== 'CHAT_ANSWERED') {
+      if (
+        !webBannerReadyRef.current &&
+        remoteMessage.data?.type !== 'CHAT_ANSWERED'
+      ) {
         const title =
           remoteMessage.notification?.title ||
           (remoteMessage.data?.title as string) ||
@@ -902,6 +907,7 @@ function WebAppScreen() {
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
+        ${NATIVE_BANNER_FLAG_JS}
         true;
       `;
     } else {
@@ -915,6 +921,7 @@ function WebAppScreen() {
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
+        ${NATIVE_BANNER_FLAG_JS}
         true;
       `;
     }
@@ -1022,6 +1029,12 @@ function WebAppScreen() {
         onLoadStart={syntheticEvent => {
           if (syntheticEvent.nativeEvent.url) {
             currentUrlRef.current = syntheticEvent.nativeEvent.url;
+          }
+          // Android's RNCWebViewClient emits onLoadStart from
+          // doUpdateVisitedHistory too (Next.js history.pushState) with
+          // loading === false; only reset for a real document load.
+          if (Platform.OS !== 'android' || syntheticEvent.nativeEvent.loading) {
+            webBannerReadyRef.current = false;
           }
           httpErrorDetailRef.current = null;
           setHttpErrorDetail(null);
@@ -1213,6 +1226,8 @@ function WebAppScreen() {
               }
             } else if (data.type === 'SHARE_LINK') {
               await handleShareLinkRequest(data.payload);
+            } else if (data.type === 'WEB_BANNER_READY') {
+              webBannerReadyRef.current = true;
             } else if (data.type === 'LOGOUT') {
               await AsyncStorage.removeItem('REFRESH_TOKEN');
               await AsyncStorage.removeItem('FCM_TOKEN_CACHE');
@@ -1403,10 +1418,10 @@ const styles = StyleSheet.create({
     left: 12,
     right: 12,
     zIndex: 100,
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderLeftWidth: 5,
-    borderLeftColor: '#ff624c',
+    backgroundColor: NAVY,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.2,
@@ -1418,13 +1433,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   fcmBannerTitle: {
-    color: '#1a1a1a',
-    fontSize: 16,
-    fontWeight: '700',
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
     marginBottom: 4,
   },
   fcmBannerBody: {
-    color: '#4a4a4a',
+    color: 'rgba(255,255,255,0.82)',
     fontSize: 14,
     lineHeight: 18,
   },

@@ -3,6 +3,7 @@
 import enMessages from '@/i18n/en.json';
 import { STAFF_GROUP_SESSION_ID } from '@/lib/staffGroupChat';
 import AdminChatPanel from '@/pages/components/admin/AdminChatPanel';
+import { getViewedChatSession } from '@/pages/lib/chatViewing';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import type {
   ChatGroupInfo,
@@ -12,13 +13,21 @@ import type {
 } from '@/pages/lib/types';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
 
 const routerState = vi.hoisted(() => ({
+  isReady: true,
   query: {} as Record<string, string>,
+  replace: vi.fn(),
+  push: vi.fn(),
+  back: vi.fn(),
+}));
+const wsState = vi.hoisted(() => ({
+  isConnected: true,
+  send: vi.fn(),
 }));
 const mediaState = vi.hoisted(() => ({
   isMdUp: true,
@@ -36,11 +45,19 @@ const userState = vi.hoisted(() => ({
 
 vi.mock('next/router', () => ({
   useRouter: () => ({
-    isReady: true,
+    isReady: routerState.isReady,
     query: routerState.query,
     locale: 'en',
-    replace: vi.fn(),
-    push: vi.fn(),
+    replace: routerState.replace,
+    push: routerState.push,
+    back: routerState.back,
+  }),
+}));
+vi.mock('@/pages/lib/WebSocketContext', () => ({
+  useWebSocketContext: () => ({
+    isConnected: wsState.isConnected,
+    send: wsState.send,
+    subscribe: () => () => {},
   }),
 }));
 vi.mock('@/pages/lib/ChatContext', () => ({ useChatContext: vi.fn() }));
@@ -65,7 +82,30 @@ vi.mock('@/pages/lib/hooks/useSessionClosedNotice', () => ({
   useSessionClosedNotice: () => ({ open: false, close: vi.fn() }),
 }));
 vi.mock('@/pages/components/chat/ChatSessionList', () => ({
-  default: () => createElement('div', null, 'LIST'),
+  default: ({
+    onSelectSession,
+  }: {
+    onSelectSession: (session: ChatSession) => void;
+  }) =>
+    createElement(
+      'div',
+      null,
+      'LIST',
+      createElement(
+        'button',
+        {
+          type: 'button',
+          onClick: () =>
+            onSelectSession({
+              id: 's1',
+              status: 'ACTIVE',
+              createdAt: '2026-12-22T10:00:00.000Z',
+              updatedAt: '2026-12-22T10:00:00.000Z',
+            }),
+        },
+        'pick-s1',
+      ),
+    ),
 }));
 vi.mock('@/pages/components/chat/ChatWindow', async () => {
   const react = await vi.importActual<typeof import('react')>('react');
@@ -131,7 +171,13 @@ describe('AdminChatPanel', () => {
       json: async () => ({ success: true, data: [] as ChatOrderRef[] }),
     });
     vi.stubGlobal('fetch', fetchMock);
+    routerState.isReady = true;
     routerState.query = {};
+    routerState.replace.mockClear();
+    routerState.push.mockClear();
+    routerState.back.mockClear();
+    wsState.isConnected = true;
+    wsState.send.mockClear();
     mediaState.isMdUp = true;
     mediaState.isXlUp = false;
     userState.user = { id: 'admin-1', grade: 'ADMIN' };
@@ -747,6 +793,299 @@ describe('AdminChatPanel', () => {
       expect(
         screen.queryByRole('button', { name: enMessages.chatMarkAnswered }),
       ).toBeNull();
+    });
+  });
+
+  it('debounces markSessionAsRead for incoming messages in regular customer sessions too', () => {
+    vi.useFakeTimers();
+    ctx({
+      currentSession: { id: 's1', status: 'ACTIVE' },
+      messages: [],
+    });
+    const { rerender } = renderWithProviders(createElement(AdminChatPanel));
+    expect(mockMarkSessionAsRead).toHaveBeenCalledTimes(1);
+    mockMarkSessionAsRead.mockClear();
+
+    ctx({
+      currentSession: { id: 's1', status: 'ACTIVE' },
+      messages: [
+        {
+          type: 'message',
+          sessionId: 's1',
+          messageId: 'm-cust-1',
+          senderId: 'cust-1',
+          senderRole: 'FREE',
+          content: 'Hello',
+        },
+      ],
+    });
+    rerender(createElement(AdminChatPanel));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(mockMarkSessionAsRead).toHaveBeenCalledTimes(1);
+    expect(mockMarkSessionAsRead).toHaveBeenCalledWith('s1');
+  });
+
+  it('reports viewing_session for the open session and clears it on unmount', () => {
+    ctx({ currentSession: { id: 's1', status: 'ACTIVE' } });
+    const { unmount } = renderWithProviders(createElement(AdminChatPanel));
+
+    expect(getViewedChatSession()).toBe('s1');
+    expect(wsState.send).toHaveBeenCalledWith({
+      type: 'viewing_session',
+      viewingSessionId: 's1',
+    });
+
+    wsState.send.mockClear();
+    unmount();
+    expect(getViewedChatSession()).toBeNull();
+    expect(wsState.send).toHaveBeenCalledWith({
+      type: 'viewing_session',
+      viewingSessionId: null,
+    });
+  });
+
+  describe('fullScreen phone mode', () => {
+    it('renders the list top bar with h1 title and back button calling onExit', async () => {
+      mediaState.isMdUp = false;
+      const onExit = vi.fn();
+      const user = userEvent.setup();
+      ctx({ currentSession: undefined });
+
+      renderWithProviders(
+        createElement(AdminChatPanel, { fullScreen: true, onExit }),
+        { locale: 'en' },
+      );
+
+      expect(
+        screen.getByRole('heading', {
+          level: 1,
+          name: enMessages.adminNavChat,
+        }),
+      ).toBeInTheDocument();
+      const backBtn = screen.getByRole('button', {
+        name: enMessages.chatBack,
+      });
+      await user.click(backBtn);
+      expect(onExit).toHaveBeenCalledTimes(1);
+    });
+
+    it('pushes shallow URL when picking from the list and calls router.back on back', async () => {
+      mediaState.isMdUp = false;
+      const user = userEvent.setup();
+      const setCurrentSession = vi.fn();
+      const session: ChatSession = {
+        id: 's1',
+        status: 'ACTIVE',
+        createdAt: '2026-12-22T10:00:00.000Z',
+        updatedAt: '2026-12-22T10:00:00.000Z',
+      };
+
+      ctx({ currentSession: undefined, setCurrentSession });
+      const { rerender } = renderWithProviders(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+        { locale: 'en' },
+      );
+
+      // Initial plain-URL mount clears stale currentSession
+      expect(setCurrentSession).toHaveBeenCalledWith(undefined);
+      setCurrentSession.mockClear();
+
+      // Picking a chat joins and pushes shallow URL; currentSession updating
+      // before the URL changes must not be wiped by the plain-URL effect
+      joinSession.mockImplementationOnce(async () => {
+        ctx({ currentSession: session, setCurrentSession });
+        rerender(
+          createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+        );
+        return true;
+      });
+
+      await user.click(screen.getByRole('button', { name: 'pick-s1' }));
+
+      expect(routerState.push).toHaveBeenCalledWith(
+        '/admin/chat?session=s1',
+        undefined,
+        { shallow: true },
+      );
+      expect(routerState.replace).not.toHaveBeenCalled();
+      expect(setCurrentSession).not.toHaveBeenCalled();
+
+      routerState.query = { session: 's1' };
+      rerender(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: enMessages.chatBack }),
+      );
+
+      expect(routerState.back).toHaveBeenCalledTimes(1);
+      expect(routerState.replace).not.toHaveBeenCalled();
+    });
+
+    it('uses router.back when ending a chat picked from the list', async () => {
+      mediaState.isMdUp = false;
+      const user = userEvent.setup();
+      const endSession = vi.fn().mockResolvedValue(undefined);
+      const setCurrentSession = vi.fn();
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const session: ChatSession = {
+        id: 's1',
+        status: 'ACTIVE',
+        createdAt: '2026-12-22T10:00:00.000Z',
+        updatedAt: '2026-12-22T10:00:00.000Z',
+      };
+
+      ctx({ currentSession: undefined, endSession, setCurrentSession });
+      const { rerender } = renderWithProviders(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+        { locale: 'en' },
+      );
+
+      await user.click(screen.getByRole('button', { name: 'pick-s1' }));
+
+      routerState.query = { session: 's1' };
+      ctx({ currentSession: session, endSession, setCurrentSession });
+      rerender(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: enMessages.chatEndButton }),
+      );
+
+      expect(endSession).toHaveBeenCalledWith('s1');
+      expect(routerState.back).toHaveBeenCalledTimes(1);
+      expect(routerState.replace).not.toHaveBeenCalled();
+      confirmSpy.mockRestore();
+    });
+
+    it('replaces /admin/chat and clears currentSession on back from a deep link', async () => {
+      mediaState.isMdUp = false;
+      routerState.query = { session: 's1' };
+      const setCurrentSession = vi.fn();
+      const user = userEvent.setup();
+      ctx({
+        currentSession: { id: 's1', status: 'ACTIVE' },
+        setCurrentSession,
+      });
+
+      renderWithProviders(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+        { locale: 'en' },
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: enMessages.chatBack }),
+      );
+
+      expect(setCurrentSession).toHaveBeenCalledWith(undefined);
+      expect(routerState.replace).toHaveBeenCalledWith(
+        '/admin/chat',
+        undefined,
+        { shallow: true },
+      );
+      expect(routerState.back).not.toHaveBeenCalled();
+    });
+
+    it('does not re-join on back while ?session= is still in the URL, and reopens after leaving', async () => {
+      mediaState.isMdUp = false;
+      routerState.query = { session: 's1' };
+      const user = userEvent.setup();
+      const session: ChatSession = {
+        id: 's1',
+        status: 'ACTIVE',
+        createdAt: '2026-12-22T10:00:00.000Z',
+        updatedAt: '2026-12-22T10:00:00.000Z',
+      };
+
+      function StatefulPanel() {
+        const [current, setCurrent] = useState<ChatSession | undefined>(
+          session,
+        );
+        ctx({
+          currentSession: current,
+          setCurrentSession: setCurrent,
+          sessions: [session],
+        });
+        return createElement(AdminChatPanel, {
+          fullScreen: true,
+          onExit: vi.fn(),
+        });
+      }
+
+      const { rerender } = renderWithProviders(createElement(StatefulPanel), {
+        locale: 'en',
+      });
+
+      expect(screen.getByText('WINDOW')).toBeInTheDocument();
+      joinSession.mockClear();
+
+      await user.click(
+        screen.getByRole('button', { name: enMessages.chatBack }),
+      );
+
+      expect(joinSession).not.toHaveBeenCalled();
+      expect(screen.queryByText('WINDOW')).toBeNull();
+      expect(screen.getByText('LIST')).toBeInTheDocument();
+
+      routerState.query = {};
+      rerender(createElement(StatefulPanel));
+
+      routerState.query = { session: 's1' };
+      rerender(createElement(StatefulPanel));
+
+      await waitFor(() => expect(joinSession).toHaveBeenCalledTimes(1));
+      expect(joinSession).toHaveBeenCalledWith('s1');
+    });
+
+    it('clears currentSession when sessionId disappears from URL (phone back button)', () => {
+      mediaState.isMdUp = false;
+      routerState.query = { session: 's1' };
+      const setCurrentSession = vi.fn();
+      ctx({
+        currentSession: { id: 's1', status: 'ACTIVE' },
+        setCurrentSession,
+      });
+
+      const { rerender } = renderWithProviders(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+        { locale: 'en' },
+      );
+      expect(setCurrentSession).not.toHaveBeenCalled();
+
+      routerState.query = {};
+      rerender(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+      );
+
+      expect(setCurrentSession).toHaveBeenCalledWith(undefined);
+    });
+
+    it('without fullScreen still uses router.replace when picking a chat and has no list top bar', async () => {
+      mediaState.isMdUp = false;
+      const user = userEvent.setup();
+      ctx({ currentSession: undefined });
+
+      renderWithProviders(createElement(AdminChatPanel), { locale: 'en' });
+
+      expect(
+        screen.queryByRole('heading', {
+          level: 1,
+          name: enMessages.adminNavChat,
+        }),
+      ).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'pick-s1' }));
+
+      expect(routerState.replace).toHaveBeenCalledWith(
+        '/admin/chat?session=s1',
+        undefined,
+        { shallow: true },
+      );
+      expect(routerState.push).not.toHaveBeenCalled();
     });
   });
 });
