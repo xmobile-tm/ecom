@@ -249,6 +249,17 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     expect(screen.queryByText('$1 =')).toBeNull();
   });
 
+  it('lets a Helper neither refile a price nor mark it checked', async () => {
+    signInAsHelper();
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Phones', { selector: 'td *' }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    screen.getAllByTestId('RefreshIcon').forEach((icon) => {
+      expect(icon.closest('button')!.disabled).toBe(true);
+    });
+  });
+
   it("keeps a Helper's edits pending and warns on the way out", async () => {
     mockRouter.setCurrentUrl('/admin/prices/update');
     signInAsHelper();

@@ -708,6 +708,9 @@ export default function UpdatePrices() {
   const hasEditsToLose = pendingCount > 0 && canViewAdminPanel(user?.grade);
   // Dollar rates are changed by staff only; anyone may filter by them.
   const canManageRates = isStaffGrade(user?.grade);
+  // Refiling a price or marking it checked is not a price edit a Helper may
+  // ask for, so both are view only for them.
+  const canFilePrices = isStaffGrade(user?.grade);
 
   // Leaving through the side menu (or any other link) would silently drop the
   // unsaved edits, so it waits for the same dialog as a page change. Back and
@@ -1307,6 +1310,15 @@ export default function UpdatePrices() {
                                   );
                                 }
                                 if (cellIndex === PRICE_CATEGORY_IDX) {
+                                  if (!canFilePrices) {
+                                    return (
+                                      <Typography variant="body2">
+                                        {flattenedCats.find(
+                                          ({ id }) => id === cell,
+                                        )?.name ?? t('noCategory')}
+                                      </Typography>
+                                    );
+                                  }
                                   return (
                                     <SelectCell
                                       id={row[PRICE_ID_IDX] as string}
@@ -1428,6 +1440,7 @@ export default function UpdatePrices() {
                                   disableRipple
                                   size="small"
                                   aria-label={t('refreshPrice')}
+                                  disabled={!canFilePrices}
                                   onClick={() =>
                                     handleToggleChecked(
                                       row[PRICE_ID_IDX] as string,
