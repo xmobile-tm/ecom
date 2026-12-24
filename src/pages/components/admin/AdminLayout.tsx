@@ -418,8 +418,8 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                 display: 'flex',
                 alignItems: 'center',
                 gap: 0.75,
-                mt: { xs: -1, md: -2 },
-                mb: 1.5,
+                mt: { xs: -1, md: -3 },
+                mb: { xs: 1.5, md: 0.75 },
                 color: muted,
               }}
             >

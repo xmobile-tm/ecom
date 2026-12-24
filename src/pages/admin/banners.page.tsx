@@ -2,6 +2,7 @@ import AddEditBannerDialog from '@/pages/components/AddEditBannerDialog';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import { isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { isHelperRefusal } from '@/pages/lib/helperRefusal';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { deleteBanner, fetchAllBanners } from '@/pages/lib/apis';
 import {
@@ -108,7 +109,10 @@ export default function BannersAdminPage() {
       showSnackbar(t('bannerDeleted'), 'success');
       await loadBanners();
     } catch (error) {
-      showSnackbar((error as Error).message, 'error');
+      // The admin layout already says why.
+      if (!isHelperRefusal(error)) {
+        showSnackbar((error as Error).message, 'error');
+      }
     } finally {
       setDeletingId(null);
     }

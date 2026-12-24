@@ -105,6 +105,8 @@ export default function ProductsOverview() {
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
   const notify = (message: string, severity: SnackbarProps['severity']) => {
+    // A refused save from the product dialog: the admin layout already says why.
+    if (isHelperRefusal({ message })) return;
     setSnackbarOpen(true);
     setSnackbarMessage({ message, severity });
   };

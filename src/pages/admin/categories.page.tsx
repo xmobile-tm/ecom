@@ -3,6 +3,7 @@ import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog'
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { fetchWithoutCreds, useFetchWithCreds } from '@/pages/lib/fetch';
+import { isHelperRefusal } from '@/pages/lib/helperRefusal';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import {
   POPULAR_CATEGORIES_SECTION_MAX,
@@ -435,6 +436,8 @@ export default function CategoryHierarchyPage() {
           showSnackbar(t('categoryHierarchyUpdateSuccess'), 'success');
           return true;
         }
+        // The admin layout already says why.
+        if (isHelperRefusal(res)) return false;
         if (res.message === POPULAR_ROOT_LIMIT_CODE) {
           showSnackbar(t('categoryHierarchyPopularLimitReached'), 'warning');
           return false;
