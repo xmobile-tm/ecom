@@ -31,7 +31,6 @@ export type OverviewOrder = {
 
 export type OverviewOrders = {
   countsByStatus: Record<ActionableOrderStatus, number>;
-  /** Latest orders needing action, newest first. */
   /** Unfinished orders, longest waiting first. */
   oldest: OverviewOrder[];
   /** Orders created since local midnight in the shop's timezone. */
