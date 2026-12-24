@@ -870,6 +870,7 @@
   "roleFree": "Покупатель",
   "roleAdmin": "Администратор",
   "roleSuperuser": "Суперпользователь",
+  "roleHelper": "Помощник",
   "rolesSearch": "Имя, телефон или email",
   "rolesRole": "Роль",
   "rolesYou": "вы",

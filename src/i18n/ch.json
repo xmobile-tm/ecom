@@ -870,6 +870,7 @@
   "roleFree": "Klient",
   "roleAdmin": "Admin",
   "roleSuperuser": "Zvezda",
+  "roleHelper": "Kömäkçi",
   "rolesSearch": "At, telefon ýa-da email",
   "rolesRole": "Rol",
   "rolesYou": "sän",

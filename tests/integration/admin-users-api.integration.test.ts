@@ -123,7 +123,7 @@ describe('Admin users API (integration)', () => {
     );
     expect(ids).not.toContain(gone.id);
     expect(new Set(ids).size).toBe(ids.length);
-    const rank = { SUPERUSER: 0, ADMIN: 1, FREE: 2 } as const;
+    const rank = { SUPERUSER: 0, ADMIN: 1, HELPER: 2, FREE: 3 } as const;
     const ranks = all.map((u) => rank[u.grade]);
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
 

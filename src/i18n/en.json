@@ -868,6 +868,7 @@
   "roleFree": "Customer",
   "roleAdmin": "Admin",
   "roleSuperuser": "Superuser",
+  "roleHelper": "Helper",
   "rolesSearch": "Name, phone or email",
   "rolesRole": "Role",
   "rolesYou": "you",

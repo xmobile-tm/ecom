@@ -18,6 +18,8 @@ export interface ResponseApi<K = any> {
   success: boolean;
   data?: K;
   message?: string;
+  /** Machine-readable reason, for refusals the UI has to translate. */
+  code?: string;
 }
 
 export interface BrandProps {

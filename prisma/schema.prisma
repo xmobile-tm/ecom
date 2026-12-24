@@ -543,6 +543,8 @@ model ProcurementSupplierProductPrice {
 
 enum UserRole {
   FREE
+  // Sees the admin panel like an Admin; changes wait for approval.
+  HELPER
   ADMIN
   SUPERUSER
 }

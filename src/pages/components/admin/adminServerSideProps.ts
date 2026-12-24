@@ -1,4 +1,4 @@
-import { verifyToken } from '@/pages/api/utils/authMiddleware';
+import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
 import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
 import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
 import { AUTH_REFRESH_COOKIE_NAME } from '@/pages/lib/constants';
@@ -20,10 +20,12 @@ export const adminServerSideProps =
     if (!refreshToken) return redirectHome;
 
     try {
-      const decoded = await verifyToken(refreshToken, REFRESH_SECRET);
+      const { userId } = await verifyToken(refreshToken, REFRESH_SECRET);
+      // The token's grade is as of sign-in; a role change must apply now.
+      const grade = await currentGrade(userId);
       const allowed = superuserOnly
-        ? isSuperuserGrade(decoded.grade)
-        : isStaffGrade(decoded.grade);
+        ? isSuperuserGrade(grade)
+        : isStaffGrade(grade);
       if (!allowed) return redirectHome;
     } catch {
       return redirectHome;

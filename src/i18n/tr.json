@@ -868,6 +868,7 @@
   "roleFree": "Müşteri",
   "roleAdmin": "Yönetici",
   "roleSuperuser": "Süper kullanıcı",
+  "roleHelper": "Yardımcı",
   "rolesSearch": "Ad, telefon veya e-posta",
   "rolesRole": "Rol",
   "rolesYou": "siz",
