@@ -1,4 +1,7 @@
-import { writeCategoryWebp } from '@/lib/categoryImage';
+import {
+  deleteUnusedCategoryImage,
+  writeCategoryWebp,
+} from '@/lib/categoryImage';
 import { categorySiblingOrderBy } from '@/lib/categoryHierarchy';
 import {
   CategoryEdit,
@@ -222,6 +225,8 @@ function handleEditCategory(
         resolve({ success: false, message: err.message, status: 500 });
         return;
       }
+      // The image the form's trash button took off, if any.
+      let removed: string | null = null;
       try {
         const edit: CategoryEdit = {
           popular: parsePopularField(fields),
@@ -233,13 +238,26 @@ function handleEditCategory(
               }
               return storeCategoryImage(files.imageUrl[0].path);
             }
-            return fields.imageUrl?.length > 0 ? fields.imageUrl[0] : undefined;
+            // An empty value removes the image; no value keeps it.
+            if (fields.imageUrl?.[0] === '') {
+              removed = existing.imgUrl;
+              return null;
+            }
+            return fields.imageUrl?.[0];
           },
         };
         if (fields.name?.length > 0) edit.name = fields.name[0];
-        resolve(
-          await editCategory({ userId }, categoryId as string, edit, res),
+        const result = await editCategory(
+          { userId },
+          categoryId as string,
+          edit,
+          res,
         );
+        // Only once saved: the file stays if another category still uses it.
+        if (result.success && removed != null) {
+          await deleteUnusedCategoryImage(removed);
+        }
+        resolve(result);
       } catch (error) {
         reject(error);
       }

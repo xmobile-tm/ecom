@@ -527,4 +527,91 @@ describe('/api/category mutations (integration)', () => {
     expect(json.success).toBe(false);
     expect(json.message).toBe('slugTooLongError');
   });
+  // ── Popular limit and image removal ───────────────────────────────────────
+
+  async function put(
+    categoryId: string,
+    fields: Record<string, string>,
+  ): Promise<{ status: number; json: Record<string, unknown> }> {
+    const boundary = 'intboundput';
+    return invokeCategoryApi({
+      method: 'PUT',
+      query: { categoryId },
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      body: multipartBody(fields, boundary),
+    });
+  }
+
+  const rowOf = (id: string) =>
+    prisma.category.findUniqueOrThrow({ where: { id } });
+
+  it('PUT never makes an 8th popular top-level category by moving one', async () => {
+    const ids: string[] = [];
+    const make = async (
+      slug: string,
+      popular: boolean,
+      predecessorId?: string,
+    ) => {
+      const row = await prisma.category.create({
+        data: { name: `{"en":"${slug}"}`, slug, popular, predecessorId },
+      });
+      ids.unshift(row.id);
+      return row.id;
+    };
+    try {
+      const parent = await make('cap-parent', false);
+      const moved = await make('cap-moved', true);
+      // The form still sends popular=true while its checkbox is hidden.
+      await put(moved, { predecessorId: parent, popular: 'true' });
+      expect((await rowOf(moved)).popular).toBe(false);
+
+      const stale = await make('cap-stale', true, parent);
+      for (let i = 0; i < 7; i += 1) await make(`cap-${i}`, true);
+
+      const asStar = await put(moved, { predecessorId: '', popular: 'true' });
+      expect(asStar.status).toBe(400);
+      expect(asStar.json.message).toBe('POPULAR_ROOT_LIMIT');
+
+      expect(
+        (await put(stale, { predecessorId: '', popular: 'true' })).status,
+      ).toBe(200);
+      expect(await rowOf(stale)).toMatchObject({
+        predecessorId: null,
+        popular: false,
+      });
+    } finally {
+      for (const id of ids) await prisma.category.delete({ where: { id } });
+    }
+  });
+
+  it('PUT removes the image only when sent empty, keeping a shared file', async () => {
+    const image = path.join(uploadDir, 'shared-logo.webp');
+    fs.writeFileSync(image, 'logo');
+    const [first, second] = await Promise.all(
+      ['logo-first', 'logo-second'].map((slug) =>
+        prisma.category.create({
+          data: { name: `{"en":"${slug}"}`, slug, imgUrl: image },
+        }),
+      ),
+    );
+    try {
+      await put(first.id, { name: '{"en":"logo-first"}' });
+      expect((await rowOf(first.id)).imgUrl).toBe(image);
+
+      expect((await put(first.id, { imageUrl: '' })).status).toBe(200);
+      expect((await rowOf(first.id)).imgUrl).toBeNull();
+      expect(fs.existsSync(image)).toBe(true);
+
+      await put(second.id, { imageUrl: '' });
+      expect((await rowOf(second.id)).imgUrl).toBeNull();
+      expect(fs.existsSync(image)).toBe(false);
+    } finally {
+      await prisma.category.deleteMany({
+        where: { id: { in: [first.id, second.id] } },
+      });
+    }
+  });
 });

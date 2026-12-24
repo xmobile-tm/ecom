@@ -325,6 +325,7 @@ export const addEditCategory = async ({
   formJson,
   categoryImageUrl,
   categoryImageFile,
+  removeImage,
   selectedCategoryId,
   categoryIdForEdit,
   popular,
@@ -336,6 +337,8 @@ export const addEditCategory = async ({
   formJson: { [k: string]: FormDataEntryValue };
   categoryImageUrl: string | undefined;
   categoryImageFile: File | undefined;
+  /** The admin took the stored image off; ignored when a new one is given. */
+  removeImage?: boolean;
   selectedCategoryId: string | undefined;
   categoryIdForEdit?: string;
   popular?: boolean;
@@ -371,6 +374,8 @@ export const addEditCategory = async ({
       CATEGORY_IMAGE_WIDTH,
     );
     newFormData.append('imageUrl', resizedImage);
+  } else if (type === 'edit' && removeImage) {
+    newFormData.append('imageUrl', '');
   }
 
   const authHeaders = accessToken
