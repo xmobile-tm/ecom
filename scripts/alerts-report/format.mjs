@@ -122,7 +122,8 @@ export function renderAlerts(groups) {
  * Makes Claude's report safe to post. Alerts can quote text a shopper typed, so
  * nothing in the report may ping the channel (`<!channel>`) or hide a link
  * behind other words: every `<` is escaped, and the only links are the ones
- * added here, from `path:line` in backticks to that line on GitHub.
+ * added here, from `path:line` in backticks to that line on GitHub. The link
+ * shows only the end of the path, to keep each line of the report short.
  */
 export function toSlack(report, repoUrl, sha) {
   return report
@@ -135,7 +136,7 @@ export function toSlack(report, repoUrl, sha) {
     .replace(
       /`((?:src|scripts|prisma|mobile|tools)\/[\w./[\]-]+?):(\d+)(?:-\d+)?`/g,
       (_match, path, line) =>
-        `<${repoUrl}/blob/${sha}/${encodeURI(path)}#L${line}|${path}:${line}>`,
+        `<${repoUrl}/blob/${sha}/${encodeURI(path)}#L${line}|${path.split('/').slice(-2).join('/')}:${line}>`,
     );
 }
 

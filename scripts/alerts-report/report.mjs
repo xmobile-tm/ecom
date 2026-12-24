@@ -1,31 +1,45 @@
 /**
- * Daily alerts report: the Slack half of .github/workflows/alerts-report.yml.
+ * Daily alerts report: everything .github/workflows/alerts-report.yml does
+ * around Claude. `work-dir` holds the files of one run.
  *
- *   node report.mjs fetch <prompt-file>   read the alerts, write Claude's prompt
- *   node report.mjs post <claude-json>    post Claude's report to the dev channel
- *   node report.mjs fail [claude-json]    tell the dev channel the run failed
+ *   node report.mjs fetch <work-dir>   read the alerts, write Claude's prompt
+ *   node report.mjs post <work-dir>    post Claude's report to the dev channel
+ *   node report.mjs save <work-dir>    write the journal files (JOURNAL_DIR)
+ *   node report.mjs fail <work-dir>    tell the dev channel the run failed
  *
- * The repository is public and so are its Actions logs: never print an alert,
- * the report or a Slack response here. Counts and Slack error codes are fine.
+ * This repository is public and so are its Actions logs: never print an alert,
+ * the report, the journal or a Slack response here. Counts and Slack error
+ * codes are fine.
  *
  * No dependencies, so the workflow can skip `yarn install`.
  */
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   formatAshgabat,
   groupAlerts,
   isAlert,
+  messageText,
+  redact,
   renderAlerts,
   splitMessage,
   toSlack,
   windowStart,
 } from './format.mjs';
+import {
+  ashgabatDate,
+  formatHistory,
+  parseHistory,
+  renderTrends,
+  toHistory,
+} from './history.mjs';
 
 const { env } = process;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -103,17 +117,31 @@ async function postToDev(text) {
   }
 }
 
+const readIfExists = (path) =>
+  existsSync(path) ? readFileSync(path, 'utf8') : '';
+
+const journalFile = (name) => join(required('JOURNAL_DIR'), name);
+
 /** Claude's `--output-format json` result, or undefined if it never wrote one. */
-function readResult(path) {
-  if (!path || !existsSync(path)) return undefined;
+function readResult(workDir) {
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    return JSON.parse(readFileSync(join(workDir, 'result.json'), 'utf8'));
   } catch {
     return undefined;
   }
 }
 
-async function fetchAlerts(promptPath) {
+/** Claude's `{ report, journal }` answer (schema.json). */
+function readAnswer(workDir) {
+  const result = readResult(workDir);
+  const answer = result?.is_error ? undefined : result?.structured_output;
+  if (!answer?.report?.trim() || !answer.journal?.trim()) {
+    throw new Error('Claude returned no report');
+  }
+  return answer;
+}
+
+async function fetchAlerts(workDir) {
   const hours = env.REPORT_HOURS ? Number(env.REPORT_HOURS) : undefined;
   if (hours !== undefined && !(hours > 0)) {
     throw new Error('hours must be a positive number');
@@ -130,15 +158,24 @@ async function fetchAlerts(promptPath) {
   if (alerts.length === 0) {
     await postToDev(`:white_check_mark: *Alerts report:* no alerts ${period}.`);
   } else {
-    const instructions = readFileSync(
-      new URL('./prompt.md', import.meta.url),
-      'utf8',
+    const today = ashgabatDate(Date.now());
+    const history = toHistory(
+      alerts.map((message) => ({
+        text: redact(messageText(message)),
+        at: Number(message.ts) * 1000,
+      })),
     );
+    const past = parseHistory(readIfExists(journalFile('history.tsv')));
+    writeFileSync(join(workDir, 'history.tsv'), formatHistory(history));
     writeFileSync(
-      promptPath,
+      join(workDir, 'prompt.md'),
       [
-        instructions,
+        readFileSync(new URL('./prompt.md', import.meta.url), 'utf8'),
+        `## Today\n\n${today}. The alert history starts ${past[0]?.date ?? 'today'}.`,
         `## Recent commits on main\n\n${env.RECENT_COMMITS || 'none'}`,
+        `## Engineers' notes\n\n${readIfExists(journalFile('notes.md')) || 'none'}`,
+        `## Your journal\n\n${readIfExists(journalFile('journal.md')) || 'Empty: this is your first entry.'}`,
+        `## Trends\n\nCounted by code, one line per kind of alert (\`#\` stands for an id or number).\n\n${renderTrends(past, history, today)}`,
         `## Alerts\n\n${alerts.length} alerts (${groups.length} distinct) ${period}, Ashgabat time.`,
         `<alerts>\n${renderAlerts(groups)}</alerts>`,
       ].join('\n\n'),
@@ -153,11 +190,8 @@ async function fetchAlerts(promptPath) {
   }
 }
 
-async function postReport(resultPath) {
-  const result = readResult(resultPath);
-  const report = result?.is_error ? '' : result?.result?.trim();
-  if (!report) throw new Error('Claude returned no report');
-
+async function postReport(workDir) {
+  const { report } = readAnswer(workDir);
   const repoUrl = `${required('GITHUB_SERVER_URL')}/${required('GITHUB_REPOSITORY')}`;
   const body = toSlack(report, repoUrl, required('GITHUB_SHA').slice(0, 10));
   await postToDev(
@@ -166,8 +200,27 @@ async function postReport(resultPath) {
   console.log('Report posted');
 }
 
-async function postFailure(resultPath) {
-  const result = readResult(resultPath);
+/** The workflow commits these files; git keeps every earlier version. */
+async function saveJournal(workDir) {
+  const { report, journal } = readAnswer(workDir);
+  const now = Date.now();
+  const today = ashgabatDate(now);
+
+  writeFileSync(journalFile('journal.md'), `${redact(journal).trim()}\n`);
+  appendFileSync(
+    journalFile('history.tsv'),
+    readFileSync(join(workDir, 'history.tsv')),
+  );
+  mkdirSync(journalFile('reports'), { recursive: true });
+  appendFileSync(
+    journalFile(`reports/${today}.md`),
+    `# ${formatAshgabat(now)}: ${required('REPORT_HEADER')}\n\n${redact(report).trim()}\n\n`,
+  );
+  console.log('Journal saved');
+}
+
+async function postFailure(workDir) {
+  const result = readResult(workDir);
   const reason = result?.is_error
     ? `\nClaude said: ${toSlack(String(result.result ?? result.subtype).slice(0, 300), '', '')}`
     : '';
@@ -176,14 +229,19 @@ async function postFailure(resultPath) {
   );
 }
 
-const [command, path] = process.argv.slice(2);
-const commands = { fetch: fetchAlerts, post: postReport, fail: postFailure };
+const [command, workDir] = process.argv.slice(2);
+const commands = {
+  fetch: fetchAlerts,
+  post: postReport,
+  save: saveJournal,
+  fail: postFailure,
+};
 
-if (!commands[command]) {
-  console.error('Usage: report.mjs fetch|post|fail <file>');
+if (!commands[command] || !workDir) {
+  console.error('Usage: report.mjs fetch|post|save|fail <work-dir>');
   process.exit(2);
 }
-commands[command](path).catch((error) => {
+commands[command](workDir).catch((error) => {
   console.error(error.message);
   process.exit(1);
 });

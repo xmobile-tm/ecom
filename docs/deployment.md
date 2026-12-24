@@ -171,23 +171,38 @@ The workflow uses **OAuth** (your Google account) so uploads use your Drive quot
 
 ## Alerts Report
 
-The workflow **Alerts Report** (`.github/workflows/alerts-report.yml`) runs every day at 20:07 Asia/Ashgabat. It reads the Slack alerts channel since the last successful report, has Claude trace the errors to the code, and posts a summary to the Slack dev channel: what broke, who notices, the likely cause and the fix. It only reports; it doesn't open issues or PRs.
+The workflow **Alerts Report** (`.github/workflows/alerts-report.yml`) runs every day at 20:07 Asia/Ashgabat. It reads the Slack alerts channel since the last successful report, has Claude trace the errors to the code, and posts a short summary to the Slack dev channel: one or two lines per problem, with the likely cause or the next step. It only reports; it doesn't open issues or PRs.
 
 - **Run it now:** Actions → Alerts Report → Run workflow. "hours" covers the last N hours instead of the time since the last report.
 - **Change what the report says:** `scripts/alerts-report/prompt.md`.
+- **Teach it something:** edit `notes.md` in the private repository [`xmobile-tm/alerts-journal`](https://github.com/xmobile-tm/alerts-journal). The report reads it every day and treats it as background, not proof.
 - **Change the time:** the `cron` line in the workflow (UTC). GitHub can start a run late, sometimes by more than an hour.
 - **No alerts:** it posts one line, so silence means the workflow didn't run. **Failed run:** it posts a link to the run, and the next one covers the missed period (up to 7 days).
 - **This repository is public, and so are its Actions logs.** Never make the workflow print an alert or the report, or upload them as an artifact.
-- Claude can only read the checkout. The Slack token is given to the script, not to Claude, because alerts can contain text typed by shoppers. The script removes emails, `+993` phone numbers and login tokens before Claude sees an alert.
+- Claude can only read the two checkouts. The Slack token and the journal key are given to the script, not to Claude, because alerts can contain text typed by shoppers. The script removes emails, `+993` phone numbers and login tokens before Claude sees an alert.
+
+### Journal
+
+The report remembers earlier days through the private repository `xmobile-tm/alerts-journal`. The workflow commits to it after each report:
+
+| File          | Written by | What it holds                                                                             |
+| ------------- | ---------- | ----------------------------------------------------------------------------------------- |
+| `notes.md`    | Engineers  | What the team knows about recurring alerts. The bot never changes it                      |
+| `journal.md`  | Claude     | Open, expected and resolved problems, with dates, causes and what would be a warning sign |
+| `history.tsv` | The script | Alert counts per day and kind, so trends are counted, not guessed                         |
+| `reports/`    | The script | Every report as posted                                                                    |
+
+A wrong journal entry: correct it in the file, or restore an earlier version from the git history. The journal stays out of this repository because it describes production problems and this repository is public.
 
 Set these in **Settings → Secrets and variables → Actions**:
 
-| Name                        | Kind     | Description                                                                                  |
-| --------------------------- | -------- | -------------------------------------------------------------------------------------------- |
-| `ALERTS_REPORT_SLACK_TOKEN` | Secret   | Bot token (`xoxb-…`) of the Slack app. The bot must be a member of both channels             |
-| `CLAUDE_CODE_OAUTH_TOKEN`   | Secret   | From `claude setup-token`. Uses that person's Claude plan and lasts one year                 |
-| `ANTHROPIC_API_KEY`         | Secret   | Optional, instead of the token above: an API key billed to the team. It wins if both are set |
-| `SLACK_ALERTS_CHANNEL_ID`   | Variable | Channel to read (`C…`). In Slack: channel name → About → Channel ID                          |
-| `SLACK_DEV_CHANNEL_ID`      | Variable | Channel to post to                                                                           |
+| Name                        | Kind     | Description                                                                                                    |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `ALERTS_REPORT_SLACK_TOKEN` | Secret   | Bot token (`xoxb-…`) of the Slack app. The bot must be a member of both channels                               |
+| `CLAUDE_CODE_OAUTH_TOKEN`   | Secret   | From `claude setup-token`. Uses that person's Claude plan and lasts one year                                   |
+| `ANTHROPIC_API_KEY`         | Secret   | Optional, instead of the token above: an API key billed to the team. It wins if both are set                   |
+| `ALERTS_JOURNAL_DEPLOY_KEY` | Secret   | Private SSH key. Its public half is a deploy key with write access on `alerts-journal`, and opens nothing else |
+| `SLACK_ALERTS_CHANNEL_ID`   | Variable | Channel to read (`C…`). In Slack: channel name → About → Channel ID                                            |
+| `SLACK_DEV_CHANNEL_ID`      | Variable | Channel to post to                                                                                             |
 
 The Slack app needs the bot scopes `channels:history`, `groups:history` (private channels) and `chat:write`. Don't invite the bot to the orders channel: it holds customer names, phone numbers and addresses.
