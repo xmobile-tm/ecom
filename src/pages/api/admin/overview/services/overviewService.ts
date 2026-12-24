@@ -9,6 +9,7 @@ import type {
 } from '@/lib/adminOverviewTypes';
 import { getStaleProducts } from '@/lib/priceStalenessQueries';
 import { noImageInStockWhere, noPriceInStockWhere } from '@/lib/hiddenProducts';
+import { notOrderUpdateWhere } from '@/pages/api/chat/services/sessionService';
 import { productThumbnailUrl } from '@/pages/lib/mediaUrls';
 
 export const ACTIONABLE_STATUSES: ActionableOrderStatus[] = [
@@ -50,6 +51,7 @@ export async function getChatsNeedingAttention(
       id: true,
       users: { where: { grade: 'FREE' }, select: { name: true }, take: 1 },
       messages: {
+        where: notOrderUpdateWhere,
         orderBy: { createdAt: 'desc' },
         take: 1,
         select: {

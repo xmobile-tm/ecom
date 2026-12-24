@@ -1277,5 +1277,10 @@
   "chatGroupMembers": "Администраторы",
   "chatRecentlyMentioned": "Недавно упомянутые",
   "chatNothingMentioned": "Заказы и товары пока не упоминали",
-  "chatGroupLoadFailed": "Не удалось загрузить"
+  "chatGroupLoadFailed": "Не удалось загрузить",
+  "chatMessageCustomer": "Написать клиенту",
+  "chatCallCustomer": "Позвонить клиенту",
+  "chatOpenFailed": "Не удалось открыть чат",
+  "chatSearchPlaceholder": "Имя, телефон или сообщение",
+  "chatNoSearchResults": "Чаты не найдены"
 }

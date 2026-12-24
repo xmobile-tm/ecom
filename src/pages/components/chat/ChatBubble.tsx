@@ -1,3 +1,4 @@
+import { orderUpdateStatus } from '@/lib/orderUpdateMessage';
 import ChatOrderCard from '@/pages/components/chat/ChatOrderCard';
 import ChatProductCard from '@/pages/components/chat/ChatProductCard';
 import ChatReplyQuote from '@/pages/components/chat/ChatReplyQuote';
@@ -7,6 +8,7 @@ import type { ChatMessage } from '@/pages/lib/types';
 import { linkify } from '@/pages/lib/utils';
 import { chatBubbleOut, chatError, chatMeta, ink, navy } from '@/styles/theme';
 import { Box, IconButton, Typography } from '@mui/material';
+import type { UserOrderStatus } from '@prisma/client';
 import { AlertCircle, Check, Clock, Reply } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { KeyboardEvent, useCallback } from 'react';
@@ -25,6 +27,15 @@ export interface ChatBubbleProps {
   onJumpToReply?: (messageId: string) => void;
   highlighted?: boolean;
 }
+
+const ORDER_STATUS_LABEL_KEY: Record<UserOrderStatus, string> = {
+  PENDING: 'pending',
+  IN_PROGRESS: 'inProgress',
+  ON_THE_WAY: 'onTheWay',
+  COMPLETED: 'completed',
+  USER_CANCELLED: 'userCancelled',
+  ADMIN_CANCELLED: 'adminCancelled',
+};
 
 function getBubbleRadius(outgoing: boolean, firstInRun: boolean): string {
   if (!firstInRun) {
@@ -81,6 +92,10 @@ const ChatBubble = ({
 
   const time = formatChatTime(messageDate(message), locale);
   const hasStatusIcon = isMe && Boolean(effectiveStatus);
+  const updateStatus = orderUpdateStatus(message);
+  const bodyContent = updateStatus
+    ? `${t('orderStatus')}: ${t(ORDER_STATUS_LABEL_KEY[updateStatus])}`
+    : linkify(message.content);
 
   const hasQuote = Boolean(message.replyToId || message.replyTo);
   const hasOrder = Boolean(message.orderId || message.order);
@@ -276,7 +291,7 @@ const ChatBubble = ({
               whiteSpace: 'pre-wrap',
             }}
           >
-            {linkify(message.content)}
+            {bodyContent}
             <Box
               component="span"
               aria-hidden="true"

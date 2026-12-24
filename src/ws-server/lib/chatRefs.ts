@@ -113,6 +113,17 @@ function toOrderRef(
   return ref;
 }
 
+export async function getOrderRefById(
+  orderId: string,
+  includeCustomerName = false,
+): Promise<ChatOrderRef | null> {
+  const row = await dbClient.userOrder.findUnique({
+    where: { id: orderId },
+    select: ORDER_REF_SELECT,
+  });
+  return row ? toOrderRef(row, includeCustomerName) : null;
+}
+
 export function toProductRef(row: ProductRefRow): ChatProductRef {
   return {
     id: row.id,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +27,8 @@ vi.mock('@/pages/lib/WebSocketContext', () => ({
   }),
 }));
 
+// eslint-disable-next-line import/first
+import { orderUpdateTempId } from '@/lib/orderUpdateMessage';
 // eslint-disable-next-line import/first
 import { isChatUnanswered } from '@/pages/lib/adminBadges';
 // eslint-disable-next-line import/first
@@ -1361,27 +1363,41 @@ describe('ChatContextProvider', () => {
     expect(result.current.sessions.map((s) => s.id)).toEqual(['s-new', 's1']);
   });
 
-  it('does not fetch when a customer receives a message for an unknown session', () => {
-    const fetchMock = respondWith([]);
+  it('loads the chat when a customer gets a message in one staff just started', async () => {
+    const fetchMock = respondWith([session('s-new')]);
     vi.stubGlobal('fetch', fetchMock);
-
     const { result } = renderHook(() => useChatContext(), { wrapper });
-    act(() => {
-      result.current.setSessions([session('s1')]);
-    });
 
     emit('message', {
       type: 'message',
-      messageId: 'm-other',
-      sessionId: 's-unknown',
-      senderId: 'u-other',
-      senderRole: 'FREE',
-      content: 'hello',
-      date: '2026-12-22T10:20:00.000Z',
+      messageId: 'm-new',
+      sessionId: 's-new',
+      senderId: 'admin-1',
+      senderRole: 'ADMIN',
+      content: 'About your order',
     });
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(result.current.sessions.map((s) => s.id)).toEqual(['s1']);
+    await waitFor(() =>
+      expect(result.current.sessions.map((s) => s.id)).toEqual(['s-new']),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the existing chat when starting one answers 409', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        status: 409,
+        json: async () => ({ success: false, data: session('s-open') }),
+      }),
+    );
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    await act(async () => {
+      await result.current.createSession();
+    });
+
+    expect(result.current.currentSession?.id).toBe('s-open');
   });
 
   it('opens, updates sessionId while open, and closes the chat popup', () => {
@@ -2005,5 +2021,195 @@ describe('ChatContextProvider', () => {
     expect(result.current.sessions[0].messages?.[0]?.messageId).toBe('m2');
     expect(result.current.sessions[0].messages?.[0]?.isRead).not.toBe(true);
     expect(isChatUnanswered(result.current.sessions[0])).toBe(true);
+  });
+
+  it('leaves sessions untouched on an order update message while still showing it in the open chat', () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+
+    const first = {
+      id: 's1',
+      status: 'ACTIVE',
+      users: [{ id: 'u1' }],
+      updatedAt: '2026-12-22T10:05:00.000Z',
+      messages: [
+        {
+          senderId: 'u1',
+          senderRole: 'FREE',
+          content: 'first',
+          createdAt: '2026-12-22T10:05:00.000Z',
+        },
+      ],
+    } as never;
+    const second = {
+      id: 's2',
+      status: 'ACTIVE',
+      users: [{ id: 'u2' }],
+      updatedAt: '2026-12-22T10:00:00.000Z',
+      messages: [
+        {
+          senderId: 'u2',
+          senderRole: 'FREE',
+          content: 'waiting for reply',
+          createdAt: '2026-12-22T10:00:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([first, second]);
+      result.current.setCurrentSession(second);
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm-upd',
+      tempId: orderUpdateTempId('ON_THE_WAY', 'u-1'),
+      sessionId: 's2',
+      senderId: 'admin-1',
+      senderRole: 'ADMIN',
+      content: 'Order status updated',
+      orderId: 'ord-1',
+      date: '2026-12-22T10:15:00.000Z',
+    });
+
+    // Session order, preview and awaiting-reply state are untouched
+    expect(result.current.sessions).toEqual([first, second]);
+    expect(result.current.sessions[1]).toBe(second);
+    expect(isChatUnanswered(result.current.sessions[1])).toBe(true);
+    // Open conversation still receives the message
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0].messageId).toBe('m-upd');
+  });
+
+  it('staff joinSession skips extra loadSessions when the session is already in sessionsRef', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = respondWith([session('s1')]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([session('s1')]);
+    });
+
+    let joined = false;
+    await act(async () => {
+      joined = await result.current.joinSession('s1');
+    });
+
+    expect(joined).toBe(true);
+    expect(result.current.currentSession?.id).toBe('s1');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('staff joinSession opens a closed session passed as known without fetching or adding it to sessions', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = respondWith([]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const openChat = session('s-open');
+    const closedChat = session('s-closed', 'CLOSED');
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([openChat]);
+    });
+
+    let joined = false;
+    await act(async () => {
+      joined = await result.current.joinSession('s-closed', closedChat);
+    });
+
+    expect(joined).toBe(true);
+    expect(result.current.currentSession?.id).toBe('s-closed');
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s-open']);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('staff joinSession falls back to GET /api/chat/session?id= for a closed chat without adding it to sessions', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const closedChat = session('s-closed', 'CLOSED');
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('?id=s-closed')) {
+        return { json: async () => ({ success: true, data: [closedChat] }) };
+      }
+      return {
+        json: async () => ({ success: true, data: [session('s-open')] }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    let joined = false;
+    await act(async () => {
+      joined = await result.current.joinSession('s-closed');
+    });
+
+    expect(joined).toBe(true);
+    expect(result.current.currentSession?.id).toBe('s-closed');
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s-open']);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/chat/session?id=s-closed'),
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  it('staff joinSession returns false when both loadSessions and ?id= miss', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({ success: true, data: [] as never[] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    let joined = true;
+    await act(async () => {
+      joined = await result.current.joinSession('missing');
+    });
+
+    expect(joined).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('customer joinSession still refreshes sessions after join and never calls ?id=', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({ success: true, data: [session('s1')] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([session('s1')]);
+    });
+
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    let missingJoined = true;
+    await act(async () => {
+      missingJoined = await result.current.joinSession('nope');
+    });
+    expect(missingJoined).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).not.toContain('?id=');
   });
 });

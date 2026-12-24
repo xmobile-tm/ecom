@@ -58,6 +58,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         const { resp, status, previous } = await updateOrderStatusController(
           orderId,
           body,
+          userId,
         );
         if (resp.success && resp.data && previous) {
           recordOrderActivity(

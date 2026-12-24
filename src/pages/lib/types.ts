@@ -122,6 +122,7 @@ export interface ChatSession {
   updatedAt: string | Date;
   users?: ProtectedUser[];
   messages?: Partial<ChatMessage>[];
+  match?: string;
 }
 
 export interface HistoryResponseMessage {

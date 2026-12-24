@@ -1275,5 +1275,10 @@
   "chatGroupMembers": "Yöneticiler",
   "chatRecentlyMentioned": "Son paylaşılanlar",
   "chatNothingMentioned": "Henüz sipariş veya ürün paylaşılmadı",
-  "chatGroupLoadFailed": "Yüklenemedi"
+  "chatGroupLoadFailed": "Yüklenemedi",
+  "chatMessageCustomer": "Müşteriye yaz",
+  "chatCallCustomer": "Müşteriyi ara",
+  "chatOpenFailed": "Sohbet açılamadı",
+  "chatSearchPlaceholder": "Ad, telefon veya mesaj",
+  "chatNoSearchResults": "Sohbet bulunamadı"
 }

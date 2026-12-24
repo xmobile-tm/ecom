@@ -5,6 +5,8 @@ import {
 } from '@/lib/staffGroupChat';
 import { isChatUnanswered } from '@/pages/lib/adminBadges';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import { useChatSearch } from '@/pages/lib/hooks/useChatSearch';
+import { useClosedChats } from '@/pages/lib/hooks/useClosedChats';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { TK_MONTHS_SHORT } from '@/pages/lib/constants';
@@ -12,22 +14,49 @@ import { ChatSession, ProtectedUser } from '@/pages/lib/types';
 import {
   chatBubbleOut,
   chatMeta,
+  fill,
   hairline,
   ink,
   navy,
   onlineGreen,
 } from '@/styles/theme';
-import { Box, Divider, List, ListItemButton, Typography } from '@mui/material';
-import { Pin, Users } from 'lucide-react';
+import {
+  Box,
+  CircularProgress,
+  Divider,
+  IconButton,
+  List,
+  ListItemButton,
+  Typography,
+} from '@mui/material';
+import { Pin, Search, Users, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { Fragment, useEffect, useState } from 'react';
+import {
+  ChangeEvent,
+  Fragment,
+  UIEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 interface ChatSessionListProps {
   onSelectSession: (session: ChatSession) => void;
 }
 
-type SessionTab = 'open' | 'closed';
+type SessionTab = 'open' | 'awaiting' | 'closed';
+
+const POLL_INTERVAL_MS = 60000;
+const CLOSED_LOAD_MORE_PX = 200;
+
+const lastMessageTime = (session: ChatSession): number => {
+  const last = session.messages?.[0];
+  const raw = last?.createdAt ?? last?.date ?? session.updatedAt;
+  const ms = raw ? new Date(raw).getTime() : 0;
+  return Number.isNaN(ms) ? 0 : ms;
+};
 
 const formatLastActiveDate = (dateString: string, locale: string = 'en') => {
   const date = new Date(dateString);
@@ -87,7 +116,7 @@ const FilterTabChip = ({
   onClick,
 }: {
   label: string;
-  count: number;
+  count?: number;
   selected: boolean;
   onClick: () => void;
 }) => (
@@ -106,6 +135,7 @@ const FilterTabChip = ({
       cursor: 'pointer',
       display: 'inline-flex',
       alignItems: 'center',
+      flexShrink: 0,
       outline: 'none',
       '&:focus-visible > span': {
         outline: `2px solid ${navy}`,
@@ -131,7 +161,7 @@ const FilterTabChip = ({
       }}
     >
       <span>{label}</span>
-      <span>{count}</span>
+      {count !== undefined && <span>{count}</span>}
     </Box>
   </Box>
 );
@@ -174,13 +204,15 @@ const SessionListItem = ({
     }
   }
 
-  const messageSnippet = lastMessage
-    ? `${senderName}: ${lastMessage.content}`
-    : '';
+  const messageSnippet =
+    chatSession.match ||
+    (lastMessage ? `${senderName}: ${lastMessage.content}` : '');
 
-  const messageDate = lastMessage
-    ? formatLastActiveDate(lastMessage.createdAt as string, locale)
-    : formatLastActiveDate(chatSession.updatedAt as string, locale);
+  const dateRaw =
+    lastMessage?.createdAt ?? lastMessage?.date ?? chatSession.updatedAt;
+  const messageDate = dateRaw
+    ? formatLastActiveDate(dateRaw as string, locale)
+    : '';
 
   return (
     <ListItemButton
@@ -521,24 +553,52 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
   const router = useRouter();
   const locale = router.locale || 'en';
   const [activeTab, setActiveTab] = useState<SessionTab>('open');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const loadSessionsRef = useRef(loadSessions);
+  loadSessionsRef.current = loadSessions;
 
   useEffect(() => {
-    loadSessions();
-    const interval = setInterval(loadSessions, 10000);
+    loadSessionsRef.current();
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadSessionsRef.current();
+      }
+    }, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
   }, []);
 
   const isAdminOrSuperuser = isStaffGrade(user?.grade);
+  const currentTab: SessionTab = isAdminOrSuperuser ? activeTab : 'open';
+  const search = useChatSearch(isAdminOrSuperuser ? searchQuery : '');
+  const closedChats = useClosedChats(
+    isAdminOrSuperuser && currentTab === 'closed',
+  );
+
   const staffGroupSession = isAdminOrSuperuser
     ? sessions.find((s) => isStaffGroupSession(s.id))
     : undefined;
-  const regularSessions = isAdminOrSuperuser
-    ? sessions.filter((s) => !isStaffGroupSession(s.id))
-    : sessions;
-  const openSessions = regularSessions.filter(
-    (s) => s.status === 'PENDING' || s.status === 'ACTIVE',
+  const regularSessions = useMemo(
+    () =>
+      isAdminOrSuperuser
+        ? sessions.filter((s) => !isStaffGroupSession(s.id))
+        : sessions,
+    [isAdminOrSuperuser, sessions],
   );
-  const closedSessions = regularSessions.filter((s) => s.status === 'CLOSED');
+  const openSessions = useMemo(
+    () =>
+      regularSessions.filter(
+        (s) => s.status === 'PENDING' || s.status === 'ACTIVE',
+      ),
+    [regularSessions],
+  );
+  const awaitingSessions = useMemo(
+    () =>
+      openSessions
+        .filter(isChatUnanswered)
+        .sort((a, b) => lastMessageTime(a) - lastMessageTime(b)),
+    [openSessions],
+  );
   const staffGroupUnreadCount = staffGroupSession
     ? notifications.filter(
         (n) =>
@@ -548,14 +608,52 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
       ).length
     : 0;
 
-  const currentTab: SessionTab = isAdminOrSuperuser ? activeTab : 'open';
-  const displayedSessions =
-    currentTab === 'open' ? openSessions : closedSessions;
-  const emptyText =
-    currentTab === 'open' ? t('chatNoActiveChats') : t('chatNoClosedChats');
+  let displayedSessions: ChatSession[];
+  if (search.active) {
+    displayedSessions = search.sessions;
+  } else if (currentTab === 'awaiting') {
+    displayedSessions = awaitingSessions;
+  } else if (currentTab === 'closed') {
+    displayedSessions = closedChats.sessions;
+  } else {
+    displayedSessions = openSessions;
+  }
+
+  let emptyText = t('chatNoActiveChats');
+  if (search.active) {
+    emptyText = t('chatNoSearchResults');
+  } else if (currentTab === 'closed') {
+    emptyText = t('chatNoClosedChats');
+  }
+
+  const isClosedInitialLoading =
+    !search.active &&
+    currentTab === 'closed' &&
+    closedChats.loading &&
+    closedChats.sessions.length === 0;
+  const isClosedLoadingMore =
+    !search.active &&
+    currentTab === 'closed' &&
+    closedChats.loading &&
+    closedChats.sessions.length > 0;
+  const showEmpty =
+    displayedSessions.length === 0 &&
+    !(search.active && search.loading) &&
+    !isClosedInitialLoading;
 
   const handleSessionClick = (session: ChatSession) => {
     onSelectSession(session);
+  };
+
+  const handleListScroll = (e: UIEvent<HTMLDivElement>) => {
+    if (search.active || currentTab !== 'closed') return;
+    const el = e.currentTarget;
+    if (
+      el.scrollHeight - el.scrollTop - el.clientHeight <=
+      CLOSED_LOAD_MORE_PX
+    ) {
+      closedChats.loadMore();
+    }
   };
 
   return (
@@ -564,10 +662,81 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
+        minWidth: 0,
         backgroundColor: '#fff',
       }}
     >
-      {staffGroupSession && (
+      {isAdminOrSuperuser && (
+        <Box
+          sx={{
+            px: '12px',
+            py: '8px',
+            borderBottom: `1px solid ${hairline}`,
+            flexShrink: 0,
+          }}
+        >
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              height: 40,
+              px: '12px',
+              borderRadius: '20px',
+              backgroundColor: fill,
+              border: '1px solid transparent',
+              '&:focus-within': {
+                borderColor: navy,
+                backgroundColor: '#fff',
+              },
+            }}
+          >
+            <Search
+              size={16}
+              color={chatMeta}
+              aria-hidden="true"
+              style={{ flexShrink: 0 }}
+            />
+            <Box
+              component="input"
+              type="text"
+              value={searchQuery}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setSearchQuery(e.target.value)
+              }
+              placeholder={t('chatSearchPlaceholder')}
+              aria-label={t('chatSearchPlaceholder')}
+              maxLength={100}
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                border: 'none',
+                outline: 'none',
+                background: 'transparent',
+                color: ink,
+                fontSize: '16px',
+                lineHeight: 1.4,
+                '&::placeholder': { color: chatMeta, opacity: 1 },
+              }}
+            />
+            {search.loading && (
+              <CircularProgress size={16} sx={{ color: navy, flexShrink: 0 }} />
+            )}
+            {searchQuery.length > 0 && (
+              <IconButton
+                size="small"
+                aria-label={t('close')}
+                onClick={() => setSearchQuery('')}
+                sx={{ color: chatMeta, p: '4px', flexShrink: 0 }}
+              >
+                <X size={16} aria-hidden="true" />
+              </IconButton>
+            )}
+          </Box>
+        </Box>
+      )}
+
+      {!search.active && staffGroupSession && (
         <StaffGroupListItem
           session={staffGroupSession}
           user={user}
@@ -577,36 +746,59 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
         />
       )}
 
-      <Box
-        role="tablist"
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          px: '16px',
-          py: '6px',
-          borderBottom: `1px solid ${hairline}`,
-          flexShrink: 0,
-        }}
-      >
-        <FilterTabChip
-          label={t('chatOpenChats')}
-          count={openSessions.length}
-          selected={currentTab === 'open'}
-          onClick={() => setActiveTab('open')}
-        />
-        {isAdminOrSuperuser && (
+      {!search.active && (
+        <Box
+          role="tablist"
+          sx={{
+            display: 'flex',
+            flexWrap: { xs: 'nowrap', md: 'wrap' },
+            alignItems: 'center',
+            gap: '8px',
+            px: '16px',
+            py: '6px',
+            borderBottom: `1px solid ${hairline}`,
+            flexShrink: 0,
+            overflowX: 'auto',
+            minWidth: 0,
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+          }}
+        >
           <FilterTabChip
-            label={t('chatClosedChats')}
-            count={closedSessions.length}
-            selected={currentTab === 'closed'}
-            onClick={() => setActiveTab('closed')}
+            label={t('chatOpenChats')}
+            count={openSessions.length}
+            selected={currentTab === 'open'}
+            onClick={() => setActiveTab('open')}
           />
-        )}
-      </Box>
+          {isAdminOrSuperuser && (
+            <>
+              <FilterTabChip
+                label={t('chatAwaitingReply')}
+                count={awaitingSessions.length}
+                selected={currentTab === 'awaiting'}
+                onClick={() => setActiveTab('awaiting')}
+              />
+              <FilterTabChip
+                label={t('chatClosedChats')}
+                selected={currentTab === 'closed'}
+                onClick={() => setActiveTab('closed')}
+              />
+            </>
+          )}
+        </Box>
+      )}
 
-      <Box sx={{ flex: 1, overflowY: 'auto' }}>
-        {displayedSessions.length === 0 ? (
+      <Box
+        onScroll={handleListScroll}
+        sx={{ flex: 1, overflowY: 'auto', minWidth: 0 }}
+      >
+        {isClosedInitialLoading && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: '24px' }}>
+            <CircularProgress size={24} sx={{ color: navy }} />
+          </Box>
+        )}
+
+        {showEmpty && (
           <Box
             sx={{
               px: '16px',
@@ -618,7 +810,9 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
               {emptyText}
             </Typography>
           </Box>
-        ) : (
+        )}
+
+        {displayedSessions.length > 0 && (
           <List disablePadding>
             {displayedSessions.map((session, index) => (
               <Fragment key={session.id}>
@@ -638,6 +832,12 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
               </Fragment>
             ))}
           </List>
+        )}
+
+        {isClosedLoadingMore && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: '16px' }}>
+            <CircularProgress size={20} sx={{ color: navy }} />
+          </Box>
         )}
       </Box>
     </Box>

@@ -12,6 +12,14 @@ import { NextApiResponse } from 'next';
 
 import dbClient from '@/lib/dbClient';
 import { sendFCMWithCallbackFallback } from '@/lib/fcm/fcmService';
+import {
+  findOrCreateSessionForOrder,
+  getStaffSessionById,
+  listClosedStaffSessions,
+  listOpenStaffSessions,
+  MAX_SEARCH_QUERY_LENGTH,
+  searchStaffSessions,
+} from '@/pages/api/chat/services/sessionService';
 import { ResponseApi } from '@/pages/lib/types';
 import { ChatStatus } from '@prisma/client';
 import {
@@ -20,6 +28,12 @@ import {
 } from '@/ws-server/lib/utils';
 
 const filepath = 'src/pages/api/chat/session.page.ts';
+
+function isSingleQueryParam(
+  value: string | string[] | undefined,
+): value is string | undefined {
+  return value === undefined || typeof value === 'string';
+}
 
 async function handler(
   req: AuthenticatedRequest,
@@ -32,80 +46,47 @@ async function handler(
   if (method === 'GET') {
     try {
       if (isStaffGrade(grade)) {
-        const allSessions = await dbClient.chatSession.findMany({
-          orderBy: { updatedAt: 'desc' },
-          include: {
-            users: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-                phoneNumber: true,
-                grade: true,
-              },
-            },
-            messages: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-              select: {
-                id: true,
-                senderId: true,
-                senderRole: true,
-                content: true,
-                isRead: true,
-                createdAt: true,
-              },
-            },
-          },
-        });
+        const { id, status, cursor, q } = req.query;
 
-        const hasStaffGroup = allSessions.some((session) =>
-          isStaffGroupSession(session.id),
-        );
-        if (!hasStaffGroup) {
-          await dbClient.chatSession.createMany({
-            data: [{ id: STAFF_GROUP_SESSION_ID, status: 'ACTIVE' }],
-            skipDuplicates: true,
-          });
-          const createdGroup = await dbClient.chatSession.findUnique({
-            where: { id: STAFF_GROUP_SESSION_ID },
-          });
-          if (createdGroup) {
-            allSessions.unshift({
-              ...createdGroup,
-              users: [],
-              messages: [],
-            });
-          }
+        if (
+          !isSingleQueryParam(id) ||
+          !isSingleQueryParam(status) ||
+          !isSingleQueryParam(cursor) ||
+          !isSingleQueryParam(q)
+        ) {
+          return res
+            .status(400)
+            .json({ success: false, message: 'Invalid query parameter' });
         }
 
-        const groupSession = allSessions.find((session) =>
-          isStaffGroupSession(session.id),
-        );
-        const lastGroupMessage = groupSession?.messages?.[0];
-        if (groupSession && lastGroupMessage) {
-          const sender = await dbClient.user.findUnique({
-            where: { id: lastGroupMessage.senderId },
-            select: { name: true },
-          });
-          if (sender?.name) {
-            const sessionsWithSender = allSessions.map((session) =>
-              isStaffGroupSession(session.id)
-                ? {
-                    ...session,
-                    messages: [
-                      { ...lastGroupMessage, senderName: sender.name },
-                    ],
-                  }
-                : session,
-            );
+        if (id !== undefined) {
+          const sessions = await getStaffSessionById(id);
+          return res.status(200).json({ success: true, data: sessions });
+        }
+
+        if (q !== undefined) {
+          const trimmed = q.trim();
+          if (trimmed.length > MAX_SEARCH_QUERY_LENGTH) {
             return res
-              .status(200)
-              .json({ success: true, data: sessionsWithSender });
+              .status(400)
+              .json({ success: false, message: 'Search query too long' });
           }
+          const result = await searchStaffSessions(trimmed);
+          return res.status(200).json({ success: true, data: result });
         }
 
-        return res.status(200).json({ success: true, data: allSessions });
+        if (status !== undefined) {
+          if (status !== 'CLOSED') {
+            return res
+              .status(400)
+              .json({ success: false, message: 'Invalid status' });
+          }
+          const result = await listClosedStaffSessions(cursor);
+          return res.status(200).json({ success: true, data: result });
+        }
+
+        const sessions = await listOpenStaffSessions();
+        return res.status(200).json({ success: true, data: sessions });
       }
       if (grade === 'FREE') {
         const userSessions = await dbClient.chatSession.findMany({
@@ -195,9 +176,30 @@ async function handler(
         return res.status(201).json({ success: true, data: newSession });
       }
 
+      if (isStaffGrade(grade)) {
+        const orderId = req.body?.orderId;
+        if (typeof orderId !== 'string' || orderId.trim().length === 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'orderId is required',
+          });
+        }
+
+        const result = await findOrCreateSessionForOrder(orderId.trim());
+        if (result.ok === false) {
+          return res
+            .status(result.status)
+            .json({ success: false, message: result.message });
+        }
+
+        return res
+          .status(result.status)
+          .json({ success: true, data: result.data });
+      }
+
       return res.status(403).json({
         success: false,
-        message: 'Only regular users can create sessions',
+        message: 'Unauthorized',
       });
     } catch (error) {
       console.error(

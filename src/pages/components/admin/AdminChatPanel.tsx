@@ -15,6 +15,7 @@ import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
 import { useReportViewingChat } from '@/pages/lib/hooks/useReportViewingChat';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
+import { takePendingChatOrder } from '@/pages/lib/pendingChatOrder';
 import { ChatOrderRef, ChatProductRef, ChatSession } from '@/pages/lib/types';
 import { chatWallpaperBg, hairline, muted, navy } from '@/styles/theme';
 import {
@@ -96,26 +97,41 @@ export default function AdminChatPanel({
     if (!router.isReady) return;
     if (!sessionId) {
       joiningRef.current = null;
+      setUnavailable(false);
       return;
     }
     if (currentSession?.id === sessionId || joiningRef.current === sessionId) {
       return;
     }
-    if (!sessions.some((s) => s.id === sessionId)) return;
+    if (sessions.length === 0) return;
     joiningRef.current = sessionId;
     setUnavailable(false);
     joinSession(sessionId)
       .then((ok) => {
-        if (!ok) {
+        if (!ok && joiningRef.current === sessionId) {
           setUnavailable(true);
-          joiningRef.current = null;
         }
       })
       .catch(() => {
-        setUnavailable(true);
-        joiningRef.current = null;
+        if (joiningRef.current === sessionId) {
+          setUnavailable(true);
+        }
       });
-  }, [router.isReady, sessionId, sessions, currentSession?.id, joinSession]);
+  }, [
+    router.isReady,
+    sessionId,
+    sessions.length,
+    currentSession?.id,
+    joinSession,
+  ]);
+
+  useEffect(() => {
+    if (!currentSession?.id || !chatWindowRef.current) return;
+    const order = takePendingChatOrder(currentSession.id);
+    if (order) {
+      chatWindowRef.current.attachOrder(order);
+    }
+  }, [currentSession?.id]);
 
   useEffect(() => {
     if (currentSession?.id) {
@@ -153,7 +169,7 @@ export default function AdminChatPanel({
 
   const handleSelect = async (session: ChatSession) => {
     try {
-      const ok = await joinSession(session.id);
+      const ok = await joinSession(session.id, session);
       if (!ok) {
         setUnavailable(true);
         return;
@@ -228,6 +244,9 @@ export default function AdminChatPanel({
     currentSession.status !== 'CLOSED' &&
     !isStaffGroup;
   const showList = isMdUp || !currentSession;
+  // Phones keep the list mounted behind the chat so search, filter and scroll
+  // are still there on the way back.
+  const keepListMounted = fullScreen && !showList;
   const showConversation = isMdUp || !!currentSession;
   const showDetailsPanel = currentSession != null && isMdUp;
   const showInlineDetailsPanel = showDetailsPanel && isXlUp;
@@ -371,14 +390,14 @@ export default function AdminChatPanel({
               }
         }
       >
-        {showList && (
+        {(showList || keepListMounted) && (
           <Box
             sx={{
               width: { xs: '100%', md: 360 },
               flexShrink: 0,
               borderRight: { md: `1px solid ${hairline}` },
               overflow: 'hidden',
-              display: 'flex',
+              display: keepListMounted ? 'none' : 'flex',
               flexDirection: 'column',
             }}
           >

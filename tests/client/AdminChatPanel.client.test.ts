@@ -5,6 +5,10 @@ import { STAFF_GROUP_SESSION_ID } from '@/lib/staffGroupChat';
 import AdminChatPanel from '@/pages/components/admin/AdminChatPanel';
 import { getViewedChatSession } from '@/pages/lib/chatViewing';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import {
+  setPendingChatOrder,
+  takePendingChatOrder,
+} from '@/pages/lib/pendingChatOrder';
 import type {
   ChatGroupInfo,
   ChatOrderRef,
@@ -1064,6 +1068,17 @@ describe('AdminChatPanel', () => {
       expect(setCurrentSession).toHaveBeenCalledWith(undefined);
     });
 
+    it('keeps the list mounted but hidden while a chat is open', () => {
+      mediaState.isMdUp = false;
+      routerState.query = { session: 's1' };
+      ctx({ currentSession: { id: 's1', status: 'ACTIVE' } });
+      renderWithProviders(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+      );
+      expect(screen.getByText('WINDOW')).toBeVisible();
+      expect(screen.getByText('LIST')).not.toBeVisible();
+    });
+
     it('without fullScreen still uses router.replace when picking a chat and has no list top bar', async () => {
       mediaState.isMdUp = false;
       const user = userEvent.setup();
@@ -1087,5 +1102,86 @@ describe('AdminChatPanel', () => {
       );
       expect(routerState.push).not.toHaveBeenCalled();
     });
+  });
+
+  it('passes the clicked session as known to joinSession', async () => {
+    const user = userEvent.setup();
+    ctx({ currentSession: undefined });
+
+    renderWithProviders(createElement(AdminChatPanel), { locale: 'en' });
+    await user.click(screen.getByRole('button', { name: 'pick-s1' }));
+
+    expect(joinSession).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ id: 's1', status: 'ACTIVE' }),
+    );
+  });
+
+  it('tries a deep-linked id not in sessions once after sessions load and shows unavailable without retrying on failure', async () => {
+    routerState.query = { session: 'closed-missing' };
+    joinSession.mockResolvedValue(false);
+
+    ctx({ sessions: [] });
+    const { rerender } = renderWithProviders(createElement(AdminChatPanel), {
+      locale: 'en',
+    });
+
+    // Does not try before sessions have loaded
+    expect(joinSession).not.toHaveBeenCalled();
+
+    // Once sessions load (e.g. staff group is present), tries once
+    ctx({ sessions: [{ id: STAFF_GROUP_SESSION_ID }] });
+    rerender(createElement(AdminChatPanel));
+
+    await waitFor(() => {
+      expect(joinSession).toHaveBeenCalledTimes(1);
+    });
+    expect(joinSession).toHaveBeenCalledWith('closed-missing');
+    expect(
+      await screen.findByText(enMessages.chatSessionUnavailable),
+    ).toBeInTheDocument();
+
+    // Updating sessions must not trigger a retry loop
+    ctx({ sessions: [{ id: STAFF_GROUP_SESSION_ID }, { id: 's1' }] });
+    rerender(createElement(AdminChatPanel));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(joinSession).toHaveBeenCalledTimes(1);
+
+    // Changing the address to another session id tries that new id once
+    routerState.query = { session: 'other-missing' };
+    rerender(createElement(AdminChatPanel));
+    await waitFor(() => {
+      expect(joinSession).toHaveBeenCalledTimes(2);
+    });
+    expect(joinSession).toHaveBeenLastCalledWith('other-missing');
+  });
+
+  it('consumes a pending chat order and attaches it when that conversation opens', () => {
+    const pendingOrder: ChatOrderRef = {
+      id: 'ord-pending',
+      orderNumber: '5555',
+      status: 'PENDING',
+      totalPrice: '120.00',
+      createdAt: '2026-12-22T10:00:00.000Z',
+      productNames: [JSON.stringify({ en: 'Case' })],
+    };
+    setPendingChatOrder('s-target', pendingOrder);
+
+    // Opening a different session leaves the pending order untouched
+    ctx({ currentSession: { id: 's-other', status: 'ACTIVE' } });
+    const { rerender } = renderWithProviders(createElement(AdminChatPanel), {
+      locale: 'en',
+    });
+    expect(mockAttachOrder).not.toHaveBeenCalled();
+
+    // Opening the target session consumes the pending order and attaches it
+    ctx({ currentSession: { id: 's-target', status: 'ACTIVE' } });
+    rerender(createElement(AdminChatPanel));
+
+    expect(mockAttachOrder).toHaveBeenCalledTimes(1);
+    expect(mockAttachOrder).toHaveBeenCalledWith(pendingOrder);
+    expect(takePendingChatOrder('s-target')).toBeNull();
   });
 });

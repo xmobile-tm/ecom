@@ -1,5 +1,6 @@
 import dbClient from '@/lib/dbClient';
 import { sendChatAnsweredPush } from '@/lib/fcm/fcmService';
+import { orderUpdateStatus } from '@/lib/orderUpdateMessage';
 import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
 import {
@@ -40,7 +41,7 @@ import {
 import { notifyUnlessReading } from '@/ws-server/lib/viewing';
 import { UserRole } from '@prisma/client';
 import cookie from 'cookie';
-import { createServer, IncomingMessage } from 'http';
+import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { parse } from 'url';
 import {
   GetMessagesSchema,
@@ -706,7 +707,140 @@ const handleMarkNotificationRead = async (
   }
 };
 
-// HTTP endpoint for sending notifications from API routes
+const handleNotifyRequest = (req: IncomingMessage, res: ServerResponse) => {
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk.toString();
+  });
+
+  req.on('end', async () => {
+    try {
+      const data = JSON.parse(body);
+      const { userId, notifications } = data;
+
+      if (!userId || !notifications || !Array.isArray(notifications)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, message: 'Invalid request' }));
+        return;
+      }
+
+      // Send notifications to the user via WebSocket
+      const sentCount = sendNotificationsToUser(
+        connections,
+        userId,
+        notifications,
+      );
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, sentCount }));
+    } catch (error) {
+      console.error(filepath, 'Error handling /notify request:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ success: false, message: 'Internal server error' }),
+      );
+    }
+  });
+};
+
+const handleChatMessageRequest = (
+  req: IncomingMessage,
+  res: ServerResponse,
+) => {
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk.toString();
+  });
+
+  req.on('end', async () => {
+    let parsed: { messageId?: unknown };
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, message: 'Invalid request' }));
+      return;
+    }
+
+    const messageId = parsed?.messageId;
+    if (typeof messageId !== 'string' || messageId.length === 0) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, message: 'Invalid request' }));
+      return;
+    }
+
+    try {
+      const message = await dbClient.chatMessage.findUnique({
+        where: { id: messageId },
+        include: {
+          session: {
+            include: { users: true },
+          },
+        },
+      });
+
+      if (
+        !message ||
+        !message.session ||
+        isStaffGroupSession(message.sessionId) ||
+        orderUpdateStatus(message) == null
+      ) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, message: 'Not found' }));
+        return;
+      }
+
+      const sender = await dbClient.user.findUnique({
+        where: { id: message.senderId },
+        select: { name: true },
+      });
+      const senderName = sender?.name;
+      const staffNames = senderName ? { [message.senderId]: senderName } : {};
+      const [messageWithRefs] = await attachMessageRefs(
+        [message],
+        message.session,
+        staffNames,
+      );
+
+      const outgoingMessage: ChatMessage = {
+        type: 'message',
+        messageId: message.id,
+        tempId: message.tempId ?? undefined,
+        sessionId: message.sessionId,
+        senderId: message.senderId,
+        senderRole: message.senderRole,
+        senderName,
+        content: message.content,
+        isRead: message.isRead,
+        date: message.updatedAt,
+        replyToId: messageWithRefs.replyToId,
+        orderId: messageWithRefs.orderId,
+        productId: messageWithRefs.productId,
+        replyTo: messageWithRefs.replyTo,
+        order: messageWithRefs.order,
+        product: messageWithRefs.product,
+      };
+
+      broadcastToSession(
+        connections,
+        adminConnections,
+        message.session,
+        outgoingMessage,
+      );
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true }));
+    } catch (error) {
+      console.error(filepath, 'Error handling /chat-message request:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ success: false, message: 'Internal server error' }),
+      );
+    }
+  });
+};
+
+// HTTP endpoints for API routes
 // Must be set up before WebSocket upgrade handler
 server.on('request', (req, res) => {
   // Skip WebSocket upgrade requests
@@ -714,48 +848,18 @@ server.on('request', (req, res) => {
     return;
   }
 
-  // Only handle POST requests to /notify
   if (req.method === 'POST' && req.url === '/notify') {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk.toString();
-    });
-
-    req.on('end', async () => {
-      try {
-        const data = JSON.parse(body);
-        const { userId, notifications } = data;
-
-        if (!userId || !notifications || !Array.isArray(notifications)) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(
-            JSON.stringify({ success: false, message: 'Invalid request' }),
-          );
-          return;
-        }
-
-        // Send notifications to the user via WebSocket
-        const sentCount = sendNotificationsToUser(
-          connections,
-          userId,
-          notifications,
-        );
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, sentCount }));
-      } catch (error) {
-        console.error(filepath, 'Error handling /notify request:', error);
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({ success: false, message: 'Internal server error' }),
-        );
-      }
-    });
-  } else {
-    // For other requests, return 404
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: false, message: 'Not found' }));
+    handleNotifyRequest(req, res);
+    return;
   }
+
+  if (req.method === 'POST' && req.url === '/chat-message') {
+    handleChatMessageRequest(req, res);
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ success: false, message: 'Not found' }));
 });
 
 wsServer.on('connection', async (connection, request) => {

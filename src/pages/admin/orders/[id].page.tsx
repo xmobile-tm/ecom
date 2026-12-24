@@ -37,6 +37,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import OrderBackButton from './components/OrderBackButton';
+import OrderContactButton from './components/OrderContactButton';
 import OrderStatusBadge from './components/OrderStatusBadge';
 import UpdateDeliveryPriceDialog from './components/UpdateDeliveryPriceDialog';
 import UpdateNotesDialog from './components/UpdateNotesDialog';
@@ -272,6 +273,16 @@ export default function UserOrderDetailPage() {
               </Box>
             </Box>
             <Box className={userOrdersDetailClasses.actionButtons[platform]}>
+              <OrderContactButton
+                order={order}
+                onError={() => {
+                  setSnackbarMessage({
+                    message: 'chatOpenFailed',
+                    severity: 'error',
+                  });
+                  setSnackbarOpen(true);
+                }}
+              />
               <Button
                 variant="outlined"
                 onClick={() => setStatusDialogOpen(true)}

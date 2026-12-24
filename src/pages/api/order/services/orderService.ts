@@ -2,6 +2,7 @@ import dbClient from '@/lib/dbClient';
 import { sendFCMWithCallbackFallback } from '@/lib/fcm/fcmService';
 import { unavailableVariantTags } from '@/lib/variantStock';
 import { getColor } from '@/pages/api/colors/index.page';
+import { postOrderUpdateToChat } from '@/pages/api/chat/services/orderUpdateService';
 import { getPrice } from '@/pages/api/prices/index.page';
 import { OUT_OF_STOCK_ERROR } from '@/pages/lib/constants';
 import {
@@ -745,6 +746,7 @@ export async function updateOrderStatus(
   status: UserOrderStatus,
   adminNotes?: string,
   cancellationReason?: string,
+  actorId?: string,
 ): Promise<{ order: UserOrder; previous: UserOrder }> {
   // Locked so two admins saving at once each see what the other left: the
   // owner notification and the activity log both report it as the "from".
@@ -805,6 +807,10 @@ export async function updateOrderStatus(
       ),
       'order status update',
     );
+
+    if (actorId) {
+      postOrderUpdateToChat(updatedOrder, actorId).catch(console.error);
+    }
   }
 
   return { order: updatedOrder, previous };

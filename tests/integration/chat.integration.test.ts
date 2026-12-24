@@ -550,7 +550,7 @@ describe('Chat API (integration)', () => {
     await prisma.user.delete({ where: { id: admin.userId } });
   });
 
-  it('ADMIN POST session returns 403', async () => {
+  it('ADMIN POST session without orderId returns 400', async () => {
     const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
     const handler = (await import('@/pages/api/chat/session.page')).default;
     const { req, res } = createMocks({
@@ -562,7 +562,7 @@ describe('Chat API (integration)', () => {
       req as unknown as NextApiRequest,
       res as unknown as NextApiResponse,
     );
-    expect(res._getStatusCode()).toBe(403);
+    expect(res._getStatusCode()).toBe(400);
     await prisma.user.delete({ where: { id: admin.userId } });
   });
 

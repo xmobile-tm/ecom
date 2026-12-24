@@ -1277,5 +1277,10 @@
   "chatGroupMembers": "Adminler",
   "chatRecentlyMentioned": "Soňky koşulanlar",
   "chatNothingMentioned": "Haly zakaz ýa towar koşulmady",
-  "chatGroupLoadFailed": "Alyp bolmady"
+  "chatGroupLoadFailed": "Alyp bolmady",
+  "chatMessageCustomer": "Kliente ýaz",
+  "chatCallCustomer": "Kliente pozwonit et",
+  "chatOpenFailed": "Çaty açyp bolmady",
+  "chatSearchPlaceholder": "At, nomer ýa soobşeniýe",
+  "chatNoSearchResults": "Çat tapylmady"
 }

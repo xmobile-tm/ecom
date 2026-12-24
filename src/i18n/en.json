@@ -1275,5 +1275,10 @@
   "chatGroupMembers": "Admins",
   "chatRecentlyMentioned": "Recently mentioned",
   "chatNothingMentioned": "No orders or products mentioned yet",
-  "chatGroupLoadFailed": "Couldn't load"
+  "chatGroupLoadFailed": "Couldn't load",
+  "chatMessageCustomer": "Message customer",
+  "chatCallCustomer": "Call customer",
+  "chatOpenFailed": "Couldn't open the chat",
+  "chatSearchPlaceholder": "Name, phone or message",
+  "chatNoSearchResults": "No chats found"
 }

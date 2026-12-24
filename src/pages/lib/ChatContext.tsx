@@ -1,3 +1,4 @@
+import { orderUpdateStatus } from '@/lib/orderUpdateMessage';
 import { isStaffGrade } from '@/lib/roles';
 /* eslint-disable no-use-before-define */
 import BASE_URL from '@/lib/ApiEndpoints';
@@ -44,6 +45,7 @@ const applyMessageToSessions = (
   sessions: ChatSession[],
   data: ChatMessage,
 ): ChatSession[] => {
+  if (orderUpdateStatus(data) !== null) return sessions;
   const index = sessions.findIndex((s) => s.id === data.sessionId);
   if (index === -1) return sessions;
 
@@ -103,7 +105,7 @@ interface ChatContextProps {
   ) => void;
   retryMessage: (tempId: string) => void;
   loadOlder: () => void;
-  joinSession: (sessionId: string) => Promise<boolean>;
+  joinSession: (sessionId: string, known?: ChatSession) => Promise<boolean>;
   loadMessages: (sessionId: string, cursorId?: string) => Promise<void>;
   loadSessions: () => Promise<ChatSession[] | null>;
   createSession: () => Promise<ChatSession | null>;
@@ -664,7 +666,8 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
           sessionsRef.current = nextSessions;
           setSessions(nextSessions);
         }
-      } else if (isAdminRef.current) {
+      } else {
+        // Staff can open a chat from an order, so customers may get one too.
         loadSessions();
       }
     });
@@ -859,15 +862,42 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   }, [isConnected, hasOlder, send, resetLoadOlder]);
 
   const joinSession = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, known?: ChatSession) => {
       // Read through a ref: callers often join right after awaiting
       // loadSessions(), before a re-render has refreshed this closure.
-      let session = sessionsRef.current.find((s) => s.id === sessionId);
+      const fromList = sessionsRef.current.find((s) => s.id === sessionId);
+      const wasInList = Boolean(fromList);
+      let session = fromList ?? (known?.id === sessionId ? known : undefined);
+      let loadedFresh = false;
+
       if (!session) {
         const freshSessions = await loadSessions();
-        if (!freshSessions) return false;
-        session = freshSessions.find((s) => s.id === sessionId);
+        loadedFresh = true;
+        if (freshSessions) {
+          session = freshSessions.find((s) => s.id === sessionId);
+        }
       }
+
+      if (!session && isAdminRef.current) {
+        try {
+          const res = await fetch(
+            `${BASE_URL}/api/chat/session?id=${encodeURIComponent(sessionId)}`,
+            {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${accessToken}` },
+            },
+          );
+          if (res.ok !== false) {
+            const data = await res.json();
+            if (data.success && Array.isArray(data.data)) {
+              session = data.data.find((s: ChatSession) => s.id === sessionId);
+            }
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
       if (!session) {
         console.warn('Session not found:', sessionId);
         return false;
@@ -883,10 +913,15 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         await loadMessages(sessionId);
       }
 
-      loadSessions();
+      if (!isAdminRef.current) {
+        loadSessions();
+      } else if (!wasInList && !loadedFresh && session.status !== 'CLOSED') {
+        loadSessions();
+      }
       return true;
     },
     [
+      accessToken,
       isConnected,
       loadMessages,
       loadSessions,
@@ -905,7 +940,8 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         },
       });
       const data = await res.json();
-      if (data.success) {
+      // 409 carries the open chat, e.g. one staff just started from an order.
+      if (data.success || (res.status === 409 && data.data?.id)) {
         resetLoadOlder();
         setHasOlder(false);
         stashAndRestoreUnsent(data.data.id);
