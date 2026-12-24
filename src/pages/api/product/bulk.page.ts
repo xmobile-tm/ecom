@@ -196,6 +196,10 @@ export interface PlanRefs {
   categoryIdBySlug: Map<string, string>; // keyed lowercase
   brandIdByLowerName: Map<string, string>;
   colorIdByLowerName: Map<string, string>;
+  // Names by id, to keep a product on its own colour or brand when another one
+  // has the same name.
+  brandNameById?: Map<string, string>;
+  colorNameById?: Map<string, string>;
   priceById: Map<string, { usd: string; tmt: string; display: string }>; // current stored prices
   // Everything a Variants row needs to decide whether it changed anything. Kept
   // apart from priceById, which only the product planner reads.
@@ -239,6 +243,16 @@ const FALSY_CELLS = ['false', '0', 'no'];
 
 function cellText(value: string | undefined): string {
   return value?.trim() ?? '';
+}
+
+// Names are matched without case or stray outer spaces: the sheet cells arrive
+// trimmed, stored names may not be.
+function lookupKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function collapsedName(name: string): string {
+  return name.replace(/\s+/g, ' ').trim();
 }
 
 function parseBoolCell(raw: string): boolean | undefined {
@@ -301,6 +315,33 @@ function resolvePriceCells(
   };
 }
 
+// Same text, or the same number written differently ("365." and 365).
+function sameAmount(cell: string, stored: string): boolean {
+  const text = stored.trim();
+  if (cell === text) return true;
+  return cell !== '' && text !== '' && parsePriceCell(cell) === Number(text);
+}
+
+// Whether a row's price cells still say what the export wrote. Only USD and TMT
+// are compared: the sheet has no column for the rounded shop price, so an
+// untouched row must leave it alone. A blank TMT cell is the untouched formula,
+// which the export writes only where it reproduces the stored manat.
+function priceCellsUnchanged(
+  usdCell: string,
+  tmtCell: string,
+  current: { usd: string; tmt: string } | undefined,
+  rate: number | null,
+): boolean {
+  if (current == null || !sameAmount(usdCell, current.usd)) return false;
+  if (tmtCell !== '') return sameAmount(tmtCell, current.tmt);
+  if (current.tmt.trim() === '') return true;
+  return (
+    usdCell !== '' &&
+    rate != null &&
+    tmtFromUsd(Number(current.usd), rate) === Number(current.tmt)
+  );
+}
+
 export interface CurrentProductState {
   name: string;
   price: string | null;
@@ -309,20 +350,6 @@ export interface CurrentProductState {
   categoryId: string;
   outOfStockAt: Date | null;
   videoUrls: string[];
-}
-
-// A resolved price equals what's already stored -> nothing to write. Compared
-// numerically so "1000" vs "1000.00" (or an integer TMT) don't read as changes.
-function priceUnchanged(
-  resolved: { usd: string; tmt: string; display: string },
-  current: { usd: string; tmt: string; display: string } | undefined,
-): boolean {
-  return (
-    current != null &&
-    Number(resolved.usd) === Number(current.usd) &&
-    Number(resolved.tmt) === Number(current.tmt) &&
-    Number(resolved.display) === Number(current.display)
-  );
 }
 
 function sameStringArray(a: string[], b: string[]): boolean {
@@ -376,9 +403,16 @@ export function planProductUpdate(
 
   const brandName = cellText(productRow.brand);
   if (brandName !== '') {
-    const brandId = refs.brandIdByLowerName.get(brandName.toLowerCase());
+    const currentBrand = currentProduct.brandId
+      ? refs.brandNameById?.get(currentProduct.brandId)
+      : undefined;
+    const brandId =
+      currentBrand != null && lookupKey(currentBrand) === lookupKey(brandName)
+        ? currentProduct.brandId
+        : refs.brandIdByLowerName.get(lookupKey(brandName));
     if (brandId == null) productError(`unknown brand "${brandName}"`);
-    else if (brandId !== currentProduct.brandId) data.brandId = brandId;
+    else if (brandId != null && brandId !== currentProduct.brandId)
+      data.brandId = brandId;
   }
 
   const outOfStock = cellText(productRow.outOfStock);
@@ -395,37 +429,38 @@ export function planProductUpdate(
     const parsed = trimTrailingBlanks(
       videoUrls.split('|').map((url) => url.trim()),
     );
-    if (!sameStringArray(parsed, trimTrailingBlanks(currentProduct.videoUrls)))
+    const stored = currentProduct.videoUrls.map((url) => url.trim());
+    if (!sameStringArray(parsed, trimTrailingBlanks(stored)))
       data.videoUrls = parsed;
   }
 
   let basePrice: ProductUpdatePlan['basePrice'];
-  const baseResolved = resolvePriceCells(
-    cellText(productRow.priceUsd),
-    cellText(productRow.priceTmt),
+  // [id] format or raw id; no ref at all -> create a Prices row on apply
+  const existingPriceId =
+    currentProduct.price?.match(squareBracketRegex)?.[1] ??
+    (currentProduct.price || undefined);
+  const baseUsd = cellText(productRow.priceUsd);
+  const baseTmt = cellText(productRow.priceTmt);
+  // Skip an existing price only when it already matches; a create (no ref)
+  // always happens.
+  const baseResolved = priceCellsUnchanged(
+    baseUsd,
+    baseTmt,
+    existingPriceId ? refs.priceById.get(existingPriceId) : undefined,
     refs.rate,
-  );
+  )
+    ? null
+    : resolvePriceCells(baseUsd, baseTmt, refs.rate);
   if (baseResolved != null) {
     if ('error' in baseResolved) {
       productError(baseResolved.error);
     } else {
-      // [id] format or raw id; no ref at all -> create a Prices row on apply
-      const existingPriceId =
-        currentProduct.price?.match(squareBracketRegex)?.[1] ??
-        (currentProduct.price || undefined);
-      // Skip an existing price only when it already matches; a create (no ref)
-      // always happens.
-      const unchanged =
-        existingPriceId != null &&
-        priceUnchanged(baseResolved, refs.priceById.get(existingPriceId));
-      if (!unchanged) {
-        basePrice = {
-          priceId: existingPriceId,
-          name: englishName,
-          ...baseResolved,
-        };
-        data.cachedPrice = parseFloat(baseResolved.display);
-      }
+      basePrice = {
+        priceId: existingPriceId,
+        name: englishName,
+        ...baseResolved,
+      };
+      data.cachedPrice = parseFloat(baseResolved.display);
     }
   }
 
@@ -439,8 +474,8 @@ export function planProductUpdate(
       `${spec} ${colorId ?? ''}`;
     const existingByKey = new Map<string, string | undefined>();
     const priceIdsBySpec = new Map<string, Set<string | undefined>>();
-    currentProduct.tags.forEach((tag) => {
-      const parsed = parseVariantTag(tag);
+    const currentTags = currentProduct.tags.map(parseVariantTag);
+    currentTags.forEach((parsed) => {
       existingByKey.set(
         specColorKey(parsed.specText, parsed.colorId),
         parsed.priceId,
@@ -449,6 +484,19 @@ export function planProductUpdate(
       ids.add(parsed.priceId);
       priceIdsBySpec.set(parsed.specText, ids);
     });
+
+    const colorKeyOf = (id: string | undefined) => {
+      const name = id ? refs.colorNameById?.get(id) : undefined;
+      return name == null ? undefined : lookupKey(name);
+    };
+    // Colour names repeat across brands, so the product's own colour wins.
+    const findColorId = (spec: string, name: string) => {
+      const own = currentTags.filter((tag) => colorKeyOf(tag.colorId) === name);
+      return (
+        (own.find((tag) => tag.specText === spec) ?? own[0])?.colorId ??
+        refs.colorIdByLowerName.get(name)
+      );
+    };
 
     tags = [];
     const seenKeys = new Set<string>();
@@ -465,11 +513,23 @@ export function planProductUpdate(
       let colorId: string | undefined;
       const colorName = cellText(variantRow.color);
       if (colorName !== '') {
-        colorId = refs.colorIdByLowerName.get(colorName.toLowerCase());
+        colorId = findColorId(spec, lookupKey(colorName));
         if (colorId == null) {
           rowError(`unknown color "${colorName}"`);
           return;
         }
+      } else if (
+        refs.colorNameById != null &&
+        !existingByKey.has(specColorKey(spec, undefined))
+      ) {
+        // A deleted colour exports as a blank cell; the tag keeps its id.
+        colorId = currentTags.find(
+          (tag) =>
+            tag.specText === spec &&
+            tag.colorId != null &&
+            !refs.colorNameById!.has(tag.colorId) &&
+            !seenKeys.has(specColorKey(spec, tag.colorId)),
+        )?.colorId;
       }
 
       const key = specColorKey(spec, colorId);
@@ -483,11 +543,22 @@ export function planProductUpdate(
       }
       seenKeys.add(key);
 
-      const resolved = resolvePriceCells(
-        cellText(variantRow.priceUsd),
-        cellText(variantRow.priceTmt),
+      const specIds = priceIdsBySpec.get(spec);
+      let priceId: string | undefined;
+      if (existingByKey.has(key)) priceId = existingByKey.get(key);
+      else if (specIds?.size === 1) [priceId] = [...specIds];
+
+      // Leave the referenced price untouched when it already matches.
+      const usdCell = cellText(variantRow.priceUsd);
+      const tmtCell = cellText(variantRow.priceTmt);
+      const resolved = priceCellsUnchanged(
+        usdCell,
+        tmtCell,
+        priceId ? refs.priceById.get(priceId) : undefined,
         refs.rate,
-      );
+      )
+        ? null
+        : resolvePriceCells(usdCell, tmtCell, refs.rate);
       let price: PlannedPrice | undefined;
       if (resolved != null) {
         if ('error' in resolved) {
@@ -498,20 +569,6 @@ export function planProductUpdate(
           name: colorName ? `${spec} ${colorName}` : spec,
           ...resolved,
         };
-      }
-
-      const specIds = priceIdsBySpec.get(spec);
-      let priceId: string | undefined;
-      if (existingByKey.has(key)) priceId = existingByKey.get(key);
-      else if (specIds?.size === 1) [priceId] = [...specIds];
-
-      // Leave the referenced price untouched when it already matches.
-      if (
-        price != null &&
-        priceId != null &&
-        priceUnchanged(price, refs.priceById.get(priceId))
-      ) {
-        price = undefined;
       }
 
       tags!.push({ spec, colorId, priceId, price });
@@ -581,6 +638,10 @@ export function planPriceRows(
   );
   const categoryLabel = (id: string | null) =>
     id == null ? NO_CATEGORY : slugByCategoryId.get(id) ?? id;
+  // A deleted category has no banner, so the export lists its prices under
+  // Uncategorized: that position means "as it was", not "clear the category".
+  const listedCategoryId = (id: string | null) =>
+    id != null && slugByCategoryId.has(id) ? id : null;
 
   // An absent slug is a row above every banner, i.e. a sheet somebody has taken
   // apart — reported rather than read as "clear this price's category".
@@ -625,7 +686,7 @@ export function planPriceRows(
         return;
       }
       categoryByPriceId.set(priceId, category.id);
-      if (meta.categoryId !== category.id) {
+      if (listedCategoryId(meta.categoryId) !== category.id) {
         updates.push({
           id: priceId,
           label: meta.name,
@@ -686,31 +747,33 @@ export function planPriceRows(
     const colorName = cellText(row.color);
     const name = colorName ? `${spec} ${colorName}` : spec;
 
-    const resolvedOrError = resolvePriceCells(
-      cellText(row.priceUsd),
-      cellText(row.priceTmt),
+    const usdCell = cellText(row.priceUsd);
+    const tmtCell = cellText(row.priceTmt);
+    const resolvedOrError = priceCellsUnchanged(
+      usdCell,
+      tmtCell,
+      meta,
       refs.rate,
-    );
-    let resolved: Pick<
-      PlannedPrice,
-      'usd' | 'tmt' | 'display' | 'tmtDerived'
-    > | null = null;
-    if (resolvedOrError != null) {
-      if ('error' in resolvedOrError) {
-        rowError(row.row, resolvedOrError.error);
-        return;
-      }
-      resolved = resolvedOrError;
+    )
+      ? null
+      : resolvePriceCells(usdCell, tmtCell, refs.rate);
+    if (resolvedOrError != null && 'error' in resolvedOrError) {
+      rowError(row.row, resolvedOrError.error);
+      return;
     }
+    const resolved = resolvedOrError as Exclude<
+      typeof resolvedOrError,
+      { error: string }
+    >;
 
     const data: PriceUpdate['data'] = {};
     const changes: FieldChange[] = [];
     let tmtDerived: boolean | undefined;
-    if (name !== meta.name) {
+    if (collapsedName(name) !== collapsedName(meta.name)) {
       data.name = name;
       changes.push({ label: 'Name', from: meta.name, to: name });
     }
-    if (resolved != null && !priceUnchanged(resolved, meta)) {
+    if (resolved != null) {
       data.price = resolved.usd;
       data.priceInTmt = resolved.tmt;
       data.displayPriceTmt = resolved.display;
@@ -721,7 +784,7 @@ export function planPriceRows(
         to: `${resolved.usd} / ${resolved.tmt}`,
       });
     }
-    if (meta.categoryId !== category.id) {
+    if (listedCategoryId(meta.categoryId) !== category.id) {
       data.categoryId = category.id;
       changes.push({
         label: 'Category',
@@ -947,7 +1010,7 @@ async function handleExport(res: NextApiResponse<ResponseApi>) {
     await Promise.all([
       dbClient.product.findMany({
         where: whereActiveProduct,
-        include: { brand: true, categories: { select: { slug: true } } },
+        include: { brand: true },
         orderBy: { createdAt: 'desc' },
       }),
       dbClient.prices.findMany(),
@@ -1005,7 +1068,8 @@ async function handleExport(res: NextApiResponse<ResponseApi>) {
     productRows.push({
       id: product.id,
       slug: product.slug,
-      categorySlug: product.categories?.slug ?? '',
+      // Blank for a deleted category, which the import would not recognize.
+      categorySlug: categorySlugById.get(product.categoryId) ?? '',
       brand: product.brand?.name ?? '',
       priceUsd: basePrice?.price ?? '',
       priceTmt: basePrice?.priceInTmt ?? '',
@@ -1167,8 +1231,12 @@ async function applyProductPlan(
     // unchanged variant sheet doesn't bump the product.
     if (!sameStringArray(builtTags, target.tags)) {
       data.tags = builtTags;
+      // A tag may still carry a deleted colour, which cannot be connected.
       data.colors = {
-        set: deriveVariantColumns(builtTags).colors.map((id) => ({ id })),
+        set: await db.color.findMany({
+          where: { id: { in: deriveVariantColumns(builtTags).colors } },
+          select: { id: true },
+        }),
       };
     }
   }
@@ -1287,14 +1355,16 @@ async function handleImport(
 
   const refs: PlanRefs = {
     categoryIdBySlug: new Map(
-      categories.map((category) => [category.slug.toLowerCase(), category.id]),
+      categories.map((category) => [lookupKey(category.slug), category.id]),
     ),
     brandIdByLowerName: new Map(
-      brands.map((brand) => [brand.name.toLowerCase(), brand.id]),
+      brands.map((brand) => [lookupKey(brand.name), brand.id]),
     ),
     colorIdByLowerName: new Map(
-      colors.map((color) => [color.name.toLowerCase(), color.id]),
+      colors.map((color) => [lookupKey(color.name), color.id]),
     ),
+    brandNameById: new Map(brands.map((brand) => [brand.id, brand.name])),
+    colorNameById: new Map(colors.map((color) => [color.id, color.name])),
     priceById: new Map(
       prices.map((price) => [
         price.id,
