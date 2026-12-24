@@ -18,6 +18,8 @@
   "bannerSettings": "Ayarlar",
   "bannerActive": "Aktif",
   "bannerInactive": "Pasif",
+  "bannerScheduled": "Planlandı",
+  "bannerExpired": "Süresi doldu",
   "bannerSortOrder": "Görüntüleme sırası",
   "bannerOrderConflict": "Başka bir aktif banner bu görüntüleme sırasını zaten kullanıyor. Farklı bir sıra seçin veya diğer bannerı pasifleştirin.",
   "bannerOrderInvalid": "Görüntüleme sırası 1 veya daha büyük bir tam sayı olmalıdır.",

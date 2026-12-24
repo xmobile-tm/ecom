@@ -18,6 +18,8 @@
   "bannerSettings": "Sazlamalar",
   "bannerActive": "Işjeň",
   "bannerInactive": "Işjeň däl",
+  "bannerScheduled": "Meýilleşdirilen",
+  "bannerExpired": "Möhleti geçen",
   "bannerSortOrder": "Görkeziş tertibi",
   "bannerOrderConflict": "Başga işjeň banner bu görkeziş tertibini eýýäm ulanýar. Başga tertip saýlaň ýa-da beýleki banneri işjeňsizlendiriň.",
   "bannerOrderInvalid": "Görkeziş tertibi 1-den uly ýa-da deň bitin san bolmaly.",

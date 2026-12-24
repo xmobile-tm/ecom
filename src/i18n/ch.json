@@ -18,6 +18,8 @@
   "bannerSettings": "Nastroýka",
   "bannerActive": "Aktiw",
   "bannerInactive": "Aktiw ämäz",
+  "bannerScheduled": "Planlanan",
+  "bannerExpired": "Srogy geçen",
   "bannerSortOrder": "Görkeziş oçerdi",
   "bannerOrderConflict": "Başga ulanyşdaky banner bu oçerdi uže ulanady. Başga oçert saýlaň ýa-da beýleki banneri işjeňsizlendiriň.",
   "bannerOrderInvalid": "Görkeziş oçerdi 1-den uly ýa-da deň bitin san bolmaly.",
