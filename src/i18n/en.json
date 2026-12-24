@@ -1221,7 +1221,7 @@
   "adminOverviewOrders": "Orders needing action",
   "adminOverviewOrdersEmpty": "No orders need action",
   "adminOverviewOrdersToday": "Orders today: {count}",
-  "adminOverviewStale": "{count} stale prices",
+  "adminOverviewStale": "Products with stale prices: {count}",
   "adminOverviewStaleNone": "All prices are up to date",
   "adminOverviewStaleCheer": "A little more effort and it will be clean here!",
   "adminOverviewHidden": "Not shown to customers",

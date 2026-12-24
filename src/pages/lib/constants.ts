@@ -3,6 +3,8 @@
 export const LOCALE_COOKIE_NAME = 'NEXT_LOCALE';
 export const DEFAULT_LOCALE = 'ru';
 export const AUTH_REFRESH_COOKIE_NAME = 'REFRESH_TOKEN';
+/** Written on sign-out so the other open tabs hear about it. */
+export const SIGNED_OUT_STORAGE_KEY = 'signedOutAt';
 export const GUEST_SESSION_COOKIE_NAME = 'GUEST_SESSION_ID';
 
 export const REFRESH_TOKEN_EXPIRY = '10y';

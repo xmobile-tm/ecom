@@ -1223,7 +1223,7 @@
   "adminOverviewOrders": "Заказы, требующие действий",
   "adminOverviewOrdersEmpty": "Нет заказов, требующих действий",
   "adminOverviewOrdersToday": "Заказов сегодня: {count}",
-  "adminOverviewStale": "Устаревших цен: {count}",
+  "adminOverviewStale": "Товаров с устаревшими ценами: {count}",
   "adminOverviewStaleNone": "Все цены актуальны",
   "adminOverviewStaleCheer": "Ещё немного усилий — и здесь будет чисто!",
   "adminOverviewHidden": "Не показаны покупателям",

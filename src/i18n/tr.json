@@ -1221,7 +1221,7 @@
   "adminOverviewOrders": "İşlem bekleyen siparişler",
   "adminOverviewOrdersEmpty": "İşlem bekleyen sipariş yok",
   "adminOverviewOrdersToday": "Bugünkü sipariş: {count}",
-  "adminOverviewStale": "Eskiyen fiyatlar: {count}",
+  "adminOverviewStale": "Fiyatı eskiyen ürünler: {count}",
   "adminOverviewStaleNone": "Tüm fiyatlar güncel",
   "adminOverviewStaleCheer": "Biraz daha gayret, burası tertemiz olacak!",
   "adminOverviewHidden": "Müşterilere gösterilmiyor",

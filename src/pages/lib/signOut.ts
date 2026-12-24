@@ -1,6 +1,7 @@
 import {
   AUTH_REFRESH_COOKIE_NAME,
   LOCALE_COOKIE_NAME,
+  SIGNED_OUT_STORAGE_KEY,
 } from '@/pages/lib/constants';
 import {
   clearRegistration,
@@ -53,5 +54,7 @@ export async function clearSessionOnDevice(accessToken?: string) {
   deleteCookie(AUTH_REFRESH_COOKIE_NAME);
   deleteCookie(LOCALE_COOKIE_NAME);
   clearRegistration();
+  // Fires a `storage` event in the other tabs (see UserContext).
+  localStorage.setItem(SIGNED_OUT_STORAGE_KEY, String(Date.now()));
   await clearClientCache();
 }

@@ -1223,7 +1223,7 @@
   "adminOverviewOrders": "Üns berilmeli zakazlar",
   "adminOverviewOrdersEmpty": "Üns berilmeli zakaz ýok",
   "adminOverviewOrdersToday": "Bu gün zakaz: {count}",
-  "adminOverviewStale": "Könelen praýslar: {count}",
+  "adminOverviewStale": "Praýsy könelen towarlar: {count}",
   "adminOverviewStaleNone": "Hemme praýslar taza",
   "adminOverviewStaleCheer": "Ýene biraz gaýrat etsäňiz, bu ýer çisti bolady!",
   "adminOverviewHidden": "Klientlere görkezilmidi",

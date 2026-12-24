@@ -140,7 +140,7 @@ describe('OverviewBlocks', () => {
     expect(hrefs).toContain('/admin/chat?session=s1');
     expect(hrefs).toContain('/admin/orders/o1');
     expect(hrefs).toContain('/product/phone');
-    expect(screen.getByText('3 stale prices')).toBeTruthy();
+    expect(screen.getByText('Products with stale prices: 3')).toBeTruthy();
   });
 
   it('flags waiting chats and lists stale prices per subcategory', () => {

@@ -3,13 +3,14 @@
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { useUserContext } from '@/pages/lib/UserContext';
 import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
 
 const routerState = vi.hoisted(() => ({ pathname: '/admin' }));
+const screenState = vi.hoisted(() => ({ isDesktop: true }));
 
 vi.mock('next/router', () => ({
   useRouter: () => ({
@@ -35,7 +36,7 @@ vi.mock('@/pages/components/admin/AdminLanguageSelect', () => ({
 }));
 vi.mock('@mui/material', async (orig) => ({
   ...(await orig<typeof import('@mui/material')>()),
-  useMediaQuery: () => true,
+  useMediaQuery: () => screenState.isDesktop,
 }));
 
 const renderAs = (grade: string, pathname = '/admin') => {
@@ -51,6 +52,7 @@ const renderAs = (grade: string, pathname = '/admin') => {
 
 describe('AdminLayout', () => {
   beforeEach(() => {
+    screenState.isDesktop = true;
     vi.mocked(useAdminBadges).mockReturnValue({
       orders: 3,
       chat: 0,
@@ -170,6 +172,25 @@ describe('AdminLayout', () => {
     expect(order.indexOf('Store')).toBeGreaterThan(-1);
     expect(order.indexOf('Store')).toBeLessThan(order.indexOf('Account'));
   });
+
+  it.each([
+    ['/admin/chat', 'Chat'],
+    ['/admin/prices/update', 'Update prices'],
+  ])(
+    'closes the phone menu on a tap on the current page (%s)',
+    async (pathname, label) => {
+      screenState.isDesktop = false;
+      renderAs('ADMIN', pathname);
+      fireEvent.click(screen.getByLabelText('Open menu'));
+      const menu = screen.getByRole('presentation');
+      fireEvent.click(
+        within(menu).getByRole('link', { name: new RegExp(label) }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole('presentation')).toBeNull(),
+      );
+    },
+  );
 
   it('has the language selector and no shop footer or chat bubble', () => {
     renderAs('ADMIN');

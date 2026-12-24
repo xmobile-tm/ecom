@@ -92,6 +92,8 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
   }, [router.pathname]);
 
   const isActive = (href: string) => isNavPathActive(href, router.pathname);
+  // The pathname effect above misses a tap on the page you are already on.
+  const closeDrawer = () => setDrawerOpen(false);
   // A parent with sub-pages never navigates: clicking only expands/collapses.
   // It starts open while the user is inside its section.
   const isExpanded = (item: AdminNavItem) =>
@@ -145,7 +147,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                           onClick: () => toggleGroup(item),
                           'aria-expanded': isExpanded(item),
                         }
-                      : { component: Link, href })}
+                      : { component: Link, href, onClick: closeDrawer })}
                     selected={active}
                     sx={itemSx(active)}
                   >
@@ -186,6 +188,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                               key={child.href}
                               component={Link}
                               href={child.href}
+                              onClick={closeDrawer}
                               selected={childActive}
                               sx={{ ...itemSx(childActive), py: 0.5 }}
                             >

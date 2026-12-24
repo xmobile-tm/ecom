@@ -1223,7 +1223,7 @@
   "adminOverviewOrders": "Üns bermeli sargytlar",
   "adminOverviewOrdersEmpty": "Üns bermeli sargyt ýok",
   "adminOverviewOrdersToday": "Şu gün sargyt: {count}",
-  "adminOverviewStale": "Könelen bahalar: {count}",
+  "adminOverviewStale": "Bahasy könelen harytlar: {count}",
   "adminOverviewStaleNone": "Ähli bahalar täze",
   "adminOverviewStaleCheer": "Ýene azajyk gaýrat etseňiz, bu ýer arassa bolar!",
   "adminOverviewHidden": "Müşderilere görkezilmeýär",
