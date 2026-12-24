@@ -31,6 +31,11 @@ export const ViewingSessionSchema = z.object({
   viewingSessionId: z.string().max(128).nullable(),
 });
 
+export const SessionUpdateSchema = z.object({
+  type: z.literal('session_update'),
+  sessionId: z.string().max(128),
+});
+
 export const TypingSchema = z.object({
   type: z.literal('typing'),
   sessionId: z.string().max(128),

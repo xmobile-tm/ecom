@@ -60,6 +60,7 @@ import {
   MessagesSeenSchema,
   PinMessageSchema,
   ReactSchema,
+  SessionUpdateSchema,
   TypingSchema,
   ViewingSessionSchema,
 } from '@/ws-server/messageSchemas';
@@ -949,44 +950,36 @@ const handleGetMessages = async (
 };
 
 /**
- * Generic session relay - broadcasts any message to all session participants
- * Use for: session_status, read_receipts, etc.
- * Server just validates sender is in session, then relays message as-is
+ * Tells everyone in a customer chat that staff changed its status. Nothing
+ * else a client sends is passed on: recipients trust these events as the
+ * server's own, so the status comes from the DB and not from the sender.
  */
-const handleSessionRelay = async (
-  incomingMessage: RawData,
+const handleSessionUpdate = async (
+  parsed: unknown,
   safeConnection: AuthenticatedConnection,
 ) => {
   try {
-    const parsed = JSON.parse(incomingMessage.toString());
-    const { sessionId } = parsed;
+    const { sessionId } = SessionUpdateSchema.parse(parsed);
+    if (isStaffOnlySession(sessionId)) return;
 
-    if (!sessionId) {
-      console.error(filepath, 'Relay message missing sessionId');
-      return;
-    }
-
-    if (isStaffOnlySession(sessionId)) {
-      return;
-    }
-
-    const { session, isParticipant } = await verifySessionParticipant(
+    const { userId } = safeConnection;
+    if (!isStaffGrade(await currentGrade(userId))) return;
+    const { session } = await verifySessionParticipant(
       sessionId,
-      safeConnection.userId,
+      userId,
       safeConnection.userGrade,
     );
+    if (!session) return;
 
-    if (!session || !isParticipant) {
-      console.error(
-        filepath,
-        `Unauthorized relay: User ${safeConnection.userId} not a participant in session ${sessionId}`,
-      );
-      return;
-    }
-
-    broadcastToSession(connections, adminConnections, session, parsed);
+    broadcastToSession(connections, adminConnections, session, {
+      type: 'session_update',
+      sessionId,
+      status: session.status,
+    });
   } catch (error) {
-    console.error(filepath, 'Error in session relay:', error);
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handleSessionUpdate error:', error);
+    }
   }
 };
 
@@ -1366,8 +1359,8 @@ wsServer.on('connection', async (connection, request) => {
                 result.error.errors,
               );
             }
-          } else if (parsed.sessionId) {
-            handleSessionRelay(message, safeConnection);
+          } else if (parsed.type === 'session_update') {
+            handleSessionUpdate(parsed, safeConnection);
           } else {
             console.warn(filepath, 'Unknown message type:', parsed.type);
           }

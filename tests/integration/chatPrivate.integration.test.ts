@@ -744,6 +744,34 @@ describe('one-to-one staff chats, typing, seen and forwarding (integration)', ()
     expect((await remove(outsider.accessToken)).status).toBe(200);
   });
 
+  it('passes on only status changes by staff, with the real status', async () => {
+    const [wsA, wsCust] = await Promise.all([
+      connect(a.accessToken),
+      connect(customer.accessToken),
+    ]);
+    const sessionId = customerSessionId;
+    const forged = [
+      { type: 'reactions', messageId: 'x', reactions: [] as object[] },
+      { type: 'notifications_resolved', notificationIds: ['x'] },
+      { type: 'auth_refresh', accessToken: 'x', refreshToken: 'x' },
+      { type: 'session_update', status: 'CLOSED' },
+    ];
+    forged.forEach((event) => wsCust.sendJson({ ...event, sessionId }));
+    await nothingArrives(wsA, (m) => forged.some((f) => f.type === m.type));
+
+    forged.slice(0, 3).forEach((e) => wsA.sendJson({ ...e, sessionId }));
+    wsA.sendJson({ type: 'session_update', sessionId, status: 'CLOSED' });
+    const update = await wsCust.nextMatching(
+      (m) => m.type === 'session_update',
+    );
+    expect(update).toEqual({
+      type: 'session_update',
+      sessionId,
+      status: 'ACTIVE',
+    });
+    await nothingArrives(wsCust, (m) => forged.some((f) => f.type === m.type));
+  });
+
   it('does not hand out colleagues’ e-mail and phone in a private chat', async () => {
     const { body } = await call('session', a.accessToken, 'POST', {
       body: { peerId: b.userId },
@@ -756,6 +784,19 @@ describe('one-to-one staff chats, typing, seen and forwarding (integration)', ()
       email: '',
       phoneNumber: null,
     });
+
+    // Nor can they be guessed through search; the name still finds the chat.
+    const { email } = await prisma.user.update({
+      where: { id: b.userId },
+      data: { phoneNumber: '+99365777111' },
+    });
+    const search = async (q: string) =>
+      (
+        await call('session', a.accessToken, 'GET', { query: { q } })
+      ).body.data.sessions.map((s: { id: string }) => s.id);
+    expect(await search(email)).toEqual([]);
+    expect(await search('65777111')).toEqual([]);
+    expect(await search('Bahar')).toContain(dmId);
   });
 
   it('the chat server answers only our own processes over HTTP', async () => {

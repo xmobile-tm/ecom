@@ -219,16 +219,22 @@ export async function searchStaffSessions(
   }
 
   const digits = trimmedQuery.replace(/\D/g, '');
-  const userOrConditions: Prisma.UserWhereInput[] = [
-    { name: { contains: trimmedQuery, mode: 'insensitive' } },
+  const contactConditions: Prisma.UserWhereInput[] = [
     { email: { contains: trimmedQuery, mode: 'insensitive' } },
     { phoneNumber: { contains: trimmedQuery, mode: 'insensitive' } },
   ];
   if (digits.length >= 3) {
-    userOrConditions.push({
+    contactConditions.push({
       phoneNumber: { contains: digits, mode: 'insensitive' },
     });
   }
+
+  // Contact details are searched for customers only; a colleague's would
+  // otherwise leak by guessing them in a one-to-one staff chat.
+  const userOrConditions: Prisma.UserWhereInput[] = [
+    { name: { contains: trimmedQuery, mode: 'insensitive' } },
+    { grade: UserRole.FREE, OR: contactConditions },
+  ];
 
   const messageMatchWhere: Prisma.ChatMessageWhereInput = {
     AND: [
