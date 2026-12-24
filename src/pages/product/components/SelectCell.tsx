@@ -138,7 +138,7 @@ function SelectCell({
   }
 
   return (
-    <FormControl size="small" sx={{ minWidth }}>
+    <FormControl size="small" sx={{ minWidth, maxWidth: '100%' }}>
       <Select
         defaultOpen
         value={value ?? ''}

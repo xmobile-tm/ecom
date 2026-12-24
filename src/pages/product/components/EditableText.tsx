@@ -5,6 +5,8 @@ interface EditableTextProps {
   onTextChange: (text: string | null) => void;
   /** Called when the box is left: the parent records any waiting edit now. */
   onCommit?: () => void;
+  /** Side padding, for tables with narrow columns. */
+  paddingX?: number;
 }
 
 /**
@@ -26,6 +28,7 @@ export default function EditableText({
   value,
   onTextChange,
   onCommit,
+  paddingX = 16,
 }: EditableTextProps) {
   const ref = useRef<HTMLSpanElement>(null);
   const [focused, setFocused] = useState(false);
@@ -67,7 +70,7 @@ export default function EditableText({
         boxSizing: 'border-box',
         display: 'flex',
         alignItems: 'center',
-        padding: 16,
+        padding: `16px ${paddingX}px`,
         cursor: 'text',
         outline: focused ? '-webkit-focus-ring-color auto 1px' : 'none',
       }}
