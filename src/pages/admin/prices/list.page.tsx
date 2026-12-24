@@ -1,3 +1,4 @@
+import { canViewAdminPanel } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { SnackbarProps } from '@/pages/lib/types';
@@ -21,7 +22,6 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { UserRole } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useState } from 'react';
@@ -38,8 +38,8 @@ export default function PriceList() {
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
-  const isStaff =
-    user?.grade === UserRole.SUPERUSER || user?.grade === UserRole.ADMIN;
+  // Downloading changes nothing, so a Helper gets the whole screen too.
+  const canView = canViewAdminPanel(user?.grade);
 
   const showSnackbar = (message: string, severity: 'success' | 'error') => {
     setSnackbarOpen(true);
@@ -78,7 +78,7 @@ export default function PriceList() {
 
   return (
     <AdminLayout titleKey="adminNavPriceList">
-      {isStaff && (
+      {canView && (
         <Box
           sx={{
             px: isMdUp ? 4 : 1,
