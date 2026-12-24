@@ -293,14 +293,20 @@ export default function CustomAppBar({
         {/* Header: logo, plus the notification bell for signed-in users */}
         <Box className={appbarClasses.boxes.header.mobile}>
           <SeasonalLights />
-          <SeasonalLogo>
-            <CardMedia
-              component="img"
-              src="/logo/xmobile-processed-logo.webp"
-              alt="Xmobile"
-              className={appbarClasses.boxes.logo.mobile}
-            />
-          </SeasonalLogo>
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={appbarClasses.boxes.logo.mobile}
+              />
+            </SeasonalLogo>
+          </Link>
           <Box className="flex items-center gap-2 ml-auto">
             {isStaff && (
               <button
@@ -510,14 +516,20 @@ export default function CustomAppBar({
               <ArrowLeft className={web.backIcon} />
             </button>
           )}
-          <SeasonalLogo>
-            <CardMedia
-              component="img"
-              src="/logo/xmobile-processed-logo.webp"
-              className={web.logo}
-              onClick={() => router.push('/')}
-            />
-          </SeasonalLogo>
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={web.logo}
+              />
+            </SeasonalLogo>
+          </Link>
           <form
             className={web.searchForm}
             onSubmit={(event) => {
