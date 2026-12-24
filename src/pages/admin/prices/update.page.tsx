@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
@@ -90,6 +90,7 @@ import { useRouter } from 'next/router';
 
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { isHelperRefusal } from '@/pages/lib/helperRefusal';
 import AddPrice from '@/pages/product/components/AddPrice';
 import PriceSearchBox from '@/pages/product/components/PriceSearchBox';
 import {
@@ -703,7 +704,8 @@ export default function UpdatePrices() {
   );
 
   const pendingCount = Object.keys(updatedPrices).length;
-  const hasEditsToLose = pendingCount > 0 && isStaffGrade(user?.grade);
+  // A Helper's edits are never saved, so leaving warns them as well.
+  const hasEditsToLose = pendingCount > 0 && canViewAdminPanel(user?.grade);
   // Dollar rates are changed by staff only; anyone may filter by them.
   const canManageRates = isStaffGrade(user?.grade);
 
@@ -825,12 +827,15 @@ export default function UpdatePrices() {
     let saved = false;
     setIsSaving(true);
     try {
-      const { success, message } = await fetchWithCreds<Prices[]>({
+      const response = await fetchWithCreds<Prices[]>({
         accessToken,
         path: `/api/prices`,
         method: 'PUT',
         body: { pricePairs: Object.values(updatedPrices) },
       });
+      // The admin layout says why; the edits stay pending.
+      if (isHelperRefusal(response)) return false;
+      const { success, message } = response;
 
       if (success) {
         // Fold saved edits into the master list so re-derives keep showing
@@ -872,7 +877,7 @@ export default function UpdatePrices() {
 
   return (
     <AdminLayout titleKey="updatePrices">
-      {isStaffGrade(user?.grade) && (
+      {canViewAdminPanel(user?.grade) && (
         <Box
           sx={{
             px: isMdUp ? 4 : 1,
@@ -1320,6 +1325,15 @@ export default function UpdatePrices() {
                                 }
                                 if (cellIndex === PRICE_RATE_IDX) {
                                   const priceId = row[PRICE_ID_IDX] as string;
+                                  if (!canManageRates) {
+                                    return (
+                                      <Typography variant="body2">
+                                        {rateOptions.find(
+                                          ({ id }) => id === String(cell),
+                                        )?.name ?? t('defaultRate')}
+                                      </Typography>
+                                    );
+                                  }
                                   return (
                                     <SelectCell
                                       id={priceId}
@@ -1585,12 +1599,13 @@ export default function UpdatePrices() {
               handleDelete={async () => {
                 if (selectedPrice == null) return;
                 try {
-                  const { success } = await fetchWithCreds<Prices>({
+                  const response = await fetchWithCreds<Prices>({
                     accessToken,
                     path: `/api/prices?id=${selectedPrice}`,
                     method: 'DELETE',
                   });
-                  if (success) {
+                  if (isHelperRefusal(response)) return;
+                  if (response.success) {
                     // Forget its unsaved edit too, or the next save would
                     // send a price that no longer exists.
                     setUpdatedPrices((prev) => {
@@ -1621,9 +1636,8 @@ export default function UpdatePrices() {
                     message: 'priceDeleteFailed',
                     severity: 'error',
                   });
-                } finally {
-                  setShowDeleteDialog(false);
                 }
+                setShowDeleteDialog(false);
               }}
             />
           )}
@@ -1996,7 +2010,7 @@ export default function UpdatePrices() {
                   return false;
                 }
                 try {
-                  const { success, data } = await fetchWithCreds<Prices>({
+                  const response = await fetchWithCreds<Prices>({
                     accessToken,
                     path: `/api/prices`,
                     method: 'POST',
@@ -2008,6 +2022,9 @@ export default function UpdatePrices() {
                       dollarRateId,
                     },
                   });
+                  // The dialog stays open with what was typed.
+                  if (isHelperRefusal(response)) return false;
+                  const { success, data } = response;
 
                   if (success && data != null) {
                     setAllPrices((prev) => [data, ...prev]);

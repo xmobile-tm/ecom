@@ -201,7 +201,7 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     });
   });
 
-  it('offers a Helper no dollar rate controls', async () => {
+  const signInAsHelper = () =>
     vi.mocked(useUserContext).mockReturnValue({
       user: { id: 'me', grade: 'HELPER' } as never,
       setUser: vi.fn(),
@@ -209,15 +209,104 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
       setAccessToken: vi.fn(),
       isLoading: false,
     });
-    renderWithProviders(createElement(UpdatePrices));
-    await waitFor(() => expect(priceReads()).not.toHaveLength(0));
-    // Picking a rate is how the editor opens, where the chips are shown.
-    const chip = screen.queryByRole('button', { name: 'Bazar · 25' });
-    if (chip) fireEvent.click(chip);
+
+  // Writes are answered the way fetchWithCreds hands back a Helper's refusal.
+  const refuseWrites = () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request) =>
+      request.method === 'GET'
+        ? answer(request)
+        : {
+            success: false,
+            code: 'HELPER_NEEDS_APPROVAL',
+            message: 'helperChangeRefused',
+          },
+    );
+  };
+
+  const leaveTo = async (url: string) => {
+    let held = false;
+    await act(async () => {
+      await mockRouter.push(url).catch(() => {
+        held = true;
+      });
+    });
+    return held;
+  };
+
+  it('offers a Helper no dollar rate controls', async () => {
+    signInAsHelper();
+    await renderPage();
+    // Picking a rate is how the editor opens for staff.
+    fireEvent.click(screen.getByRole('button', { name: 'Bazar · 25' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All rates' }));
 
     expect(screen.queryByRole('button', { name: '+ Add rate' })).toBeNull();
+    // A row's rate is plain text: clicking it opens no picker.
+    fireEvent.click(screen.getAllByText('Manat (20)')[0]);
+    expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rename rate' })).toBeNull();
     expect(screen.queryByText('$1 =')).toBeNull();
+  });
+
+  it("keeps a Helper's edits pending and warns on the way out", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await user.click(saveChangesButton());
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+
+    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    expect(await leaveTo('/admin/brands')).toBe(true);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mockRouter.asPath).toBe('/admin/prices/update');
+    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it("keeps a Helper's refused new price in its dialog", async () => {
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    const dialog = await fillAddDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(sentWith('POST')).toBeDefined());
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(
+      (within(dialog).getByPlaceholderText('Product Name') as HTMLInputElement)
+        .value,
+    ).toBe('Charger');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the price a Helper may not delete', async () => {
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sentWith('DELETE')).toBeDefined());
+
+    expect(screen.getByRole('dialog').textContent).toContain('«iPhone»');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('iPhone')).toBeTruthy();
   });
 
   it('keeps the category filter after adding a price', async () => {
@@ -345,16 +434,6 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     ).toBeTruthy();
     expect(sentWith('POST')).toBeUndefined();
   });
-
-  const leaveTo = async (url: string) => {
-    let held = false;
-    await act(async () => {
-      await mockRouter.push(url).catch(() => {
-        held = true;
-      });
-    });
-    return held;
-  };
 
   it('holds a way out while edits are unsaved, until discarded', async () => {
     mockRouter.setCurrentUrl('/admin/prices/update');
