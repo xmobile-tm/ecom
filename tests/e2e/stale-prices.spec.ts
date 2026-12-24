@@ -38,7 +38,7 @@ test.describe('Stale price warnings', () => {
     await expect(attentionDot(page)).toBeVisible();
     await expect(cardBadge(page)).toContainText(String(E2E_STALE.days));
 
-    await page.goto('/product/update-prices', {
+    await page.goto('/admin/prices/update', {
       waitUntil: 'domcontentloaded',
     });
     const row = page.getByRole('row').filter({ hasText: E2E_STALE.priceName });

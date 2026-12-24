@@ -6,6 +6,7 @@ import {
 } from '@/pages/lib/types';
 import {
   createFCMNotificationPayload,
+  isStaffUser,
   recordNotificationDelivery,
   sendFCMNotificationToUser,
 } from '@/lib/fcm/fcmService';
@@ -332,7 +333,11 @@ export async function sendNotificationWithFCMFallback(
 ): Promise<boolean> {
   try {
     // Try FCM first
-    const fcmPayload = createFCMNotificationPayload(notification);
+    const fcmPayload = createFCMNotificationPayload(
+      notification,
+      undefined,
+      await isStaffUser(userId),
+    );
     const fcmResult = await sendFCMNotificationToUser(userId, fcmPayload);
 
     if (fcmResult.success && fcmResult.tokensSent > 0) {

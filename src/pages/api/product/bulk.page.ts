@@ -1581,7 +1581,7 @@ export default async function handler(
   addCors(res);
   // SUPERUSER-only in both directions: import writes the whole catalog, and the
   // export is its round-trip half. Staff who only need prices use
-  // /api/prices via the /product/price-list page instead.
+  // /api/prices via the /admin/prices/list page instead.
   if (!(await requireSuperuserBearerAuth(req, res))) return;
 
   const { method } = req;

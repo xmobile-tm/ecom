@@ -495,7 +495,7 @@ export async function updatePrices(
   // side is resolved live, and is the only link for a price whose FK was
   // never backfilled.
   //
-  // Bulk edits from /product/price-list overshoot the batch cap and are
+  // Bulk edits from /admin/prices/list overshoot the batch cap and are
   // skipped inside revalidateInBackground, which is intended for them.
   //
   // A pair that only marks the price as checked changes nothing a customer

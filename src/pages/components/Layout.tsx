@@ -6,6 +6,7 @@ import ChatWidget from '@/pages/components/chat/ChatWidget';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import Footer from '@/pages/components/Footer';
 import FcmManager from '@/pages/components/FcmManager';
+import HomeSnowfall from '@/pages/components/seasonal/HomeSnowfall';
 import { fetchCategories, fetchProducts } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { MAIN_BG_COLOR, mobileBottomNavHeight } from '@/pages/lib/constants';
@@ -108,6 +109,7 @@ export default function Layout({
         setEditCategoriesModal={setEditCategoriesModal}
       />
       <FcmManager />
+      {showHomeHeader && <HomeSnowfall />}
       <Box
         component="main"
         className={`bg-[${MAIN_BG_COLOR}] min-h-screen w-full relative flex flex-col`}

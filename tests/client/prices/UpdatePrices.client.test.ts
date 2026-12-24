@@ -4,7 +4,7 @@ import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { PRICE_SEARCH_DELAY_MS } from '@/pages/product/components/PriceSearchBox';
-import UpdatePrices from '@/pages/product/update-prices/index.page';
+import UpdatePrices from '@/pages/admin/prices/update.page';
 import {
   act,
   fireEvent,

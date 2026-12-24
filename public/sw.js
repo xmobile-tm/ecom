@@ -338,9 +338,21 @@ self.addEventListener('notificationclick', (event) => {
         if (orderId) {
           url = `/orders/${orderId}`;
         } else if (sessionId) {
-          url = `/chat?sessionId=${sessionId}`;
+          // Staff pushes carry an /admin/chat link; customers get /chat
+          let clickPath = null;
+          try {
+            clickPath = notificationData.click_action
+              ? new URL(notificationData.click_action, self.location.origin)
+              : null;
+          } catch (e) {
+            clickPath = null;
+          }
+          url =
+            clickPath && clickPath.pathname.startsWith('/admin/chat')
+              ? clickPath.pathname + clickPath.search
+              : `/chat?sessionId=${sessionId}`;
         } else if (isPriceStaleness) {
-          url = '/product/update-prices';
+          url = '/admin/prices/update';
         }
 
         // If there's an open window, focus it and navigate if needed
@@ -350,9 +362,7 @@ self.addEventListener('notificationclick', (event) => {
             // Check if we need to navigate to a different page
             const needsNavigation =
               (orderId && !client.url.includes(`/orders/${orderId}`)) ||
-              (sessionId &&
-                !orderId &&
-                !client.url.includes(`/chat?sessionId=${sessionId}`)) ||
+              (sessionId && !orderId && !client.url.includes(url)) ||
               (isPriceStaleness && !client.url.includes(url));
 
             if (needsNavigation) {

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Read `AGENTS.md` too: it covers the production constraints (a single 4-CPU / 4 GB VM in Turkmenistan, poor connectivity, most of the outside internet blocked). The practical upshot: no new external SaaS, CDNs, Google Fonts or analytics hosts, and keep client round-trips to a minimum. More docs live in `docs/` (architecture, api, database, deployment, environment, features, seo-knowledge).
+Read `AGENTS.md` too: it covers the production constraints (a single 4-CPU / 4 GB VM in Turkmenistan, poor connectivity, most of the outside internet blocked). The practical upshot: no new external SaaS, CDNs, Google Fonts or analytics hosts, and keep client round-trips to a minimum. **Never propose asking Telekom for anything**: no allowlisting, unblocking, DNS changes or other exceptions. They don't reverse blocks, and a request is a last resort that the user raises, not us. Fix Telekom-side blocks only with operations we can do ourselves: a new Telekom VM (new IP), a subdomain pointed at a Telekom server, moving a job to another host, and so on. More docs live in `docs/` (architecture, api, database, deployment, environment, features, seo-knowledge).
 
 ## Commands
 
@@ -28,8 +28,13 @@ If you touched `mobile/`, also run `cd mobile && npx tsc --noEmit && yarn lint`.
 - `yarn test:client`: `tests/client/**/*.test.ts`, React component tests
 - `yarn test:integration`: `tests/integration/**`. **Requires Docker.** Testcontainers starts Postgres and runs `prisma migrate deploy`. Test files run serially.
 - `yarn test`: unit + client, then integration
+- `yarn test:systemd`: `tests/systemd/`, the VM's systemd services in a container. Requires Docker.
 - `yarn test:e2e`: Playwright in `tests/e2e/`. Requires Docker. `tests/e2e/global-setup.ts` boots Postgres, seeds it, then starts Next. Don't add a Playwright `webServer`. Default locale is `ru`, timezone `Asia/Ashgabat`.
 - Single file: `npx vitest run --project unit tests/unit/foo.test.ts`, or `npx vitest run --config vitest.integration.config.ts tests/integration/cart.integration.test.ts`. Filter by test name with `-t "name"`.
+
+## Git
+
+- **No AI attribution.** Never add a `Co-Authored-By: Claude …` trailer, a "Generated with Claude Code" line or any other AI credit to commit messages, PR titles or descriptions, issues, or comments. The commit author is the user, alone.
 
 ## Architecture
 

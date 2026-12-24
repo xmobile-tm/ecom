@@ -3,6 +3,7 @@ import {
   BrandProps,
   ExtendedCategory,
   ExtendedProduct,
+  FetchWithCredsType,
   PriceWithOwner,
   PromoBannerData,
   ResponseApi,
@@ -302,29 +303,36 @@ const loadColors = async (): Promise<Color[]> => {
 export const fetchColors = () => shareInFlight('colors', loadColors);
 
 /**
- * Prices, optionally narrowed. `productId` returns just that product's
- * connected prices; `unassigned` returns prices no product owns yet (what the
- * connect-price search offers); `categoryId` returns every price in one
- * category, taken ones included, which is what the product form's picker shows.
- * No options -> the whole price list, as before.
+ * Prices, optionally narrowed. Staff only, so it takes the caller's session.
+ * `productId` returns just that product's connected prices; `unassigned`
+ * returns prices no product owns yet (what the connect-price search offers);
+ * `categoryId` returns every price in one category, taken ones included, which
+ * is what the product form's picker shows. No options -> the whole price list.
  */
-export const fetchPrices = async (options?: {
+export const fetchPrices = async ({
+  accessToken,
+  fetchWithCreds,
+  ...options
+}: {
+  accessToken: string;
+  fetchWithCreds: FetchWithCredsType;
   productId?: string;
   unassigned?: boolean;
   searchKeyword?: string;
   categoryId?: string;
 }): Promise<PriceWithOwner[]> => {
   const params = new URLSearchParams();
-  if (options?.productId != null) params.set('productId', options.productId);
-  if (options?.unassigned) params.set('unassigned', 'true');
-  if (options?.searchKeyword)
-    params.set('searchKeyword', options.searchKeyword);
-  if (options?.categoryId != null) params.set('categoryId', options.categoryId);
+  if (options.productId != null) params.set('productId', options.productId);
+  if (options.unassigned) params.set('unassigned', 'true');
+  if (options.searchKeyword) params.set('searchKeyword', options.searchKeyword);
+  if (options.categoryId != null) params.set('categoryId', options.categoryId);
   const query = params.toString();
 
-  const { success, data, message }: ResponseApi<PriceWithOwner[]> = await (
-    await fetch(`${BASE_URL}/api/prices${query ? `?${query}` : ''}`)
-  ).json();
+  const { success, data, message } = await fetchWithCreds<PriceWithOwner[]>({
+    accessToken,
+    path: `/api/prices${query ? `?${query}` : ''}`,
+    method: 'GET',
+  });
 
   if (!success || data == null) {
     console.error('Failed to fetch prices:', message);

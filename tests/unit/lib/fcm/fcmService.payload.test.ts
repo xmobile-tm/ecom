@@ -58,9 +58,41 @@ describe('createFCMNotificationPayload PRICE_STALENESS', () => {
       },
       'https://app.example',
     );
-    expect(p.data.click_action).toBe(
-      'https://app.example/product/update-prices',
-    );
+    expect(p.data.click_action).toBe('https://app.example/admin/prices/update');
     expect(p.data.type).toBe('PRICE_STALENESS');
+  });
+});
+
+describe('createFCMNotificationPayload TELEKOM_BALANCE', () => {
+  it('opens the analytics page', () => {
+    const p = createFCMNotificationPayload(
+      {
+        id: 'n10',
+        type: NotificationType.TELEKOM_BALANCE,
+        title: 'T',
+        content: 'C',
+      },
+      'https://app.example',
+    );
+    expect(p.data.click_action).toBe('https://app.example/admin/analytics');
+    expect(p.data.type).toBe('TELEKOM_BALANCE');
+  });
+});
+
+describe('createFCMNotificationPayload staff chat link', () => {
+  it('sends staff to /admin/chat?session=', () => {
+    const p = createFCMNotificationPayload(
+      {
+        id: 'n5',
+        type: NotificationType.CHAT_MESSAGE,
+        content: 'Hi',
+        sessionId: 'sess-1',
+      },
+      'https://app.example',
+      true,
+    );
+    expect(p.data.click_action).toBe(
+      'https://app.example/admin/chat?session=sess-1',
+    );
   });
 });

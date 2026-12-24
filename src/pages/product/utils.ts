@@ -604,7 +604,7 @@ export const collectCategorySubtreeIds = (
 
 // Fetches the price's TMT value from the db. Deliberately uncached: this used
 // to memoize into sessionStorage with nothing to invalidate it, so any price
-// edit (bulk upload, /product/update-prices, the product dialog) stayed
+// edit (bulk upload, /admin/prices/update, the product dialog) stayed
 // invisible for the rest of the tab's session — including in the cart.
 export const fetchPriceRow = async ({
   accessToken,

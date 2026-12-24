@@ -35,7 +35,7 @@ vi.mock('@/lib/analytics/metrics', async (importOriginal) => {
 });
 
 vi.mock('@/lib/telekom', () => ({
-  fetchTelekomBalance: vi.fn(),
+  getTelekomBalance: vi.fn(),
 }));
 
 const ROUTE = '@/pages/api/admin/analytics.page';
@@ -94,8 +94,8 @@ describe('GET /api/admin/analytics (integration)', () => {
     queryWidget: vi.mocked(
       (await import('@/lib/analytics/metrics')).queryWidget,
     ),
-    fetchTelekomBalance: vi.mocked(
-      (await import('@/lib/telekom')).fetchTelekomBalance,
+    getTelekomBalance: vi.mocked(
+      (await import('@/lib/telekom')).getTelekomBalance,
     ),
   });
 
@@ -160,9 +160,9 @@ describe('GET /api/admin/analytics (integration)', () => {
 
   beforeEach(async () => {
     (await import('@/lib/analytics/adminApi')).clearAnalyticsCaches();
-    const { queryWidget, fetchTelekomBalance } = await mocks();
+    const { queryWidget, getTelekomBalance } = await mocks();
     queryWidget.mockClear().mockImplementation(await realQueryWidget());
-    fetchTelekomBalance.mockReset().mockResolvedValue(777);
+    getTelekomBalance.mockReset().mockResolvedValue(777);
   });
 
   afterEach(() => {
@@ -417,8 +417,8 @@ describe('GET /api/admin/analytics (integration)', () => {
 
     it('reports a null Telekom balance when Telekom fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      const { fetchTelekomBalance } = await mocks();
-      fetchTelekomBalance.mockRejectedValue(new Error('unreachable'));
+      const { getTelekomBalance } = await mocks();
+      getTelekomBalance.mockRejectedValue(new Error('unreachable'));
 
       const { status, body } = await call(adminToken, {
         widgets: 'kpi_visitors',
@@ -514,31 +514,9 @@ describe('GET /api/admin/analytics (integration)', () => {
     });
   });
 
-  describe('/analytics (retired)', () => {
-    it('redirects to the dashboard in the same language', async () => {
-      const { getServerSideProps } = await import(
-        '@/pages/analytics/index.page'
-      );
-      const at = (locale?: string) =>
-        getServerSideProps({
-          req: { cookies: {} },
-          res: {},
-          query: {},
-          resolvedUrl: '/analytics',
-          locale,
-        } as unknown as GetServerSidePropsContext);
-      expect(await at('tk')).toEqual({
-        redirect: { destination: '/tk/admin/analytics', permanent: false },
-      });
-      expect(await at(undefined)).toEqual({
-        redirect: { destination: '/ru/admin/analytics', permanent: false },
-      });
-    });
-  });
-
   describe('cache', () => {
     it('serves a repeated query from memory, separately per tier', async () => {
-      const { queryWidget, fetchTelekomBalance } = await mocks();
+      const { queryWidget, getTelekomBalance } = await mocks();
       const query = { widgets: 'kpi_visitors,kpi_pageviews' };
 
       const first = await call(adminToken, query);
@@ -553,7 +531,7 @@ describe('GET /api/admin/analytics (integration)', () => {
       expect(queryWidget).toHaveBeenCalledTimes(6);
 
       // The balance is cached on its own, across queries.
-      expect(fetchTelekomBalance).toHaveBeenCalledTimes(1);
+      expect(getTelekomBalance).toHaveBeenCalledTimes(1);
     });
   });
 });

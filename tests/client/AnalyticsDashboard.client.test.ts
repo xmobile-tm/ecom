@@ -1110,4 +1110,63 @@ describe('useAshgabatToday', () => {
     await waitFor(() => expect(lastQuery().get('to')).toBe('2026-11-28'));
     expect(lastQuery().get('from')).toBe('2026-10-30');
   });
+
+  describe('overview variant', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockRouter.locale = 'en';
+      vi.mocked(useUserContext).mockReturnValue({
+        user: { id: 'me', grade: 'SUPERUSER' } as never,
+        setUser: vi.fn(),
+        accessToken: 'token',
+        setAccessToken: vi.fn(),
+        isLoading: false,
+      });
+      vi.mocked(useFetchWithCreds).mockReturnValue(fetchMock as never);
+    });
+
+    const renderOverview = () =>
+      renderWithProviders(
+        createElement(
+          SWRConfig,
+          { value: { provider: () => new Map(), dedupingInterval: 0 } },
+          createElement(AnalyticsDashboard, { today: TODAY, overview: true }),
+        ),
+        { locale: 'en' },
+      );
+
+    it('asks only for revenue and the top 7 products, weekly, over 30 days', async () => {
+      fetchMock.mockResolvedValue(
+        ok(response([...staffWidgets(), ...superuserWidgets().slice(-1)])),
+      );
+      renderOverview();
+      await screen.findByTestId('widget-revenue');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const query = lastQuery();
+      expect(query.get('limit')).toBe('7');
+      expect(query.get('widgets')).toBe('revenue,top_products');
+      expect(query.get('granularity')).toBe('week');
+      expect(query.get('from')).toBe('2026-10-30');
+      expect(query.get('to')).toBe(TODAY);
+    });
+
+    it('shows only the revenue chart and top products', async () => {
+      fetchMock.mockResolvedValue(
+        ok(response([...staffWidgets(), ...superuserWidgets().slice(-1)])),
+      );
+      renderOverview();
+      await screen.findByTestId('widget-revenue');
+      // The numbers are the Overview's own tiles now.
+      expect(screen.queryByText('Total User Count')).toBeNull();
+      expect(screen.queryByText('Telekom Balance')).toBeNull();
+      expect(screen.getByTestId('widget-revenue')).toBeTruthy();
+      expect(screen.getByTestId('widget-top_products')).toBeTruthy();
+      // No range controls, KPI cards, funnel, other lists or breakdowns.
+      expect(screen.queryByTestId('analytics-range')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Visitors' })).toBeNull();
+      expect(screen.queryByTestId('widget-funnel')).toBeNull();
+      expect(screen.queryByTestId('widget-top_searches')).toBeNull();
+      expect(screen.queryByTestId('widget-by_platform')).toBeNull();
+    });
+  });
 });

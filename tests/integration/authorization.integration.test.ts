@@ -377,7 +377,7 @@ describe('Role-gated API routes (integration)', () => {
       exportCall.res as unknown as NextApiResponse,
     );
     // The export is the import's round-trip half, so it is SUPERUSER-only too.
-    // Staff who only need prices use /api/prices via /product/price-list.
+    // Staff who only need prices use /api/prices via /admin/prices/list.
     expect(exportCall.res._getStatusCode()).toBe(403);
 
     // Even a harmless dry run is refused.

@@ -353,6 +353,7 @@ enum NotificationType {
   CHAT_MESSAGE
   ORDER_STATUS_UPDATE
   PRICE_STALENESS
+  TELEKOM_BALANCE
 }
 
 enum NotificationDeliveryStatus {
@@ -369,6 +370,14 @@ model PushRetryConfig {
   backoffMultiplier Float    @default(2.0)
   maxDelaySec       Int      @default(3600)
   updatedAt         DateTime @updatedAt
+}
+
+// The Telekom API refuses the VM's IP, so a laptop inside Turkmenistan reads the
+// balance and pushes it here. One row (id 1), overwritten on every report.
+model TelekomBalance {
+  id          Int      @id @default(1)
+  balance     Float
+  reportedAt  DateTime
 }
 
 model InAppNotification {

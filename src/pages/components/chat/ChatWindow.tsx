@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import ChatBubble from '@/pages/components/chat/ChatBubble';
 import ChatInput from '@/pages/components/chat/ChatInput';
 import ChatWelcomeBanner from '@/pages/components/chat/ChatWelcomeBanner';
@@ -34,7 +35,7 @@ const ChatWindow = () => {
 
   const isSessionClosed = currentSession?.status === 'CLOSED';
 
-  const isAdminView = user?.grade === 'ADMIN' || user?.grade === 'SUPERUSER';
+  const isAdminView = isStaffGrade(user?.grade);
 
   const isSessionEmpty = messages.length === 0;
 
@@ -160,8 +161,7 @@ const ChatWindow = () => {
                 lastSenderId = null;
               }
 
-              const isAdminMessage =
-                msg.senderRole === 'ADMIN' || msg.senderRole === 'SUPERUSER';
+              const isAdminMessage = isStaffGrade(msg.senderRole);
               const isMe = msg.senderId === user?.id;
 
               const isContinuation = msg.senderId === lastSenderId;

@@ -1,70 +1,42 @@
 /**
- * Shared Telekom API client for balance and related data.
- * Used by analytics page (admin UI) and batch-runner (daily balance alert).
+ * Telekom account balance.
+ *
+ * The Telekom API (os.telecom.tm:5000) answers 403 to the VM's IP, so the
+ * server never calls it. A laptop inside Turkmenistan reads the balance and
+ * pushes it to POST /api/telekom/balance (see tools/telekom-balance-pusher/),
+ * which stores it here. Batch-runner alerts and the analytics page read it back.
  */
+import dbClient from '@/lib/dbClient';
 
-const TELEKOM_LOGIN_URL = 'https://os.telecom.tm:5000/api/v1/auth/login';
-const TELEKOM_CLIENT_SELF_URL =
-  'https://os.telecom.tm:5000/api/v1/clients/self';
-
-export interface TelekomBalanceResult {
+export interface TelekomBalanceReport {
   balance: number;
+  reportedAt: Date;
 }
 
-/**
- * Fetches current Telekom account balance (TMT).
- * Requires TELEKOM_USERNAME and TELEKOM_PASSWORD env vars.
- * @returns Balance in TMT (floored integer), or null if credentials missing or request fails
- */
-export async function fetchTelekomBalance(): Promise<number | null> {
-  const username = process.env.TELEKOM_USERNAME;
-  const password = process.env.TELEKOM_PASSWORD;
+const REPORT_ID = 1;
 
-  if (username == null || password == null) {
-    return null;
-  }
+export async function saveTelekomBalance(
+  balance: number,
+  reportedAt: Date = new Date(),
+): Promise<TelekomBalanceReport> {
+  const row = await dbClient.telekomBalance.upsert({
+    where: { id: REPORT_ID },
+    update: { balance, reportedAt },
+    create: { id: REPORT_ID, balance, reportedAt },
+  });
+  return { balance: row.balance, reportedAt: row.reportedAt };
+}
 
-  try {
-    const loginResponse = await fetch(TELEKOM_LOGIN_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        username,
-        password,
-      }),
-    });
+/** The last pushed balance and when it was pushed, or null if none yet. */
+export async function getTelekomBalanceReport(): Promise<TelekomBalanceReport | null> {
+  const row = await dbClient.telekomBalance.findUnique({
+    where: { id: REPORT_ID },
+  });
+  return row ? { balance: row.balance, reportedAt: row.reportedAt } : null;
+}
 
-    if (!loginResponse.ok) {
-      throw new Error('Telekom login request failed');
-    }
-
-    const loginData = await loginResponse.json();
-    const accessToken = loginData.result?.accessToken;
-    if (!accessToken) {
-      throw new Error('No access token in login response');
-    }
-
-    const clientResponse = await fetch(TELEKOM_CLIENT_SELF_URL, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    });
-
-    if (!clientResponse.ok) {
-      throw new Error('Telekom client data request failed');
-    }
-
-    const clientData = await clientResponse.json();
-    const balance = clientData.result?.client?.balance;
-    if (typeof balance !== 'number') {
-      throw new Error('Invalid balance in client response');
-    }
-
-    return Math.floor(balance);
-  } catch (error) {
-    console.error('[Telekom] fetchTelekomBalance failed:', error);
-    throw error;
-  }
+/** Last known balance in TMT (floored), or null if nothing was pushed yet. */
+export async function getTelekomBalance(): Promise<number | null> {
+  const report = await getTelekomBalanceReport();
+  return report ? Math.floor(report.balance) : null;
 }
