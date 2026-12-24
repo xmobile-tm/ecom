@@ -1213,6 +1213,7 @@
   "adminOverviewOrdersToday": "Bu gün zakaz: {count}",
   "adminOverviewStale": "Könelen praýslar: {count}",
   "adminOverviewStaleNone": "Hemme praýslar taza",
+  "adminOverviewStaleCheer": "Ýene biraz gaýrat etsäňiz, bu ýer çisti bolady!",
   "adminOverviewHidden": "Klientlere görkezilmidi",
   "adminOverviewHiddenNoImage": "Surat ýok",
   "adminOverviewHiddenNoPrice": "Praýs ýok",

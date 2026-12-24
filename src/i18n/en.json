@@ -1211,6 +1211,7 @@
   "adminOverviewOrdersToday": "Orders today: {count}",
   "adminOverviewStale": "{count} stale prices",
   "adminOverviewStaleNone": "All prices are up to date",
+  "adminOverviewStaleCheer": "A little more effort and it will be clean here!",
   "adminOverviewHidden": "Not shown to customers",
   "adminOverviewHiddenNoImage": "No image",
   "adminOverviewHiddenNoPrice": "No price",

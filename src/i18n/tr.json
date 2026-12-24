@@ -1211,6 +1211,7 @@
   "adminOverviewOrdersToday": "Bugünkü sipariş: {count}",
   "adminOverviewStale": "Eskiyen fiyatlar: {count}",
   "adminOverviewStaleNone": "Tüm fiyatlar güncel",
+  "adminOverviewStaleCheer": "Biraz daha gayret, burası tertemiz olacak!",
   "adminOverviewHidden": "Müşterilere gösterilmiyor",
   "adminOverviewHiddenNoImage": "Görsel yok",
   "adminOverviewHiddenNoPrice": "Fiyat yok",
