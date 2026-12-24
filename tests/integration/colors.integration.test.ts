@@ -501,6 +501,58 @@ describe('Colors API (integration)', () => {
     expect(after?.hex).toBe('#0b0b0b');
   });
 
+  it('POST saves the name trimmed and refuses one of only spaces', async () => {
+    const created = await callColors('POST', {
+      name: '  IntTest Trimmed ',
+      hex: '#1a1a1a',
+    });
+    expect(created.body.data.name).toBe('IntTest Trimmed');
+
+    const blank = await callColors('POST', { name: '   ', hex: '#1b1b1b' });
+    expect(blank).toMatchObject({
+      status: 400,
+      body: { message: 'emptyField' },
+    });
+  });
+
+  it('finds colors whose stored names still carry outer spaces', async () => {
+    const old = await prisma.color.create({
+      data: { name: ' IntTest Old ', hex: '#1c1c1c', brandId: brandAId },
+    });
+    const twin = await prisma.color.create({
+      data: { name: 'IntTest Old', hex: '#1d1d1d', brandId: brandAId },
+    });
+    const dup = await callColors('POST', {
+      name: 'IntTest Old',
+      hex: '#1e1e1e',
+      brandId: brandAId,
+    });
+    expect(dup.status).toBe(409);
+
+    // Editing only the code keeps the old name, even beside its twin.
+    const recolored = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: ' IntTest Old ', hex: '#1f1f1f' }],
+    });
+    expect(recolored.status).toBe(200);
+    const kept = await prisma.color.findUnique({ where: { id: old.id } });
+    expect(kept).toMatchObject({ name: ' IntTest Old ', hex: '#1f1f1f' });
+
+    const taken = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: 'IntTest Old' }],
+    });
+    expect(taken.status).toBe(409);
+    const blank = await callColors('PUT', {
+      colorPairs: [{ id: twin.id, name: '  ' }],
+    });
+    expect(blank.body.message).toBe('emptyField');
+    const renamed = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: ' IntTest Older ' }],
+    });
+    expect(renamed.status).toBe(200);
+    const after = await prisma.color.findUnique({ where: { id: old.id } });
+    expect(after?.name).toBe('IntTest Older');
+  });
+
   it('concurrent unbranded POSTs create only one color', async () => {
     const results = await Promise.all([
       callColors('POST', { name: 'IntTest Racing Red', hex: '#0c0c0c' }),

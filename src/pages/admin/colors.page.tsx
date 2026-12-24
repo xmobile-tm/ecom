@@ -1,3 +1,4 @@
+import { trimName } from '@/lib/trimName';
 import { isStaffGrade } from '@/lib/roles';
 import { SearchBar } from '@/pages/components/Appbar';
 import DeleteDialog from '@/pages/components/DeleteDialog';
@@ -105,14 +106,24 @@ export default function UpdateColors() {
       body: { colorPairs },
     });
     if (success) {
-      setColors((prev) => prev.map((c) => updatedColors[c.id] ?? c));
+      // The server saves a changed name trimmed.
+      setColors((prev) =>
+        prev.map((c) => {
+          const saved = updatedColors[c.id];
+          if (saved == null) return c;
+          return saved.name === c.name
+            ? saved
+            : { ...saved, name: trimName(saved.name) };
+        }),
+      );
       setUpdatedColors({});
       notify('colorsUpdated', 'success');
     } else {
       notify(
         message === 'colorExists' ||
           message === 'colorNotFound' ||
-          message === 'invalidColorHex'
+          message === 'invalidColorHex' ||
+          message === 'emptyField'
           ? message
           : 'updateColorsError',
         'error',
@@ -418,7 +429,8 @@ export default function UpdateColors() {
                   : undefined
               }
               handleClose={() => setShowCreateDialog(false)}
-              handleCreate={async (name, hex, brandId) => {
+              handleCreate={async (typedName, hex, brandId) => {
+                const name = trimName(typedName);
                 if (name === '' || hex === '') {
                   notify('emptyField', 'error');
                   return false;
@@ -427,7 +439,7 @@ export default function UpdateColors() {
                   colors.some(
                     (c) =>
                       (c.brandId ?? null) === brandId &&
-                      (c.name === name || c.hex === hex),
+                      (trimName(c.name) === name || c.hex === hex),
                   )
                 ) {
                   notify('colorExists', 'error');

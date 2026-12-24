@@ -7,6 +7,7 @@ import {
   logAdminActivity,
 } from '@/lib/adminActivity';
 import dbClient from '@/lib/dbClient';
+import { trimName } from '@/lib/trimName';
 import { hasUnbrandedClash, lockUnbrandedColors } from '@/lib/unbrandedColors';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
@@ -73,6 +74,30 @@ function hasBatchClash(colors: Pick<Color, 'name' | 'hex' | 'brandId'>[]) {
   });
 }
 
+// Whether a new, renamed or moved colour would share its name with another of
+// its brand, spaces aside: a stored name may still carry them, so the unique
+// index alone does not see it. `saving` holds the batch as it will be saved.
+async function hasNameClash(
+  tx: Prisma.TransactionClient,
+  changed: { id?: string; name: string; brandId: string | null }[],
+  saving: { id: string; name: string; brandId: string | null }[] = [],
+) {
+  if (changed.length === 0) return false;
+  const savingById = new Map(saving.map((color) => [color.id, color]));
+  const stored = await tx.color.findMany({
+    select: { id: true, name: true, brandId: true },
+  });
+  const colors = stored.map((color) => savingById.get(color.id) ?? color);
+  return changed.some(({ id, name, brandId }) =>
+    colors.some(
+      (other) =>
+        other.id !== id &&
+        other.brandId === brandId &&
+        trimName(other.name) === trimName(name),
+    ),
+  );
+}
+
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
   const { method, userId } = req as AuthenticatedRequest;
@@ -87,12 +112,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   if (method === 'POST') {
     try {
       const body: Partial<Color> = req.body;
-      const { name, hex } = body ?? {};
-      if (name == null || hex == null) {
+      const { hex } = body ?? {};
+      if (body?.name == null || hex == null) {
         return res.status(400).json({
           success: false,
           message: 'Missing required fields',
         });
+      }
+      const name = trimName(String(body.name));
+      if (name === '') {
+        return res.status(400).json({ success: false, message: 'emptyField' });
       }
       if (!HEX_COLOR.test(hex)) {
         return res
@@ -102,7 +131,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       const brandId = normalizeBrandId(body?.brandId) ?? null;
       const newColor = await dbClient.$transaction(async (tx) => {
         await lockUnbrandedColors(tx);
-        if (brandId == null && (await hasUnbrandedClash(tx, [{ name, hex }]))) {
+        if (
+          (await hasNameClash(tx, [{ name, brandId }])) ||
+          (brandId == null && (await hasUnbrandedClash(tx, [{ name, hex }])))
+        ) {
           return null;
         }
         return tx.color.create({ data: { name, hex, brandId } });
@@ -189,13 +221,27 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         const updates = [...pairsById.values()].map((color) => {
           const current = existingById.get(color.id!)!;
           const brandId = normalizeBrandId(color.brandId);
+          // A name sent back as stored stays as it is, so changing only the
+          // code or brand never fails on its old spaces.
+          const name =
+            color.name == null || color.name === current.name
+              ? current.name
+              : trimName(color.name);
           return {
             id: current.id,
-            name: color.name ?? current.name,
+            name,
             hex: color.hex ?? current.hex,
             brandId: brandId === undefined ? current.brandId : brandId,
           };
         });
+
+        if (
+          updates.some(
+            ({ id, name }) => name === '' && existingById.get(id)!.name !== '',
+          )
+        ) {
+          return { error: 'emptyField' as const };
+        }
 
         // Only a changed code is checked, so an old bad one does not block
         // renaming its color.
@@ -208,8 +254,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           return { error: 'invalidColorHex' as const };
         }
 
+        const renamedOrMoved = updates.filter(({ id, name, brandId }) => {
+          const current = existingById.get(id)!;
+          return name !== current.name || brandId !== current.brandId;
+        });
         if (
           hasBatchClash(updates) ||
+          (await hasNameClash(tx, renamedOrMoved, updates)) ||
           (await hasUnbrandedClash(
             tx,
             updates.filter((color) => color.brandId == null),
@@ -235,6 +286,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           colorNotFound: 404,
           colorExists: 409,
           invalidColorHex: 400,
+          emptyField: 400,
         }[result.error];
         return res
           .status(status)

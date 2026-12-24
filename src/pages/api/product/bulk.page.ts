@@ -1433,13 +1433,13 @@ async function handleImport(
   if (newPrices.length > 0) {
     const priceKey = (name: string, usd: string, tmt: string) =>
       `${name}|${Number(usd)}|${Number(tmt)}`;
+    // Every row is read: a stored name may still carry outer spaces.
     const existing = await dbClient.prices.findMany({
-      where: { name: { in: newPrices.map((price) => price.name) } },
       select: { name: true, price: true, priceInTmt: true },
     });
     const existingKeys = new Set(
       existing.map((price) =>
-        priceKey(price.name, price.price, price.priceInTmt),
+        priceKey(price.name.trim(), price.price, price.priceInTmt),
       ),
     );
     const deduped = newPrices.filter(

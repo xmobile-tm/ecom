@@ -329,6 +329,10 @@ export const foldSavedEdit = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { isOutOfStock, markChecked, ...columns } = edit;
   const folded = { ...price, ...columns };
+  // The server saves a changed name trimmed.
+  if (columns.name != null && columns.name !== price.name) {
+    folded.name = columns.name.trim();
+  }
   if (editChecksPrice(price, edit, rates)) folded.priceCheckedAt = new Date();
   if (isOutOfStock == null) return folded;
   return {

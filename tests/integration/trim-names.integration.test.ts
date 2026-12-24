@@ -12,6 +12,8 @@ describe('Names are saved trimmed (integration)', () => {
   let brands: typeof import('@/lib/brandWrites');
   let categories: typeof import('@/lib/categoryWrites');
   let products: typeof import('@/lib/productWrites');
+  let priceWrites: typeof import('@/lib/priceWrites');
+  let rates: typeof import('@/lib/dollarRateService');
 
   const actor = { userId: undefined as string | undefined };
   const res = { revalidate: async () => {} };
@@ -24,6 +26,8 @@ describe('Names are saved trimmed (integration)', () => {
     brands = await import('@/lib/brandWrites');
     categories = await import('@/lib/categoryWrites');
     products = await import('@/lib/productWrites');
+    priceWrites = await import('@/lib/priceWrites');
+    rates = await import('@/lib/dollarRateService');
   }, 180_000);
 
   afterAll(async () => {
@@ -129,6 +133,65 @@ describe('Names are saved trimmed (integration)', () => {
     expect(renamed.data).toMatchObject({
       name: '{"en":"Trim Covers"}',
       slug: 'trim-cases',
+    });
+  });
+
+  it('trims price names and refuses one of only spaces', async () => {
+    const body = { price: '10', priceInTmt: '195' };
+    const blank = await priceWrites.createPrice(
+      undefined,
+      { ...body, name: '   ' },
+      res,
+    );
+    expect(blank.status).toBe(400);
+
+    const created = await priceWrites.createPrice(
+      undefined,
+      { ...body, name: '  Trim Price ' },
+      res,
+    );
+    const price = created.body.data as { id: string; name: string };
+    expect(price.name).toBe('Trim Price');
+
+    const blankEdit = await priceWrites.updatePrices(
+      undefined,
+      [{ id: price.id, name: ' ' }],
+      res,
+    );
+    expect(blankEdit.body.message).toBe('emptyField');
+    await priceWrites.updatePrices(
+      undefined,
+      [{ id: price.id, name: ' Trim Price Pro ' }],
+      res,
+    );
+    const after = await prisma.prices.findUnique({ where: { id: price.id } });
+    expect(after?.name).toBe('Trim Price Pro');
+  });
+
+  it('finds rate names despite stored outer spaces', async () => {
+    const old = await prisma.dollarRate.create({
+      data: { name: ' TrimRate ', rate: 20, currency: 'TMT' },
+    });
+    await expect(
+      rates.createRate(prisma, { name: 'TrimRate', rate: 20 }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const twin = await prisma.dollarRate.create({
+      data: { name: 'TrimRate', rate: 20, currency: 'TMT' },
+    });
+    // Sending the stored name back is no rename.
+    const updated = await rates.updateRate(prisma, {
+      id: old.id,
+      rate: 21,
+      name: ' TrimRate ',
+    });
+    expect(updated.rate.name).toBe(' TrimRate ');
+    await expect(
+      rates.renameRate(prisma, { id: old.id, name: 'TrimRate' }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    await prisma.dollarRate.deleteMany({
+      where: { id: { in: [old.id, twin.id] } },
     });
   });
 });

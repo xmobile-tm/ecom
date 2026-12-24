@@ -852,7 +852,9 @@ export default function UpdatePrices() {
         setSnackbarOpen(true);
         setSnackbarMessage({
           message:
-            message === 'salePriceInvalid' ? message : 'updatePricesError',
+            message === 'salePriceInvalid' || message === 'emptyField'
+              ? message
+              : 'updatePricesError',
           severity: 'error',
         });
       }
@@ -1710,7 +1712,9 @@ export default function UpdatePrices() {
                   }
                   onClick={async () => {
                     if (
-                      rates.some((rate) => rate.name === newRateName.trim())
+                      rates.some(
+                        (rate) => rate.name.trim() === newRateName.trim(),
+                      )
                     ) {
                       setSnackbarOpen(true);
                       setSnackbarMessage({
@@ -1964,7 +1968,7 @@ export default function UpdatePrices() {
                 dollarRateId: number | null,
               ): Promise<boolean> => {
                 if (
-                  name === '' ||
+                  name.trim() === '' ||
                   priceInDollars === '' ||
                   priceInManat === ''
                 ) {
@@ -1975,7 +1979,9 @@ export default function UpdatePrices() {
                   });
                   return false;
                 }
-                const exists = allPrices.some((p) => p.name === name);
+                const exists = allPrices.some(
+                  (p) => p.name.trim() === name.trim(),
+                );
                 if (exists) {
                   setSnackbarOpen(true);
                   setSnackbarMessage({
