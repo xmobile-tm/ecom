@@ -1,12 +1,12 @@
+import { canViewAdminPanel } from '@/lib/roles';
 import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
-import { isStaff } from '@/pages/api/utils/staffAuth';
 import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
 import { AUTH_REFRESH_COOKIE_NAME } from '@/pages/lib/constants';
 import type { GetServerSideProps } from 'next';
 
 /**
- * getServerSideProps of /admin/analytics: staff only, judged by the
- * account's current grade (a deleted or demoted account goes home). Kept out
+ * getServerSideProps of /admin/analytics: admin panel viewers (staff and
+ * HELPER), judged by the account's current grade (a deleted or demoted account goes home). Kept out
  * of the page file so it can be tested without rendering anything.
  *
  * No seoData: _app marks the page noindex.
@@ -20,7 +20,7 @@ export const adminAnalyticsServerProps: GetServerSideProps = async (ctx) => {
   try {
     const { userId } = await verifyToken(refreshToken, REFRESH_SECRET);
     // Go by the account's current grade, not the one baked into the cookie.
-    if (!isStaff((await currentGrade(userId)) ?? undefined)) return home;
+    if (!canViewAdminPanel(await currentGrade(userId))) return home;
   } catch {
     return home;
   }

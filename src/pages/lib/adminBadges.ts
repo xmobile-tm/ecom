@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import type { ChatSession } from '@/pages/lib/types';
 
 /**
@@ -8,7 +9,7 @@ import type { ChatSession } from '@/pages/lib/types';
 export function isChatUnanswered(session: ChatSession): boolean {
   if (session.status === 'CLOSED') return false;
   const last = session.messages?.[0];
-  return last?.senderRole === 'FREE';
+  return last != null && !isStaffGrade(last.senderRole);
 }
 
 export function countUnansweredChats(sessions: ChatSession[]): number {

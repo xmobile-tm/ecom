@@ -39,6 +39,27 @@ describe('adminServerSideProps', () => {
     expect(await grantedTo(true, 'ADMIN')).toBe(false);
   });
 
+  it('lets a HELPER look, but not into System or staff-only pages', async () => {
+    expect(await grantedTo(false, 'HELPER')).toBe(true);
+    expect(await grantedTo(true, 'HELPER')).toBe(false);
+    const staffPage = await adminServerSideProps(false, { staffOnly: true })(
+      ctx('tok'),
+    );
+    expect('props' in staffPage).toBe(false);
+  });
+
+  it('keeps staff-only pages open to ADMIN and SUPERUSER', async () => {
+    vi.mocked(verifyToken).mockResolvedValue({ userId: 'u1' } as never);
+    for (const grade of ['ADMIN', 'SUPERUSER']) {
+      vi.mocked(currentGrade).mockResolvedValue(grade as never);
+      // eslint-disable-next-line no-await-in-loop
+      const result = await adminServerSideProps(false, { staffOnly: true })(
+        ctx('tok'),
+      );
+      expect('props' in result).toBe(true);
+    }
+  });
+
   it('goes by the current grade, not the one in the cookie', async () => {
     vi.mocked(verifyToken).mockResolvedValue({
       userId: 'u1',

@@ -55,6 +55,19 @@ describe('overview service', () => {
     });
   });
 
+  it('chats: a HELPER is a customer, not a staff reply', async () => {
+    db.chatSession.findMany.mockResolvedValue([
+      session('helper', 'HELPER', '2026-01-01T10:00:00Z'),
+      session('super', 'SUPERUSER', '2026-01-01T10:00:00Z'),
+    ]);
+    const res = await getChatsNeedingAttention(5);
+    expect(res.items.map((item) => item.sessionId)).toEqual(['helper']);
+    // Whose chat it is: anyone who isn't staff.
+    expect(db.chatSession.findMany.mock.calls[0][0].select.users.where).toEqual(
+      { grade: { notIn: ['ADMIN', 'SUPERUSER'] } },
+    );
+  });
+
   it('previewOf collapses whitespace', () => {
     expect(previewOf('a \n  b')).toBe('a b');
   });

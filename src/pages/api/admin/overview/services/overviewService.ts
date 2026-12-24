@@ -1,3 +1,4 @@
+import { isStaffGrade, STAFF_ROLES } from '@/lib/roles';
 import dbClient from '@/lib/dbClient';
 import type {
   ActionableOrderStatus,
@@ -38,7 +39,7 @@ export function startOfShopDay(now: Date = new Date()): Date {
 
 /**
  * Same rule as the side-menu badge (pages/lib/adminBadges): open chat
- * (PENDING or ACTIVE) whose newest message came from a customer (FREE).
+ * (PENDING or ACTIVE) whose newest message came from a customer (anyone but staff: a HELPER is one).
  */
 export async function getChatsNeedingAttention(
   limit: number,
@@ -47,7 +48,11 @@ export async function getChatsNeedingAttention(
     where: { status: { in: ['PENDING', 'ACTIVE'] } },
     select: {
       id: true,
-      users: { where: { grade: 'FREE' }, select: { name: true }, take: 1 },
+      users: {
+        where: { grade: { notIn: STAFF_ROLES } },
+        select: { name: true },
+        take: 1,
+      },
       messages: {
         orderBy: { createdAt: 'desc' },
         take: 1,
@@ -58,7 +63,7 @@ export async function getChatsNeedingAttention(
   const waiting: OverviewChat[] = [];
   sessions.forEach((session) => {
     const last = session.messages[0];
-    if (last?.senderRole !== 'FREE') return;
+    if (!last || isStaffGrade(last.senderRole)) return;
     waiting.push({
       sessionId: session.id,
       customerName: session.users[0]?.name ?? '',

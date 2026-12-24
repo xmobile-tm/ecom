@@ -7,6 +7,7 @@ import {
 } from '@/lib/mcp/oauthStore';
 import addCors from '@/pages/api/utils/addCors';
 import {
+  isStaff,
   isSuperuser,
   requireStaffBearerAuth,
 } from '@/pages/api/utils/staffAuth';
@@ -32,6 +33,11 @@ export default async function handler(
   // is no reason to lose sight of who was connected.
   const actor = await requireStaffBearerAuth(req, res);
   if (actor == null) return;
+  // AI apps are for staff only: the gate above lets a HELPER read, not here.
+  if (!isStaff(actor.grade)) {
+    res.status(401).json({ success: false, message: 'Unauthorized' });
+    return;
+  }
   let ownerId: string | undefined;
   if (!isSuperuser(actor.grade)) {
     if (actor.userId == null) {

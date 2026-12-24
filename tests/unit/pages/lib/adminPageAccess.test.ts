@@ -31,6 +31,12 @@ describe('every /admin page is guarded on the server', () => {
     expect(src).toMatch(/adminServerSideProps|adminAnalyticsServerProps/);
   });
 
+  it('keeps the AI apps page closed to Helpers', () => {
+    expect(readFileSync(join(root, 'ai-apps.page.tsx'), 'utf8')).toMatch(
+      /adminServerSideProps\(false, \{\s*staffOnly: true,?\s*\}\)/,
+    );
+  });
+
   it('hides superuser-only pages from admins, and only those', () => {
     adminNav
       .flatMap((g) => g.items)

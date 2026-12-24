@@ -33,6 +33,7 @@ import {
   tokenPairFor,
   TokenPair,
 } from '@/lib/mcp/oauthTokens';
+import { isStaffGrade } from '@/lib/roles';
 import { Prisma, UserRole } from '@prisma/client';
 
 /**
@@ -54,13 +55,9 @@ export class OAuthError extends Error {
 
 const secondsToMs = (n: number) => n * 1000;
 
-/** Who may connect an AI app: shop staff, admins and superusers. */
-function canUseMcp(grade: UserRole | undefined): boolean {
-  return grade === UserRole.ADMIN || grade === UserRole.SUPERUSER;
-}
-
 /**
- * Staff only, read from the database on every use, never from a token:
+ * Who may connect and use an AI app: shop staff (admins and superusers), never
+ * a HELPER, whose changes need approval. Read from the database on every use, never from a token:
  * checked on the user row loaded with the grant (`include: { user:
  * userStanding }`), so it costs no second query.
  */
@@ -69,7 +66,7 @@ const userStanding = { select: { grade: true, deletedAt: true } } as const;
 function isActiveStaff(
   user: { grade: UserRole; deletedAt: Date | null } | null,
 ): boolean {
-  return user != null && user.deletedAt == null && canUseMcp(user.grade);
+  return user != null && user.deletedAt == null && isStaffGrade(user.grade);
 }
 
 // ---------------------------------------------------------------------------
@@ -201,7 +198,7 @@ export function approveAuthorization(
   request: ValidAuthorizeRequest,
   granted: string | null,
 ): string {
-  if (!canUseMcp(actor.grade)) {
+  if (!isStaffGrade(actor.grade)) {
     throw new OAuthError('access_denied', 'Only staff can connect', 403);
   }
   if (granted == null) {

@@ -499,6 +499,14 @@ describe('GET /api/admin/analytics (integration)', () => {
       ).toEqual(home('en'));
     });
 
+    it('renders for a HELPER, who may look at the admin panel', async () => {
+      const helper = await createStaffPrincipal(prisma, 'HELPER');
+      userIds.push(helper.userId);
+      const result = await open(await refreshTokenFor(helper.userId, 'HELPER'));
+      expect(result.redirect).toBeUndefined();
+      expect(result.props?.messages).toBeDefined();
+    });
+
     it.each([
       ['ADMIN', 1],
       ['SUPERUSER', 0],

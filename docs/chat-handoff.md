@@ -29,13 +29,21 @@ tried live.
 - `src/pages/api/chat/session.page.ts`: GET and POST accept only `FREE` as a
   customer, so a Helper gets 403 and cannot open a chat. Treat `HELPER` as a
   customer there.
+- A Helper should also see the admin chats, read-only (the admin page
+  `/admin/chat` already opens for them, but its list stays empty because of the
+  403 above). For example: GET with `adminPanel=1` returns every session to a
+  Helper; without it, only their own. Replying as support stays staff only.
 - Same file, PATCH: only `FREE` is refused. A Helper is already turned away
   before the route, in `src/pages/api/utils/authMiddleware.ts`
   (`isHelperChatStatusWrite`, coded 403), so nothing is open today. When the
   route is changed, refuse everyone who is not staff (`isStaffGrade`); the
   check in `authMiddleware.ts` can then go.
 - `src/ws-server/messageSchemas.ts` rejects `senderRole: 'HELPER'`, and
-  `ChatContext` sends the account's own role. Store a Helper's message as
-  `FREE`, so the waiting-chat counters (side menu, Overview) include it.
+  `ChatContext` sends the account's own role. So a Helper cannot send even in
+  an open chat. Store their message as `FREE`: chat screens treat only `FREE`
+  as the customer's side (`ChatBubble`, `ChatSessionList`, the sender name
+  lookup in `ws-server/index.ts`).
+- `ChatSessionList` and `src/pages/lib/hooks/useChatHeaderPresence.ts` find the
+  customer of a chat by `grade === 'FREE'`. Include `HELPER`.
 - `src/ws-server/lib/utils.ts` picks who to notify by `grade === 'FREE'`. Count a
   Helper as a customer there too.

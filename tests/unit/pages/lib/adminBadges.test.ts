@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 const session = (
   status: ChatSession['status'],
-  senderRole?: 'FREE' | 'ADMIN' | 'SUPERUSER',
+  senderRole?: 'FREE' | 'HELPER' | 'ADMIN' | 'SUPERUSER',
 ): ChatSession => ({
   id: `${status}-${senderRole}`,
   status,
@@ -20,6 +20,10 @@ describe('unanswered chats', () => {
   it('counts open chats whose last message is from a customer', () => {
     expect(isChatUnanswered(session('PENDING', 'FREE'))).toBe(true);
     expect(isChatUnanswered(session('ACTIVE', 'FREE'))).toBe(true);
+  });
+
+  it('counts a HELPER as a customer', () => {
+    expect(isChatUnanswered(session('ACTIVE', 'HELPER'))).toBe(true);
   });
 
   it('ignores answered, closed and empty chats', () => {
