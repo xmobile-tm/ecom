@@ -15,6 +15,7 @@ import {
   Snackbar,
   Typography,
 } from '@mui/material';
+import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 
@@ -27,6 +28,17 @@ interface LogFile {
 }
 
 export default function LogsPage() {
+  const t = useTranslations();
+
+  // The API answers in English only, so its known errors are translated here.
+  const contentError = (message = '') => {
+    if (message.includes('not found')) return t('serverLogsNotFound');
+    const size = message.match(/too large \(([\d.]+)MB\)/)?.[1];
+    return size
+      ? t('serverLogsTooLarge', { size })
+      : t('serverLogsContentFailed');
+  };
+
   const router = useRouter();
   const { user, accessToken, isLoading } = useUserContext();
   const fetchWithCreds = useFetchWithCreds();
@@ -79,15 +91,13 @@ export default function LogsPage() {
             setSelectedLogFile(response.data[0]);
           }
         } else {
-          setError(response.message || 'Failed to fetch log files');
-          setSnackbarMessage(response.message || 'Failed to fetch log files');
+          setError(t('serverLogsFilesFailed'));
+          setSnackbarMessage(t('serverLogsFilesFailed'));
           setSnackbarOpen(true);
         }
-      } catch (err) {
-        const errorMessage =
-          err instanceof Error ? err.message : 'Failed to fetch log files';
-        setError(errorMessage);
-        setSnackbarMessage(errorMessage);
+      } catch {
+        setError(t('serverLogsFilesFailed'));
+        setSnackbarMessage(t('serverLogsFilesFailed'));
         setSnackbarOpen(true);
       } finally {
         setLoadingFiles(false);
@@ -116,18 +126,15 @@ export default function LogsPage() {
         if (response.success && response.data) {
           setLogContent(response.data.content);
         } else {
-          const errorMessage =
-            response.message || 'Failed to fetch log content';
+          const errorMessage = contentError(response.message);
           setError(errorMessage);
           setSnackbarMessage(errorMessage);
           setSnackbarOpen(true);
           setLogContent('');
         }
-      } catch (err) {
-        const errorMessage =
-          err instanceof Error ? err.message : 'Failed to fetch log content';
-        setError(errorMessage);
-        setSnackbarMessage(errorMessage);
+      } catch {
+        setError(t('serverLogsContentFailed'));
+        setSnackbarMessage(t('serverLogsContentFailed'));
         setSnackbarOpen(true);
         setLogContent('');
       } finally {
@@ -157,7 +164,7 @@ export default function LogsPage() {
             variant="body2"
             fontWeight={500}
           >
-            Select Log File
+            {t('serverLogsSelectFile')}
           </Typography>
           {loadingFiles ? (
             <Box className="flex items-center justify-center py-4">
@@ -176,7 +183,7 @@ export default function LogsPage() {
             >
               {logFiles.length === 0 ? (
                 <MenuItem value="" disabled>
-                  No log files found
+                  {t('serverLogsNoFiles')}
                 </MenuItem>
               ) : (
                 logFiles.map((file) => (
@@ -232,7 +239,7 @@ export default function LogsPage() {
                     wordBreak: 'break-word',
                   }}
                 >
-                  {logContent || 'No content available'}
+                  {logContent || t('serverLogsNoContent')}
                 </Box>
               </Paper>
             )}

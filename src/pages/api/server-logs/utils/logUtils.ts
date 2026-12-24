@@ -67,7 +67,7 @@ export async function readLogFile(filename: string): Promise<string> {
   try {
     await fs.access(filePath);
   } catch (error) {
-    throw new Error();
+    throw new Error('Log file not found');
   }
 
   // Check file size
