@@ -643,8 +643,10 @@ export default function ProductsOverview() {
             snackbarErrorHandler={(message) => notify(message, 'error')}
             handleClose={() => {
               setAddEditProductDialog({ open: false, imageUrls: [] });
-              // Names, categories and stock flags shown above may have changed.
+              // Names, categories and stock flags shown above may have changed,
+              // and the form can add, rename and delete brands.
               loadProducts();
+              fetchBrands().then(setBrands);
             }}
           />
         )}

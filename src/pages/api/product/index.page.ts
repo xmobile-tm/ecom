@@ -35,7 +35,7 @@ import {
   localeOptions,
 } from '@/pages/lib/constants';
 import { ExtendedProduct, ResponseApi, SortOption } from '@/pages/lib/types';
-import { displayPriceOrNull } from '@/pages/lib/priceDisplay';
+import { servedPrice, storedPrice } from '@/pages/lib/priceDisplay';
 import { sanitizeProductLocale } from '@/pages/lib/utils';
 import { Prisma } from '@prisma/client';
 import multiparty from 'multiparty';
@@ -148,15 +148,14 @@ async function getProduct(
     include: { brand: true },
   });
 
-  // product.price = [id]{value}
-  const productPrice = await getPrice(product?.price as string);
   if (!product) return product;
 
-  // `?? undefined` keeps the dangling-reference shape: a missing price has
-  // always interpolated as "{undefined}", and the PDP keys off that text.
-  product.price = `${product.price}{${
-    displayPriceOrNull(productPrice) ?? undefined
-  }}`;
+  // product.price = [id]{value}
+  const price = storedPrice(product.price);
+  product.price = servedPrice(
+    price,
+    price == null ? null : await getPrice(price),
+  );
 
   const [annotated] = await withSale([product]);
   return annotated;

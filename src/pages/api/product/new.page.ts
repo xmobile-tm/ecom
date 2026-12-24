@@ -6,7 +6,7 @@ import { getPrice } from '@/pages/api/prices/index.page';
 import addCors from '@/pages/api/utils/addCors';
 import { PRODUCTS_PER_PAGE } from '@/pages/lib/constants';
 import { ResponseApi } from '@/pages/lib/types';
-import { displayPriceOrNull } from '@/pages/lib/priceDisplay';
+import { servedPrice, storedPrice } from '@/pages/lib/priceDisplay';
 import { Prisma } from '@prisma/client';
 import { NextApiRequest, NextApiResponse } from 'next';
 
@@ -46,11 +46,11 @@ async function handleGetNewProducts(query: {
     // Resolve prices for all products
     const productsWithPrices = await Promise.all(
       products.map(async (product) => {
-        const productPrice = await getPrice(product?.price as string);
-        // `?? undefined` preserves the "{undefined}" text for a dangling ref.
-        product.price = `${product?.price}{${
-          displayPriceOrNull(productPrice) ?? undefined
-        }}`;
+        const price = storedPrice(product.price);
+        product.price = servedPrice(
+          price,
+          price == null ? null : await getPrice(price),
+        );
         return product;
       }),
     );

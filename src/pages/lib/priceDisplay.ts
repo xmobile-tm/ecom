@@ -114,6 +114,30 @@ export const cachedPriceFrom = (
   return Number.isFinite(shown) ? shown : null;
 };
 
+/**
+ * A product's `price` without the "{value}" the API serves it with; null for no
+ * price, including the "null{undefined}" junk a save once wrote.
+ */
+export const storedPrice = (
+  price: string | null | undefined,
+): string | null => {
+  const value = price?.replace(/(\{[^{}]*\})+$/, '').trim();
+  return !value || value === 'null' || value === 'undefined' ? null : value;
+};
+
+/**
+ * A stored price as the API serves it: "[id]{value}", or "[id]{undefined}" for
+ * a dangling reference, which the product page keys off. No price and a
+ * hand-typed amount are served as they are.
+ */
+export const servedPrice = (
+  stored: string | null,
+  row: ShownPriceRow | null | undefined,
+): string | null => {
+  if (stored == null || (row == null && !stored.includes('['))) return stored;
+  return `${stored}{${displayPriceOrNull(row) ?? undefined}}`;
+};
+
 // cachedPrice for a product's base `price`. Without a matching row the value may
 // be a legacy hand-typed amount, which is itself the price.
 export const baseCachedPriceFrom = (

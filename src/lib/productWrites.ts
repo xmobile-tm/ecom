@@ -38,7 +38,7 @@ import {
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
 import { RECOMMENDED_FULL_MESSAGE } from '@/pages/lib/constants';
-import { baseCachedPriceFrom } from '@/pages/lib/priceDisplay';
+import { baseCachedPriceFrom, storedPrice } from '@/pages/lib/priceDisplay';
 import { slugify } from '@/pages/lib/utils';
 import { parseVariantTag } from '@/pages/product/utils';
 import { Prisma, Product } from '@prisma/client';
@@ -159,7 +159,7 @@ export async function createProduct(
     return refuse('duplicateProductError', 400);
   }
 
-  const basePrice = input.price || null;
+  const basePrice = storedPrice(input.price);
   const basePriceRow = await getPrice(basePrice);
   const cachedPrice = baseCachedPriceFrom(basePrice, basePriceRow);
   const productTags = input.tags;
@@ -296,7 +296,7 @@ export async function editProduct(
   }
   if (edit.price !== undefined) {
     // Empty clears the base price; the form always posts the field.
-    data.price = edit.price || null;
+    data.price = storedPrice(edit.price);
     const basePriceRow = await getPrice(data.price);
     data.cachedPrice = baseCachedPriceFrom(data.price, basePriceRow);
   }

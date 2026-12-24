@@ -237,4 +237,38 @@ describe('product brand is required (integration)', () => {
     expect(await deleteProduct(deletedId)).toBe(200);
     expect(await count()).toBe(1);
   });
+
+  it('a product without a price stays without one when saved again', async () => {
+    const productId = await createProductId({ brandId, price: '' });
+    const stored = async () =>
+      (await prisma.product.findUniqueOrThrow({ where: { id: productId } }))
+        .price;
+    const served = async () => {
+      const { req, res } = createMocks({
+        method: 'GET',
+        query: { productId },
+      });
+      await productHandler(
+        req as unknown as NextApiRequest,
+        res as unknown as NextApiResponse,
+      );
+      return JSON.parse(res._getData() as string).data.price;
+    };
+    expect(await served()).toBeNull();
+
+    // A value an earlier save corrupted, served and posted back.
+    await prisma.product.update({
+      where: { id: productId },
+      data: { price: 'null{undefined}' },
+    });
+    expect(await served()).toBeNull();
+    const saved = await invokeProductApi(
+      'PUT',
+      adminToken,
+      { categoryId, price: 'null{undefined}{undefined}' },
+      { productId },
+    );
+    expect(saved.status).toBe(200);
+    expect(await stored()).toBeNull();
+  });
 });
