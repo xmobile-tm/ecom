@@ -34,7 +34,7 @@ const base: AdminOverview = {
   chats: { total: 0, items: [] },
   orders: {
     countsByStatus: { PENDING: 0, IN_PROGRESS: 0, ON_THE_WAY: 0 },
-    latest: [],
+    oldest: [],
     today: 0,
   },
   prices: {
@@ -105,7 +105,7 @@ describe('OverviewBlocks', () => {
       },
       orders: {
         ...base.orders,
-        latest: [
+        oldest: [
           {
             id: 'o1',
             orderNumber: '7',
@@ -204,7 +204,7 @@ describe('OverviewBlocks', () => {
       orders: {
         ...base.orders,
         countsByStatus: { PENDING: 1, IN_PROGRESS: 0, ON_THE_WAY: 0 },
-        latest: [
+        oldest: [
           {
             id: 'o1',
             orderNumber: '7',

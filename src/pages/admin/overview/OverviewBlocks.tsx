@@ -404,7 +404,7 @@ export default function OverviewBlocks({
           <Muted>
             {t('adminOverviewOrdersToday', { count: orders.today })}
           </Muted>
-          {orderTotal === 0 && orders.latest.length === 0 ? (
+          {orderTotal === 0 && orders.oldest.length === 0 ? (
             <Box sx={{ mt: 1 }}>
               <Muted>{t('adminOverviewOrdersEmpty')}</Muted>
             </Box>
@@ -429,7 +429,7 @@ export default function OverviewBlocks({
                   {t('adminOverviewColStatus')}
                 </span>
               </Box>
-              {orders.latest.map((order) => (
+              {orders.oldest.map((order) => (
                 <Box
                   key={order.id}
                   component={Link}
