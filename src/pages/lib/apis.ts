@@ -7,6 +7,7 @@ import {
   PromoBannerData,
   ResponseApi,
 } from '@/pages/lib/types';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { ColorFamily } from '@/pages/lib/colorFamilies';
 import { FilterRelaxations } from '@/pages/lib/filterRelaxations';
 import { PriceFacet } from '@/pages/lib/priceFacet';
@@ -375,15 +376,16 @@ export const deleteBanner = async (
   id: string,
   accessToken: string | undefined,
 ): Promise<boolean> => {
-  const { success, message }: ResponseApi = await (
-    await fetch(`${BASE_URL}/api/promo-banner?id=${id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: accessToken
-        ? { Authorization: `Bearer ${accessToken}` }
-        : undefined,
-    })
-  ).json();
+  const response = await fetch(`${BASE_URL}/api/promo-banner?id=${id}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: accessToken
+      ? { Authorization: `Bearer ${accessToken}` }
+      : undefined,
+  });
+  const { success, message }: ResponseApi = reportHelperRefusal(
+    await response.json(),
+  );
   if (!success) {
     throw new Error(message || 'Failed to delete banner');
   }

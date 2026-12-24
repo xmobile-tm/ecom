@@ -1,4 +1,5 @@
 import BASE_URL from '@/lib/ApiEndpoints';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { ResponseApi } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { useCallback } from 'react';
@@ -18,7 +19,7 @@ export const fetchWithoutCreds = async <K>(
       credentials: 'include',
     })
   ).json();
-  return data;
+  return reportHelperRefusal(data);
 };
 
 export function useFetchWithCreds() {
@@ -49,7 +50,7 @@ export function useFetchWithCreds() {
         setAccessToken(newAccessToken.replace('Bearer ', ''));
       }
       const data = await response.json();
-      return data;
+      return reportHelperRefusal(data);
     },
     [setAccessToken],
   );

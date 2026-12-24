@@ -4,6 +4,10 @@ import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
+import {
+  isHelperRefusal,
+  reportHelperRefusal,
+} from '@/pages/lib/helperRefusal';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { fetchBrands, fetchProducts } from '@/pages/lib/apis';
 import {
@@ -271,7 +275,9 @@ export default function ProductsOverview() {
                 : undefined,
             },
           );
-          const json: ResponseApi<Product> = await response.json();
+          const json: ResponseApi<Product> = reportHelperRefusal(
+            await response.json(),
+          );
           return { productId, ...json };
         }),
       );
@@ -304,9 +310,9 @@ export default function ProductsOverview() {
       // gets its own message: the fix is on the recommended screen.
       if (results.some((r) => r.message === RECOMMENDED_FULL_MESSAGE)) {
         notify(RECOMMENDED_FULL_MESSAGE, 'error');
-      } else if (succeeded.length < results.length) {
+      } else if (results.some((r) => !r.success && !isHelperRefusal(r))) {
         notify('updateProductsError', 'error');
-      } else {
+      } else if (succeeded.length === results.length) {
         notify('productsUpdated', 'success');
       }
     } catch (error) {

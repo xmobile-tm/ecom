@@ -1,3 +1,4 @@
+import { isHelperRefusal } from '@/pages/lib/helperRefusal';
 import {
   getCategoryMediaUrl,
   isRemoteImageUrl,
@@ -191,6 +192,8 @@ export default function AddEditCategoriesDialog({
           );
         } catch (error) {
           setLoading(false);
+          // The admin layout already says why.
+          if (isHelperRefusal(error)) return;
           const msg = (error as Error).message;
           if (msg === POPULAR_ROOT_LIMIT_CODE) {
             onSuccess(t('categoryHierarchyPopularLimitReached'), 'warning');

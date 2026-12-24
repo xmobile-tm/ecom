@@ -1,4 +1,5 @@
 import BASE_URL from '@/lib/ApiEndpoints';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { fetchProducts } from '@/pages/lib/apis';
 import { bannerCropSize } from '@/pages/lib/bannerCrop';
 import {
@@ -89,15 +90,17 @@ export async function deleteCategory(
   categoryId: string,
   accessToken: string | undefined,
 ): Promise<ResponseApi> {
-  return (
-    await fetch(`${BASE_URL}/api/category?categoryId=${categoryId}`, {
+  const response = await fetch(
+    `${BASE_URL}/api/category?categoryId=${categoryId}`,
+    {
       method: 'DELETE',
       credentials: 'include',
       headers: accessToken
         ? { Authorization: `Bearer ${accessToken}` }
         : undefined,
-    })
-  ).json();
+    },
+  );
+  return reportHelperRefusal(await response.json());
 }
 
 export interface BannerImageInput {
@@ -258,7 +261,7 @@ export const addEditBanner = async ({
   });
 
   if (!response.ok) {
-    const { message } = await response.json();
+    const { message } = reportHelperRefusal(await response.json());
     throw new Error(message || 'Failed to save banner');
   }
 };
@@ -401,7 +404,7 @@ export const addEditCategory = async ({
     });
 
     if (!response.ok) {
-      const { message } = await response.json();
+      const { message } = reportHelperRefusal(await response.json());
       throw new Error(message || 'Failed to add category');
     }
   } else {
@@ -425,7 +428,7 @@ export const addEditCategory = async ({
     );
 
     if (!response.ok) {
-      const { message } = await response.json();
+      const { message } = reportHelperRefusal(await response.json());
       throw new Error(message || 'Failed to edit category');
     }
   }
@@ -573,25 +576,28 @@ export async function addEditProduct({
 
   let product: Product;
   if (type === 'add') {
-    const { success, data, message }: ResponseApi<Product> = await (
-      await fetch(`${BASE_URL}/api/product`, {
-        method: 'POST',
-        body: newFormData,
-        credentials: 'include',
-        headers: authHeaders,
-      })
-    ).json();
+    const response = await fetch(`${BASE_URL}/api/product`, {
+      method: 'POST',
+      body: newFormData,
+      credentials: 'include',
+      headers: authHeaders,
+    });
+    const { success, data, message }: ResponseApi<Product> =
+      reportHelperRefusal(await response.json());
     if (!success || data == null) throw new Error(message);
     product = data;
   } else {
-    const { success, data, message }: ResponseApi<Product> = await (
-      await fetch(`${BASE_URL}/api/product?productId=${selectedProductId}`, {
+    const response = await fetch(
+      `${BASE_URL}/api/product?productId=${selectedProductId}`,
+      {
         method: 'PUT',
         body: newFormData,
         credentials: 'include',
         headers: authHeaders,
-      })
-    ).json();
+      },
+    );
+    const { success, data, message }: ResponseApi<Product> =
+      reportHelperRefusal(await response.json());
     if (!success || data == null) throw new Error(message);
     product = data;
   }
