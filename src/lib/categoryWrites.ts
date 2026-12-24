@@ -1,11 +1,21 @@
+import { syncBrandProductCount } from '@/lib/brandProductCount';
 import {
+  recordCategoriesReordered,
   recordCategoryCreated,
+  recordCategoryDeleted,
   recordCategoryUpdated,
 } from '@/lib/categoryActivity';
-import { nextSiblingSortOrder } from '@/lib/categoryHierarchy';
+import {
+  categorySiblingOrderBy,
+  collectActiveSubtreeCategoryIds,
+  nextSiblingSortOrder,
+} from '@/lib/categoryHierarchy';
 import dbClient from '@/lib/dbClient';
 import { Revalidatable, revalidateInBackground } from '@/lib/revalidate';
-import { categoryRevalidationPaths } from '@/lib/revalidateTargets';
+import {
+  categoryRevalidationPaths,
+  productRevalidationPaths,
+} from '@/lib/revalidateTargets';
 import {
   POPULAR_CATEGORIES_SECTION_MAX,
   POPULAR_ROOT_LIMIT_CODE,
@@ -152,10 +162,10 @@ export type CategoryEdit = {
   /** The new parent; empty or null moves it to the top level. */
   predecessorId?: string | null;
   /**
-   * The new image path from the category as it is, or undefined to keep the
-   * image. Called once the checks have passed.
+   * The new image path from the category as it is, null to clear the image,
+   * or undefined to keep it. Called once the checks have passed.
    */
-  image?: (existing: Category) => Promise<string | undefined>;
+  image?: (existing: Category) => Promise<string | null | undefined>;
 };
 
 /**
@@ -277,4 +287,165 @@ export async function editCategory(
   );
 
   return { success: true, data: category, status: 200 };
+}
+
+/** Refusal codes of the order and delete writes, matched by their callers. */
+export const CATEGORY_ORDER_STALE = 'categoryOrderStale';
+export const CATEGORY_HAS_ACTIVE_BANNER = 'categoryHasActiveBanner';
+
+/**
+ * Puts a category's subcategories (or the top-level categories, for a null
+ * `parentId`) in the order given, which must name each of them exactly once:
+ * a list made before one was added or moved is refused rather than guessed at.
+ */
+export async function reorderCategories(
+  actor: CategoryWriteActor,
+  parentId: string | null,
+  orderedIds: string[],
+  res: Revalidatable,
+): Promise<CategoryWriteResult & { changed?: boolean }> {
+  if (parentId != null) {
+    const parent = await dbClient.category.findFirst({
+      where: { id: parentId, deletedAt: null },
+      select: { id: true },
+    });
+    if (parent == null) {
+      return { success: false, message: CATEGORY_NOT_FOUND, status: 404 };
+    }
+  }
+  const siblings = await dbClient.category.findMany({
+    where: { predecessorId: parentId, deletedAt: null },
+    orderBy: categorySiblingOrderBy,
+    select: { id: true, sortOrder: true },
+  });
+  const current = new Map(siblings.map((row) => [row.id, row.sortOrder]));
+  if (
+    orderedIds.length !== current.size ||
+    new Set(orderedIds).size !== orderedIds.length ||
+    orderedIds.some((id) => !current.has(id))
+  ) {
+    return { success: false, message: CATEGORY_ORDER_STALE, status: 409 };
+  }
+  const moved = orderedIds.flatMap((id, sortOrder) =>
+    current.get(id) === sortOrder ? [] : [{ id, sortOrder }],
+  );
+  if (moved.length === 0) return { success: true, status: 200, changed: false };
+  await dbClient.$transaction(
+    moved.map(({ id, sortOrder }) =>
+      dbClient.category.update({ where: { id }, data: { sortOrder } }),
+    ),
+  );
+  recordCategoriesReordered(actor.userId, parentId, actor.activityMeta).catch(
+    () => undefined,
+  );
+  // Only the parent's grid shows the order. The top level lives on the
+  // server-rendered home page, so it resolves to nothing.
+  revalidateInBackground(res, () => categoryRevalidationPaths([parentId]));
+  return { success: true, status: 200, changed: true };
+}
+
+/** What deleting a category takes with it, worked out before anything goes. */
+export type CategoryDeletePlan = {
+  category: { id: string; name: string; predecessorId: string | null };
+  /** The category and every active one under it. */
+  subtreeIds: string[];
+  products: { id: string; brandId: string | null }[];
+  /** An active promo banner leads into the subtree, which blocks the delete. */
+  blockedByBanner: boolean;
+};
+
+export async function categoryDeletePlan(
+  categoryId: string,
+): Promise<CategoryDeletePlan | null> {
+  const category = await dbClient.category.findFirst({
+    where: { id: categoryId, deletedAt: null },
+    select: { id: true, name: true, predecessorId: true },
+  });
+  if (category == null) return null;
+  const subtreeIds = await collectActiveSubtreeCategoryIds(categoryId);
+  const products = await dbClient.product.findMany({
+    where: { categoryId: { in: subtreeIds }, deletedAt: null },
+    select: { id: true, brandId: true },
+    orderBy: { id: 'asc' },
+  });
+  const activeBanner = await dbClient.promoBanner.findFirst({
+    where: {
+      deletedAt: null,
+      isActive: true,
+      OR: [
+        { redirectCategoryId: { in: subtreeIds } },
+        { redirectProductId: { in: products.map((p) => p.id) } },
+      ],
+    },
+    select: { id: true },
+  });
+  return {
+    category,
+    subtreeIds,
+    products,
+    blockedByBanner: activeBanner != null,
+  };
+}
+
+/**
+ * Soft-deletes a category with everything under it: its subcategories, their
+ * products, and those products' cart lines. `guard` sees the plan as it is
+ * now and may refuse it, e.g. when it no longer matches what someone
+ * confirmed.
+ */
+export async function deleteCategoryTree(
+  actor: CategoryWriteActor,
+  categoryId: string,
+  res: Revalidatable,
+  guard?: (plan: CategoryDeletePlan) => CategoryWriteResult | null,
+): Promise<CategoryWriteResult & { plan?: CategoryDeletePlan }> {
+  const plan = await categoryDeletePlan(categoryId);
+  if (plan == null) {
+    return { success: false, message: CATEGORY_NOT_FOUND, status: 404 };
+  }
+  if (plan.blockedByBanner) {
+    return { success: false, message: CATEGORY_HAS_ACTIVE_BANNER, status: 409 };
+  }
+  const refusal = guard?.(plan);
+  if (refusal != null) return { ...refusal, plan };
+  const { subtreeIds, products } = plan;
+  const productIds = products.map((p) => p.id);
+  const now = new Date();
+
+  await dbClient.$transaction(async (tx) => {
+    await tx.product.updateMany({
+      where: { categoryId: { in: subtreeIds }, deletedAt: null },
+      data: { deletedAt: now, recommendedOrder: null, listingRank: null },
+    });
+    await tx.category.updateMany({
+      where: { id: { in: subtreeIds } },
+      data: { deletedAt: now },
+    });
+    await tx.cartItem.deleteMany({ where: { productId: { in: productIds } } });
+  });
+
+  const brandIds = new Set(
+    products.map((p) => p.brandId).filter((id): id is string => id != null),
+  );
+  await Promise.all([...brandIds].map((bid) => syncBrandProductCount(bid)));
+
+  recordCategoryDeleted(
+    actor.userId,
+    plan.category,
+    { subcategories: subtreeIds.length - 1, products: products.length },
+    actor.activityMeta,
+  );
+
+  // The one place products are fanned out: a category delete soft-deletes
+  // everything under it, and those product pages would otherwise keep
+  // serving deleted products until the TTL expires.
+  revalidateInBackground(res, async () => [
+    ...(await categoryRevalidationPaths([
+      ...subtreeIds,
+      plan.category.predecessorId,
+    ])),
+    ...(await productRevalidationPaths(productIds)),
+  ]);
+
+  return { success: true, status: 200, plan };
 }

@@ -107,6 +107,24 @@ describe('AdminLayout', () => {
     expect(screen.queryByTestId('admin-badge-chat')).toBeNull();
   });
 
+  it('repeats the stale-price count on Update prices, keeping it on Prices', () => {
+    renderAs('ADMIN', '/admin/prices/list');
+    expect(screen.getByTestId('admin-badge-prices').textContent).toBe('99+');
+    const sub = screen.getByTestId('admin-subbadge-prices');
+    expect(sub.textContent).toBe('99+');
+    expect(sub.closest('a')?.getAttribute('href')).toBe('/admin/prices/update');
+  });
+
+  it('shows no sub-page badge when no price is stale', () => {
+    vi.mocked(useAdminBadges).mockReturnValue({
+      orders: 0,
+      chat: 0,
+      prices: 0,
+    });
+    renderAs('ADMIN', '/admin/prices/update');
+    expect(screen.queryByTestId('admin-subbadge-prices')).toBeNull();
+  });
+
   it('expands Prices children only inside /admin/prices/*', () => {
     const { unmount } = renderAs('ADMIN', '/admin/orders');
     expect(screen.queryByText('Update prices')).toBeNull();
@@ -125,6 +143,17 @@ describe('AdminLayout', () => {
     expect(screen.getByText('Update prices')).toBeTruthy();
     fireEvent.click(prices as Element);
     expect(prices?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('lists Colors as its own link right below Brands', () => {
+    renderAs('ADMIN', '/admin/colors');
+    const links = Array.from(document.querySelectorAll('nav a'));
+    const hrefs = links.map((a) => a.getAttribute('href'));
+    expect(hrefs.indexOf('/admin/colors')).toBe(
+      hrefs.indexOf('/admin/brands') + 1,
+    );
+    // Prices stays closed: Colors is no longer one of its sub-pages.
+    expect(screen.queryByText('Update prices')).toBeNull();
   });
 
   it('shows the page title in the top header and links the profile', () => {

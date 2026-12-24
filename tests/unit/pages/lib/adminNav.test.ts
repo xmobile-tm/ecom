@@ -28,6 +28,7 @@ describe('adminNav', () => {
       '/admin/products',
       '/admin/categories',
       '/admin/brands',
+      '/admin/colors',
       '/admin/recommended',
       '/admin/banners',
       '/admin/analytics',
@@ -47,15 +48,23 @@ describe('adminNav', () => {
     expect(adminHrefs).toContain('/admin/prices');
   });
 
-  it('nests the four price tools under Prices', () => {
+  it('nests the three price tools under Prices', () => {
     const prices = adminNav[0].items.find((i) => i.href === '/admin/prices');
     expect(prices?.children?.map((c) => c.href)).toEqual([
       '/admin/prices/update',
       '/admin/prices/bulk-upload',
       '/admin/prices/list',
-      '/admin/prices/colors',
     ]);
     expect(prices?.badge).toBe('prices');
+  });
+
+  it('gives Colors its own page, outside Prices and Brands', () => {
+    const items = adminNav[0].items;
+    const prices = items.find((i) => i.href === '/admin/prices')!;
+    const brands = items.find((i) => i.href === '/admin/brands')!;
+    expect(isNavItemActive(prices, '/admin/colors')).toBe(false);
+    expect(isNavItemActive(brands, '/admin/colors')).toBe(false);
+    expect(brands.children).toBeUndefined();
   });
 
   it('nests Edit, Hidden and Bulk edit under Products', () => {

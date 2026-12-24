@@ -9,7 +9,6 @@ import AbortControllerContextProvider from '@/pages/lib/AbortControllerContext';
 import CartContextProvider from '@/pages/lib/CartContext';
 import CategoryContextProvider from '@/pages/lib/CategoryContext';
 import { ChatContextProvider } from '@/pages/lib/ChatContext';
-import DollarRateContextProvider from '@/pages/lib/DollarRateContext';
 import FavoritesContextProvider from '@/pages/lib/FavoritesContext';
 import NetworkContextProvider from '@/pages/lib/NetworkContext';
 import { parseBridgeMessage } from '@/pages/lib/nativeBridge';
@@ -324,32 +323,30 @@ export default function App({ Component, pageProps }: AppProps) {
                     <CategoryContextProvider>
                       <ProductContextProvider>
                         <PrevProductContextProvider>
-                          <DollarRateContextProvider>
-                            <PlatformContextProvider>
-                              <NextIntlClientProvider
-                                locale={
-                                  router.locale || router.defaultLocale || 'ru'
-                                }
-                                timeZone="Asia/Ashgabat"
-                                messages={pageProps.messages}
-                                onError={handleIntlError}
-                              >
-                                {showHardUpdateModal ? (
-                                  <UpdateModal type="hard" />
-                                ) : (
-                                  <NotificationPromptProvider>
-                                    <StalePricesContextProvider>
-                                      <FavoritesContextProvider>
-                                        <Component {...pageProps} />
-                                        <ChatPopup />
-                                      </FavoritesContextProvider>
-                                    </StalePricesContextProvider>
-                                    {isLoading && <Loader />}
-                                  </NotificationPromptProvider>
-                                )}
-                              </NextIntlClientProvider>
-                            </PlatformContextProvider>
-                          </DollarRateContextProvider>
+                          <PlatformContextProvider>
+                            <NextIntlClientProvider
+                              locale={
+                                router.locale || router.defaultLocale || 'ru'
+                              }
+                              timeZone="Asia/Ashgabat"
+                              messages={pageProps.messages}
+                              onError={handleIntlError}
+                            >
+                              {showHardUpdateModal ? (
+                                <UpdateModal type="hard" />
+                              ) : (
+                                <NotificationPromptProvider>
+                                  <StalePricesContextProvider>
+                                    <FavoritesContextProvider>
+                                      <Component {...pageProps} />
+                                      <ChatPopup />
+                                    </FavoritesContextProvider>
+                                  </StalePricesContextProvider>
+                                  {isLoading && <Loader />}
+                                </NotificationPromptProvider>
+                              )}
+                            </NextIntlClientProvider>
+                          </PlatformContextProvider>
                         </PrevProductContextProvider>
                       </ProductContextProvider>
                     </CategoryContextProvider>

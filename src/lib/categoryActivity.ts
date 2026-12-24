@@ -124,13 +124,15 @@ export function recordCategoryDeleted(
   userId: string | undefined,
   category: { id: string; name: string | null },
   counts: { subcategories: number; products: number },
+  /** Added to the entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): void {
   logAdminActivity({
     userId,
     entity: 'CATEGORY',
     action: 'DELETE',
     entityId: category.id,
-    meta: { name: categoryLabel(category.name), ...counts },
+    meta: { name: categoryLabel(category.name), ...counts, ...extraMeta },
   });
 }
 
@@ -145,5 +147,29 @@ export function recordCategoryReordered(
     action: 'UPDATE',
     entityId: category.id,
     meta: { name: categoryLabel(category.name), kind: 'REORDER', direction },
+  });
+}
+
+/**
+ * A whole sibling list put in a new order at once (the AI's reorder), where
+ * the admin moves one category a step. Logged against the parent; `name` is
+ * the parent's, absent for the top level.
+ */
+export async function recordCategoriesReordered(
+  userId: string | undefined,
+  parentId: string | null,
+  extraMeta?: Prisma.InputJsonObject,
+): Promise<void> {
+  const parent = await categoryNameById(parentId);
+  logAdminActivity({
+    userId,
+    entity: 'CATEGORY',
+    action: 'UPDATE',
+    entityId: parentId,
+    meta: {
+      kind: 'REORDER_CHILDREN',
+      ...(parent != null ? { name: parent } : {}),
+      ...extraMeta,
+    },
   });
 }

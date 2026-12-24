@@ -312,19 +312,35 @@ export default function AddEditProductDialog({
     [colorOptions, brands, brandId],
   );
 
+  // Waits for the session: the price list is staff only. Keyed on having a token
+  // rather than its value, so a silent refresh does not reload the list.
+  const hasAccessToken = Boolean(accessToken);
+
   useEffect(() => {
+    if (!hasAccessToken) return;
     (async () => {
       // A product being created has no id yet, so it starts with nothing
       // connected; picks made below are staged and written after it is created.
-      if (id != null) setConnectedPrices(await fetchPrices({ productId: id }));
+      if (id != null) {
+        setConnectedPrices(
+          await fetchPrices({ accessToken, fetchWithCreds, productId: id }),
+        );
+      }
     })();
-  }, [id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, hasAccessToken]);
 
   useEffect(() => {
+    if (!hasAccessToken) return;
     (async () => {
-      setCategoryPrices(categoryId ? await fetchPrices({ categoryId }) : []);
+      setCategoryPrices(
+        categoryId
+          ? await fetchPrices({ accessToken, fetchWithCreds, categoryId })
+          : [],
+      );
     })();
-  }, [categoryId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryId, hasAccessToken]);
 
   // What the base-price and variant dropdowns offer.
   const priceOptions = useMemo(() => {

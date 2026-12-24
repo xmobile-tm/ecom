@@ -1,7 +1,5 @@
 import { AnalyticsRequest, trackSearch } from '@/lib/analytics/server';
 import dbClient from '@/lib/dbClient';
-import { syncBrandProductCount } from '@/lib/brandProductCount';
-import { recordProductDeleted } from '@/lib/productActivity';
 import {
   applyImageOrder,
   fileToken,
@@ -10,13 +8,12 @@ import {
 import { createCompressedImg } from '@/lib/productImages';
 import {
   createProduct as createProductRecord,
+  deleteProduct,
   editProduct,
   ProductEdit,
   ProductWriteResult,
 } from '@/lib/productWrites';
-import { revalidateInBackground } from '@/lib/revalidate';
 import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
-import { productRevalidationPaths } from '@/lib/revalidateTargets';
 import { getPrice } from '@/pages/api/prices/index.page';
 import {
   listingOrderBy,
@@ -517,57 +514,28 @@ export default async function handler(
           .json({ success: false, message: 'No product id provided' });
       }
 
-      const existing = await dbClient.product.findFirst({
-        where: { id: productId as string, deletedAt: null },
-        select: { id: true, brandId: true, name: true },
-      });
-
-      if (!existing) {
-        console.error(
-          filepath,
-          'Product not found',
-          `Method: ${method}`,
-          `productId: ${productId}`,
-        );
-        return res
-          .status(404)
-          .json({ success: false, message: "Couldn't find the product" });
-      }
-
-      const activeBanner = await dbClient.promoBanner.findFirst({
-        where: {
-          deletedAt: null,
-          isActive: true,
-          redirectProductId: existing.id,
-        },
-        select: { id: true },
-      });
-      if (activeBanner) {
-        return res
-          .status(409)
-          .json({ success: false, message: 'productHasActiveBanner' });
-      }
-
-      const now = new Date();
-      await dbClient.$transaction([
-        dbClient.product.update({
-          where: { id: existing.id },
-          data: { deletedAt: now, recommendedOrder: null, listingRank: null },
-        }),
-        dbClient.cartItem.deleteMany({ where: { productId: existing.id } }),
-      ]);
-
-      recordProductDeleted(actor.userId, existing);
-
-      if (existing.brandId) {
-        await syncBrandProductCount(existing.brandId);
-      }
-
-      // The lookup is unscoped by `deletedAt`, so the now soft-deleted row still
-      // resolves — which is what rebuilds its cached page into a 404.
-      revalidateInBackground(res, () =>
-        productRevalidationPaths([existing.id]),
+      const result = await deleteProduct(
+        { userId: actor.userId },
+        productId as string,
+        res,
       );
+      if (!result.success) {
+        if (result.status === 404) {
+          console.error(
+            filepath,
+            'Product not found',
+            `Method: ${method}`,
+            `productId: ${productId}`,
+          );
+        }
+        return res.status(result.status).json({
+          success: false,
+          message:
+            result.status === 404
+              ? "Couldn't find the product"
+              : result.message,
+        });
+      }
 
       return res.status(200).json({ success: true });
     } catch (error) {

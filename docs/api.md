@@ -8,7 +8,7 @@ REST API lives under **`src/pages/api/`**. File name `*.page.ts` → route by pa
 - **Auth:** Most routes use `withAuth` from `api/utils/authMiddleware.ts`. It reads:
   - `Authorization: Bearer <accessToken>`, or
   - Refresh token in cookie (`AUTH_REFRESH_COOKIE_NAME`).
-- **Public GET (no auth):** `GET /api/prices`, `GET /api/prices/rate`, `GET /api/brand`.
+- **Public GET (no auth):** `GET /api/prices?id=<id>` (one price), `GET /api/brand`, `GET /api/colors`. The full price list (`GET /api/prices` without `id`) and `GET /api/prices/rate` are staff only.
 - **Validation:** Zod in request handlers where used.
 - **Exception, MCP and OAuth:** `api/mcp/index`, `api/mcp/oauth/**` and `api/mcp/well-known/**` (rewritten from `/.well-known/oauth-*`) don't call `addCors` or return `ResponseApi`. Those routes answer AI clients, not this site: OAuth errors are RFC 6749 `{ error, error_description }`, tokens RFC 6749 token responses, and `/api/mcp` JSON-RPC 2.0. Keep those shapes (see `docs/mcp.md`). `api/mcp/grants` is for staff on this site (the `/admin/ai-apps` page: superusers see every connection, admins their own) and uses the normal conventions.
 
@@ -23,7 +23,7 @@ REST API lives under **`src/pages/api/`**. File name `*.page.ts` → route by pa
 | Admin orders  | `api/order/admin`, `api/order/admin/[id]`                        | List/update orders (admin)                                                      |
 | Products      | `api/product`, `api/product/new`, `api/category`                 | List, create (admin)                                                            |
 | Product feed  | `api/product/feed`                                               | One page of the endless "You might also like" feed (public); see features.md    |
-| Prices        | `api/prices`, `api/prices/rate`                                  | Prices list, rate (rate public)                                                 |
+| Prices        | `api/prices`, `api/prices/rate`                                  | Prices list, rates (staff); `GET ?id=` returns one price (public)               |
 | Brands        | `api/brand`                                                      | List (auth)                                                                     |
 | Chat          | `api/chat/{session,message,orders,products}`                     | Sessions, messages, and orders/products to mention (auth)                       |
 | Notifications | `api/notifications`, `api/notifications/count`, `mark-read`      | In-app notifications (auth)                                                     |

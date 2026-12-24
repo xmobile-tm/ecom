@@ -11,6 +11,8 @@ import { recordPricesUpdated } from '@/lib/priceActivity';
 import { getPrice } from '@/lib/priceWrites';
 import {
   recordProductCreated,
+  recordProductDeleted,
+  recordProductRestored,
   recordProductUpdated,
 } from '@/lib/productActivity';
 import { deleteUnusedProductImageFiles } from '@/lib/productImages';
@@ -504,4 +506,108 @@ export async function editProduct(
   ]);
 
   return { success: true, data: edited, status: 200 };
+}
+
+/** Refusal codes of the delete and restore writes. */
+export const PRODUCT_HAS_ACTIVE_BANNER = 'productHasActiveBanner';
+export const PRODUCT_NOT_DELETED = 'productNotDeleted';
+
+/**
+ * Soft-deletes a product and empties it from every cart. An active promo
+ * banner leading to it blocks the delete, so no banner points at a 404.
+ */
+export async function deleteProduct(
+  actor: ProductWriteActor,
+  productId: string,
+  res: Revalidatable,
+): Promise<ProductWriteResult> {
+  const existing = await dbClient.product.findFirst({
+    where: { id: productId, deletedAt: null },
+    select: { id: true, brandId: true, name: true },
+  });
+  if (existing == null) return refuse(PRODUCT_NOT_FOUND, 404);
+
+  const activeBanner = await dbClient.promoBanner.findFirst({
+    where: { deletedAt: null, isActive: true, redirectProductId: existing.id },
+    select: { id: true },
+  });
+  if (activeBanner) return refuse(PRODUCT_HAS_ACTIVE_BANNER, 409);
+
+  const now = new Date();
+  await dbClient.$transaction([
+    dbClient.product.update({
+      where: { id: existing.id },
+      data: { deletedAt: now, recommendedOrder: null, listingRank: null },
+    }),
+    dbClient.cartItem.deleteMany({ where: { productId: existing.id } }),
+  ]);
+
+  recordProductDeleted(actor.userId, existing, actor.activityMeta);
+  if (existing.brandId) await syncBrandProductCount(existing.brandId);
+
+  // The lookup is unscoped by `deletedAt`, so the now soft-deleted row still
+  // resolves, which is what rebuilds its cached page into a 404.
+  revalidateInBackground(res, () => productRevalidationPaths([existing.id]));
+  return { success: true, status: 200 };
+}
+
+/**
+ * Brings a soft-deleted product back. Its category must be active, or
+ * `categoryId` must name an active one to put it in instead; likewise its
+ * brand. A product still out of stock restarts its out-of-stock clock, or the
+ * nightly job that retired it after a year would retire it again at once.
+ * Carts emptied by the delete stay empty.
+ */
+export async function restoreProduct(
+  actor: ProductWriteActor,
+  productId: string,
+  into: { categoryId?: string; brandId?: string },
+  res: Revalidatable,
+): Promise<ProductWriteResult> {
+  const product = await dbClient.product.findUnique({
+    where: { id: productId },
+    select: {
+      id: true,
+      name: true,
+      deletedAt: true,
+      categoryId: true,
+      brandId: true,
+      outOfStockAt: true,
+    },
+  });
+  if (product == null) return refuse(PRODUCT_NOT_FOUND, 404);
+  if (product.deletedAt == null) return refuse(PRODUCT_NOT_DELETED, 409);
+
+  const categoryId = into.categoryId ?? product.categoryId;
+  const category =
+    categoryId != null
+      ? await dbClient.category.findFirst({
+          where: { id: categoryId, deletedAt: null },
+          select: { id: true },
+        })
+      : null;
+  if (category == null) return refuse(CATEGORY_NOT_FOUND, 404);
+
+  const brandId = into.brandId ?? product.brandId ?? undefined;
+  const brandError = await brandFieldError(brandId);
+  if (brandError) return refuse(brandError, 400);
+
+  const restored = await dbClient.product.update({
+    where: { id: product.id },
+    data: {
+      deletedAt: null,
+      categoryId,
+      brandId,
+      ...(product.outOfStockAt != null ? { outOfStockAt: new Date() } : {}),
+    },
+  });
+
+  recordProductRestored(actor.userId, restored, actor.activityMeta);
+  const brandIds = new Set([product.brandId, brandId]);
+  await Promise.all([...brandIds].map((id) => syncBrandProductCount(id)));
+  revalidateInBackground(res, async () => [
+    ...(await productRevalidationPaths([product.id])),
+    ...(await categoryListingPaths([product.categoryId, categoryId])),
+  ]);
+  return { success: true, status: 200, data: restored };
 }

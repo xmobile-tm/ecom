@@ -19,6 +19,7 @@
     "test:unit": "vitest run --project unit",
     "test:client": "vitest run --project client",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:systemd": "vitest run --config vitest.systemd.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install chromium",
     "test:watch": "vitest",

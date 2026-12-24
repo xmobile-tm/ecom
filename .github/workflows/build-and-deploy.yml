@@ -223,6 +223,8 @@ jobs:
             cd $APP_DIR_ON_VM
             rm -rf src && mv $TAR_DIR_ON_VM/app/xmobile-v1/src .
             rm -rf scripts && mv $TAR_DIR_ON_VM/app/xmobile-v1/scripts .
+            # Commits from before systemd have no installer: keep the installed services.
+            if [ -f scripts/systemd/install.sh ]; then scripts/systemd/install.sh prod; fi
             rm -rf prisma && mv $TAR_DIR_ON_VM/app/xmobile-v1/prisma .
             yarn db:generate-prod
             yarn db:migrate-prod
@@ -238,7 +240,9 @@ jobs:
             mv $TAR_DIR_ON_VM/app/xmobile-v1/tailwind.config.ts .
             mv $TAR_DIR_ON_VM/app/xmobile-v1/.eslintrc.json .
 
-            /home/ubuntu/xmobile-v1/scripts/prod_scripts/restart-server.sh
+            # The installed copy, not this commit's: an older commit's script would start
+            # processes outside systemd.
+            /home/ubuntu/scripts/restart-server.sh
 
             cd $TAR_DIR_ON_VM
             rm -rf app

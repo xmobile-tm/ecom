@@ -39,9 +39,34 @@ Configure these in **Settings → Secrets and variables → Actions** (only user
 
 - Tar files: `/home/ubuntu/tar-file/`
 - App directory: `/home/ubuntu/xmobile-v1/`
-- Restart script: `/home/ubuntu/scripts/restart-server.sh`
+- Restart script: `/home/ubuntu/scripts/restart-server.sh` (see [Services](#services-systemd))
 
 Tar retention is controlled by `TAR_FILES_TO_KEEP` in the workflow (default: 3).
+
+## Services (systemd)
+
+systemd runs every process on the VM: it starts them on boot, restarts them 5 seconds after a crash, and never gives up. The units are in `scripts/systemd/`.
+
+| Service                | Runs                       | Log                                                      |
+| ---------------------- | -------------------------- | -------------------------------------------------------- |
+| `xmobile-next`         | Web app and API, port 3000 | `/home/ubuntu/scripts/next-server.log`                   |
+| `xmobile-ws`           | Chat server, port 4000     | `/home/ubuntu/scripts/websocket-server.log`              |
+| `xmobile-batch`        | Batch runner               | `/home/ubuntu/scripts/batch-runner.log`                  |
+| `xmobile-staging-next` | Staging web app, port 3001 | `/home/ubuntu/xmobile-staging/logs/next-server.log`      |
+| `xmobile-staging-ws`   | Staging chat, port 4001    | `/home/ubuntu/xmobile-staging/logs/websocket-server.log` |
+
+On the VM:
+
+- Restart the site: `/home/ubuntu/scripts/restart-server.sh`. It waits until the app answers and fails if it doesn't, which also fails a deploy.
+- Restart the batch runner: `/home/ubuntu/scripts/restart-batch-runner.sh`
+- See what's running: `systemctl status 'xmobile-*'`
+- See starts, stops and crashes: `journalctl -u xmobile-next`
+
+Don't start these processes by hand (`yarn start &`): systemd wouldn't restart them, and they would hold the ports. The restart scripts stop any they find.
+
+Every deploy runs `scripts/systemd/install.sh prod` (or `staging`), which installs the units, the scripts above and log rotation outside the app folder. Deploying a commit from before systemd therefore keeps the installed services. To change a service, edit its unit and deploy. A changed `xmobile-batch` unit applies when the batch runner next restarts.
+
+`yarn test:systemd` tests this in a container that boots a real systemd: reboot, crashes, taking over from processes started by hand, and rollback.
 
 ## Staging
 
@@ -49,13 +74,14 @@ Tar retention is controlled by `TAR_FILES_TO_KEEP` in the workflow (default: 3).
 
 - Staging has its own database (`staging`, on the same Postgres server as production). A deploy only runs migrations on it, unless `copy_prod_data` is ticked: then `scripts/staging_scripts/copy-prod-data.sh` first replaces its data with a fresh copy of production's catalog: products, categories, brands, colors, prices and banners. Users, orders, chats and every other table are left empty, so accounts have to be created again on staging after a copy. Staging is down while it copies.
 - Staging uses production's image folders in `/home/ubuntu/images/`: its `.env` and nginx both point there. Uploading, replacing or deleting an image in the staging admin changes production's files, so don't change images on staging.
-- `https://dev.xmobile.com.tm` has a self-signed certificate. `scripts/staging_scripts/start-server.sh` passes it to Node in `NODE_EXTRA_CA_CERTS` so pages can fetch from their own address; update that path when the certificate is replaced (it expires 2027-09-18).
+- `https://dev.xmobile.com.tm` has a self-signed certificate. `scripts/systemd/staging/xmobile-staging-next.service` passes it to Node in `NODE_EXTRA_CA_CERTS` so pages can fetch from their own address; update that path when the certificate is replaced (it expires 2027-09-18).
 
 ## Deploy Batch Runner
 
 The workflow **Deploy Batch Runner** (`.github/workflows/deploy-batch-runner.yml`) builds and deploys the central batch/cron runner to the VM. This single process runs:
 
-- **healthcheck** – Pings the app every 5s; sends Slack on down/recovery.
+- **healthcheck** – Pings the app every 5s; sends Slack on down/recovery. Messages start with `[vm]`.
+- **relay-healthcheck** – The same for the VPN relay (`xmobiletm.com`), every 30s.
 - **telekom-balance** – Runs daily at 09:00 (Asia/Ashgabat); reads the balance a laptop pushed to the app (the Telekom API refuses the VM's IP) and, if it is below `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (env) or older than 36 h, sends a Slack alert and a push to admins and superusers. Pusher setup: `tools/telekom-balance-pusher/README.md`.
 
 ### Flow
@@ -66,13 +92,9 @@ The workflow **Deploy Batch Runner** (`.github/workflows/deploy-batch-runner.yml
 
 ### VM setup
 
-On the VM, the script that restarts the service (e.g. `restart-batch-runner.sh`) should start the batch runner, for example:
+The main **Build and Deploy** installs the `xmobile-batch` service and its restart script (see [Services](#services-systemd)).
 
-```bash
-cd /home/ubuntu/xmobile-v1 && node --env-file=.env batch-runner-dist/scripts/batch-runner/batch-runner.js
-```
-
-Or use `yarn start:batch-runner` if the app dir has `package.json` and `batch-runner-dist/` in place.
+These checks can't report the VM itself being off. The relay does that: it checks the VM from outside and sends the same alerts marked `[relay]` (`relay/healthcheck` in [`xmobile-tm/infra`](https://github.com/xmobile-tm/infra)).
 
 Required env (in `.env` on the VM): `SLACK_HEALTH_BOT_WEBHOOK`, and for telekom alerts: `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (number in TMT; alert is sent when balance is below this). The Next app also needs `TELEKOM_BALANCE_PUSH_SECRET`.
 
@@ -146,3 +168,26 @@ The workflow uses **OAuth** (your Google account) so uploads use your Drive quot
 
 - `/home/ubuntu/scripts/backup-data.sh` must exist and be executable.
 - Script writes: `/home/ubuntu/db_backup/db_backup.sql`, `/home/ubuntu/tar-file/images.tar.gz`.
+
+## Alerts Report
+
+The workflow **Alerts Report** (`.github/workflows/alerts-report.yml`) runs every day at 20:07 Asia/Ashgabat. It reads the Slack alerts channel since the last successful report, has Claude trace the errors to the code, and posts a summary to the Slack dev channel: what broke, who notices, the likely cause and the fix. It only reports; it doesn't open issues or PRs.
+
+- **Run it now:** Actions → Alerts Report → Run workflow. "hours" covers the last N hours instead of the time since the last report.
+- **Change what the report says:** `scripts/alerts-report/prompt.md`.
+- **Change the time:** the `cron` line in the workflow (UTC). GitHub can start a run late, sometimes by more than an hour.
+- **No alerts:** it posts one line, so silence means the workflow didn't run. **Failed run:** it posts a link to the run, and the next one covers the missed period (up to 7 days).
+- **This repository is public, and so are its Actions logs.** Never make the workflow print an alert or the report, or upload them as an artifact.
+- Claude can only read the checkout. The Slack token is given to the script, not to Claude, because alerts can contain text typed by shoppers. The script removes emails, `+993` phone numbers and login tokens before Claude sees an alert.
+
+Set these in **Settings → Secrets and variables → Actions**:
+
+| Name                        | Kind     | Description                                                                                  |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| `ALERTS_REPORT_SLACK_TOKEN` | Secret   | Bot token (`xoxb-…`) of the Slack app. The bot must be a member of both channels             |
+| `CLAUDE_CODE_OAUTH_TOKEN`   | Secret   | From `claude setup-token`. Uses that person's Claude plan and lasts one year                 |
+| `ANTHROPIC_API_KEY`         | Secret   | Optional, instead of the token above: an API key billed to the team. It wins if both are set |
+| `SLACK_ALERTS_CHANNEL_ID`   | Variable | Channel to read (`C…`). In Slack: channel name → About → Channel ID                          |
+| `SLACK_DEV_CHANNEL_ID`      | Variable | Channel to post to                                                                           |
+
+The Slack app needs the bot scopes `channels:history`, `groups:history` (private channels) and `chat:write`. Don't invite the bot to the orders channel: it holds customer names, phone numbers and addresses.
