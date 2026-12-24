@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { FILTER_COLLAPSED_ROWS } from '@/pages/lib/constants';
@@ -53,7 +53,9 @@ export default function BrandOrderPage() {
     setSnackbarOpen(true);
   };
 
-  const isStaff = user != null && isStaffGrade(user.grade);
+  const canView = canViewAdminPanel(user?.grade);
+  // Reordering brands is staff only; a HELPER just looks.
+  const canReorder = isStaffGrade(user?.grade);
 
   const loadBrands = useCallback(async () => {
     setLoadError(false);
@@ -78,12 +80,12 @@ export default function BrandOrderPage() {
       router.push('/user/signin');
       return;
     }
-    if (!isStaff) router.push('/');
-  }, [user, isStaff, isLoading, router]);
+    if (!canView) router.push('/');
+  }, [user, canView, isLoading, router]);
 
   useEffect(() => {
-    if (isStaff) loadBrands();
-  }, [isStaff, loadBrands]);
+    if (canView) loadBrands();
+  }, [canView, loadBrands]);
 
   const move = async (index: number, offset: -1 | 1) => {
     if (brands == null || !accessToken) return;
@@ -112,7 +114,7 @@ export default function BrandOrderPage() {
     }
   };
 
-  if (!isLoading && !isStaff) return null;
+  if (!isLoading && !canView) return null;
 
   let list: ReactNode;
   if (loadError) {
@@ -168,30 +170,34 @@ export default function BrandOrderPage() {
             >
               {brand.name}
             </Typography>
-            <Tooltip title={t('moveBrandUp')}>
-              <span>
-                <IconButton
-                  size="small"
-                  disabled={busy || i === 0}
-                  onClick={() => move(i, -1)}
-                  aria-label={t('moveBrandUp')}
-                >
-                  <KeyboardArrowUpIcon fontSize="small" />
-                </IconButton>
-              </span>
-            </Tooltip>
-            <Tooltip title={t('moveBrandDown')}>
-              <span>
-                <IconButton
-                  size="small"
-                  disabled={busy || i === brands.length - 1}
-                  onClick={() => move(i, 1)}
-                  aria-label={t('moveBrandDown')}
-                >
-                  <KeyboardArrowDownIcon fontSize="small" />
-                </IconButton>
-              </span>
-            </Tooltip>
+            {canReorder && (
+              <>
+                <Tooltip title={t('moveBrandUp')}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={busy || i === 0}
+                      onClick={() => move(i, -1)}
+                      aria-label={t('moveBrandUp')}
+                    >
+                      <KeyboardArrowUpIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title={t('moveBrandDown')}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={busy || i === brands.length - 1}
+                      onClick={() => move(i, 1)}
+                      aria-label={t('moveBrandDown')}
+                    >
+                      <KeyboardArrowDownIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </>
+            )}
           </Box>
         ))}
       </Box>
@@ -218,14 +224,16 @@ export default function BrandOrderPage() {
           </Typography>
         </Box>
 
-        <Typography
-          variant="body2"
-          color="text.secondary"
-          className={fontClassName.className}
-          sx={{ lineHeight: 1.5 }}
-        >
-          {t('brandOrderSubtitle', { count: FILTER_COLLAPSED_ROWS })}
-        </Typography>
+        {canReorder && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            className={fontClassName.className}
+            sx={{ lineHeight: 1.5 }}
+          >
+            {t('brandOrderSubtitle', { count: FILTER_COLLAPSED_ROWS })}
+          </Typography>
+        )}
 
         {list}
       </Box>
