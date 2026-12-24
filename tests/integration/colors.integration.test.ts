@@ -607,6 +607,34 @@ describe('Colors API (integration)', () => {
     expect(after?.brandId).toBe(brand.id);
   });
 
+  it('deleting a brand sees a clash hidden by outer spaces', async () => {
+    const brand = await prisma.brand.create({
+      data: { name: 'IntTest Brand Spaced' },
+    });
+    // A row the name cleanup had to skip still carries its spaces.
+    await prisma.color.create({
+      data: {
+        name: ' IntTest Seeded Blue ',
+        hex: '#0d0d0d',
+        brandId: brand.id,
+      },
+    });
+    const handler = (await import('@/pages/api/brand/index.page')).default;
+    const { req, res } = createMocks({
+      method: 'DELETE',
+      url: `/api/brand?id=${brand.id}`,
+      query: { id: brand.id },
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    await handler(
+      req as unknown as NextApiRequest,
+      res as unknown as NextApiResponse,
+    );
+    expect(res._getStatusCode()).toBe(409);
+    // Its spaced name would slip past the prefix cleanup in afterAll.
+    await prisma.color.deleteMany({ where: { brandId: brand.id } });
+  });
+
   it('deleting a brand leaves its colors unbranded', async () => {
     const brand = await prisma.brand.create({
       data: { name: 'IntTest Brand Doomed' },
