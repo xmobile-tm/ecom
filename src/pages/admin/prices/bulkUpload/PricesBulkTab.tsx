@@ -9,6 +9,10 @@ import {
   type PriceSheetErrorCode,
 } from '@/lib/priceSheetPlan';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import {
+  HELPER_REFUSAL_MESSAGE_KEY,
+  isHelperRefusal,
+} from '@/pages/lib/helperRefusal';
 import { SnackbarProps } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import PriceReview from '@/pages/admin/prices/bulkUpload/PriceReview';
@@ -75,6 +79,8 @@ export default function PricesBulkTab() {
   const [preview, setPreview] = useState<PriceBulkPreview>();
   const [errors, setErrors] = useState<PriceSheetError[]>([]);
   const [updatedCount, setUpdatedCount] = useState<number>();
+  // The file of a Helper's refused upload, so it does not just vanish.
+  const [refusedFile, setRefusedFile] = useState<string>();
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
@@ -153,6 +159,7 @@ export default function PricesBulkTab() {
     clearReview();
     setErrors([]);
     setUpdatedCount(undefined);
+    setRefusedFile(undefined);
     try {
       let parsed: ParsedPriceRow[];
       try {
@@ -176,10 +183,16 @@ export default function PricesBulkTab() {
       }
 
       // Dry run first: preview the diff, write nothing yet.
-      const { success, data } = await postRows<PriceBulkPreview>({
+      const response = await postRows<PriceBulkPreview>({
         dryRun: true,
         rows: parsed.map(({ row, id, usd, tmt }) => ({ row, id, usd, tmt })),
       });
+      // The admin layout's snackbar says why.
+      if (isHelperRefusal(response)) {
+        setRefusedFile(file.name);
+        return;
+      }
+      const { success, data } = response;
       if (!success || data == null) {
         showSnackbar('uploadPricesError', 'error');
         return;
@@ -208,11 +221,14 @@ export default function PricesBulkTab() {
     if (rows == null || preview == null) return;
     setLoading(true);
     try {
-      const { success, data } = await postRows<PriceBulkApplied>({
+      const response = await postRows<PriceBulkApplied>({
         dryRun: false,
         rows: rows.map(({ row, id, usd, tmt }) => ({ row, id, usd, tmt })),
         expected: preview.changes.map(({ id, from }) => ({ id, ...from })),
       });
+      // The reviewed changes stay on screen.
+      if (isHelperRefusal(response)) return;
+      const { success, data } = response;
       if (!success || data == null) {
         showSnackbar('uploadPricesError', 'error');
         return;
@@ -290,6 +306,18 @@ export default function PricesBulkTab() {
           {t(ERROR_MESSAGE_KEYS[downloadLimitError.code], {
             value: downloadLimitError.value ?? '',
           })}
+        </Alert>
+      )}
+
+      {refusedFile != null && (
+        <Alert
+          severity="warning"
+          sx={{ maxWidth: 720, wordBreak: 'break-word' }}
+        >
+          <Typography fontWeight={600} fontSize={14}>
+            {refusedFile}
+          </Typography>
+          {t(HELPER_REFUSAL_MESSAGE_KEY)}
         </Alert>
       )}
 
