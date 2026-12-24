@@ -14,13 +14,17 @@ const DEFAULTS = {
   maxDelaySec: 3600,
 };
 
+// The database columns are 32-bit integers.
+const MAX_DELAY_LIMIT = 2147483647;
+
+// The admin page repeats these limits to explain what is wrong.
 const ConfigSchema = z
   .object({
     enabled: z.boolean(),
     maxRetries: z.number().int().min(0).max(10),
-    baseDelaySec: z.number().int().min(1),
+    baseDelaySec: z.number().int().min(1).max(MAX_DELAY_LIMIT),
     backoffMultiplier: z.number().min(1),
-    maxDelaySec: z.number().int().min(1),
+    maxDelaySec: z.number().int().min(1).max(MAX_DELAY_LIMIT),
   })
   .refine((c) => c.maxDelaySec >= c.baseDelaySec, {
     message: 'maxDelaySec must be >= baseDelaySec',
@@ -42,6 +46,8 @@ export default async function handler(
   addCors(res);
 
   if (req.method === 'GET') {
+    if (!(await requireSuperuserBearerAuth(req, res))) return undefined;
+
     try {
       return res.status(200).json(await getConfig());
     } catch (error) {
