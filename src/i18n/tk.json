@@ -89,6 +89,7 @@
   "errorPasswordConfirm": "Ýazan gizlin sözleriňiz deň däl",
   "userNotFound": "Ulanyjy tapylmady",
   "passwordIncorrect": "Gizlin sözüňiz nädogry",
+  "tooManyAttempts": "Gaty köp synanyşyk boldy. Bir minut garaşyň we gaýtadan synanyşyň.",
   "forgotPassword": "Gizlin sözüňizi ýatdan çykardyňyzmy?",
   "email": "Email",
   "confirmPassword": "Gizlin sözüňizi tassyklaň",

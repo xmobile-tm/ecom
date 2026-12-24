@@ -87,6 +87,7 @@
   "errorPhoneNumberInput": "Telefon numaranızı giriniz.",
   "errorPasswordConfirm": "Şifreler eşleşmiyor",
   "passwordIncorrect": "Yanlış şifre",
+  "tooManyAttempts": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin.",
   "forgotPassword": "Şifrenizi mi unuttunuz?",
   "email": "E-posta",
   "password": "Şifre",

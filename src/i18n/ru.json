@@ -89,6 +89,7 @@
   "errorPasswordConfirm": "Пароли не совпадают.",
   "userNotFound": "Пользователь не найден",
   "passwordIncorrect": "Неверный пароль",
+  "tooManyAttempts": "Слишком много попыток. Подождите минуту и попробуйте ещё раз.",
   "forgotPassword": "Забыли пароль?",
   "email": "Электронная почта",
   "password": "Пароль",

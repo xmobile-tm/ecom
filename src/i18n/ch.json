@@ -89,6 +89,7 @@
   "errorPasswordConfirm": "Ýazan parollaryňyz deň emez",
   "userNotFound": "Munaka akkaunt tapylmady",
   "passwordIncorrect": "Parol ýalňyş",
+  "tooManyAttempts": "Örän köp gezek barladyňyz. Bir minut karaşyň, soň kaýtadan barlap görüň.",
   "forgotPassword": "Paroly ýatdan çykardyňyzmy?",
   "email": "Email",
   "password": "Parol",
