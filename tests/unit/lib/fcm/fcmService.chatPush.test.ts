@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  CHAT_ANSWERED_LINES,
   CHAT_ANSWERED_PUSH_TYPE,
   QUIET_ANDROID_CHANNEL_ID,
   chatPushTag,
@@ -57,6 +58,8 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
+
     if (originalAndroidFlag === undefined) {
       delete process.env.CHAT_ANSWERED_ANDROID_PUSH;
     } else {
@@ -73,6 +76,16 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
   it('exports expected constants and builds chat push tags', () => {
     expect(CHAT_ANSWERED_PUSH_TYPE).toBe('CHAT_ANSWERED');
     expect(QUIET_ANDROID_CHANNEL_ID).toBe('xmobile_quiet');
+    expect(CHAT_ANSWERED_LINES).toEqual([
+      'Расслабьтесь, всё под контролем 😎',
+      'Вас подстраховали 🤝',
+      'Можно пить чай дальше 🍵',
+      'Клиент в надёжных руках 🙌',
+      'Кто-то оказался быстрее ⚡',
+      'Одной заботой меньше 🎉',
+      'Отбой, уже ответили 🫡',
+      'Команда не дремлет 💪',
+    ]);
     expect(chatPushTag('sess-42')).toBe('chat-sess-42');
   });
 
@@ -192,14 +205,17 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
 
   describe('sendChatAnsweredPush', () => {
     it('sends passive APNs alert with no top-level notification, no sound, and data-only Android without env flag', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       mockCount.mockResolvedValueOnce(4);
 
-      const result = await sendChatAnsweredPush('staff-2', {
+      const result = await sendChatAnsweredPush('staff-passive', {
         sessionId: 'sess-55',
         customerName: 'Aman',
         staffName: 'Merjen',
         replyText: 'We have it in stock',
       });
+
+      const expectedBody = `${CHAT_ANSWERED_LINES[0]}\nMerjen: We have it in stock`;
 
       expect(result.success).toBe(true);
       expect(mockSendEachForMulticast).toHaveBeenCalledTimes(1);
@@ -212,7 +228,7 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
         sessionId: 'sess-55',
         tag: 'chat-sess-55',
         title: '✓ Aman',
-        body: 'Merjen: We have it in stock',
+        body: expectedBody,
         silent: '1',
         click_action: 'https://xmobile.com.tm/admin/chat?session=sess-55',
       });
@@ -233,7 +249,7 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
           aps: {
             alert: {
               title: '✓ Aman',
-              body: 'Merjen: We have it in stock',
+              body: expectedBody,
             },
             badge: 4,
             'interruption-level': 'passive',
@@ -244,15 +260,17 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
     });
 
     it('includes quiet-channel Android notification only when CHAT_ANSWERED_ANDROID_PUSH is 1', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       process.env.CHAT_ANSWERED_ANDROID_PUSH = '1';
 
-      await sendChatAnsweredPush('staff-2', {
+      await sendChatAnsweredPush('staff-android-1', {
         sessionId: 'sess-77',
         customerName: 'Berdi',
         staffName: 'Selbi',
         replyText: 'Sent the details',
       });
 
+      const expectedBody = `${CHAT_ANSWERED_LINES[0]}\nSelbi: Sent the details`;
       const message = mockSendEachForMulticast.mock.calls[0][0];
       expect('notification' in message).toBe(false);
       expect(message.android).toEqual({
@@ -262,7 +280,7 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
           channelId: QUIET_ANDROID_CHANNEL_ID,
           tag: 'chat-sess-77',
           title: '✓ Berdi',
-          body: 'Selbi: Sent the details',
+          body: expectedBody,
         },
       });
     });
@@ -270,7 +288,7 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
     it('keeps Android data-only when CHAT_ANSWERED_ANDROID_PUSH is set to a non-1 value', async () => {
       process.env.CHAT_ANSWERED_ANDROID_PUSH = '0';
 
-      await sendChatAnsweredPush('staff-2', {
+      await sendChatAnsweredPush('staff-android-0', {
         sessionId: 'sess-78',
         customerName: 'Berdi',
         staffName: 'Selbi',
@@ -282,8 +300,10 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
     });
 
     it('trims replyText and truncates with ellipsis only when longer than 120 chars', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+
       const exact120 = 'a'.repeat(120);
-      await sendChatAnsweredPush('staff-2', {
+      await sendChatAnsweredPush('staff-truncate', {
         sessionId: 'sess-120',
         customerName: 'Customer',
         staffName: 'Staff',
@@ -291,11 +311,12 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
       });
 
       const exactMsg = mockSendEachForMulticast.mock.calls[0][0];
-      expect(exactMsg.data.body).toBe(`Staff: ${exact120}`);
-      expect(exactMsg.apns.payload.aps.alert.body).toBe(`Staff: ${exact120}`);
+      const expectedExactBody = `${CHAT_ANSWERED_LINES[0]}\nStaff: ${exact120}`;
+      expect(exactMsg.data.body).toBe(expectedExactBody);
+      expect(exactMsg.apns.payload.aps.alert.body).toBe(expectedExactBody);
 
       const over120 = `${'b'.repeat(120)}xyz`;
-      await sendChatAnsweredPush('staff-2', {
+      await sendChatAnsweredPush('staff-truncate', {
         sessionId: 'sess-121',
         customerName: 'Customer',
         staffName: 'Staff',
@@ -303,9 +324,82 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
       });
 
       const truncatedMsg = mockSendEachForMulticast.mock.calls[1][0];
-      const expectedBody = `Staff: ${'b'.repeat(120)}…`;
-      expect(truncatedMsg.data.body).toBe(expectedBody);
-      expect(truncatedMsg.apns.payload.aps.alert.body).toBe(expectedBody);
+      const expectedTruncatedBody = `${CHAT_ANSWERED_LINES[1]}\nStaff: ${'b'.repeat(120)}…`;
+      expect(truncatedMsg.data.body).toBe(expectedTruncatedBody);
+      expect(truncatedMsg.apns.payload.aps.alert.body).toBe(
+        expectedTruncatedBody,
+      );
+    });
+
+    it('never repeats the same rotating line on consecutive pushes for the same user, even with constant Math.random', async () => {
+      for (const constant of [0, 0.5, 0.9999]) {
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(constant);
+        const userId = `staff-const-${constant}`;
+        const pickedLines: string[] = [];
+
+        for (let i = 0; i < 6; i += 1) {
+          await sendChatAnsweredPush(userId, {
+            sessionId: `sess-const-${constant}-${i}`,
+            customerName: 'Aman',
+            staffName: 'Merjen',
+            replyText: 'Handled',
+          });
+
+          const call =
+            mockSendEachForMulticast.mock.calls[
+              mockSendEachForMulticast.mock.calls.length - 1
+            ][0];
+          const [line, rest] = call.data.body.split('\n');
+          expect(CHAT_ANSWERED_LINES).toContain(line);
+          expect(rest).toBe('Merjen: Handled');
+          if (i > 0) {
+            expect(line).not.toBe(pickedLines[i - 1]);
+          }
+          pickedLines.push(line);
+        }
+
+        randomSpy.mockRestore();
+      }
+    });
+
+    it('never repeats a line across many consecutive pushes to the same user with varying Math.random', async () => {
+      let prevLine: string | undefined;
+
+      for (let i = 0; i < 30; i += 1) {
+        await sendChatAnsweredPush('staff-random-seq', {
+          sessionId: `sess-seq-${i}`,
+          customerName: 'Aman',
+          staffName: 'Merjen',
+          replyText: `Reply ${i}`,
+        });
+
+        const call = mockSendEachForMulticast.mock.calls[i][0];
+        const [line, rest] = call.data.body.split('\n');
+        expect(CHAT_ANSWERED_LINES).toContain(line);
+        expect(rest).toBe(`Merjen: Reply ${i}`);
+        if (prevLine !== undefined) {
+          expect(line).not.toBe(prevLine);
+        }
+        prevLine = line;
+      }
+    });
+
+    it('uses the exact same body in data.body, apns alert, and Android notification block', async () => {
+      process.env.CHAT_ANSWERED_ANDROID_PUSH = '1';
+
+      await sendChatAnsweredPush('staff-same-body', {
+        sessionId: 'sess-same-body',
+        customerName: 'Berdi',
+        staffName: 'Selbi',
+        replyText: 'On it',
+      });
+
+      const message = mockSendEachForMulticast.mock.calls[0][0];
+      const [line, rest] = message.data.body.split('\n');
+      expect(CHAT_ANSWERED_LINES).toContain(line);
+      expect(rest).toBe('Selbi: On it');
+      expect(message.apns.payload.aps.alert.body).toBe(message.data.body);
+      expect(message.android.notification.body).toBe(message.data.body);
     });
 
     it('uses NEXT_PUBLIC_BASE_URL for click_action and falls back badge to 1 on count error', async () => {

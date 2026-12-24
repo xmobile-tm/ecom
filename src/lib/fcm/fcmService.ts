@@ -17,6 +17,35 @@ const STALE_TOKEN_ERROR_CODES = new Set([
 export const CHAT_ANSWERED_PUSH_TYPE = 'CHAT_ANSWERED';
 export const QUIET_ANDROID_CHANNEL_ID = 'xmobile_quiet';
 
+export const CHAT_ANSWERED_LINES = [
+  'Расслабьтесь, всё под контролем 😎',
+  'Вас подстраховали 🤝',
+  'Можно пить чай дальше 🍵',
+  'Клиент в надёжных руках 🙌',
+  'Кто-то оказался быстрее ⚡',
+  'Одной заботой меньше 🎉',
+  'Отбой, уже ответили 🫡',
+  'Команда не дремлет 💪',
+] as const;
+
+const lastChatAnsweredLineIndex = new Map<string, number>();
+
+function pickChatAnsweredLine(userId: string): string {
+  const len = CHAT_ANSWERED_LINES.length;
+  const prev = lastChatAnsweredLineIndex.get(userId);
+  let idx: number;
+  if (prev === undefined || len <= 1) {
+    idx = Math.floor(Math.random() * len);
+  } else {
+    idx = Math.floor(Math.random() * (len - 1));
+    if (idx >= prev) {
+      idx += 1;
+    }
+  }
+  lastChatAnsweredLineIndex.set(userId, idx);
+  return CHAT_ANSWERED_LINES[idx];
+}
+
 const CHAT_ANSWERED_TTL_MS = 24 * 60 * 60 * 1000;
 const CHAT_ANSWERED_REPLY_MAX_LENGTH = 120;
 
@@ -356,7 +385,8 @@ export async function sendChatAnsweredPush(
       ? `${trimmedReply.slice(0, CHAT_ANSWERED_REPLY_MAX_LENGTH)}…`
       : trimmedReply;
   const title = `✓ ${customerName}`;
-  const body = `${staffName}: ${reply}`;
+  const line = pickChatAnsweredLine(userId);
+  const body = `${line}\n${staffName}: ${reply}`;
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://xmobile.com.tm';
   const includeAndroidNotification =
     process.env.CHAT_ANSWERED_ANDROID_PUSH === '1';
