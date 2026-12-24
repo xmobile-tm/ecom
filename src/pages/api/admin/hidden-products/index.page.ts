@@ -3,13 +3,13 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
-import { isStaff } from '@/pages/api/utils/staffAuth';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiRequest, NextApiResponse } from 'next';
 
 const filepath = 'src/pages/api/admin/hidden-products/index.page.ts';
 
-// Staff-only: the full list of products not shown to customers, in groups.
+// Staff and Helpers: the full list of products not shown to customers, in groups.
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
   if (req.method !== 'GET') {
@@ -18,8 +18,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       .json({ success: false, message: 'Method not allowed' });
   }
   const { grade } = req as AuthenticatedRequest;
-  if (!isStaff(grade)) {
-    return res.status(403).json({ success: false, message: 'Forbidden' });
+  if (
+    !passStaffGate(req, res, grade, () =>
+      res.status(403).json({ success: false, message: 'Forbidden' }),
+    )
+  ) {
+    return undefined;
   }
   try {
     const data = await getHiddenProductGroups();

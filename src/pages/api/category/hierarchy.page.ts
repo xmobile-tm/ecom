@@ -16,7 +16,7 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
-import { isStaff } from '@/pages/api/utils/staffAuth';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { POPULAR_ROOT_LIMIT_CODE } from '@/pages/lib/popularCategoriesLayout';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiResponse } from 'next';
@@ -262,11 +262,12 @@ async function handler(
       .json({ success: false, message: 'Method not allowed' });
   }
 
-  if (!isStaff(req.grade)) {
-    return res.status(401).json({
-      success: false,
-      message: 'Unauthorized',
-    });
+  if (
+    !passStaffGate(req, res, req.grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   try {

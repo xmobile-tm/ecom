@@ -19,3 +19,20 @@ Both the customer chat and the admin chat panel use these components.
 
 `formatDate` in `src/pages/orders/lib/utils.ts` shows how order dates handle all
 five languages (Turkmen is written by hand with `TK_MONTHS_SHORT`).
+
+## Helper role
+
+A `HELPER` must chat like any customer and must not act as support. Today the
+chat code knows only `FREE`, `ADMIN` and `SUPERUSER`. Found by reading, not
+tried live.
+
+- `src/pages/api/chat/session.page.ts`: GET and POST accept only `FREE` as a
+  customer, so a Helper gets 403 and cannot open a chat. Treat `HELPER` as a
+  customer there.
+- Same file, PATCH: only `FREE` is refused, so a Helper can close or reopen any
+  chat. Refuse everyone who is not staff (`isStaffGrade`).
+- `src/ws-server/messageSchemas.ts` rejects `senderRole: 'HELPER'`, and
+  `ChatContext` sends the account's own role. Store a Helper's message as
+  `FREE`, so the waiting-chat counters (side menu, Overview) include it.
+- `src/ws-server/lib/utils.ts` picks who to notify by `grade === 'FREE'`. Count a
+  Helper as a customer there too.

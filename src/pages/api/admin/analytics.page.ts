@@ -5,7 +5,7 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
-import { isStaff, isSuperuser } from '@/pages/api/utils/staffAuth';
+import { isSuperuser, passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiResponse } from 'next';
 
@@ -15,8 +15,8 @@ const filepath = 'src/pages/api/admin/analytics.page.ts';
  * GET /api/admin/analytics?widgets=&from=&to=&granularity=&limit=&locale=
  *
  * Every dashboard widget in one response (see src/lib/analytics/adminQuery.ts
- * for the parameters). Staff only; superuser widgets (revenue) are left out
- * for an ADMIN.
+ * for the parameters). Staff and Helpers; superuser widgets (revenue) are left
+ * out for everyone but a superuser.
  */
 async function handler(
   req: AuthenticatedRequest,
@@ -29,8 +29,12 @@ async function handler(
       .status(405)
       .json({ success: false, message: 'Method not allowed' });
   }
-  if (!isStaff(req.grade)) {
-    return res.status(403).json({ success: false, message: 'Forbidden' });
+  if (
+    !passStaffGate(req, res, req.grade, () =>
+      res.status(403).json({ success: false, message: 'Forbidden' }),
+    )
+  ) {
+    return undefined;
   }
 
   const superuser = isSuperuser(req.grade);
