@@ -1,8 +1,5 @@
 import { isStaffGrade } from '@/lib/roles';
-import {
-  isStaffGroupSession,
-  STAFF_GROUP_SESSION_ID,
-} from '@/lib/staffGroupChat';
+import { customerChatWhere, isStaffOnlySession } from '@/lib/staffDirectChat';
 import { trackServer } from '@/lib/analytics/server';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
@@ -14,6 +11,7 @@ import dbClient from '@/lib/dbClient';
 import { sendFCMWithCallbackFallback } from '@/lib/fcm/fcmService';
 import {
   findOrCreateSessionForOrder,
+  findOrCreateStaffDm,
   getStaffSessionById,
   listClosedStaffSessions,
   listOpenStaffSessions,
@@ -60,7 +58,7 @@ async function handler(
         }
 
         if (id !== undefined) {
-          const sessions = await getStaffSessionById(id);
+          const sessions = await getStaffSessionById(id, userId);
           return res.status(200).json({ success: true, data: sessions });
         }
 
@@ -71,7 +69,7 @@ async function handler(
               .status(400)
               .json({ success: false, message: 'Search query too long' });
           }
-          const result = await searchStaffSessions(trimmed);
+          const result = await searchStaffSessions(trimmed, userId);
           return res.status(200).json({ success: true, data: result });
         }
 
@@ -85,13 +83,13 @@ async function handler(
           return res.status(200).json({ success: true, data: result });
         }
 
-        const sessions = await listOpenStaffSessions();
+        const sessions = await listOpenStaffSessions(userId);
         return res.status(200).json({ success: true, data: sessions });
       }
       if (grade === 'FREE') {
         const userSessions = await dbClient.chatSession.findMany({
           where: {
-            id: { not: STAFF_GROUP_SESSION_ID },
+            ...customerChatWhere,
             users: { some: { id: userId } },
             status: { in: ['PENDING', 'ACTIVE'] },
           },
@@ -122,6 +120,7 @@ async function handler(
       if (grade === 'FREE') {
         const existingSession = await dbClient.chatSession.findFirst({
           where: {
+            ...customerChatWhere,
             users: { some: { id: userId } },
             status: { in: ['PENDING', 'ACTIVE'] },
           },
@@ -177,6 +176,17 @@ async function handler(
       }
 
       if (isStaffGrade(grade)) {
+        const peerId = req.body?.peerId;
+        if (typeof peerId === 'string' && peerId !== '') {
+          const session = await findOrCreateStaffDm(userId, peerId);
+          if (!session) {
+            return res
+              .status(404)
+              .json({ success: false, message: 'Staff member not found' });
+          }
+          return res.status(200).json({ success: true, data: { session } });
+        }
+
         const orderId = req.body?.orderId;
         if (typeof orderId !== 'string' || orderId.trim().length === 0) {
           return res.status(400).json({
@@ -215,10 +225,10 @@ async function handler(
         sessionId,
       }: { chatStatus: ChatStatus; sessionId: string } = req.body;
 
-      if (isStaffGroupSession(sessionId)) {
+      if (isStaffOnlySession(sessionId)) {
         return res.status(403).json({
           success: false,
-          message: 'Staff group chat cannot be modified',
+          message: 'Staff chats cannot be modified',
         });
       }
 
@@ -275,10 +285,10 @@ async function handler(
   } else if (method === 'DELETE') {
     try {
       const sessionId = req.body?.sessionId;
-      if (isStaffGroupSession(sessionId)) {
+      if (isStaffOnlySession(sessionId)) {
         return res.status(403).json({
           success: false,
-          message: 'Staff group chat cannot be deleted',
+          message: 'Staff chats cannot be deleted',
         });
       }
       if (grade !== 'SUPERUSER') {

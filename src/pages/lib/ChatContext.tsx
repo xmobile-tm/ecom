@@ -672,6 +672,16 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       }
     });
 
+    const unsubscribeSeen = subscribe('messages_seen', (data) => {
+      if (sessionRef.current?.id !== data.sessionId) return;
+      const seen = new Set<string>(data.messageIds ?? []);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.messageId && seen.has(m.messageId) ? { ...m, isRead: true } : m,
+        ),
+      );
+    });
+
     const unsubscribeSessionUpdate = subscribe('session_update', (data) => {
       const activeSession = sessionRef.current;
 
@@ -748,6 +758,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       unsubscribeAck();
       unsubscribeHistory();
       unsubscribeMessage();
+      unsubscribeSeen();
       unsubscribeSessionUpdate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1280,5 +1280,12 @@
   "chatCallCustomer": "Call customer",
   "chatOpenFailed": "Couldn't open the chat",
   "chatSearchPlaceholder": "Name, phone or message",
-  "chatNoSearchResults": "No chats found"
+  "chatNoSearchResults": "No chats found",
+  "chatForward": "Forward to admin chat",
+  "chatForwardComment": "Add a comment (optional)",
+  "chatForwarded": "Sent to the admin chat",
+  "chatOpenCustomerChat": "Open the customer's chat",
+  "chatTyping": "typing…",
+  "chatNameTyping": "{name} is typing…",
+  "chatSeen": "Seen"
 }

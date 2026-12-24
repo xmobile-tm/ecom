@@ -1,3 +1,4 @@
+import { splitMentions, type MentionPerson } from '@/lib/chatMentions';
 import { orderUpdateStatus } from '@/lib/orderUpdateMessage';
 import ChatOrderCard from '@/pages/components/chat/ChatOrderCard';
 import ChatProductCard from '@/pages/components/chat/ChatProductCard';
@@ -9,9 +10,17 @@ import { linkify } from '@/pages/lib/utils';
 import { chatBubbleOut, chatError, chatMeta, ink, navy } from '@/styles/theme';
 import { Box, IconButton, Typography } from '@mui/material';
 import type { UserOrderStatus } from '@prisma/client';
-import { AlertCircle, Check, Clock, Reply } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  CheckCheck,
+  Clock,
+  Forward,
+  Reply,
+} from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { KeyboardEvent, useCallback } from 'react';
+import Link from 'next/link';
+import { Fragment, KeyboardEvent, ReactNode, useCallback } from 'react';
 
 export interface ChatBubbleProps {
   message: ChatMessage;
@@ -26,6 +35,45 @@ export interface ChatBubbleProps {
   onReply?: (m: ChatMessage) => void;
   onJumpToReply?: (messageId: string) => void;
   highlighted?: boolean;
+  onForward?: (m: ChatMessage) => void;
+  /** People whose "@Name" is highlighted. */
+  mentionPeople?: MentionPerson[];
+  myId?: string;
+  /** Customer chat a forwarded message came from. */
+  sourceChatHref?: string;
+}
+
+function renderText(
+  content: string,
+  people?: MentionPerson[],
+  myId?: string,
+): ReactNode {
+  if (!people?.length) return linkify(content);
+  return splitMentions(content, people).map((part, i) =>
+    part.userIds ? (
+      <Box
+        // eslint-disable-next-line react/no-array-index-key
+        key={i}
+        component="span"
+        sx={{
+          color: navy,
+          fontWeight: 600,
+          ...(myId && part.userIds.includes(myId)
+            ? {
+                backgroundColor: 'rgba(32, 22, 110, 0.14)',
+                borderRadius: '4px',
+                px: '3px',
+              }
+            : {}),
+        }}
+      >
+        {part.text}
+      </Box>
+    ) : (
+      // eslint-disable-next-line react/no-array-index-key
+      <Fragment key={i}>{linkify(part.text)}</Fragment>
+    ),
+  );
 }
 
 const ORDER_STATUS_LABEL_KEY: Record<UserOrderStatus, string> = {
@@ -57,6 +105,10 @@ const ChatBubble = ({
   onReply,
   onJumpToReply,
   highlighted,
+  onForward,
+  mentionPeople,
+  myId,
+  sourceChatHref,
 }: ChatBubbleProps) => {
   const locale = useLocale();
   const t = useTranslations();
@@ -95,7 +147,9 @@ const ChatBubble = ({
   const updateStatus = orderUpdateStatus(message);
   const bodyContent = updateStatus
     ? `${t('orderStatus')}: ${t(ORDER_STATUS_LABEL_KEY[updateStatus])}`
-    : linkify(message.content);
+    : renderText(message.content, mentionPeople, myId);
+  // On a customer's own message isRead means "answered", not "seen".
+  const isSeen = Boolean(message.isRead) && message.senderRole !== 'FREE';
 
   const hasQuote = Boolean(message.replyToId || message.replyTo);
   const hasOrder = Boolean(message.orderId || message.order);
@@ -280,6 +334,26 @@ const ChatBubble = ({
             </Box>
           )}
 
+          {sourceChatHref && (
+            <Typography
+              component={Link}
+              href={sourceChatHref}
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                minHeight: 32,
+                fontSize: '13px',
+                fontWeight: 600,
+                color: navy,
+                textDecoration: 'none',
+              }}
+            >
+              <Forward size={14} aria-hidden="true" />
+              {t('chatOpenCustomerChat')}
+            </Typography>
+          )}
+
           <Typography
             component="div"
             sx={{
@@ -333,10 +407,18 @@ const ChatBubble = ({
               <Box
                 component="span"
                 role="img"
-                aria-label={t('chatSent')}
-                sx={{ display: 'inline-flex', alignItems: 'center' }}
+                aria-label={t(isSeen ? 'chatSeen' : 'chatSent')}
+                sx={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  ...(isSeen ? { color: '#1565C0' } : {}),
+                }}
               >
-                <Check size={14} aria-hidden="true" />
+                {isSeen ? (
+                  <CheckCheck size={14} aria-hidden="true" />
+                ) : (
+                  <Check size={14} aria-hidden="true" />
+                )}
               </Box>
             )}
             {isFailed && (
@@ -372,6 +454,25 @@ const ChatBubble = ({
             }}
           >
             <Reply size={16} aria-hidden="true" />
+          </IconButton>
+        )}
+        {onForward && message.messageId && (
+          <IconButton
+            className="chat-reply-btn"
+            aria-label={t('chatForward')}
+            onClick={() => onForward(message)}
+            sx={{
+              width: 36,
+              height: 36,
+              flexShrink: 0,
+              color: chatMeta,
+              '&:hover': {
+                color: navy,
+                backgroundColor: 'rgba(32, 22, 110, 0.08)',
+              },
+            }}
+          >
+            <Forward size={16} aria-hidden="true" />
           </IconButton>
         )}
       </Box>

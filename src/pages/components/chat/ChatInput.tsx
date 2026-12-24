@@ -1,3 +1,4 @@
+import type { MentionPerson } from '@/lib/chatMentions';
 import ChatOrderCard from '@/pages/components/chat/ChatOrderCard';
 import ChatProductCard from '@/pages/components/chat/ChatProductCard';
 import ChatReplyQuote from '@/pages/components/chat/ChatReplyQuote';
@@ -29,7 +30,13 @@ export interface ChatInputProps {
   productDraft?: ChatProductRef | null;
   onCancelProduct?: () => void;
   onAttach?: () => void;
+  onTyping?: () => void;
+  /** People offered after typing "@". */
+  mentionPeople?: MentionPerson[];
 }
+
+const MENTION_LIMIT = 6;
+const MENTION_QUERY = /(?:^|\s)@([^\s@]{0,30})$/;
 
 const ChatInput = ({
   onSendMessage,
@@ -41,6 +48,8 @@ const ChatInput = ({
   productDraft,
   onCancelProduct,
   onAttach,
+  onTyping,
+  mentionPeople,
 }: ChatInputProps) => {
   const [message, setMessage] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -73,6 +82,41 @@ const ChatInput = ({
     }
   }, [replyDraft, orderDraft, productDraft, disabled]);
 
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const mentionMatches =
+    mentionQuery === null
+      ? []
+      : (mentionPeople ?? [])
+          .filter((person) =>
+            person.name
+              .toLowerCase()
+              .split(/\s+/)
+              .some((word) => word.startsWith(mentionQuery)),
+          )
+          .slice(0, MENTION_LIMIT);
+
+  const updateMentionQuery = (value: string, caret: number | null) => {
+    if (!mentionPeople?.length) return;
+    const match = MENTION_QUERY.exec(value.slice(0, caret ?? value.length));
+    setMentionQuery(match ? match[1].toLowerCase() : null);
+    setMentionIndex(0);
+  };
+
+  const insertMention = (person: MentionPerson) => {
+    const input = inputRef.current;
+    const caret = input?.selectionStart ?? message.length;
+    const at = message.slice(0, caret).lastIndexOf('@');
+    if (at < 0) return;
+    const head = `${message.slice(0, at)}@${person.name.trim()} `;
+    setMessage(head + message.slice(caret));
+    setMentionQuery(null);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(head.length, head.length);
+    });
+  };
+
   const { length } = message;
   const isOverLimit = length > CHAT_MESSAGE_MAX_LENGTH;
   const showCounter =
@@ -83,10 +127,31 @@ const ChatInput = ({
     if (!canSend) return;
     onSendMessage(message.trim());
     setMessage('');
+    setMentionQuery(null);
     inputRef.current?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (mentionMatches.length > 0) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        setMentionIndex(
+          (i) => (i + step + mentionMatches.length) % mentionMatches.length,
+        );
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        insertMention(mentionMatches[mentionIndex] ?? mentionMatches[0]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionQuery(null);
+        return;
+      }
+    }
     if (e.key === 'Escape') {
       if (replyDraft && onCancelReply) {
         e.preventDefault();
@@ -202,6 +267,51 @@ const ChatInput = ({
           </Box>
         )}
 
+        {mentionMatches.length > 0 && (
+          <Box
+            role="listbox"
+            aria-label={t('chatGroupMembers')}
+            sx={{
+              mb: '8px',
+              backgroundColor: '#fff',
+              border: `1px solid ${hairline}`,
+              borderRadius: '12px',
+              overflow: 'hidden',
+            }}
+          >
+            {mentionMatches.map((person, index) => (
+              <Box
+                key={person.id}
+                component="button"
+                type="button"
+                role="option"
+                aria-selected={index === mentionIndex}
+                // Keeps the keyboard open on phones
+                onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+                onClick={() => insertMention(person)}
+                sx={{
+                  display: 'block',
+                  width: '100%',
+                  minHeight: 44,
+                  px: '14px',
+                  border: 'none',
+                  textAlign: 'left',
+                  font: 'inherit',
+                  fontSize: '15px',
+                  color: ink,
+                  cursor: 'pointer',
+                  backgroundColor:
+                    index === mentionIndex
+                      ? 'rgba(32, 22, 110, 0.08)'
+                      : 'transparent',
+                }}
+              >
+                {person.name}
+              </Box>
+            ))}
+          </Box>
+        )}
+
         <Box
           className={chatClasses.input.row[platform]}
           sx={{ display: 'flex', alignItems: 'flex-end' }}
@@ -242,7 +352,11 @@ const ChatInput = ({
             multiline
             maxRows={5}
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) => {
+              setMessage(e.target.value);
+              updateMentionQuery(e.target.value, e.target.selectionStart);
+              if (e.target.value.trim()) onTyping?.();
+            }}
             onKeyDown={handleKeyDown}
             onFocus={(e) => {
               // Scroll input into view when keyboard appears on mobile

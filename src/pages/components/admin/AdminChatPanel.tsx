@@ -1,3 +1,4 @@
+import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
 import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import ChatCustomerPanel from '@/pages/components/chat/ChatCustomerPanel';
 import ChatGroupPanel from '@/pages/components/chat/ChatGroupPanel';
@@ -68,6 +69,7 @@ export default function AdminChatPanel({
   const { markSessionAsRead } = useNotificationContext();
   const closedNotice = useSessionClosedNotice(true);
   const isStaffGroup = isStaffGroupSession(currentSession?.id);
+  const isStaffOnly = isStaffOnlySession(currentSession?.id);
 
   const queryId = router.query.session;
   const sessionId = typeof queryId === 'string' ? queryId : undefined;
@@ -236,19 +238,20 @@ export default function AdminChatPanel({
   const canMarkAnswered =
     currentSession != null &&
     currentSession.status !== 'CLOSED' &&
-    !isStaffGroup &&
+    !isStaffOnly &&
     liveSession != null &&
     isChatUnanswered(liveSession);
   const canEnd =
     currentSession != null &&
     currentSession.status !== 'CLOSED' &&
-    !isStaffGroup;
+    !isStaffOnly;
   const showList = isMdUp || !currentSession;
   // Phones keep the list mounted behind the chat so search, filter and scroll
   // are still there on the way back.
   const keepListMounted = fullScreen && !showList;
   const showConversation = isMdUp || !!currentSession;
-  const showDetailsPanel = currentSession != null && isMdUp;
+  const showDetailsPanel =
+    currentSession != null && isMdUp && !isStaffDmSession(currentSession.id);
   const showInlineDetailsPanel = showDetailsPanel && isXlUp;
   const showDetailsDrawerButton = showDetailsPanel && !isXlUp;
 

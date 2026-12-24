@@ -6,6 +6,7 @@ import { isStaff } from '@/pages/api/utils/staffAuth';
 import { NextApiResponse } from 'next';
 
 import dbClient from '@/lib/dbClient';
+import { isStaffDmSession } from '@/lib/staffDirectChat';
 import { CHAT_MESSAGE_MAX_LENGTH } from '@/pages/lib/constants';
 import { ResponseApi } from '@/pages/lib/types';
 import { verifySessionParticipant } from '@/ws-server/lib/utils';
@@ -135,6 +136,23 @@ async function handler(
         return res
           .status(400)
           .json({ success: false, message: 'messageId is required' });
+      }
+
+      const target = await dbClient.chatMessage.findUnique({
+        where: { id: messageId },
+        select: { sessionId: true },
+      });
+      if (target && isStaffDmSession(target.sessionId)) {
+        const { isParticipant } = await verifySessionParticipant(
+          target.sessionId,
+          req.userId,
+          req.grade,
+        );
+        if (!isParticipant) {
+          return res
+            .status(403)
+            .json({ success: false, message: 'Unauthorized' });
+        }
       }
 
       await dbClient.chatMessage.delete({

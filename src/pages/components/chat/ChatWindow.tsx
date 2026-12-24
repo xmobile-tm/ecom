@@ -1,5 +1,11 @@
 import { isStaffGrade } from '@/lib/roles';
+import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
 import { isStaffGroupSession } from '@/lib/staffGroupChat';
+import { forwardedFromSessionId } from '@/lib/forwardedMessage';
+import ChatForwardDialog from '@/pages/components/chat/ChatForwardDialog';
+import { useSendTyping } from '@/pages/lib/hooks/useChatTyping';
+import { useStaffMembers } from '@/pages/lib/hooks/useStaffMembers';
+import { chatPath } from '@/lib/chatLinks';
 import ChatBubble from '@/pages/components/chat/ChatBubble';
 import ChatInput from '@/pages/components/chat/ChatInput';
 import ChatMentionPicker from '@/pages/components/chat/ChatMentionPicker';
@@ -36,6 +42,7 @@ import {
   CircularProgress,
   IconButton,
   Typography,
+  Snackbar,
 } from '@mui/material';
 import { ArrowDown } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -125,6 +132,11 @@ function getOrderHref(
   return isAdminView ? `/admin/orders/${orderId}` : `/orders/${orderId}`;
 }
 
+function forwardedHref(message: ChatMessage): string | undefined {
+  const sourceId = forwardedFromSessionId(message);
+  return sourceId ? chatPath(sourceId, true) : undefined;
+}
+
 function getProductHref(slug: string | undefined): string | undefined {
   if (!slug) return undefined;
   return `/product/${slug}`;
@@ -175,6 +187,8 @@ const ChatWindowInner = (
   const [orderDraft, setOrderDraft] = useState<ChatOrderRef | null>(null);
   const [productDraft, setProductDraft] = useState<ChatProductRef | null>(null);
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [forwardedOpen, setForwardedOpen] = useState(false);
   const [draftSessionId, setDraftSessionId] = useState<string | undefined>(
     currentSession?.id,
   );
@@ -195,11 +209,16 @@ const ChatWindowInner = (
     setOrderDraft(null);
     setProductDraft(null);
     setMentionPickerOpen(false);
+    setForwarding(null);
   }
 
   const isSessionClosed = currentSession?.status === 'CLOSED';
   const isAdminView = isStaffGrade(user?.grade);
   const isStaffGroup = isStaffGroupSession(currentSession?.id);
+  const isStaffOnly = isStaffOnlySession(currentSession?.id);
+  const staffMembers = useStaffMembers(isStaffGroup);
+  const sendTyping = useSendTyping(currentSession?.id);
+  const canForward = isAdminView && !isStaffOnly;
   const isSessionEmpty = messages.length === 0;
   const isCurrentSessionDraft = draftSessionId === currentSession?.id;
   const activeReplyDraft =
@@ -210,6 +229,11 @@ const ChatWindowInner = (
     isCurrentSessionDraft && !isSessionClosed ? productDraft : null;
   const activePickerOpen =
     isCurrentSessionDraft && !isSessionClosed && mentionPickerOpen;
+
+  const mentionPeople = useMemo(
+    () => staffMembers.filter((member) => member.id !== user?.id),
+    [staffMembers, user?.id],
+  );
 
   const authorLabels = useMemo(
     () => ({
@@ -244,7 +268,8 @@ const ChatWindowInner = (
       buildChatRows(messages, {
         myId: user?.id,
         isAdminView,
-        isStaffGroup,
+        isStaffGroup: isStaffOnly,
+        isDirect: isStaffDmSession(currentSession?.id),
         now: new Date(),
         locale,
         labels: {
@@ -252,7 +277,15 @@ const ChatWindowInner = (
           yesterday: t('chatYesterday'),
         },
       }),
-    [messages, user?.id, isAdminView, isStaffGroup, locale, t],
+    [
+      messages,
+      user?.id,
+      isAdminView,
+      isStaffOnly,
+      currentSession?.id,
+      locale,
+      t,
+    ],
   );
 
   const clearHighlight = useCallback(() => {
@@ -699,6 +732,16 @@ const ChatWindowInner = (
                   productHref={getProductHref(row.message.product?.slug)}
                   onReply={isSessionClosed ? undefined : handleReply}
                   onJumpToReply={handleJumpToReply}
+                  onForward={
+                    canForward && row.message.senderRole === 'FREE'
+                      ? setForwarding
+                      : undefined
+                  }
+                  mentionPeople={isStaffGroup ? staffMembers : undefined}
+                  myId={user?.id}
+                  sourceChatHref={
+                    isStaffGroup ? forwardedHref(row.message) : undefined
+                  }
                   highlighted={
                     Boolean(row.message.messageId) &&
                     highlightedId === row.message.messageId
@@ -834,18 +877,42 @@ const ChatWindowInner = (
             productDraft={activeProductDraft}
             onCancelProduct={() => setProductDraft(null)}
             onAttach={() => setMentionPickerOpen(true)}
+            onTyping={sendTyping}
+            mentionPeople={mentionPeople}
           />
           <ChatMentionPicker
             key={currentSession.id}
             open={activePickerOpen}
             onClose={() => setMentionPickerOpen(false)}
             sessionId={currentSession.id}
-            searchOrders={isStaffGroupSession(currentSession.id)}
+            searchOrders={isStaffOnly}
             onSelectOrder={handleSelectOrder}
             onSelectProduct={handleSelectProduct}
           />
         </>
       )}
+
+      {forwarding && (
+        <ChatForwardDialog
+          message={forwarding}
+          customerName={
+            currentSession.users?.find((u) => u.id === forwarding.senderId)
+              ?.name || t('chatGuest')
+          }
+          onClose={() => setForwarding(null)}
+          onForwarded={() => {
+            setForwarding(null);
+            setForwardedOpen(true);
+          }}
+        />
+      )}
+      <Snackbar
+        open={forwardedOpen}
+        autoHideDuration={3000}
+        onClose={() => setForwardedOpen(false)}
+        message={t('chatForwarded')}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      />
     </Box>
   );
 };

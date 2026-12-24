@@ -2,7 +2,8 @@ import { randomUUID } from 'crypto';
 import dbClient from '@/lib/dbClient';
 import { orderUpdateTempId } from '@/lib/orderUpdateMessage';
 import { isStaffGrade } from '@/lib/roles';
-import { STAFF_GROUP_SESSION_ID } from '@/lib/staffGroupChat';
+import { customerChatWhere } from '@/lib/staffDirectChat';
+import { internalAuthHeaders } from '@/ws-server/lib/internalAuth';
 import type { UserOrder, UserOrderStatus } from '@prisma/client';
 
 const ORDER_STATUS_LABELS: Record<UserOrderStatus, string> = {
@@ -27,6 +28,7 @@ async function notifyWsServerOfChatMessage(messageId: string): Promise<void> {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...internalAuthHeaders(),
       },
       body: JSON.stringify({ messageId }),
     });
@@ -62,7 +64,7 @@ export async function postOrderUpdateToChat(
 
   const session = await dbClient.chatSession.findFirst({
     where: {
-      id: { not: STAFF_GROUP_SESSION_ID },
+      ...customerChatWhere,
       status: { in: ['PENDING', 'ACTIVE'] },
       users: { some: { id: order.userId } },
     },

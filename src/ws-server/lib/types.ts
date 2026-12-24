@@ -15,4 +15,5 @@ export interface AuthenticatedConnection extends WebSocket {
    */
   isAlive?: boolean;
   viewingSessionId?: string | null;
+  lastTypingAt?: number;
 }

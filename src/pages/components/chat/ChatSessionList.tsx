@@ -3,13 +3,15 @@ import {
   isStaffGroupSession,
   STAFF_GROUP_SESSION_ID,
 } from '@/lib/staffGroupChat';
+import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
 import { isChatUnanswered } from '@/pages/lib/adminBadges';
+import ChatStaffList from '@/pages/components/chat/ChatStaffList';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import { formatLastActiveDate, getInitials } from '@/pages/lib/chatFormat';
 import { useChatSearch } from '@/pages/lib/hooks/useChatSearch';
 import { useClosedChats } from '@/pages/lib/hooks/useClosedChats';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { TK_MONTHS_SHORT } from '@/pages/lib/constants';
 import { ChatSession, ProtectedUser } from '@/pages/lib/types';
 import {
   chatBubbleOut,
@@ -46,7 +48,7 @@ interface ChatSessionListProps {
   onSelectSession: (session: ChatSession) => void;
 }
 
-type SessionTab = 'open' | 'awaiting' | 'closed';
+type SessionTab = 'open' | 'awaiting' | 'admins' | 'closed';
 
 const POLL_INTERVAL_MS = 60000;
 const CLOSED_LOAD_MORE_PX = 200;
@@ -56,57 +58,6 @@ const lastMessageTime = (session: ChatSession): number => {
   const raw = last?.createdAt ?? last?.date ?? session.updatedAt;
   const ms = raw ? new Date(raw).getTime() : 0;
   return Number.isNaN(ms) ? 0 : ms;
-};
-
-const formatLastActiveDate = (dateString: string, locale: string = 'en') => {
-  const date = new Date(dateString);
-  const now = new Date();
-
-  // map 'ch' locale to 'tk' (Turkmen)
-  const activeLocale = locale === 'ch' ? 'tk' : locale;
-
-  const isToday =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
-
-  if (isToday) {
-    return date.toLocaleTimeString(activeLocale, {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  }
-  if (date.getFullYear() === now.getFullYear()) {
-    if (activeLocale === 'tk') {
-      // for Turkmen, use custom short month names
-      const month = TK_MONTHS_SHORT[date.getMonth()];
-      const day = date.getDate();
-      return `${month} ${day}`;
-    }
-
-    return date.toLocaleDateString(activeLocale, {
-      month: 'short',
-      day: 'numeric',
-    });
-  }
-
-  // show full date for previous years
-  return date.toLocaleDateString(activeLocale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-};
-
-const getInitials = (name?: string | null): string => {
-  if (!name) return '?';
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return '?';
-  return words
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join('')
-    .toUpperCase();
 };
 
 const FilterTabChip = ({
@@ -180,9 +131,11 @@ const SessionListItem = ({
   onClick: (session: ChatSession) => void;
 }) => {
   const t = useTranslations();
-  const sessionUser =
-    chatSession.users?.find((u) => u.grade === 'FREE') ||
-    chatSession.users?.[0];
+  const isDirect = isStaffDmSession(chatSession.id);
+  const sessionUser = isDirect
+    ? chatSession.users?.find((u) => u.id !== user?.id)
+    : chatSession.users?.find((u) => u.grade === 'FREE') ||
+      chatSession.users?.[0];
   const displayName = sessionUser?.name?.trim() || t('chatGuest');
   const initials = getInitials(sessionUser?.name);
   const contactLine = [sessionUser?.email, sessionUser?.phoneNumber]
@@ -199,6 +152,8 @@ const SessionListItem = ({
       senderName = sessionUser ? sessionUser.name : t('chatGuest');
     } else if (lastMessage.senderId === user?.id) {
       senderName = t('chatYou');
+    } else if (isDirect) {
+      senderName = displayName;
     } else {
       senderName = t('chatCustomerSupport');
     }
@@ -581,7 +536,7 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
   const regularSessions = useMemo(
     () =>
       isAdminOrSuperuser
-        ? sessions.filter((s) => !isStaffGroupSession(s.id))
+        ? sessions.filter((s) => !isStaffOnlySession(s.id))
         : sessions,
     [isAdminOrSuperuser, sessions],
   );
@@ -607,6 +562,22 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
           n.sessionId === STAFF_GROUP_SESSION_ID,
       ).length
     : 0;
+
+  const dmUnread = useMemo(() => {
+    const counts = new Map<string, number>();
+    notifications.forEach((n) => {
+      if (n.isRead || n.type !== 'CHAT_MESSAGE' || !n.sessionId) return;
+      if (!isStaffDmSession(n.sessionId)) return;
+      counts.set(n.sessionId, (counts.get(n.sessionId) ?? 0) + 1);
+    });
+    return counts;
+  }, [notifications]);
+  const dmUnreadTotal = Array.from(dmUnread.values()).reduce(
+    (sum, count) => sum + count,
+    0,
+  );
+  const showStaffList =
+    isAdminOrSuperuser && !search.active && currentTab === 'admins';
 
   let displayedSessions: ChatSession[];
   if (search.active) {
@@ -637,6 +608,7 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
     closedChats.loading &&
     closedChats.sessions.length > 0;
   const showEmpty =
+    !showStaffList &&
     displayedSessions.length === 0 &&
     !(search.active && search.loading) &&
     !isClosedInitialLoading;
@@ -779,6 +751,12 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
                 onClick={() => setActiveTab('awaiting')}
               />
               <FilterTabChip
+                label={t('chatGroupMembers')}
+                count={dmUnreadTotal || undefined}
+                selected={currentTab === 'admins'}
+                onClick={() => setActiveTab('admins')}
+              />
+              <FilterTabChip
                 label={t('chatClosedChats')}
                 selected={currentTab === 'closed'}
                 onClick={() => setActiveTab('closed')}
@@ -812,7 +790,15 @@ const ChatSessionList = ({ onSelectSession }: ChatSessionListProps) => {
           </Box>
         )}
 
-        {displayedSessions.length > 0 && (
+        {showStaffList && (
+          <ChatStaffList
+            locale={locale}
+            unreadBySession={dmUnread}
+            onSelectSession={onSelectSession}
+          />
+        )}
+
+        {!showStaffList && displayedSessions.length > 0 && (
           <List disablePadding>
             {displayedSessions.map((session, index) => (
               <Fragment key={session.id}>

@@ -185,7 +185,7 @@ describe('ViewingSessionSchema', () => {
     ).toBeNull();
   });
 
-  it('rejects missing viewingSessionId and values over 64 chars', () => {
+  it('rejects missing viewingSessionId and values over 128 chars', () => {
     expect(
       ViewingSessionSchema.safeParse({
         type: 'viewing_session',
@@ -195,7 +195,7 @@ describe('ViewingSessionSchema', () => {
     expect(
       ViewingSessionSchema.safeParse({
         type: 'viewing_session',
-        viewingSessionId: 'a'.repeat(65),
+        viewingSessionId: 'a'.repeat(129),
       }).success,
     ).toBe(false);
   });

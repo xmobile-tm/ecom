@@ -27,5 +27,22 @@ export const MarkNotificationReadSchema = z.object({
 
 export const ViewingSessionSchema = z.object({
   type: z.literal('viewing_session'),
-  viewingSessionId: z.string().max(64).nullable(),
+  viewingSessionId: z.string().max(128).nullable(),
+});
+
+export const TypingSchema = z.object({
+  type: z.literal('typing'),
+  sessionId: z.string().max(128),
+});
+
+export const MessagesSeenSchema = z.object({
+  type: z.literal('messages_seen'),
+  sessionId: z.string().max(128),
+});
+
+export const ForwardMessageSchema = z.object({
+  type: z.literal('forward_message'),
+  tempId: z.string().min(1).max(64),
+  messageId: z.string().max(64),
+  comment: z.string().max(1000),
 });

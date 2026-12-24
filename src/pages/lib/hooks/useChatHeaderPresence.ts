@@ -1,5 +1,7 @@
+import { isStaffDmSession } from '@/lib/staffDirectChat';
 import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { useTranslations } from 'next-intl';
 
 export interface ChatHeaderPresence {
@@ -38,6 +40,7 @@ export interface ChatHeaderPresence {
  */
 export function useChatHeaderPresence(isAdmin: boolean): ChatHeaderPresence {
   const t = useTranslations();
+  const { user } = useUserContext();
   const { isConnected, onlineUserIds, isSupportOnline, currentSession } =
     useChatContext();
 
@@ -57,8 +60,11 @@ export function useChatHeaderPresence(isAdmin: boolean): ChatHeaderPresence {
 
   // Only admins resolve a specific peer: `onlineUserIds` is populated for
   // admins alone, so a customer asking it about anyone would read offline.
+  const isDirect = isStaffDmSession(currentSession?.id);
   const peer = isAdmin
-    ? currentSession?.users?.find((u) => u.grade === 'FREE')
+    ? currentSession?.users?.find((u) =>
+        isDirect ? u.id !== user?.id : u.grade === 'FREE',
+      )
     : undefined;
 
   const peerOnline = isAdmin

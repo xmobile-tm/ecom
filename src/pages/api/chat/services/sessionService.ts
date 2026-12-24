@@ -1,6 +1,12 @@
 import dbClient from '@/lib/dbClient';
 import { ORDER_UPDATE_TEMP_ID_PREFIX } from '@/lib/orderUpdateMessage';
 import {
+  customerChatWhere,
+  isStaffDmSession,
+  STAFF_DM_PREFIX,
+  staffDmSessionId,
+} from '@/lib/staffDirectChat';
+import {
   isStaffGroupSession,
   STAFF_GROUP_SESSION_ID,
 } from '@/lib/staffGroupChat';
@@ -17,9 +23,20 @@ export const MAX_SEARCH_QUERY_LENGTH = 100;
 export const notOrderUpdateWhere: Prisma.ChatMessageWhereInput = {
   OR: [
     { tempId: null },
+    { senderRole: UserRole.FREE },
     { NOT: { tempId: { startsWith: ORDER_UPDATE_TEMP_ID_PREFIX } } },
   ],
 };
+
+/** Leaves out one-to-one staff chats the viewer isn't in, or that are empty. */
+const visibleToStaffWhere = (
+  viewerId: string,
+): Prisma.ChatSessionWhereInput => ({
+  OR: [
+    { NOT: { id: { startsWith: STAFF_DM_PREFIX } } },
+    { users: { some: { id: viewerId } }, messages: { some: {} } },
+  ],
+});
 
 const STAFF_SESSION_INCLUDE = {
   users: {
@@ -97,11 +114,12 @@ async function attachStaffGroupSenderName(
   );
 }
 
-export async function listOpenStaffSessions(): Promise<
-  FormattedStaffSession[]
-> {
+export async function listOpenStaffSessions(
+  viewerId: string,
+): Promise<FormattedStaffSession[]> {
   const rows = await dbClient.chatSession.findMany({
     where: {
+      AND: visibleToStaffWhere(viewerId),
       OR: [
         { status: { in: ['PENDING', 'ACTIVE'] } },
         { id: STAFF_GROUP_SESSION_ID },
@@ -131,12 +149,16 @@ export async function listOpenStaffSessions(): Promise<
 
 export async function getStaffSessionById(
   sessionId: string,
+  viewerId: string,
 ): Promise<FormattedStaffSession[]> {
   const row = await dbClient.chatSession.findUnique({
     where: { id: sessionId },
     include: STAFF_SESSION_INCLUDE,
   });
-  if (!row) {
+  if (
+    !row ||
+    (isStaffDmSession(row.id) && !row.users.some((u) => u.id === viewerId))
+  ) {
     return [];
   }
   return attachStaffGroupSenderName([formatStaffSession(row)]);
@@ -166,7 +188,7 @@ export async function listClosedStaffSessions(cursor?: string): Promise<{
   const rows = await dbClient.chatSession.findMany({
     where: {
       status: 'CLOSED',
-      id: { not: STAFF_GROUP_SESSION_ID },
+      ...customerChatWhere,
       ...cursorFilter,
     },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -186,6 +208,7 @@ export async function listClosedStaffSessions(cursor?: string): Promise<{
 
 export async function searchStaffSessions(
   trimmedQuery: string,
+  viewerId: string,
 ): Promise<{ sessions: FormattedStaffSession[] }> {
   if (trimmedQuery.length < 2) {
     return { sessions: [] };
@@ -213,6 +236,7 @@ export async function searchStaffSessions(
   const rows = await dbClient.chatSession.findMany({
     where: {
       id: { not: STAFF_GROUP_SESSION_ID },
+      AND: visibleToStaffWhere(viewerId),
       OR: [
         { users: { some: { OR: userOrConditions } } },
         { messages: { some: messageMatchWhere } },
@@ -315,7 +339,7 @@ export async function findOrCreateSessionForOrder(
 
     const existing = await tx.chatSession.findFirst({
       where: {
-        id: { not: STAFF_GROUP_SESSION_ID },
+        ...customerChatWhere,
         status: { in: ['PENDING', 'ACTIVE'] },
         users: { some: { id: customerId } },
       },
@@ -348,4 +372,34 @@ export async function findOrCreateSessionForOrder(
       order: orderRef,
     },
   };
+}
+
+/** The one chat between two staff members, created on first use. */
+export async function findOrCreateStaffDm(
+  viewerId: string,
+  peerId: string,
+): Promise<FormattedStaffSession | null> {
+  if (viewerId === peerId) return null;
+  const members = await dbClient.user.findMany({
+    where: {
+      id: { in: [viewerId, peerId] },
+      grade: { in: [UserRole.ADMIN, UserRole.SUPERUSER] },
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  if (members.length !== 2) return null;
+
+  const id = staffDmSessionId(viewerId, peerId);
+  // skipDuplicates: both people may open the chat at the same moment.
+  await dbClient.chatSession.createMany({
+    data: [{ id, status: 'ACTIVE' }],
+    skipDuplicates: true,
+  });
+  const row = await dbClient.chatSession.update({
+    where: { id },
+    data: { users: { connect: members } },
+    include: STAFF_SESSION_INCLUDE,
+  });
+  return formatStaffSession(row);
 }

@@ -1,7 +1,13 @@
 import dbClient from '@/lib/dbClient';
 import { sendChatAnsweredPush } from '@/lib/fcm/fcmService';
 import { orderUpdateStatus } from '@/lib/orderUpdateMessage';
-import { isStaffGroupSession } from '@/lib/staffGroupChat';
+import { forwardTempId, isReservedTempId } from '@/lib/forwardedMessage';
+import { isStaffGrade } from '@/lib/roles';
+import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
+import {
+  isStaffGroupSession,
+  STAFF_GROUP_SESSION_ID,
+} from '@/lib/staffGroupChat';
 import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
 import {
   ACCESS_SECRET,
@@ -37,16 +43,21 @@ import {
   getOnlineUserIds,
   isAdminGrade,
   isUserOnline,
+  type ChatSessionWithUsers,
 } from '@/ws-server/lib/utils';
+import { isInternalRequest } from '@/ws-server/lib/internalAuth';
 import { notifyUnlessReading } from '@/ws-server/lib/viewing';
 import { UserRole } from '@prisma/client';
 import cookie from 'cookie';
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { parse } from 'url';
 import {
+  ForwardMessageSchema,
   GetMessagesSchema,
   MarkNotificationReadSchema,
   MessageSchema,
+  MessagesSeenSchema,
+  TypingSchema,
   ViewingSessionSchema,
 } from '@/ws-server/messageSchemas';
 import { RawData, WebSocket, WebSocketServer } from 'ws';
@@ -212,6 +223,111 @@ const getStaffNameMapping = async (
   );
 };
 
+/** Sends a stored message to everyone in the chat and notifies them. */
+const deliverMessage = async (
+  outgoingMessage: ChatMessage,
+  session: ChatSessionWithUsers,
+) => {
+  const { sessionId, senderId, senderRole, senderName, content } =
+    outgoingMessage;
+
+  const isStaffGroup = isStaffGroupSession(sessionId);
+  if (isStaffGroup) {
+    await broadcastToStaffGroup(adminConnections, outgoingMessage);
+  } else {
+    broadcastToSession(connections, adminConnections, session, outgoingMessage);
+  }
+
+  // Bump session's updatedAt so admin chat lists sort by last message, not
+  // session start. Done after broadcast so a failure here can't drop the
+  // message (the send path already succeeded).
+  try {
+    await dbClient.chatSession.update({
+      where: { id: sessionId },
+      data: { updatedAt: new Date() },
+    });
+  } catch (bumpError) {
+    console.error(filepath, 'Failed to bump session updatedAt:', bumpError);
+  }
+
+  // Create notifications for all participants except sender
+  try {
+    const notifications = await createNotificationsForSession(
+      sessionId,
+      senderId,
+      content,
+    );
+
+    // Send notifications with FCM first, fallback to WebSocket
+    notifications.forEach((notification) => {
+      if (notification.userId !== senderId) {
+        notifyUnlessReading(connections, notification, () =>
+          sendNotificationWithFCMFallback(
+            connections,
+            notification.userId,
+            notification,
+          ),
+        ).catch((error) => {
+          console.error(
+            filepath,
+            `Failed to send notification ${notification.id} to user ${notification.userId}:`,
+            error,
+          );
+        });
+      }
+    });
+  } catch (notificationError) {
+    // Don't block message sending if notification creation fails
+    console.error(
+      filepath,
+      'Failed to create/send notifications:',
+      notificationError,
+    );
+  }
+
+  if (senderRole !== 'FREE' && !isStaffOnlySession(sessionId)) {
+    try {
+      const resolvedGroups = await resolveStaffChatNotifications(sessionId);
+      const customerName =
+        session.users.find((u) => u.grade === 'FREE')?.name || 'Гость';
+      const staffName = senderName || 'Поддержка';
+
+      resolvedGroups.forEach(({ userId, notificationIds }) => {
+        connections.get(userId)?.forEach((conn) => {
+          sendMessage(conn, {
+            type: 'notifications_resolved',
+            sessionId,
+            notificationIds,
+          });
+        });
+
+        if (userId === senderId) {
+          return;
+        }
+
+        sendChatAnsweredPush(userId, {
+          sessionId,
+          customerName,
+          staffName,
+          replyText: content,
+        }).catch((err) => {
+          console.error(
+            filepath,
+            `Failed to send chat answered push to user ${userId}:`,
+            err,
+          );
+        });
+      });
+    } catch (resolveError) {
+      console.error(
+        filepath,
+        'Failed to resolve staff chat notifications:',
+        resolveError,
+      );
+    }
+  }
+};
+
 const handleMessage = async (
   incomingMessage: RawData,
   safeConnection: AuthenticatedConnection,
@@ -238,6 +354,16 @@ const handleMessage = async (
         filepath,
         `Message received without tempId from user ${senderId} - no idempotency protection`,
       );
+    }
+
+    if (isReservedTempId(tempId)) {
+      sendMessage(safeConnection, {
+        type: 'ack',
+        success: false,
+        tempId,
+        error: 'invalid_temp_id',
+      });
+      return;
     }
 
     if (senderId !== safeConnection.userId) {
@@ -413,106 +539,7 @@ const handleMessage = async (
       product: resolvedRefs.product,
     };
 
-    const isStaffGroup = isStaffGroupSession(sessionId);
-    if (isStaffGroup) {
-      await broadcastToStaffGroup(adminConnections, outgoingMessage);
-    } else {
-      broadcastToSession(
-        connections,
-        adminConnections,
-        session,
-        outgoingMessage,
-      );
-    }
-
-    // Bump session's updatedAt so admin chat lists sort by last message, not
-    // session start. Done after broadcast so a failure here can't drop the
-    // message (the send path already succeeded).
-    try {
-      await dbClient.chatSession.update({
-        where: { id: sessionId },
-        data: { updatedAt: new Date() },
-      });
-    } catch (bumpError) {
-      console.error(filepath, 'Failed to bump session updatedAt:', bumpError);
-    }
-
-    // Create notifications for all participants except sender
-    try {
-      const notifications = await createNotificationsForSession(
-        sessionId,
-        senderId,
-        content,
-      );
-
-      // Send notifications with FCM first, fallback to WebSocket
-      notifications.forEach((notification) => {
-        if (notification.userId !== senderId) {
-          notifyUnlessReading(connections, notification, () =>
-            sendNotificationWithFCMFallback(
-              connections,
-              notification.userId,
-              notification,
-            ),
-          ).catch((error) => {
-            console.error(
-              filepath,
-              `Failed to send notification ${notification.id} to user ${notification.userId}:`,
-              error,
-            );
-          });
-        }
-      });
-    } catch (notificationError) {
-      // Don't block message sending if notification creation fails
-      console.error(
-        filepath,
-        'Failed to create/send notifications:',
-        notificationError,
-      );
-    }
-
-    if (senderRole !== 'FREE' && !isStaffGroup) {
-      try {
-        const resolvedGroups = await resolveStaffChatNotifications(sessionId);
-        const customerName =
-          session.users.find((u) => u.grade === 'FREE')?.name || 'Гость';
-        const staffName = senderName || 'Поддержка';
-
-        resolvedGroups.forEach(({ userId, notificationIds }) => {
-          connections.get(userId)?.forEach((conn) => {
-            sendMessage(conn, {
-              type: 'notifications_resolved',
-              sessionId,
-              notificationIds,
-            });
-          });
-
-          if (userId === senderId) {
-            return;
-          }
-
-          sendChatAnsweredPush(userId, {
-            sessionId,
-            customerName,
-            staffName,
-            replyText: content,
-          }).catch((err) => {
-            console.error(
-              filepath,
-              `Failed to send chat answered push to user ${userId}:`,
-              err,
-            );
-          });
-        });
-      } catch (resolveError) {
-        console.error(
-          filepath,
-          'Failed to resolve staff chat notifications:',
-          resolveError,
-        );
-      }
-    }
+    await deliverMessage(outgoingMessage, session);
   } catch (error) {
     if (error instanceof ZodError) {
       console.error(
@@ -531,6 +558,214 @@ const handleMessage = async (
     } catch (err) {
       console.error(filepath, err);
     }
+  }
+};
+
+const TYPING_MIN_INTERVAL_MS = 1000;
+const SEEN_BATCH = 500;
+const FORWARD_QUOTE_MAX = 1000;
+
+/** Tells whoever has this chat on screen that someone is typing in it. */
+const handleTyping = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { sessionId } = TypingSchema.parse(parsed);
+    const now = Date.now();
+    if (now - (safeConnection.lastTypingAt ?? 0) < TYPING_MIN_INTERVAL_MS) {
+      return;
+    }
+    safeConnection.lastTypingAt = now;
+
+    const { userId, userGrade } = safeConnection;
+    const { session } = await verifySessionParticipant(
+      sessionId,
+      userId,
+      userGrade,
+    );
+    if (!session || session.status === 'CLOSED') return;
+
+    const memberIds = new Set(session.users.map((member) => member.id));
+    const isDm = isStaffDmSession(sessionId);
+    const sender = isStaffGrade(userGrade)
+      ? await dbClient.user.findUnique({
+          where: { id: userId },
+          select: { name: true },
+        })
+      : null;
+
+    connections.forEach((userConnections, recipientId) => {
+      if (recipientId === userId) return;
+      userConnections.forEach((conn) => {
+        if (conn.viewingSessionId !== sessionId) return;
+        const isStaff = isStaffGrade(conn.userGrade);
+        if (!memberIds.has(recipientId) && (isDm || !isStaff)) return;
+        sendMessage(conn, {
+          type: 'typing',
+          sessionId,
+          // Customers must not learn which staff member is there.
+          ...(isStaff && sender ? { senderName: sender.name } : {}),
+        });
+      });
+    });
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handleTyping error:', error);
+    }
+  }
+};
+
+/**
+ * Records that staff messages were read by the customer, or by the other
+ * person in a one-to-one staff chat. `isRead` on a customer's own message
+ * means "answered", so staff reading those is never recorded.
+ */
+const handleMessagesSeen = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { sessionId } = MessagesSeenSchema.parse(parsed);
+    const { userId, userGrade } = safeConnection;
+    if (isStaffGroupSession(sessionId)) return;
+    if (isStaffGrade(userGrade) && !isStaffDmSession(sessionId)) return;
+
+    const { session } = await verifySessionParticipant(
+      sessionId,
+      userId,
+      userGrade,
+    );
+    if (!session) return;
+
+    const unseen = await dbClient.chatMessage.findMany({
+      where: {
+        sessionId,
+        senderId: { not: userId },
+        senderRole: { not: UserRole.FREE },
+        isRead: false,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: SEEN_BATCH,
+      select: { id: true },
+    });
+    if (unseen.length === 0) return;
+
+    const messageIds = unseen.map((message) => message.id);
+    await dbClient.chatMessage.updateMany({
+      where: { id: { in: messageIds } },
+      data: { isRead: true },
+    });
+    broadcastToSession(connections, adminConnections, session, {
+      type: 'messages_seen',
+      sessionId,
+      messageIds,
+    });
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handleMessagesSeen error:', error);
+    }
+  }
+};
+
+/** Copies a customer's message into the staff group, with a comment. */
+const handleForwardMessage = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  const ack = (tempId: string | undefined, success: boolean) =>
+    sendMessage(safeConnection, { type: 'forward_ack', tempId, success });
+  const input = ForwardMessageSchema.safeParse(parsed);
+  if (!input.success) {
+    ack(undefined, false);
+    return;
+  }
+  const { tempId, messageId, comment } = input.data;
+
+  try {
+    const { userId } = safeConnection;
+    const sender = await dbClient.user.findUnique({
+      where: { id: userId },
+      select: { name: true, grade: true, deletedAt: true },
+    });
+    if (!sender || sender.deletedAt || !isStaffGrade(sender.grade)) {
+      ack(tempId, false);
+      return;
+    }
+
+    const source = await dbClient.chatMessage.findUnique({
+      where: { id: messageId },
+    });
+    if (
+      !source ||
+      source.senderRole !== UserRole.FREE ||
+      isStaffOnlySession(source.sessionId)
+    ) {
+      ack(tempId, false);
+      return;
+    }
+
+    const storedTempId = forwardTempId(source.sessionId, tempId);
+    const existing = await dbClient.chatMessage.findUnique({
+      where: { tempId: storedTempId },
+      select: { id: true },
+    });
+    if (existing) {
+      ack(tempId, true);
+      return;
+    }
+
+    const customer = await dbClient.user.findUnique({
+      where: { id: source.senderId },
+      select: { name: true },
+    });
+    const quote = `${customer?.name || 'Гость'}: ${source.content.slice(0, FORWARD_QUOTE_MAX)}`;
+    const trimmedComment = comment.trim();
+    const group = (await dbClient.chatSession.upsert({
+      where: { id: STAFF_GROUP_SESSION_ID },
+      create: { id: STAFF_GROUP_SESSION_ID, status: 'ACTIVE' },
+      update: {},
+      include: { users: true },
+    })) as ChatSessionWithUsers;
+
+    const message = await dbClient.chatMessage.create({
+      data: {
+        tempId: storedTempId,
+        senderId: userId,
+        senderRole: sender.grade,
+        sessionId: STAFF_GROUP_SESSION_ID,
+        content: trimmedComment ? `${trimmedComment}\n\n${quote}` : quote,
+        orderId: source.orderId,
+        productId: source.productId,
+      },
+    });
+    ack(tempId, true);
+
+    const [withRefs] = await attachMessageRefs([message], group, {});
+    await deliverMessage(
+      {
+        type: 'message',
+        messageId: message.id,
+        tempId: storedTempId,
+        sessionId: message.sessionId,
+        senderId: userId,
+        senderRole: sender.grade,
+        senderName: sender.name,
+        content: message.content,
+        isRead: message.isRead,
+        date: message.updatedAt,
+        replyToId: null,
+        orderId: withRefs.orderId,
+        productId: withRefs.productId,
+        replyTo: null,
+        order: withRefs.order,
+        product: withRefs.product,
+      },
+      group,
+    );
+  } catch (error) {
+    console.error(filepath, 'handleForwardMessage error:', error);
+    ack(tempId, false);
   }
 };
 
@@ -567,7 +802,7 @@ const handleGetMessages = async (
 
     // Fetch all admins and superusers at once; for the staff group also include
     // page senderIds so former staff keep their names in history.
-    const extraUserIds = isStaffGroupSession(sessionId)
+    const extraUserIds = isStaffOnlySession(sessionId)
       ? messages.map((message) => message.senderId)
       : [];
     const staffNameMapping = await getStaffNameMapping(extraUserIds);
@@ -612,7 +847,7 @@ const handleSessionRelay = async (
       return;
     }
 
-    if (isStaffGroupSession(sessionId)) {
+    if (isStaffOnlySession(sessionId)) {
       return;
     }
 
@@ -782,7 +1017,7 @@ const handleChatMessageRequest = (
       if (
         !message ||
         !message.session ||
-        isStaffGroupSession(message.sessionId) ||
+        isStaffOnlySession(message.sessionId) ||
         orderUpdateStatus(message) == null
       ) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -845,6 +1080,16 @@ const handleChatMessageRequest = (
 server.on('request', (req, res) => {
   // Skip WebSocket upgrade requests
   if (req.headers.upgrade === 'websocket') {
+    return;
+  }
+
+  if (
+    req.method === 'POST' &&
+    (req.url === '/notify' || req.url === '/chat-message') &&
+    !isInternalRequest(req)
+  ) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, message: 'Forbidden' }));
     return;
   }
 
@@ -981,6 +1226,12 @@ wsServer.on('connection', async (connection, request) => {
             handleMessage(message, safeConnection);
           } else if (parsed.type === 'mark_notification_read') {
             handleMarkNotificationRead(message, safeConnection);
+          } else if (parsed.type === 'typing') {
+            handleTyping(parsed, safeConnection);
+          } else if (parsed.type === 'messages_seen') {
+            handleMessagesSeen(parsed, safeConnection);
+          } else if (parsed.type === 'forward_message') {
+            handleForwardMessage(parsed, safeConnection);
           } else if (parsed.type === 'viewing_session') {
             const result = ViewingSessionSchema.safeParse(parsed);
             if (result.success) {

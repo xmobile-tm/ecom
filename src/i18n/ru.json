@@ -1282,5 +1282,12 @@
   "chatCallCustomer": "Позвонить клиенту",
   "chatOpenFailed": "Не удалось открыть чат",
   "chatSearchPlaceholder": "Имя, телефон или сообщение",
-  "chatNoSearchResults": "Чаты не найдены"
+  "chatNoSearchResults": "Чаты не найдены",
+  "chatForward": "Переслать в чат админов",
+  "chatForwardComment": "Комментарий (необязательно)",
+  "chatForwarded": "Отправлено в чат админов",
+  "chatOpenCustomerChat": "Открыть чат клиента",
+  "chatTyping": "печатает…",
+  "chatNameTyping": "{name} печатает…",
+  "chatSeen": "Прочитано"
 }

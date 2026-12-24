@@ -196,8 +196,18 @@ export type ChatEvent =
   | {
       type: 'typing';
       sessionId: string;
-      userId: string;
-      isTyping: boolean;
+      senderName?: string; // staff recipients only
+    }
+  /** Staff messages read by the customer, or by the other admin in a DM. */
+  | {
+      type: 'messages_seen';
+      sessionId: string;
+      messageIds: string[];
+    }
+  | {
+      type: 'forward_ack';
+      tempId?: string;
+      success: boolean;
     }
   | {
       type: 'error';

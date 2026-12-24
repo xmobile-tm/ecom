@@ -1282,5 +1282,12 @@
   "chatCallCustomer": "Kliente pozwonit et",
   "chatOpenFailed": "Çaty açyp bolmady",
   "chatSearchPlaceholder": "At, nomer ýa soobşeniýe",
-  "chatNoSearchResults": "Çat tapylmady"
+  "chatNoSearchResults": "Çat tapylmady",
+  "chatForward": "Adminleriň çatyna ugrat",
+  "chatForwardComment": "Kommentariýa (hökman ämäz)",
+  "chatForwarded": "Adminleriň çatyna ugradyldy",
+  "chatOpenCustomerChat": "Klientiň çatyny aç",
+  "chatTyping": "ýazotran…",
+  "chatNameTyping": "{name} ýazotran…",
+  "chatSeen": "Okalan"
 }

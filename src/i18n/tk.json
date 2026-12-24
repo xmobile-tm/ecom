@@ -1282,5 +1282,12 @@
   "chatCallCustomer": "Müşderä jaň et",
   "chatOpenFailed": "Söhbeti açyp bolmady",
   "chatSearchPlaceholder": "At, telefon ýa-da habar",
-  "chatNoSearchResults": "Söhbet tapylmady"
+  "chatNoSearchResults": "Söhbet tapylmady",
+  "chatForward": "Dolandyryjylaryň çatyna ugrat",
+  "chatForwardComment": "Teswir (hökman däl)",
+  "chatForwarded": "Dolandyryjylaryň çatyna ugradyldy",
+  "chatOpenCustomerChat": "Müşderiniň söhbetini aç",
+  "chatTyping": "ýazýar…",
+  "chatNameTyping": "{name} ýazýar…",
+  "chatSeen": "Görüldi"
 }
