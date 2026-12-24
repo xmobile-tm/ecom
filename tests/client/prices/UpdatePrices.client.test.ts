@@ -201,6 +201,25 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     });
   });
 
+  it('offers a Helper no dollar rate controls', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'HELPER' } as never,
+      setUser: vi.fn(),
+      accessToken: 'token',
+      setAccessToken: vi.fn(),
+      isLoading: false,
+    });
+    renderWithProviders(createElement(UpdatePrices));
+    await waitFor(() => expect(priceReads()).not.toHaveLength(0));
+    // Picking a rate is how the editor opens, where the chips are shown.
+    const chip = screen.queryByRole('button', { name: 'Bazar · 25' });
+    if (chip) fireEvent.click(chip);
+
+    expect(screen.queryByRole('button', { name: '+ Add rate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rename rate' })).toBeNull();
+    expect(screen.queryByText('$1 =')).toBeNull();
+  });
+
   it('keeps the category filter after adding a price', async () => {
     const user = userEvent.setup();
     await renderPage();

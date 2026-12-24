@@ -1,6 +1,6 @@
 import AddEditBannerDialog from '@/pages/components/AddEditBannerDialog';
 import DeleteDialog from '@/pages/components/DeleteDialog';
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { isHelperRefusal } from '@/pages/lib/helperRefusal';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
@@ -71,7 +71,9 @@ export default function BannersAdminPage() {
     setSnackbarOpen(true);
   };
 
-  const isAuthorized = user && isStaffGrade(user.grade);
+  const isAuthorized = user && canViewAdminPanel(user.grade);
+  // A Helper only looks.
+  const canEdit = isStaffGrade(user?.grade);
 
   const loadBanners = useCallback(async () => {
     setLoading(true);
@@ -121,21 +123,25 @@ export default function BannersAdminPage() {
   return (
     <AdminLayout titleKey="promoBanners">
       <Box sx={{}} className="flex flex-col gap-6 w-full">
-        <Box className="flex flex-row items-center justify-end gap-2">
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            sx={{ textTransform: 'none' }}
-            onClick={() => {
-              setEditing(undefined);
-              setDialogOpen(true);
-            }}
-          >
-            {t('addBanner')}
-          </Button>
-        </Box>
+        {canEdit && (
+          <>
+            <Box className="flex flex-row items-center justify-end gap-2">
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                sx={{ textTransform: 'none' }}
+                onClick={() => {
+                  setEditing(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                {t('addBanner')}
+              </Button>
+            </Box>
 
-        <Divider />
+            <Divider />
+          </>
+        )}
 
         {loading && (
           <Box className="flex justify-center py-10">
@@ -204,26 +210,28 @@ export default function BannersAdminPage() {
                     </Typography>
                   )}
                 </Box>
-                <Box className="flex flex-row gap-1">
-                  <IconButton
-                    onClick={() => {
-                      setEditing(banner);
-                      setDialogOpen(true);
-                    }}
-                  >
-                    <EditOutlinedIcon color="primary" />
-                  </IconButton>
-                  <IconButton onClick={() => setDeletingId(banner.id)}>
-                    <DeleteOutlinedIcon color="error" />
-                  </IconButton>
-                </Box>
+                {canEdit && (
+                  <Box className="flex flex-row gap-1">
+                    <IconButton
+                      onClick={() => {
+                        setEditing(banner);
+                        setDialogOpen(true);
+                      }}
+                    >
+                      <EditOutlinedIcon color="primary" />
+                    </IconButton>
+                    <IconButton onClick={() => setDeletingId(banner.id)}>
+                      <DeleteOutlinedIcon color="error" />
+                    </IconButton>
+                  </Box>
+                )}
               </Box>
             ))}
           </Box>
         )}
       </Box>
 
-      {dialogOpen && (
+      {canEdit && dialogOpen && (
         <AddEditBannerDialog
           banner={editing}
           existingBanners={banners}
@@ -232,7 +240,7 @@ export default function BannersAdminPage() {
         />
       )}
 
-      {deletingId != null && (
+      {canEdit && deletingId != null && (
         <DeleteDialog
           title={t('deleteBannerTitle')}
           description={t('deleteBannerDescription')}

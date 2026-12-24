@@ -704,6 +704,8 @@ export default function UpdatePrices() {
 
   const pendingCount = Object.keys(updatedPrices).length;
   const hasEditsToLose = pendingCount > 0 && isStaffGrade(user?.grade);
+  // Dollar rates are changed by staff only; anyone may filter by them.
+  const canManageRates = isStaffGrade(user?.grade);
 
   // Leaving through the side menu (or any other link) would silently drop the
   // unsaved edits, so it waits for the same dialog as a page change. Back and
@@ -902,15 +904,17 @@ export default function UpdatePrices() {
                   onClick={() => setRateFilter(String(rate.id))}
                 />
               ))}
-              <Chip
-                label={`+ ${t('addRate')}`}
-                variant="outlined"
-                onClick={() => {
-                  setNewRateName('');
-                  setNewRateValue('');
-                  setShowAddRateDialog(true);
-                }}
-              />
+              {canManageRates && (
+                <Chip
+                  label={`+ ${t('addRate')}`}
+                  variant="outlined"
+                  onClick={() => {
+                    setNewRateName('');
+                    setNewRateValue('');
+                    setShowAddRateDialog(true);
+                  }}
+                />
+              )}
               <Button
                 variant="contained"
                 startIcon={<AddIcon />}
@@ -922,7 +926,7 @@ export default function UpdatePrices() {
             </Box>
 
             {/* The editor only appears once a rate is picked. */}
-            {selectedRate != null && (
+            {canManageRates && selectedRate != null && (
               <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
                 <Box className="flex flex-row flex-wrap items-center gap-3">
                   <Box className="flex flex-row items-center gap-1">
@@ -1088,7 +1092,8 @@ export default function UpdatePrices() {
             {/* Temporarily hidden: admins mistook this for a way to edit a
                 rate's value and bulk-moved products by accident. Flip
                 SHOW_BULK_ASSIGN_TO_RATE to bring it back. */}
-            {SHOW_BULK_ASSIGN_TO_RATE &&
+            {canManageRates &&
+              SHOW_BULK_ASSIGN_TO_RATE &&
               tableData.length > 1 &&
               rates.length > 0 && (
                 <Paper

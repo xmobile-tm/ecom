@@ -1,5 +1,5 @@
 import { trimName } from '@/lib/trimName';
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import { SearchBar } from '@/pages/components/Appbar';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
@@ -59,6 +59,9 @@ export default function UpdateColors() {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [brands, setBrands] = useState<BrandProps[]>([]);
   const [brandFilter, setBrandFilter] = useState(ALL_BRANDS);
+
+  // A Helper only looks: search, brand filter and copying an ID still work.
+  const canEdit = isStaffGrade(user?.grade);
 
   const notify = (message: string, severity: SnackbarProps['severity']) => {
     setSnackbarOpen(true);
@@ -146,7 +149,7 @@ export default function UpdateColors() {
 
   return (
     <AdminLayout titleKey="adminNavColors">
-      {isStaffGrade(user?.grade) && (
+      {canViewAdminPanel(user?.grade) && (
         <Box
           sx={{
             px: isMdUp ? 4 : 1,
@@ -177,33 +180,35 @@ export default function UpdateColors() {
                 </MenuItem>
               ))}
             </Select>
-            <Box className="flex flex-row gap-2 w-full">
-              <Button
-                variant="contained"
-                sx={{
-                  textTransform: 'none',
-                  fontSize: isMdUp ? 18 : 16,
-                  height: isMdUp ? 52 : 42,
-                  width: 120,
-                }}
-                onClick={() => setShowCreateDialog(true)}
-              >
-                <Typography>{t('addColor')}</Typography>
-              </Button>
-              {Object.keys(updatedColors).length > 0 && (
+            {canEdit && (
+              <Box className="flex flex-row gap-2 w-full">
                 <Button
                   variant="contained"
                   sx={{
                     textTransform: 'none',
                     fontSize: isMdUp ? 18 : 16,
                     height: isMdUp ? 52 : 42,
+                    width: 120,
                   }}
-                  onClick={handleSave}
+                  onClick={() => setShowCreateDialog(true)}
                 >
-                  <Typography>{t('save')}</Typography>
+                  <Typography>{t('addColor')}</Typography>
                 </Button>
-              )}
-            </Box>
+                {Object.keys(updatedColors).length > 0 && (
+                  <Button
+                    variant="contained"
+                    sx={{
+                      textTransform: 'none',
+                      fontSize: isMdUp ? 18 : 16,
+                      height: isMdUp ? 52 : 42,
+                    }}
+                    onClick={handleSave}
+                  >
+                    <Typography>{t('save')}</Typography>
+                  </Button>
+                )}
+              </Box>
+            )}
           </Box>
 
           {filteredColors.length > 0 && (
@@ -246,7 +251,7 @@ export default function UpdateColors() {
                           onMouseOut={() => setHoveredColor(undefined)}
                         >
                           <TableCell className="relative">
-                            {hoveredColor === color.id && (
+                            {canEdit && hoveredColor === color.id && (
                               <IconButton
                                 className="absolute -left-4 top-1"
                                 onClick={() => {
@@ -260,6 +265,7 @@ export default function UpdateColors() {
                             <TextField
                               variant="standard"
                               value={color.name}
+                              inputProps={{ readOnly: !canEdit }}
                               onChange={(e) =>
                                 handleFieldChange(
                                   color.id,
@@ -273,6 +279,7 @@ export default function UpdateColors() {
                             <Box className="flex flex-row gap-2 items-center">
                               <input
                                 type="color"
+                                disabled={!canEdit}
                                 value={color.hex}
                                 onChange={(e) =>
                                   handleFieldChange(
@@ -286,12 +293,13 @@ export default function UpdateColors() {
                                   height: 36,
                                   border: 'none',
                                   background: 'none',
-                                  cursor: 'pointer',
+                                  cursor: canEdit ? 'pointer' : 'default',
                                 }}
                               />
                               <TextField
                                 variant="standard"
                                 value={color.hex}
+                                inputProps={{ readOnly: !canEdit }}
                                 onChange={(e) =>
                                   handleFieldChange(
                                     color.id,
@@ -307,6 +315,7 @@ export default function UpdateColors() {
                               size="small"
                               variant="standard"
                               displayEmpty
+                              readOnly={!canEdit}
                               value={
                                 color.brandId != null &&
                                 knownBrandIds.has(color.brandId)
