@@ -2,12 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 30, 50];
 export const DEFAULT_PAGE_SIZE = 20;
-export const PAGE_SIZE_STORAGE_KEY = 'updatePricesPageSize';
 
 // Reads the remembered page size; anything not on the list falls back.
-export const readStoredPageSize = (): number => {
+export const readStoredPageSize = (storageKey: string): number => {
   try {
-    const stored = Number(window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
+    const stored = Number(window.localStorage.getItem(storageKey));
     return PAGE_SIZE_OPTIONS.includes(stored) ? stored : DEFAULT_PAGE_SIZE;
   } catch {
     return DEFAULT_PAGE_SIZE;
@@ -18,20 +17,21 @@ export const getPageCount = (totalRows: number, pageSize: number): number =>
   Math.max(1, Math.ceil(totalRows / pageSize));
 
 /**
- * Page and page-size state for the Update Prices table.
+ * Page and page-size state for an admin table. `storageKey` is where the
+ * chosen page size is remembered, one per table.
  *
  * A page or size change is held back while there are unsaved edits: it waits
  * in `hasPendingNavigation` until the admin cancels, discards or saves.
  */
-export const usePricePagination = (totalRows: number) => {
+export const useTablePagination = (totalRows: number, storageKey: string) => {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [page, setPage] = useState(1);
   // A page or size change waiting for the admin to resolve unsaved edits.
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
 
   useEffect(() => {
-    setPageSize(readStoredPageSize());
-  }, []);
+    setPageSize(readStoredPageSize(storageKey));
+  }, [storageKey]);
 
   const totalPages = getPageCount(totalRows, pageSize);
   const currentPage = Math.min(page, totalPages);
@@ -56,7 +56,7 @@ export const usePricePagination = (totalRows: number) => {
       setPageSize(next);
       setPage(1);
       try {
-        window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(next));
+        window.localStorage.setItem(storageKey, String(next));
       } catch {
         // Storage can be blocked; the choice just is not remembered.
       }
