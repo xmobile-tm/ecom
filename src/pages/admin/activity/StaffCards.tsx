@@ -95,31 +95,37 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
                   backgroundColor: member.online ? onlineGreen : muted,
                 }}
               />
-              <Typography
-                fontWeight={600}
-                noWrap
-                className={fontClassName.className}
+              {/* The badge drops below a name it has no room beside. */}
+              <Box
+                className="flex flex-row flex-wrap items-center gap-x-2 gap-y-1"
+                sx={{ flex: 1, minWidth: 0 }}
               >
-                {member.name}
-              </Typography>
-              {member.grade === 'SUPERUSER' && (
                 <Typography
-                  component="span"
-                  fontSize={11}
                   fontWeight={600}
-                  color={navy}
+                  sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
                   className={fontClassName.className}
-                  sx={{
-                    flexShrink: 0,
-                    px: 1,
-                    py: 0.25,
-                    borderRadius: '999px',
-                    backgroundColor: fill,
-                  }}
                 >
-                  {t('activitySuperuserBadge')}
+                  {member.name}
                 </Typography>
-              )}
+                {member.grade === 'SUPERUSER' && (
+                  <Typography
+                    component="span"
+                    fontSize={11}
+                    fontWeight={600}
+                    color={navy}
+                    className={fontClassName.className}
+                    sx={{
+                      flexShrink: 0,
+                      px: 1,
+                      py: 0.25,
+                      borderRadius: '999px',
+                      backgroundColor: fill,
+                    }}
+                  >
+                    {t('activitySuperuserBadge')}
+                  </Typography>
+                )}
+              </Box>
             </Box>
             <Typography
               fontSize={13}

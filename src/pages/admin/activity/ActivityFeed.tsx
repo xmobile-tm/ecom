@@ -42,6 +42,9 @@ type Props = {
 
 const ALL = '';
 
+export const isDateRangeInvalid = ({ from, to }: ActivityFilters) =>
+  Boolean(from && to && from > to);
+
 export default function ActivityFeed({
   staff,
   filters,
@@ -57,6 +60,7 @@ export default function ActivityFeed({
   const set = (patch: Partial<ActivityFilters>) =>
     onFiltersChange({ ...filters, ...patch });
   const hasFilters = Object.values(filters).some((value) => value != null);
+  const badRange = isDateRangeInvalid(filters);
 
   return (
     <Box className="flex flex-col gap-3">
@@ -127,6 +131,8 @@ export default function ActivityFeed({
           label={t('activityFilterTo')}
           value={filters.to ?? ''}
           onChange={(event) => set({ to: event.target.value || undefined })}
+          error={badRange}
+          helperText={badRange ? t('activityDateRangeInvalid') : undefined}
           InputLabelProps={{ shrink: true }}
         />
       </Box>

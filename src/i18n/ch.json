@@ -781,6 +781,7 @@
   "activityFilterTo": "Kaçanaça",
   "activityEmpty": "Saýlanan filtrler boýunça işjeňlik ýok.",
   "activityLoadError": "Işjeňligi alyp bolmady. Kaýtadan barlap görüň.",
+  "activityDateRangeInvalid": "«Kaçandan» senesi «Kaçanaça» senesinden soň bolmaly ämäz.",
   "activityRemovedAccount": "akkaunt öçürildi",
   "activityEntityProduct": "Towarlar",
   "activityEntityPrice": "Praýslar",

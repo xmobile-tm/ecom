@@ -779,6 +779,7 @@
   "activityFilterTo": "Bitiş",
   "activityEmpty": "Bu filtreler için etkinlik yok.",
   "activityLoadError": "Etkinlik yüklenemedi. Lütfen tekrar deneyin.",
+  "activityDateRangeInvalid": "Başlangıç tarihi bitiş tarihinden sonra olamaz.",
   "activityRemovedAccount": "hesap silindi",
   "activityEntityProduct": "Ürünler",
   "activityEntityPrice": "Fiyatlar",

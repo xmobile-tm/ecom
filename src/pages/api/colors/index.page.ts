@@ -270,6 +270,22 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           return { error: 'colorExists' as const };
         }
 
+        // The activity log names the brands of a moved color.
+        const movedBrandIds = updates.flatMap(({ id, brandId }) => {
+          const previous = existingById.get(id)!.brandId;
+          if (brandId === previous) return [];
+          return [previous, brandId].filter(
+            (value): value is string => !!value,
+          );
+        });
+        const brands =
+          movedBrandIds.length === 0
+            ? []
+            : await tx.brand.findMany({
+                where: { id: { in: movedBrandIds } },
+                select: { id: true, name: true },
+              });
+
         await Promise.all(
           updates.map(({ id, name, hex, brandId }) =>
             tx.color.update({
@@ -278,7 +294,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
             }),
           ),
         );
-        return { existingById, updates };
+        const brandNames = new Map(brands.map((b) => [b.id, b.name]));
+        return { existingById, updates, brandNames };
       });
 
       if ('error' in result) {
@@ -292,17 +309,21 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           .status(status)
           .json({ success: false, message: result.error });
       }
-      const { existingById, updates } = result;
+      const { existingById, updates, brandNames } = result;
+      const brandName = (id: string | null) =>
+        id == null ? null : brandNames.get(id) ?? null;
 
       logAdminActivities(
         updates.flatMap((color): AdminActivityInput[] => {
           const previous = existingById.get(color.id);
           if (!previous) return [];
-          const changes = changedFields(previous, color, [
-            'name',
-            'hex',
-            'brandId',
-          ]);
+          const changes = changedFields(previous, color, ['name', 'hex']);
+          if (color.brandId !== previous.brandId) {
+            changes.brand = {
+              from: brandName(previous.brandId),
+              to: brandName(color.brandId),
+            };
+          }
           if (Object.keys(changes).length === 0) return [];
           return [
             {

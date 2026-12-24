@@ -781,6 +781,7 @@
   "activityFilterTo": "По",
   "activityEmpty": "Нет активности по выбранным фильтрам.",
   "activityLoadError": "Не удалось загрузить активность. Попробуйте ещё раз.",
+  "activityDateRangeInvalid": "Дата «С» не может быть позже даты «По».",
   "activityRemovedAccount": "аккаунт удалён",
   "activityEntityProduct": "Товары",
   "activityEntityPrice": "Цены",

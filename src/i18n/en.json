@@ -779,6 +779,7 @@
   "activityFilterTo": "To",
   "activityEmpty": "No activity for these filters.",
   "activityLoadError": "Could not load activity. Please try again.",
+  "activityDateRangeInvalid": "The “From” date cannot be after the “To” date.",
   "activityRemovedAccount": "account removed",
   "activityEntityProduct": "Products",
   "activityEntityPrice": "Prices",

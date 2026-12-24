@@ -289,7 +289,22 @@ describe('Admin activity read APIs (integration)', () => {
           },
         },
       });
-      sessionIds.push(first.id, second.id);
+      // Written while still a customer: not someone this admin answered.
+      const ownSupportChat = await prisma.chatSession.create({
+        data: {
+          messages: {
+            create: [
+              {
+                senderId: busyAdminId,
+                senderRole: 'FREE',
+                content: 'where is my order',
+                createdAt: sessionAt(3),
+              },
+            ],
+          },
+        },
+      });
+      sessionIds.push(first.id, second.id, ownSupportChat.id);
     });
 
     it('shows ADMIN and SUPERUSER staff, with presence, change and chat counts', async () => {
@@ -367,6 +382,19 @@ describe('Admin activity read APIs (integration)', () => {
           ),
         ],
       });
+      const ownSupportChat = await prisma.chatSession.create({
+        data: {
+          messages: {
+            create: {
+              senderId: adminId,
+              senderRole: 'FREE',
+              content: 'own question',
+              createdAt: lateUtc,
+            },
+          },
+        },
+      });
+      sessionIds.push(ownSupportChat.id);
       const session = await prisma.chatSession.create({
         data: {
           messages: {

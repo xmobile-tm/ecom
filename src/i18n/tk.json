@@ -781,6 +781,7 @@
   "activityFilterTo": "Gutarýar",
   "activityEmpty": "Saýlanan süzgüçler boýunça işjeňlik ýok.",
   "activityLoadError": "Işjeňligi ýükläp bolmady. Gaýtadan synanyşyň.",
+  "activityDateRangeInvalid": "«Başlanýar» senesi «Gutarýar» senesinden soň bolmaly däl.",
   "activityRemovedAccount": "hasap öçürildi",
   "activityEntityProduct": "Harytlar",
   "activityEntityPrice": "Bahalar",
