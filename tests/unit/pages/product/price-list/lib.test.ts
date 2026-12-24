@@ -309,6 +309,24 @@ describe('buildPriceListBlob', () => {
     expect(sheet.getCell('H3').value).toBe(null);
   });
 
+  it('quotes a running sale, but keeps the regular price for upload', async () => {
+    const onSale = sectionsFor({
+      priceInTmt: '1960',
+      displayPriceTmt: '1960',
+      salePriceTmt: '1500',
+    });
+    const rates = [{ id: 1, name: 'Manat', rate: 19.6, isDefault: true }];
+
+    const list = await readSheet(await buildPriceListBlob(onSale, rates));
+    const upload = await readSheet(
+      await buildPriceListBlob(onSale, rates, 'PRICES', { editable: true }),
+    );
+
+    expect(list.getCell('C3').value).toBe(1500);
+    expect(list.getCell('F3').value).toMatchObject({ result: 7500 });
+    expect(upload.getCell('C3').value).toMatchObject({ result: 1960 });
+  });
+
   // A legacy row whose manat figure was never a number is passed through as the
   // text it holds rather than becoming NaN.
   it('passes a non-numeric stored manat figure through as text', async () => {

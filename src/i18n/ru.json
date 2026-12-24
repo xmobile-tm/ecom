@@ -137,7 +137,7 @@
   "pricesUpdated": "Цены успешно обновлены!",
   "updatePricesError": "Не удалось обновить цены.",
   "deletePrice": "Удалить цену товара",
-  "confirmDeletePrice": "Удалить эту цену? Уберите её и из карточки товара.",
+  "confirmDeletePrice": "Удалить цену «{name}»? Уберите её и из карточки товара.",
   "priceDeleteSuccess": "Цена успешно удалена!",
   "priceDeleteFailed": "Не удалось удалить цену товара.",
   "addPrice": "Добавить цену",
@@ -157,6 +157,8 @@
   "colorFamilyPink": "Розовый",
   "addColor": "Добавить цвет",
   "colorHex": "HEX-код",
+
+  "colorName": "Название цвета",
   "deleteColor": "Удалить цвет",
   "confirmDeleteColor": "Вы уверены, что хотите удалить этот цвет?",
   "colorsUpdated": "Цвета успешно обновлены!",
@@ -220,6 +222,8 @@
   "bulkEditNothingToChange": "Нет изменений — файл совпадает с сохранёнными данными.",
   "fetchColorsError": "Не удалось загрузить цвета.",
   "colorExists": "Такой цвет уже существует.",
+
+  "invalidColorHex": "Неверный код цвета. Нужен формат #RRGGBB.",
   "colorCreateSuccess": "Новый цвет успешно создан!",
   "colorCreateFailed": "Не удалось создать цвет.",
   "colorDeleteSuccess": "Цвет успешно удалён!",
@@ -710,6 +714,8 @@
   "deleteRate": "Удалить курс",
   "rateCreated": "Курс добавлен",
   "rateCreateFailed": "Не удалось добавить курс",
+
+  "rateNameExists": "Курс с таким названием уже есть.",
   "rateDeleted": "Курс удалён",
   "renameRate": "Переименовать курс",
   "rateRenamed": "Курс переименован",
@@ -1008,7 +1014,7 @@
   "displayLowToHigh": "Отображаемая ↑",
   "displayHighToLow": "Отображаемая ↓",
   "unsavedChanges": "Несохранённых изменений: {count}",
-  "discard": "Отменить",
+  "discard": "Сбросить",
   "pricesCount": "Цен: {count}",
   "daysShort": "{days} дн.",
   "refreshPrice": "Отметить цену как актуальную",
@@ -1246,5 +1252,5 @@
   "paginationRowsPerPage": "Строк на странице",
   "paginationRange": "{from}–{to} из {total}",
   "paginationUnsavedTitle": "Несохранённые изменения",
-  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?"
+  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или сбросить?"
 }

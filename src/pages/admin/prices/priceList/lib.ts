@@ -1,6 +1,6 @@
 import type { ExtendedCategory } from '@/pages/lib/types';
 import { rateForPrice } from '@/lib/dollarRates';
-import { tmtFromUsd } from '@/pages/lib/priceDisplay';
+import { salePriceOf, tmtFromUsd } from '@/pages/lib/priceDisplay';
 import { parseName } from '@/pages/lib/utils';
 import { dayMonthYearFromDate } from '@/pages/admin/procurement/lib/utils';
 import { collectCategorySubtreeIds } from '@/pages/product/utils';
@@ -643,16 +643,24 @@ export async function buildPriceListBlob(
       const rate = rateForPrice(price, rates);
       const rateCell = rate == null ? undefined : rateCellById.get(rate.id);
       const usd = Number(price.price);
+      // The price list quotes what the shop charges, so a running sale replaces
+      // the manat figure. The upload sheet edits the regular price and ignores it.
+      const sale = editable ? null : salePriceOf(price);
 
       if (rate != null && rateCell != null && Number.isFinite(usd)) {
         // The cached results keep the figures visible in viewers that never
         // recalculate; they follow the same round-up the storefront applies.
         const computed = tmtFromUsd(usd, rate.rate);
-        const pinned = editable && isPinnedTmt(price.priceInTmt, computed);
-        const tmt = pinned ? Number(price.priceInTmt) : computed;
-        sheet.getCell(row, COL_TMT).value = pinned
-          ? tmt
-          : { formula: `ROUNDUP(D${row}*H${row},0)`, result: tmt };
+        const literal =
+          sale ??
+          (editable && isPinnedTmt(price.priceInTmt, computed)
+            ? price.priceInTmt
+            : null);
+        const tmt = literal == null ? computed : Number(literal);
+        sheet.getCell(row, COL_TMT).value =
+          literal == null
+            ? { formula: `ROUNDUP(D${row}*H${row},0)`, result: tmt }
+            : tmt;
         sheet.getCell(row, COL_OLD).value = {
           formula: `C${row}*${OLD_MANAT_MULTIPLIER}`,
           result: tmt * OLD_MANAT_MULTIPLIER,
@@ -664,8 +672,10 @@ export async function buildPriceListBlob(
       } else {
         // No rate on file, or a USD figure that is not a number: keep the
         // stored manat figure rather than a formula that cannot compute.
-        sheet.getCell(row, COL_TMT).value = tmtCell(price.priceInTmt);
-        sheet.getCell(row, COL_OLD).value = oldManatCell(price.priceInTmt);
+        sheet.getCell(row, COL_TMT).value = tmtCell(sale ?? price.priceInTmt);
+        sheet.getCell(row, COL_OLD).value = oldManatCell(
+          sale ?? price.priceInTmt,
+        );
       }
       styleCell(sheet.getCell(row, COL_TMT), {
         font: { size: 12, bold: true, color: { argb: BLACK } },

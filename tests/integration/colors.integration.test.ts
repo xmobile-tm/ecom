@@ -583,4 +583,27 @@ describe('Colors API (integration)', () => {
     );
     expect(res._getStatusCode()).toBe(405);
   });
+
+  it('refuses a color code that is not #RRGGBB', async () => {
+    const created = await callColors('POST', {
+      name: 'IntTest Bad Hex',
+      hex: 'zzz',
+    });
+    expect(created.status).toBe(400);
+    expect(created.body.message).toBe('invalidColorHex');
+
+    // Saved before the check existed: still renamable, but not re-breakable.
+    const old = await prisma.color.create({
+      data: { name: 'IntTest Old Hex', hex: 'zzz' },
+    });
+    const renamed = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: 'IntTest Old Renamed' }],
+    });
+    expect(renamed.status).toBe(200);
+    const broken = await callColors('PUT', {
+      colorPairs: [{ id: old.id, hex: '#12' }],
+    });
+    expect(broken.status).toBe(400);
+    expect(broken.body.message).toBe('invalidColorHex');
+  });
 });

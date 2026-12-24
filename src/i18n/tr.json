@@ -134,7 +134,7 @@
   "pricesUpdated": "Fiyatlar başarıyla güncellendi!",
   "updatePricesError": "Fiyatlar güncellenemedi.",
   "deletePrice": "Ürün fiyatını sil",
-  "confirmDeletePrice": "Bu fiyatı silmek istiyor musunuz? Ürün kartından da kaldırın.",
+  "confirmDeletePrice": "«{name}» fiyatını silmek istiyor musunuz? Ürün kartından da kaldırın.",
   "priceDeleteSuccess": "Fiyat başarıyla silindi!",
   "priceDeleteFailed": "Ürün fiyatı silinemedi.",
   "addPrice": "Fiyat Ekle",
@@ -154,6 +154,8 @@
   "colorFamilyPink": "Pembe",
   "addColor": "Renk Ekle",
   "colorHex": "Hex kodu",
+
+  "colorName": "Renk adı",
   "deleteColor": "Rengi sil",
   "confirmDeleteColor": "Bu rengi silmek istediğinizden emin misiniz?",
   "colorsUpdated": "Renkler başarıyla güncellendi!",
@@ -217,6 +219,8 @@
   "bulkEditNothingToChange": "Uygulanacak değişiklik yok — dosya kayıtlı verilerle aynı.",
   "fetchColorsError": "Renkler yüklenemedi.",
   "colorExists": "Bu renk zaten mevcut.",
+
+  "invalidColorHex": "Geçersiz renk kodu. #RRGGBB biçiminde yazın.",
   "colorCreateSuccess": "Yeni renk başarıyla oluşturuldu!",
   "colorCreateFailed": "Renk oluşturulamadı.",
   "colorDeleteSuccess": "Renk başarıyla silindi!",
@@ -708,6 +712,8 @@
   "deleteRate": "Kuru sil",
   "rateCreated": "Kur eklendi",
   "rateCreateFailed": "Kur eklenemedi",
+
+  "rateNameExists": "Bu adda bir kur zaten var.",
   "rateDeleted": "Kur silindi",
   "renameRate": "Kuru yeniden adlandır",
   "rateRenamed": "Kurun adı değiştirildi",

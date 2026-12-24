@@ -13,6 +13,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import mockRouter from 'next-router-mock';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -279,6 +280,103 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
       expect(priceReads().at(-1)).toBe('/api/prices?searchKeyword=iph'),
     );
     expect(screen.queryByText('Cable')).toBeNull();
+  });
+
+  it.each([
+    ['Manat · 20', 'all 2 prices'],
+    ['Bazar · 25', 'Recalculate 0 prices'],
+  ])(
+    'counts every price the rate %s rewrites while searching',
+    async (chip, text) => {
+      const user = userEvent.setup();
+      await renderPage();
+      await search('iph');
+      await user.click(screen.getByRole('button', { name: chip }));
+      await user.clear(screen.getByRole('spinbutton'));
+      await user.type(screen.getByRole('spinbutton'), '30');
+      await user.click(
+        screen.getByTestId('CheckCircleOutlineIcon').closest('button')!,
+      );
+
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain(text);
+    },
+  );
+
+  it('names the price in the delete confirmation', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+
+    expect(screen.getByRole('dialog').textContent).toContain('«iPhone»');
+  });
+
+  it('says a rate name is taken without sending it', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: '+ Add rate' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Rate name'), 'Bazar ');
+    await user.type(within(dialog).getByLabelText('Rate'), '22');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(
+      screen.getByText('A rate with this name already exists.'),
+    ).toBeTruthy();
+    expect(sentWith('POST')).toBeUndefined();
+  });
+
+  const leaveTo = async (url: string) => {
+    let held = false;
+    await act(async () => {
+      await mockRouter.push(url).catch(() => {
+        held = true;
+      });
+    });
+    return held;
+  };
+
+  it('holds a way out while edits are unsaved, until discarded', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getAllByRole('checkbox')[0]);
+
+    expect(await leaveTo('/admin/brands')).toBe(true);
+    expect(mockRouter.asPath).toBe('/admin/prices/update');
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+
+    await waitFor(() => expect(mockRouter.asPath).toBe('/admin/brands'));
+    expect(sentWith('PUT')).toBeUndefined();
+  });
+
+  it('saves first when asked to on the way out', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await leaveTo('/admin/brands');
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }),
+    );
+
+    await waitFor(() => expect(mockRouter.asPath).toBe('/admin/brands'));
+    expect(sentWith('PUT')).toBeDefined();
+  });
+
+  it('lets a way out through when nothing is unsaved', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    await renderPage();
+
+    expect(await leaveTo('/admin/brands')).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('renames a rate without sending a rate value', async () => {

@@ -137,7 +137,7 @@
   "pricesUpdated": "Bahalar üstünlikli täzelendi!",
   "updatePricesError": "Bahalary täzeläp bolmady",
   "deletePrice": "Harydyň bahasyny pozuň",
-  "confirmDeletePrice": "Bu harydyň bahasyny öçürmek isleýändigiňize ynanýarsyňyzmy? Haryt kartasyndan hem aýyrmagy haýyş edýäris.",
+  "confirmDeletePrice": "«{name}» bahasyny öçürmek isleýändigiňize ynanýarsyňyzmy? Haryt kartasyndan hem aýyrmagy haýyş edýäris.",
   "priceDeleteSuccess": "Bahasy üstünlikli öçürildi!",
   "priceDeleteFailed": "Harydyň bahasyny pozup bilmedi.",
   "addPrice": "Baha goş",
@@ -157,6 +157,8 @@
   "colorFamilyPink": "Gülgüne",
   "addColor": "Reňk goş",
   "colorHex": "Hex kody",
+
+  "colorName": "Reňkiň ady",
   "deleteColor": "Reňki poz",
   "confirmDeleteColor": "Bu reňki pozmak isleýändigiňize ynanýarsyňyzmy?",
   "colorsUpdated": "Reňkler üstünlikli täzelendi!",
@@ -220,6 +222,8 @@
   "bulkEditNothingToChange": "Ulanmaga üýtgeşme ýok — faýl saklanan maglumatlar bilen deň.",
   "fetchColorsError": "Reňkleri ýükläp bolmady.",
   "colorExists": "Beýle reňk eýýäm bar.",
+
+  "invalidColorHex": "Reňk kody nädogry. #RRGGBB görnüşinde ýazyň.",
   "colorCreateSuccess": "Täze reňk üstünlikli döredildi!",
   "colorCreateFailed": "Reňk döredip bolmady.",
   "colorDeleteSuccess": "Reňk üstünlikli pozuldy!",
@@ -710,6 +714,8 @@
   "deleteRate": "Kursy poz",
   "rateCreated": "Kurs goşuldy",
   "rateCreateFailed": "Kurs goşulmady",
+
+  "rateNameExists": "Bu atly kurs eýýäm bar.",
   "rateDeleted": "Kurs pozuldy",
   "renameRate": "Kursuň adyny üýtget",
   "rateRenamed": "Kursuň ady üýtgedildi",

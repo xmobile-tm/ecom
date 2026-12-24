@@ -110,7 +110,9 @@ export default function UpdateColors() {
       notify('colorsUpdated', 'success');
     } else {
       notify(
-        message === 'colorExists' || message === 'colorNotFound'
+        message === 'colorExists' ||
+          message === 'colorNotFound' ||
+          message === 'invalidColorHex'
           ? message
           : 'updateColorsError',
         'error',
@@ -197,13 +199,18 @@ export default function UpdateColors() {
             <Table>
               <TableHead>
                 <TableRow>
-                  {['Name', 'Color', t('brand'), 'ID'].map((header) => (
-                    <TableCell key={header}>
-                      <Typography fontWeight={600} fontSize={isMdUp ? 18 : 16}>
-                        {header}
-                      </Typography>
-                    </TableCell>
-                  ))}
+                  {[t('colorName'), t('color'), t('brand'), 'ID'].map(
+                    (header) => (
+                      <TableCell key={header}>
+                        <Typography
+                          fontWeight={600}
+                          fontSize={isMdUp ? 18 : 16}
+                        >
+                          {header}
+                        </Typography>
+                      </TableCell>
+                    ),
+                  )}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -440,8 +447,8 @@ export default function UpdateColors() {
                     return true;
                   }
                   notify(
-                    message === 'colorExists'
-                      ? 'colorExists'
+                    message === 'colorExists' || message === 'invalidColorHex'
+                      ? message
                       : 'colorCreateFailed',
                     'error',
                   );

@@ -135,7 +135,7 @@
   "pricesUpdated": "Prices updated successfully!",
   "updatePricesError": "Could not update prices.",
   "deletePrice": "Delete product price",
-  "confirmDeletePrice": "Are you sure you want to delete this product price? Please make sure to remove it from the product card as well.",
+  "confirmDeletePrice": "Are you sure you want to delete the price «{name}»? Please make sure to remove it from the product card as well.",
   "priceDeleteSuccess": "Price deleted successfully!",
   "priceDeleteFailed": "Failed to delete product price.",
   "addPrice": "Add Price",
@@ -155,6 +155,8 @@
   "colorFamilyPink": "Pink",
   "addColor": "Add Color",
   "colorHex": "Hex code",
+
+  "colorName": "Color name",
   "deleteColor": "Delete color",
   "confirmDeleteColor": "Are you sure you want to delete this color?",
   "colorsUpdated": "Colors updated successfully!",
@@ -218,6 +220,8 @@
   "bulkEditNothingToChange": "No changes to apply — the file matches what's stored.",
   "fetchColorsError": "Could not load colors.",
   "colorExists": "This color already exists.",
+
+  "invalidColorHex": "Invalid color code. Use the form #RRGGBB.",
   "colorCreateSuccess": "Successfully created a new color!",
   "colorCreateFailed": "Failed to create color.",
   "colorDeleteSuccess": "Color deleted successfully!",
@@ -708,6 +712,8 @@
   "deleteRate": "Delete rate",
   "rateCreated": "Rate added",
   "rateCreateFailed": "Could not add the rate",
+
+  "rateNameExists": "A rate with this name already exists.",
   "rateDeleted": "Rate deleted",
   "renameRate": "Rename rate",
   "rateRenamed": "Rate renamed",

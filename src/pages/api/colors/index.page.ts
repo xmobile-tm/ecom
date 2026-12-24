@@ -51,6 +51,10 @@ function isMissingColor(error: unknown): boolean {
   );
 }
 
+// The form the colour picker and the swatches understand; anything else paints
+// black.
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
 function normalizeBrandId(brandId: unknown): string | null | undefined {
   if (brandId === undefined) return undefined;
   if (brandId == null || brandId === '') return null;
@@ -89,6 +93,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           success: false,
           message: 'Missing required fields',
         });
+      }
+      if (!HEX_COLOR.test(hex)) {
+        return res
+          .status(400)
+          .json({ success: false, message: 'invalidColorHex' });
       }
       const brandId = normalizeBrandId(body?.brandId) ?? null;
       const newColor = await dbClient.$transaction(async (tx) => {
@@ -188,6 +197,17 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           };
         });
 
+        // Only a changed code is checked, so an old bad one does not block
+        // renaming its color.
+        if (
+          updates.some(
+            ({ id, hex }) =>
+              hex !== existingById.get(id)!.hex && !HEX_COLOR.test(hex),
+          )
+        ) {
+          return { error: 'invalidColorHex' as const };
+        }
+
         if (
           hasBatchClash(updates) ||
           (await hasUnbrandedClash(
@@ -211,8 +231,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       });
 
       if ('error' in result) {
+        const status = {
+          colorNotFound: 404,
+          colorExists: 409,
+          invalidColorHex: 400,
+        }[result.error];
         return res
-          .status(result.error === 'colorNotFound' ? 404 : 409)
+          .status(status)
           .json({ success: false, message: result.error });
       }
       const { existingById, updates } = result;
