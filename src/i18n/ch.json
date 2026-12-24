@@ -21,6 +21,7 @@
   "bannerSortOrder": "Görkeziş oçerdi",
   "bannerOrderConflict": "Başga ulanyşdaky banner bu oçerdi uže ulanady. Başga oçert saýlaň ýa-da beýleki banneri işjeňsizlendiriň.",
   "bannerOrderInvalid": "Görkeziş oçerdi 1-den uly ýa-da deň bitin san bolmaly.",
+  "bannerDatesInvalid": "Tamamlanadron wagt başlanadron wagtdan soň bolmaly.",
   "bannerStartsAt": "Başlanadron",
   "bannerEndsAt": "Tamamlanadron",
   "bannerCreated": "Banner koşuldy",

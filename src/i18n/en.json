@@ -21,6 +21,7 @@
   "bannerSortOrder": "Display order",
   "bannerOrderConflict": "Another active banner already uses this display order. Choose a different order or deactivate the other banner.",
   "bannerOrderInvalid": "Display order must be a whole number of 1 or greater.",
+  "bannerDatesInvalid": "The end date must be after the start date.",
   "bannerStartsAt": "Starts at",
   "bannerEndsAt": "Ends at",
   "bannerCreated": "Banner created",

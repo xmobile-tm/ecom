@@ -21,6 +21,7 @@
   "bannerSortOrder": "Görkeziş tertibi",
   "bannerOrderConflict": "Başga işjeň banner bu görkeziş tertibini eýýäm ulanýar. Başga tertip saýlaň ýa-da beýleki banneri işjeňsizlendiriň.",
   "bannerOrderInvalid": "Görkeziş tertibi 1-den uly ýa-da deň bitin san bolmaly.",
+  "bannerDatesInvalid": "Tamamlanýan wagt başlanýan wagtdan soň bolmaly.",
   "bannerStartsAt": "Başlanýar",
   "bannerEndsAt": "Tamamlanýar",
   "bannerCreated": "Banner döredildi",

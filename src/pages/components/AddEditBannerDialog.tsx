@@ -64,6 +64,7 @@ interface AddEditBannerDialogProps {
 
 const IMAGE_KEYS = ['default', ...localeOptions];
 const SERVER_ERROR_KEYS = new Set([
+  'bannerDatesInvalid',
   'bannerImageUnsupported',
   'bannerOrderConflict',
   'bannerOrderInvalid',
@@ -227,6 +228,12 @@ export default function AddEditBannerDialog({
       )
     ) {
       onSuccess(t('bannerOrderConflict'), 'warning');
+      return;
+    }
+
+    // Both values are datetime-local strings, so they sort as text.
+    if (startsAt && endsAt && endsAt <= startsAt) {
+      onSuccess(t('bannerDatesInvalid'), 'warning');
       return;
     }
 

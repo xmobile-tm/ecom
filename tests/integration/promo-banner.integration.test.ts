@@ -453,6 +453,58 @@ describe('promo banner API + delete guard (integration)', () => {
     }
   });
 
+  it('POST and PUT refuse an end date at or before the start date, storing no files', async () => {
+    const sortOrder = nextSortOrder();
+    const existing = await prisma.promoBanner.create({
+      data: {
+        imgUrls: { default: 'https://cdn.example.com/dates.jpg' },
+        isActive: false,
+        sortOrder,
+      },
+    });
+    const png = await tallPng();
+    const filesBefore = fs.readdirSync(uploadDir);
+
+    try {
+      // eslint-disable-next-line no-restricted-syntax
+      for (const [method, endsAt] of [
+        ['POST', '2030-05-01T10:00'],
+        ['POST', '2030-04-30T10:00'],
+        ['PUT', '2030-05-01T10:00'],
+        ['PUT', '2030-04-30T10:00'],
+      ] as const) {
+        const boundary = 'bannerbaddates';
+        // eslint-disable-next-line no-await-in-loop
+        const { status, json } = await invokeBannerApi({
+          method,
+          query: method === 'PUT' ? { id: existing.id } : {},
+          headers: {
+            authorization: `Bearer ${adminToken}`,
+            'content-type': `multipart/form-data; boundary=${boundary}`,
+          },
+          body: multipartBodyWithFile(
+            {
+              sortOrder: String(sortOrder),
+              isActive: 'false',
+              startsAt: '2030-05-01T10:00',
+              endsAt,
+            },
+            { name: 'imageUrl_default', content: png },
+            boundary,
+          ),
+        });
+        expect(status).toBe(400);
+        expect(json.message).toBe('bannerDatesInvalid');
+      }
+
+      expect(fs.readdirSync(uploadDir)).toEqual(filesBefore);
+      const rows = await prisma.promoBanner.findMany({ where: { sortOrder } });
+      expect(rows).toEqual([existing]);
+    } finally {
+      await prisma.promoBanner.deleteMany({ where: { sortOrder } });
+    }
+  });
+
   // ── GET (storefront + admin listing) ────────────────────────────────────
 
   it('GET (public) returns only in-window active banners; GET ?all=true (admin) returns everything', async () => {
