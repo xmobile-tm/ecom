@@ -10,6 +10,8 @@ import { parseName } from '@/pages/lib/utils';
 import { fontClassName, hairline, muted, navy, red } from '@/styles/theme';
 import ImageNotSupportedOutlinedIcon from '@mui/icons-material/ImageNotSupportedOutlined';
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
+import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { Box, Button, Typography } from '@mui/material';
 import { useTranslations } from 'next-intl';
@@ -42,6 +44,7 @@ function Card({
   testId,
   attention = false,
   area,
+  column = false,
 }: {
   title: string;
   /** Shown before the title, e.g. a warning sign. */
@@ -53,6 +56,8 @@ function Card({
   attention?: boolean;
   /** Name of the grid area this card sits in. */
   area?: string;
+  /** Stacks the content, so a child can take up the card's leftover height. */
+  column?: boolean;
 }) {
   return (
     <Box
@@ -64,6 +69,7 @@ function Card({
         p: 2,
         minWidth: 0,
         gridArea: area,
+        ...(column && { display: 'flex', flexDirection: 'column' }),
       }}
     >
       <Box
@@ -163,6 +169,58 @@ function StatusPill({ status }: { status: ActionableOrderStatus }) {
       }}
     >
       {t(pill.labelKey)}
+    </Box>
+  );
+}
+
+/** Least free height, in px, that fits the cheer's icon and text. */
+const CHEER_MIN_HEIGHT = 120;
+
+/**
+ * Encouragement in the room a partly filled card has left. Size containment
+ * gives it no height of its own, so it never makes the card grow, and it stays
+ * hidden unless the leftover room is big enough.
+ */
+function PricesCheer() {
+  const t = useTranslations();
+  return (
+    <Box sx={{ flex: '1 1 0', minHeight: 0, containerType: 'size' }}>
+      <Box
+        data-testid="overview-stale-cheer"
+        sx={{
+          display: 'none',
+          height: '100%',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 1,
+          textAlign: 'center',
+          [`@container (min-height: ${CHEER_MIN_HEIGHT}px)`]: {
+            display: 'flex',
+          },
+        }}
+      >
+        <Box
+          sx={{
+            width: 56,
+            height: 56,
+            borderRadius: '50%',
+            display: 'grid',
+            placeItems: 'center',
+            color: '#fff',
+            background: `linear-gradient(135deg, ${navy}, #7b6fe0)`,
+            boxShadow: '0 6px 18px rgba(32,22,110,.25)',
+          }}
+        >
+          <AutoAwesomeRoundedIcon sx={{ fontSize: 30 }} />
+        </Box>
+        <Typography
+          className={fontClassName.className}
+          sx={{ fontSize: 14, fontWeight: 600, color: navy, maxWidth: 240 }}
+        >
+          {t('adminOverviewStaleCheer')}
+        </Typography>
+      </Box>
     </Box>
   );
 }
@@ -505,19 +563,41 @@ export default function OverviewBlocks({
             ) : undefined
           }
           title={t('prices')}
+          column
           action={viewAll('/admin/prices/update')}
         >
           <Box
             component={Link}
             href="/admin/prices/update"
             data-testid="overview-stale"
-            sx={{
-              display: 'block',
-              textDecoration: 'none',
-              color: prices.staleCount > 0 ? '#c62828' : 'inherit',
-              fontWeight: prices.staleCount > 0 ? 700 : 400,
-            }}
+            sx={
+              prices.staleCount > 0
+                ? {
+                    display: 'block',
+                    textDecoration: 'none',
+                    color: '#c62828',
+                    fontWeight: 700,
+                  }
+                : {
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 1,
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                    color: '#2e7d32',
+                    fontWeight: 600,
+                  }
+            }
           >
+            {prices.staleCount === 0 && (
+              <CheckCircleRoundedIcon
+                data-testid="overview-stale-done"
+                sx={{ fontSize: 112 }}
+              />
+            )}
             <Typography
               className={fontClassName.className}
               fontWeight="inherit"
@@ -548,6 +628,7 @@ export default function OverviewBlocks({
               ))}
             </Box>
           )}
+          {prices.staleCount > 0 && <PricesCheer />}
         </Card>
 
         <Box sx={{ gridArea: 'stats', minWidth: 0 }}>

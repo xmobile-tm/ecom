@@ -1225,6 +1225,7 @@
   "adminOverviewOrdersToday": "Şu gün sargyt: {count}",
   "adminOverviewStale": "Könelen bahalar: {count}",
   "adminOverviewStaleNone": "Ähli bahalar täze",
+  "adminOverviewStaleCheer": "Ýene azajyk gaýrat etseňiz, bu ýer arassa bolar!",
   "adminOverviewHidden": "Müşderilere görkezilmeýär",
   "adminOverviewHiddenNoImage": "Surat ýok",
   "adminOverviewHiddenNoPrice": "Baha ýok",

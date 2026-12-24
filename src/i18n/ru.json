@@ -1225,6 +1225,7 @@
   "adminOverviewOrdersToday": "Заказов сегодня: {count}",
   "adminOverviewStale": "Устаревших цен: {count}",
   "adminOverviewStaleNone": "Все цены актуальны",
+  "adminOverviewStaleCheer": "Ещё немного усилий — и здесь будет чисто!",
   "adminOverviewHidden": "Не показаны покупателям",
   "adminOverviewHiddenNoImage": "Нет изображения",
   "adminOverviewHiddenNoPrice": "Нет цены",
