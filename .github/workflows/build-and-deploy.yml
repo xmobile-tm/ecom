@@ -137,7 +137,7 @@ jobs:
           ssh -fN -M -S ~/.ssh/tunnel -E "$RUNNER_TEMP/tunnel.log" \
             -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
             -L 127.0.0.1:443:127.0.0.1:443 deploy-vm >/dev/null 2>&1 ||
-            { cat "$RUNNER_TEMP/tunnel.log"; echo "::error::Couldn't open the tunnel to the VM."; exit 1; }
+            { cat "$RUNNER_TEMP/tunnel.log"; echo "::error::Couldn't open the tunnel to the VM. If the connection was refused, this GitHub machine's address is blocked on the way: re-run the job to get another."; exit 1; }
           echo '127.0.0.1 xmobile.com.tm' | sudo tee -a /etc/hosts >/dev/null
           seen="$(curl -fsS -m 30 --retry 3 https://xmobile.com.tm/__client-ip)"
           [ "$seen" = 127.0.0.1 ] ||
