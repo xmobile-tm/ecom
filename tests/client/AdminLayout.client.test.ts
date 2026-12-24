@@ -127,6 +127,17 @@ describe('AdminLayout', () => {
     expect(prices?.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('lists Colors as its own link right below Brands', () => {
+    renderAs('ADMIN', '/admin/colors');
+    const links = Array.from(document.querySelectorAll('nav a'));
+    const hrefs = links.map((a) => a.getAttribute('href'));
+    expect(hrefs.indexOf('/admin/colors')).toBe(
+      hrefs.indexOf('/admin/brands') + 1,
+    );
+    // Prices stays closed: Colors is no longer one of its sub-pages.
+    expect(screen.queryByText('Update prices')).toBeNull();
+  });
+
   it('shows the page title in the top header and links the profile', () => {
     renderAs('ADMIN');
     expect(
