@@ -2,6 +2,9 @@ import { isStaffGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
+import TablePaginationBar from '@/pages/components/admin/TablePaginationBar';
+import UnsavedEditsDialog from '@/pages/components/admin/UnsavedEditsDialog';
+import { useTablePagination } from '@/pages/components/admin/useTablePagination';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
@@ -170,6 +173,42 @@ export default function ProductsOverview() {
     router.locale,
   ]);
 
+  const totalRows = visibleProducts.length;
+  const {
+    pageSize,
+    currentPage,
+    totalPages,
+    hasPendingNavigation,
+    resetPage,
+    goToPage,
+    changePageSize,
+    cancelNavigation,
+    confirmDiscard,
+    confirmSave,
+  } = useTablePagination(totalRows, 'editProductsPageSize');
+
+  // Search, sort and every filter start over at the first page. Keyed on the
+  // controls, not on the rows, so reloading products keeps the page.
+  useEffect(() => {
+    resetPage();
+  }, [
+    resetPage,
+    searchKeyword,
+    categoryFilter,
+    brandFilter,
+    outOfStockOnly,
+    recommendedOnly,
+    missingPriceOnly,
+    staleOnly,
+    sortKey,
+  ]);
+
+  const pageProducts = visibleProducts.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
+  const hasPendingEdits = Object.keys(updatedProducts).length > 0;
+
   // The row cells are memoized, so these have to keep a stable identity across
   // renders or every keystroke in the search box would re-render all of them.
   const handleCategoryChange = useCallback(
@@ -249,9 +288,10 @@ export default function ProductsOverview() {
   // endpoint like /api/prices), fired in parallel and only for the fields the
   // admin actually touched — an omitted field is left untouched server-side,
   // which is what keeps this from clobbering images, tags, or the base price.
-  const saveProductEdits = async () => {
+  // Resolves true only when every edit was saved.
+  const saveProductEdits = async (): Promise<boolean> => {
     const edits = Object.entries(updatedProducts);
-    if (edits.length === 0) return;
+    if (edits.length === 0) return true;
     setSavingEdits(true);
     try {
       const results = await Promise.all(
@@ -309,9 +349,11 @@ export default function ProductsOverview() {
       } else {
         notify('productsUpdated', 'success');
       }
+      return succeeded.length === results.length;
     } catch (error) {
       console.error(error);
       notify('updateProductsError', 'error');
+      return false;
     } finally {
       setSavingEdits(false);
     }
@@ -476,7 +518,7 @@ export default function ProductsOverview() {
               >
                 {t('staleOnly')}
               </ToggleButton>
-              {Object.keys(updatedProducts).length > 0 && (
+              {hasPendingEdits && (
                 <Button
                   variant="contained"
                   disabled={savingEdits}
@@ -501,7 +543,7 @@ export default function ProductsOverview() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {visibleProducts.map((product) => (
+                {pageProducts.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
                       {parseName(product.name, router.locale ?? 'tk')}
@@ -634,7 +676,29 @@ export default function ProductsOverview() {
                 ))}
               </TableBody>
             </Table>
+            {totalRows > 0 && (
+              <TablePaginationBar
+                page={currentPage}
+                pageCount={totalPages}
+                pageSize={pageSize}
+                totalRows={totalRows}
+                onPageChange={(next) => goToPage(next, hasPendingEdits)}
+                onPageSizeChange={(next) =>
+                  changePageSize(next, hasPendingEdits)
+                }
+              />
+            )}
           </Box>
+        )}
+
+        {hasPendingNavigation && (
+          <UnsavedEditsDialog
+            text={t('paginationUnsavedProductsText')}
+            isSaving={savingEdits}
+            onCancel={cancelNavigation}
+            onDiscard={() => confirmDiscard(() => setUpdatedProducts({}))}
+            onSave={() => confirmSave(saveProductEdits)}
+          />
         )}
 
         {addEditProductDialog.open && (

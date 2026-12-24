@@ -1244,5 +1244,6 @@
   "paginationRowsPerPage": "Sayfa başına satır",
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Kaydedilmemiş değişiklikler",
-  "paginationUnsavedText": "Kaydedilmemiş fiyat değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin."
+  "paginationUnsavedText": "Kaydedilmemiş fiyat değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin.",
+  "paginationUnsavedProductsText": "Kaydedilmemiş ürün değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin."
 }

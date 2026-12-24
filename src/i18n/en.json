@@ -1244,5 +1244,6 @@
   "paginationRowsPerPage": "Rows per page",
   "paginationRange": "{from}–{to} of {total}",
   "paginationUnsavedTitle": "Unsaved changes",
-  "paginationUnsavedText": "You have unsaved price edits. Save them before moving on, or discard them?"
+  "paginationUnsavedText": "You have unsaved price edits. Save them before moving on, or discard them?",
+  "paginationUnsavedProductsText": "You have unsaved product edits. Save them before moving on, or discard them?"
 }

@@ -1246,5 +1246,6 @@
   "paginationRowsPerPage": "Sahypada setir",
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Ýatda saklanmadyk üýtgeşmeler",
-  "paginationUnsavedText": "Ýatda saklanmadyk baha üýtgeşmeleri bar. Geçmezden ozal ýatda saklaň ýa-da ýatyryň."
+  "paginationUnsavedText": "Ýatda saklanmadyk baha üýtgeşmeleri bar. Geçmezden ozal ýatda saklaň ýa-da ýatyryň.",
+  "paginationUnsavedProductsText": "Ýatda saklanmadyk haryt üýtgeşmeleri bar. Geçmezden ozal ýatda saklaň ýa-da ýatyryň."
 }

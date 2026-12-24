@@ -1246,5 +1246,6 @@
   "paginationRowsPerPage": "Строк на странице",
   "paginationRange": "{from}–{to} из {total}",
   "paginationUnsavedTitle": "Несохранённые изменения",
-  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?"
+  "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?",
+  "paginationUnsavedProductsText": "Есть несохранённые изменения товаров. Сохранить их перед переходом или отменить?"
 }
