@@ -8,8 +8,8 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { BrandProps, ResponseApi } from '@/pages/lib/types';
-import { UserRole } from '@prisma/client';
 import { NextApiResponse } from 'next';
 import { z } from 'zod';
 
@@ -32,11 +32,13 @@ async function handler(
       return res.status(200).json({ success: true, data: brands });
     }
 
-    if (grade !== UserRole.ADMIN && grade !== UserRole.SUPERUSER) {
-      return res.status(401).json({
-        success: false,
-        message: 'Unauthorized',
-      });
+    // A HELPER's changes stop here; their reads returned above.
+    if (
+      !passStaffGate(req, res, grade, () =>
+        res.status(401).json({ success: false, message: 'Unauthorized' }),
+      )
+    ) {
+      return undefined;
     }
 
     if (method === 'POST') {
