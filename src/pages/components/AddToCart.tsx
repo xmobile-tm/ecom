@@ -71,7 +71,8 @@ export default function AddToCart({
   const router = useRouter();
 
   const addCartItems = async () => {
-    if (price.includes('null')) {
+    // A product without a price is served as null until its price resolves.
+    if (price == null || price.includes('null')) {
       setSnackbarOpen(true);
       setSnackbarMessage({
         message: 'nullPriceCart',
