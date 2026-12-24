@@ -398,6 +398,40 @@ describe('/api/category mutations (integration)', () => {
     }
   });
 
+  it('ADMIN PUT with a new image keeps an old file another category shows', async () => {
+    const shared = path.join(uploadDir, 'shared-image');
+    fs.writeFileSync(shared, await categoryPng());
+    const [first, second] = await Promise.all(
+      ['shared-first', 'shared-second'].map((slug) =>
+        prisma.category.create({
+          data: { name: `{"en":"${slug}"}`, slug, imgUrl: shared },
+        }),
+      ),
+    );
+    try {
+      const boundary = 'intboundimgshared';
+      const { status } = await invokeCategoryApi({
+        method: 'PUT',
+        query: { categoryId: first.id },
+        headers: {
+          authorization: `Bearer ${adminToken}`,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body: multipartBodyWithFile(
+          { name: '{"en":"shared-first"}' },
+          { name: 'imageUrl', content: await categoryPng() },
+          boundary,
+        ),
+      });
+      expect(status).toBe(200);
+      expect(fs.existsSync(shared)).toBe(true);
+    } finally {
+      await prisma.category.deleteMany({
+        where: { id: { in: [first.id, second.id] } },
+      });
+    }
+  });
+
   // ── Slug validation tests ──────────────────────────────────────────────────
 
   it('POST returns 400 when English name is missing entirely', async () => {

@@ -20,7 +20,6 @@ import { localeOptions } from '@/pages/lib/constants';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { ExtendedCategory, ResponseApi } from '@/pages/lib/types';
 import { sanitizeCategoryLocale } from '@/pages/lib/utils';
-import fs from 'fs';
 import multiparty from 'multiparty';
 import { NextApiRequest, NextApiResponse } from 'next';
 
@@ -225,7 +224,7 @@ function handleEditCategory(
         resolve({ success: false, message: err.message, status: 500 });
         return;
       }
-      // The image the form's trash button took off, if any.
+      // The image this save takes off the category, if any.
       let removed: string | null = null;
       try {
         const edit: CategoryEdit = {
@@ -233,9 +232,7 @@ function handleEditCategory(
           predecessorId: fields.predecessorId?.[0],
           image: async (existing) => {
             if (files.imageUrl?.length > 0) {
-              if (existing.imgUrl != null && fs.existsSync(existing.imgUrl)) {
-                fs.unlinkSync(existing.imgUrl);
-              }
+              removed = existing.imgUrl;
               return storeCategoryImage(files.imageUrl[0].path);
             }
             // An empty value removes the image; no value keeps it.
