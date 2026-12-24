@@ -46,10 +46,28 @@ describe('bulk edit round trip (integration)', () => {
     return res._getJSONData().data;
   };
 
-  // What the admin's browser does: build the sheet and read it back.
+  // What the admin's browser does: build the sheet and read it back. Only this
+  // file's rows are uploaded: the database is shared with the other test files,
+  // and their rows are not what is under test.
   const download = async (): Promise<BulkImportBody> => {
     const blob = await buildWorkbookBlob(await call('GET'));
-    return parseWorkbook(new File([await blob.arrayBuffer()], 'x.xlsx'));
+    const sheet = await parseWorkbook(
+      new File([await blob.arrayBuffer()], 'x.xlsx'),
+    );
+    const own = await prisma.product.findMany({
+      where: { slug: { startsWith: 'bulk-trip-' } },
+      select: { id: true },
+    });
+    const productIds = new Set(own.map((product) => product.id));
+    return {
+      ...sheet,
+      products: sheet.products.filter((row) => productIds.has(row.id ?? '')),
+      variants: sheet.variants.filter((row) =>
+        row.productId
+          ? productIds.has(row.productId)
+          : priceIds.includes(row.priceId ?? ''),
+      ),
+    };
   };
 
   const storedPrices = () =>
