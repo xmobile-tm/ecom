@@ -543,6 +543,7 @@
   "appVersionFormatDesc": "Wersiýa formaty şu şekilde bolmaly: x.y.z",
   "appVersionSaveSuccess": "Programma wersiýasy sazlamalary üstünlikli saklandy!",
   "appVersionSaveError": "Programma wersiýasy sazlamalary saklap bolmady.",
+  "appVersionOrderError": "Hökmany minimum wersiýa maslahat berilýän wersiýadan ýokary bolup bilmeýär.",
   "pushRetryConfig": "Bildiriş gaýtadan synanyşyk sazlamalary",
   "pushRetryEnabled": "Gaýtadan synanyşyk açyk",
   "pushRetryMaxRetries": "Iň köp synanyşyk",

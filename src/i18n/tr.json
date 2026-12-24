@@ -540,6 +540,7 @@
   "appVersionFormatDesc": "Sürüm formatı şu şekilde olmalıdır: x.y.z",
   "appVersionSaveSuccess": "Uygulama sürümü ayarları başarıyla kaydedildi!",
   "appVersionSaveError": "Uygulama sürümü ayarları kaydedilemedi.",
+  "appVersionOrderError": "Zorunlu minimum sürüm, önerilen sürümden yüksek olamaz.",
   "pushRetryConfig": "Bildirim Yeniden Deneme Ayarları",
   "pushRetryEnabled": "Yeniden denemeler etkin",
   "pushRetryMaxRetries": "Maksimum deneme",

@@ -543,6 +543,7 @@
   "appVersionFormatDesc": "Wersiýa formaty şu görnüşdä bolmaly: x.y.z",
   "appVersionSaveSuccess": "Priloženiýa wersiýasy üýtgädildi!",
   "appVersionSaveError": "Priloženiýa wersiýasyny üýtgädip bolmady.",
+  "appVersionOrderError": "Hökman minimum wersiýa maslahat beriledron wersiýadan uly bolup bilmidi.",
   "pushRetryConfig": "Uwedomleniýa kaýtadan iberiş nastroýkasy",
   "pushRetryEnabled": "Kaýtadan iberiş açyk",
   "pushRetryMaxRetries": "Maksimum kaýtadan iberiş",

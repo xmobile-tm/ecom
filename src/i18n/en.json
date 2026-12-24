@@ -541,6 +541,7 @@
   "appVersionFormatDesc": "Version format should be like this: x.y.z",
   "appVersionSaveSuccess": "App version settings saved successfully!",
   "appVersionSaveError": "Failed to save app version settings.",
+  "appVersionOrderError": "The required minimum cannot be higher than the recommended one.",
   "pushRetryConfig": "Push Retry Settings",
   "pushRetryEnabled": "Retries enabled",
   "pushRetryMaxRetries": "Max retries",

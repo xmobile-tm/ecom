@@ -543,6 +543,7 @@
   "appVersionFormatDesc": "Формат версии должен быть следующим: x.y.z",
   "appVersionSaveSuccess": "Настройки версии приложения успешно сохранены!",
   "appVersionSaveError": "Не удалось сохранить настройки версии приложения.",
+  "appVersionOrderError": "Обязательный минимум не может быть выше рекомендуемого.",
   "pushRetryConfig": "Повтор отправки уведомлений",
   "pushRetryEnabled": "Повторы включены",
   "pushRetryMaxRetries": "Максимум повторов",
