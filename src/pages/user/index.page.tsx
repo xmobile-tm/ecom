@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import Layout from '@/pages/components/Layout';
 import NotificationResultSnackbar from '@/pages/components/NotificationResultSnackbar';
 import { ProfileSkeleton } from '@/pages/components/SkeletonLoader';
@@ -180,6 +180,7 @@ export default function Profile() {
     { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
   ];
   const isAdmin = isStaffGrade(user?.grade);
+  const showAdminPanel = canViewAdminPanel(user?.grade);
 
   useEffect(() => {
     if (router.locale && router.locale !== router.defaultLocale) {
@@ -317,7 +318,7 @@ export default function Profile() {
           .toUpperCase()
       : '';
 
-  // Staff get one entry point; the panel's own menu holds every tool.
+  // Staff and Helpers get one entry point; the panel's own menu holds every tool.
   const adminRows: MenuRow[] = [
     {
       icon: <LayoutDashboard className={profileClasses.icon.primary} />,
@@ -604,7 +605,7 @@ export default function Profile() {
             {user ? (
               <>
                 <MenuCard variant="web" rows={webPreferenceRows} />
-                {isAdmin && <MenuCard variant="web" rows={adminRows} />}
+                {showAdminPanel && <MenuCard variant="web" rows={adminRows} />}
                 <ButtonBase
                   disableRipple
                   onClick={() => {
@@ -709,7 +710,7 @@ export default function Profile() {
           {user ? (
             <>
               <MenuCard rows={accountRows} />
-              {isAdmin && <MenuCard rows={adminRows} />}
+              {showAdminPanel && <MenuCard rows={adminRows} />}
               <MenuCard rows={moreRows} />
               <ButtonBase
                 disableRipple

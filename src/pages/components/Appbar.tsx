@@ -38,7 +38,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel } from '@/lib/roles';
 import CategoryMegaMenu from '@/pages/components/CategoryMegaMenu';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
@@ -179,8 +179,8 @@ export default function CustomAppBar({
   setDeleteCategoriesModal,
 }: CustomAppBarProps) {
   const { user } = useUserContext();
-  const isStaff = isStaffGrade(user?.grade);
-  // Staff only: the count is always 0 for everyone else.
+  const showAdminPanel = canViewAdminPanel(user?.grade);
+  // Staff only: the count is always 0 for everyone else on the shop.
   const { staleCount } = useStalePrices();
   const { unreadCount } = useNotificationContext();
   const { cartCount } = useCartContext();
@@ -301,7 +301,7 @@ export default function CustomAppBar({
               className={appbarClasses.boxes.logo.mobile}
             />
           </SeasonalLogo>
-          {isStaff && (
+          {showAdminPanel && (
             <button
               className={`${appbarClasses.notificationButton.mobile} ml-auto mr-2`}
               onClick={() => router.push('/admin')}
@@ -546,7 +546,7 @@ export default function CustomAppBar({
           </form>
 
           <Box className={web.actions}>
-            {isStaff && (
+            {showAdminPanel && (
               <button
                 type="button"
                 className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}

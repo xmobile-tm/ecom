@@ -74,13 +74,16 @@ describe.each(['web', 'mobile'] as const)(
       } as never);
     });
 
-    it.each(['ADMIN', 'SUPERUSER'])('takes %s to the panel', async (grade) => {
-      renderAs(grade);
+    it.each(['HELPER', 'ADMIN', 'SUPERUSER'])(
+      'takes %s to the panel',
+      async (grade) => {
+        renderAs(grade);
 
-      await userEvent.setup().click(adminButton()!);
+        await userEvent.setup().click(adminButton()!);
 
-      expect(mockRouter.pathname).toBe('/admin');
-    });
+        expect(mockRouter.pathname).toBe('/admin');
+      },
+    );
 
     it.each([
       ['a customer', 'FREE'],
