@@ -56,3 +56,18 @@ export const usePlatform = (): Platform => {
   }
   return context.platform;
 };
+
+/**
+ * Whether the platform is known rather than guessed. Every page starts out as
+ * 'web', and a phone turns 'mobile' only after hydration, so anything the web
+ * layout does on its own (like loading a feed) must wait for this, or phones
+ * would do it too.
+ */
+export const usePlatformSettled = (): boolean => {
+  const platform = usePlatform();
+  const theme = useTheme();
+  // false on the server and while hydrating, unlike a `down('md')` query,
+  // whose false there reads as "desktop".
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
+  return platform === 'mobile' || isDesktop;
+};

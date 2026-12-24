@@ -5,7 +5,7 @@ import { E2E_FEED } from './fixtures/feed';
 import { removeE2eFeed, seedE2eFeed } from './seed-e2e-feed';
 
 /**
- * The endless "You might also like" feed on phones (issue #533).
+ * The endless "You might also like" feed (issue #533).
  *
  * The feed's catalog is seeded once for the file, so its tests run one after
  * another (not in parallel workers that would each re-seed it), but a failure
@@ -389,10 +389,80 @@ test.describe('Endless feed on a phone', () => {
 });
 
 test.describe('Endless feed on a computer', () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
+  // 1536 wide (a common laptop) lays the cards out in 6 columns, which a page
+  // of 20 doesn't fill evenly.
+  test.use({ viewport: { width: 1536, height: 864 } });
 
-  test('is not there: the listing keeps its page numbers', async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
     await skipNotificationPrompt(page);
+  });
+
+  test('a product page suggests its own category first, then the rest', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto(`/product/${E2E_FEED.betaProductSlug(1)}`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await scrollUntilVisible(
+      page,
+      feed(page).getByRole('heading', { name: FEED_TITLE }),
+    );
+
+    const slugs = await scrollFeedToEnd(page);
+    expect(slugs.slice(0, 2).sort()).toEqual(
+      [E2E_FEED.betaProductSlug(2), E2E_FEED.betaProductSlug(3)].sort(),
+    );
+    expect(slugs.slice(2, 2 + E2E_FEED.alphaCount).sort()).toEqual(
+      [...alphaSlugs].sort(),
+    );
+    expect(slugs).not.toContain(E2E_FEED.betaProductSlug(1));
+    expect(slugs).not.toContain(E2E_FEED.soldOutSlug);
+
+    // Every row but the last is full: no gap where one page meets the next.
+    const rowSizes = await feed(page)
+      .locator('[data-testid="feed-chunk"] > div > *')
+      .evaluateAll((cards) => {
+        const rows = new Map<number, number>();
+        cards.forEach((card) => {
+          const top = Math.round(card.getBoundingClientRect().top);
+          rows.set(top, (rows.get(top) ?? 0) + 1);
+        });
+        return [...rows.entries()].sort(([a], [b]) => a - b).map(([, n]) => n);
+      });
+    expect(rowSizes.length).toBeGreaterThan(3);
+    expect(new Set(rowSizes.slice(0, -1))).toEqual(new Set([6]));
+  });
+
+  test('home carries on under its sections without repeating a card', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await scrollUntilVisible(
+      page,
+      feed(page).getByRole('heading', { name: FEED_TITLE }),
+    );
+
+    const aboveFeed = await page
+      .locator('a[href*="/product/"]')
+      .evaluateAll((links) =>
+        links
+          .filter((a) => !a.closest('[data-testid="endless-feed"]'))
+          .map((a) => a.getAttribute('href')),
+      );
+    const shown = new Set(aboveFeed.map(slugOf));
+    expect(shown.size).toBeGreaterThan(0);
+
+    const slugs = await scrollFeedToEnd(page);
+    expect(slugs.filter((slug) => shown.has(slug))).toEqual([]);
+    expect(new Set(slugs).size).toBe(slugs.length);
+    expect(slugs).not.toContain(E2E_FEED.soldOutSlug);
+  });
+
+  test('is not on a category listing, which keeps its page numbers', async ({
+    page,
+  }) => {
     await page.goto(`/product-category/${E2E_FEED.alphaSlug}`, {
       waitUntil: 'domcontentloaded',
     });
@@ -404,13 +474,6 @@ test.describe('Endless feed on a computer', () => {
         )
         .first(),
     ).toBeVisible({ timeout: 60_000 });
-    await page.waitForTimeout(1000);
-    await expect(feed(page)).toHaveCount(0);
-
-    await page.goto(`/product/${E2E_FEED.betaProductSlug(1)}`, {
-      waitUntil: 'domcontentloaded',
-    });
-    await expect(page.locator('h1').first()).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1000);
     await expect(feed(page)).toHaveCount(0);
   });
