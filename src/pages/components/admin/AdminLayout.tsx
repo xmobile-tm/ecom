@@ -37,6 +37,30 @@ import {
 const SIDEBAR_WIDTH = 264;
 const TOPBAR_HEIGHT = 64;
 
+function CountBadge({ count, testId }: { count: number; testId: string }) {
+  if (count <= 0) return null;
+  return (
+    <Box
+      component="span"
+      data-testid={testId}
+      sx={{
+        minWidth: 20,
+        height: 20,
+        px: 0.75,
+        borderRadius: 10,
+        fontSize: 11.5,
+        fontWeight: 700,
+        lineHeight: '20px',
+        textAlign: 'center',
+        color: '#fff',
+        backgroundColor: '#e53935',
+      }}
+    >
+      {count > 99 ? '99+' : count}
+    </Box>
+  );
+}
+
 interface AdminLayoutProps {
   /** i18n key of the page title. */
   titleKey: string;
@@ -150,26 +174,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                         }}
                       />
                     )}
-                    {count > 0 && (
-                      <Box
-                        component="span"
-                        data-testid={`admin-badge-${badge}`}
-                        sx={{
-                          minWidth: 20,
-                          height: 20,
-                          px: 0.75,
-                          borderRadius: 10,
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          lineHeight: '20px',
-                          textAlign: 'center',
-                          color: '#fff',
-                          backgroundColor: '#e53935',
-                        }}
-                      >
-                        {count > 99 ? '99+' : count}
-                      </Box>
-                    )}
+                    <CountBadge count={count} testId={`admin-badge-${badge}`} />
                   </ListItemButton>
                   {subItems && (
                     <Collapse in={isExpanded(item)} timeout={250} unmountOnExit>
@@ -191,6 +196,12 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                                   fontWeight: childActive ? 600 : 500,
                                 }}
                               />
+                              {child.badge && (
+                                <CountBadge
+                                  count={badges[child.badge]}
+                                  testId={`admin-subbadge-${child.badge}`}
+                                />
+                              )}
                             </ListItemButton>
                           );
                         })}
