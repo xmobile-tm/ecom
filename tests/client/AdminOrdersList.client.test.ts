@@ -157,3 +157,18 @@ describe('admin orders list page', () => {
     expect(screen.getByText('ORD-NEW')).toBeInTheDocument();
   });
 });
+
+describe('admin orders list for a Helper', () => {
+  it('loads the orders and does not send them home', async () => {
+    const push = vi.fn();
+    vi.mocked(useRouter).mockReturnValue({ query: {}, push } as never);
+    vi.mocked(useUserContext).mockReturnValue({
+      ...session,
+      user: { id: 'u2', grade: 'HELPER' },
+    } as never);
+    renderWithProviders(createElement(OrdersPage));
+
+    expect(await screen.findByText('ORD-1')).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+});

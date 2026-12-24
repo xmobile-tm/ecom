@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { Box } from '@mui/material';
@@ -13,7 +13,7 @@ export const getServerSideProps = adminAnalyticsServerProps;
 export default function AdminAnalyticsPage() {
   const router = useRouter();
   const { user, isLoading: isUserLoading } = useUserContext();
-  const isAuthorized = isStaffGrade(user?.grade);
+  const isAuthorized = canViewAdminPanel(user?.grade);
 
   useEffect(() => {
     if (!isUserLoading && !isAuthorized) router.push('/');

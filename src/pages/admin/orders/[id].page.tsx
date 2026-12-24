@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import VariantBadge from '@/pages/components/VariantBadge';
@@ -122,7 +122,7 @@ export default function UserOrderDetailPage() {
       return;
     }
 
-    if (!isStaffGrade(user.grade)) {
+    if (!canViewAdminPanel(user.grade)) {
       router.push('/');
       return;
     }
@@ -228,13 +228,15 @@ export default function UserOrderDetailPage() {
   const isPickup = isPickupOrder(order);
   const itemsSubtotal = orderItemsSubtotal(order.items);
   const canSetDeliveryPrice = !isPickup && !isClosedOrder(order);
+  // A Helper looks only: the actions and their dialogs are staff's.
+  const canEdit = isStaffGrade(user?.grade);
 
   return (
     <AdminLayout titleKey="orderDetails">
       <Box sx={{ px: platform === 'web' ? 2 : 1, pt: 1 }}>
         <OrderBackButton />
       </Box>
-      {isStaffGrade(user?.grade) && (
+      {canViewAdminPanel(user?.grade) && (
         <Box
           sx={{
             p: platform === 'web' ? 2 : 1,
@@ -252,31 +254,33 @@ export default function UserOrderDetailPage() {
                 <OrderStatusBadge status={order.status} />
               </Box>
             </Box>
-            <Box className={userOrdersDetailClasses.actionButtons[platform]}>
-              <Button
-                variant="outlined"
-                onClick={() => setStatusDialogOpen(true)}
-                sx={{ textTransform: 'none' }}
-              >
-                {t('updateStatus')}
-              </Button>
-              <Button
-                variant="outlined"
-                onClick={() => setNotesDialogOpen(true)}
-                sx={{ textTransform: 'none' }}
-              >
-                {t('updateNotes')}
-              </Button>
-              {canSetDeliveryPrice && (
+            {canEdit && (
+              <Box className={userOrdersDetailClasses.actionButtons[platform]}>
                 <Button
                   variant="outlined"
-                  onClick={() => setDeliveryPriceDialogOpen(true)}
+                  onClick={() => setStatusDialogOpen(true)}
                   sx={{ textTransform: 'none' }}
                 >
-                  {t('setDeliveryPrice')}
+                  {t('updateStatus')}
                 </Button>
-              )}
-            </Box>
+                <Button
+                  variant="outlined"
+                  onClick={() => setNotesDialogOpen(true)}
+                  sx={{ textTransform: 'none' }}
+                >
+                  {t('updateNotes')}
+                </Button>
+                {canSetDeliveryPrice && (
+                  <Button
+                    variant="outlined"
+                    onClick={() => setDeliveryPriceDialogOpen(true)}
+                    sx={{ textTransform: 'none' }}
+                  >
+                    {t('setDeliveryPrice')}
+                  </Button>
+                )}
+              </Box>
+            )}
           </Box>
 
           {/* Customer Information */}
@@ -603,29 +607,33 @@ export default function UserOrderDetailPage() {
             )}
           </Box>
 
-          <UpdateStatusDialog
-            open={statusDialogOpen}
-            onClose={() => setStatusDialogOpen(false)}
-            onSubmit={handleStatusUpdate}
-            currentStatus={order.status}
-            currentNotes={order.adminNotes}
-          />
+          {canEdit && (
+            <>
+              <UpdateStatusDialog
+                open={statusDialogOpen}
+                onClose={() => setStatusDialogOpen(false)}
+                onSubmit={handleStatusUpdate}
+                currentStatus={order.status}
+                currentNotes={order.adminNotes}
+              />
 
-          <UpdateNotesDialog
-            open={notesDialogOpen}
-            onClose={() => setNotesDialogOpen(false)}
-            onSubmit={handleNotesUpdate}
-            currentNotes={order.adminNotes}
-          />
+              <UpdateNotesDialog
+                open={notesDialogOpen}
+                onClose={() => setNotesDialogOpen(false)}
+                onSubmit={handleNotesUpdate}
+                currentNotes={order.adminNotes}
+              />
 
-          <UpdateDeliveryPriceDialog
-            open={deliveryPriceDialogOpen}
-            onClose={() => setDeliveryPriceDialogOpen(false)}
-            onSubmit={handleDeliveryPriceUpdate}
-            subtotal={itemsSubtotal}
-            currentPrice={orderDeliveryFee(order)}
-            guestPhone={order.userId ? undefined : order.deliveryPhone}
-          />
+              <UpdateDeliveryPriceDialog
+                open={deliveryPriceDialogOpen}
+                onClose={() => setDeliveryPriceDialogOpen(false)}
+                onSubmit={handleDeliveryPriceUpdate}
+                subtotal={itemsSubtotal}
+                currentPrice={orderDeliveryFee(order)}
+                guestPhone={order.userId ? undefined : order.deliveryPhone}
+              />
+            </>
+          )}
 
           <Snackbar
             open={snackbarOpen}

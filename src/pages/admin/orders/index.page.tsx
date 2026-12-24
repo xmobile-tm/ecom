@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
@@ -114,7 +114,7 @@ export default function UserOrdersPage() {
       return;
     }
 
-    if (!isStaffGrade(user.grade)) {
+    if (!canViewAdminPanel(user.grade)) {
       router.push('/');
       return;
     }
@@ -168,7 +168,7 @@ export default function UserOrdersPage() {
 
   return (
     <AdminLayout titleKey="adminNavOrders">
-      {isStaffGrade(user?.grade) && (
+      {canViewAdminPanel(user?.grade) && (
         <Box
           sx={{
             p: platform === 'web' ? 2 : 1,
