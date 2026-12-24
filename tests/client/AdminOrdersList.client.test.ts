@@ -73,6 +73,24 @@ describe('admin orders list names', () => {
   });
 });
 
+describe('admin orders list dates', () => {
+  it.each([
+    ['ru', /15 дек\. 2026/],
+    ['en', /Dec 15, 2026/],
+    ['ch', /15 Dek 2026/],
+  ])('are written in the site language (%s)', (locale, date) => {
+    vi.mocked(useRouter).mockReturnValue({
+      locale,
+      query: {},
+      push: vi.fn(),
+    } as never);
+    renderWithProviders(
+      createElement(OrderTable, { orders: [order('ORD-1')] }),
+    );
+    expect(screen.getByText(date)).toBeInTheDocument();
+  });
+});
+
 describe('admin orders list page', () => {
   it('applies the status from the address with a single request', async () => {
     vi.mocked(useRouter).mockReturnValue({

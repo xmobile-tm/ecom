@@ -41,7 +41,7 @@ export default function OrderWebCard({ order }: { order: UserOrderWithItems }) {
           <span className={ordersComponentClasses.webCard.metaNumber}>
             {order.orderNumber}
           </span>{' '}
-          · {formatDate(order.createdAt, 'web')}
+          · {formatDate(order.createdAt, 'web', router.locale)}
         </Typography>
         <OrderStatusBadge status={order.status} />
       </Box>

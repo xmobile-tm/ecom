@@ -11,6 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import { UserOrder } from '@prisma/client';
+import { formatDate } from '@/pages/orders/lib/utils';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import OrderStatusBadge from './OrderStatusBadge';
@@ -28,17 +29,6 @@ export default function OrderTable({ orders }: OrderTableProps) {
   const router = useRouter();
   const t = useTranslations();
   const platform = usePlatform();
-
-  const formatDate = (date: Date | string) => {
-    const d = new Date(date);
-    return d.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
 
   if (platform === 'mobile') {
     return null; // Use OrderCard for mobile
@@ -103,7 +93,7 @@ export default function OrderTable({ orders }: OrderTableProps) {
               </TableCell>
               <TableCell>
                 <Typography className={fontClassName.className}>
-                  {formatDate(order.createdAt)}
+                  {formatDate(order.createdAt, platform, router.locale)}
                 </Typography>
               </TableCell>
             </TableRow>

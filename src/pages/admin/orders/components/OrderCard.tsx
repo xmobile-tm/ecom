@@ -3,6 +3,7 @@ import { userOrdersComponentClasses } from '@/styles/classMaps/userOrders/compon
 import { fontClassName } from '@/styles/theme';
 import { Box, Typography } from '@mui/material';
 import { UserOrder } from '@prisma/client';
+import { formatDate } from '@/pages/orders/lib/utils';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import OrderStatusBadge from './OrderStatusBadge';
@@ -23,24 +24,6 @@ export default function OrderCard({ order }: OrderCardProps) {
 
   // The name typed at checkout; guests have no user record.
   const customerName = order.userName || order.user?.name;
-
-  const formatDate = (date: Date | string) => {
-    const d = new Date(date);
-    if (platform === 'mobile') {
-      return d.toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      });
-    }
-    return d.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
 
   return (
     <Box
@@ -76,7 +59,9 @@ export default function OrderCard({ order }: OrderCardProps) {
         <Typography
           className={`${fontClassName.className} text-sm text-gray-500`}
         >
-          {formatDate(order.createdAt)}
+          {formatDate(order.createdAt, platform, router.locale, {
+            withTime: platform !== 'mobile',
+          })}
         </Typography>
       </Box>
     </Box>
