@@ -127,10 +127,30 @@ jobs:
         if: steps.check.outputs.tar_exists != 'true'
         run: npx prisma generate
 
+      # The build renders every page from https://xmobile.com.tm/api, thousands of calls. Through this
+      # tunnel they reach nginx from the VM's own address, which its API rate limits never count
+      # (infra repo, ecom/README.md). No secret header: this repo and its build artifacts are public.
+      - name: Open a tunnel to the VM
+        if: steps.check.outputs.tar_exists != 'true'
+        run: |
+          sudo sysctl -qw net.ipv4.ip_unprivileged_port_start=443
+          ssh -fN -M -S ~/.ssh/tunnel -E "$RUNNER_TEMP/tunnel.log" \
+            -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+            -L 127.0.0.1:443:127.0.0.1:443 deploy-vm >/dev/null 2>&1 ||
+            { cat "$RUNNER_TEMP/tunnel.log"; echo "::error::Couldn't open the tunnel to the VM."; exit 1; }
+          echo '127.0.0.1 xmobile.com.tm' | sudo tee -a /etc/hosts >/dev/null
+          seen="$(curl -fsS -m 30 --retry 3 https://xmobile.com.tm/__client-ip)"
+          [ "$seen" = 127.0.0.1 ] ||
+            { echo "::error::The site sees the build as '$seen', not as the VM itself."; exit 1; }
+
       - name: Build Next.js and WS server
         if: steps.check.outputs.tar_exists != 'true'
         run: |
           yarn build
+          # It never reconnects, so if it is still up, it was up all along. Pages whose calls failed
+          # are built as "not found" without failing the build.
+          ssh -S ~/.ssh/tunnel -O check deploy-vm ||
+            { echo "::error::The tunnel to the VM dropped during the build, so pages may be missing. Run it again."; exit 1; }
           yarn build:ws
 
       - name: Create tar layout (app/xmobile-v1/...)
