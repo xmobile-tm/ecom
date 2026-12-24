@@ -24,6 +24,15 @@ export const LOAD_DEADLINE_ERROR: WebViewErrorDetail = {
   description: 'Load deadline exceeded',
 };
 
+// The page's renderer process died and kept dying (see the crash-loop guard in
+// WebAppScreen). Classified 'fatal' like any other unknown code.
+export const RENDERER_GONE_CODE = -10001;
+
+export const RENDERER_GONE_ERROR: WebViewErrorDetail = {
+  code: RENDERER_GONE_CODE,
+  description: 'WebView renderer gone',
+};
+
 export function classifyWebViewError(
   detail: Pick<WebViewErrorDetail, 'code' | 'description'>,
 ): WebViewErrorKind {

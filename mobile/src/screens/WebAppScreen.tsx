@@ -32,8 +32,23 @@ import {
   LoadRetryController,
 } from '../lib/loadRetry';
 import {
+  createCrashLoopGuard,
+  pageForLog,
+  WEB_ERROR_HOOK_JS,
+} from '../lib/crashReport';
+import {
+  breadcrumb,
+  reportLoadFailure,
+  reportRendererGone,
+  reportWebError,
+  setCrashKeys,
+  setCrashUser,
+} from '../lib/crashlytics';
+import {
   classifyWebViewError,
   formatDiagnostics,
+  RENDERER_GONE_CODE,
+  RENDERER_GONE_ERROR,
   WebViewErrorDetail,
 } from '../lib/webviewErrors';
 import {
@@ -50,12 +65,18 @@ import {
   decideOrigin,
   DEV_ORIGINS,
   initialOrigin,
+  isOutsideLink,
   pathOnOurSite,
   probeAll,
   probeOrigin,
   PRODUCTION_ORIGINS,
   redirectToActive,
 } from '../lib/origins';
+import {
+  bridgeGuardJs,
+  makeBridgeCode,
+  openBridgeMessage,
+} from '../lib/bridgeGuard';
 import OnboardingScreen, { ONBOARDING_SEEN_KEY } from './OnboardingScreen';
 
 const NAVY = '#20166E';
@@ -74,6 +95,18 @@ const INSTANT_ANSWER_MS = 400;
 // Where the site is loaded from: xmobile.com.tm, or the relay for people on a
 // VPN (lib/origins.ts). The last one that worked is opened at launch.
 const ORIGINS: readonly string[] = __DEV__ ? DEV_ORIGINS : PRODUCTION_ORIGINS;
+
+// iOS only: see lib/bridgeGuard. One per app run.
+const BRIDGE_CODE = Platform.OS === 'ios' ? makeBridgeCode() : null;
+const BRIDGE_GUARD_JS =
+  BRIDGE_CODE === null ? '' : bridgeGuardJs(BRIDGE_CODE, ORIGINS);
+
+/** Opens an outside page in the system browser (or its own app). */
+function openOutside(url: string) {
+  Linking.openURL(url).catch(error =>
+    console.warn('[Links] could not open', pageForLog(url, false), error),
+  );
+}
 const ACTIVE_ORIGIN_KEY = 'ACTIVE_ORIGIN';
 // Links we send out (push notifications) name the production address.
 const LINK_ORIGINS: readonly string[] = [...ORIGINS, ...PRODUCTION_ORIGINS];
@@ -294,15 +327,29 @@ function WebAppScreen() {
     return () => clearTimeout(timer);
   }, [activeNotification, dismissNotification]);
 
+  // Set when the page's renderer process has died. That WebView can't be
+  // reloaded (on Android it is unusable), so the next reload remounts it.
+  const rendererGoneRef = useRef(false);
+  // While the crash-loop error is up the dead WebView is not rendered at all:
+  // Android crashes the app if it is used after its renderer is gone, and
+  // with it unmounted every webViewRef call below finds null and does nothing.
+  const [rendererDead, setRendererDead] = useState(false);
+  const rendererDeathsRef = useRef(createCrashLoopGuard(3, 60_000));
+  const lastBreadcrumbUrlRef = useRef<string | null>(null);
+  const reportedErrorRef = useRef<WebViewErrorDetail | null>(null);
+
   const controllerRef = useRef<LoadRetryController | null>(null);
   if (!controllerRef.current) {
     controllerRef.current = createLoadRetryController({
       reload: hasCommitted => {
         const switching = switchingOriginRef.current;
         switchingOriginRef.current = false;
-        if (hasCommitted && webViewRef.current && !switching) {
+        const rendererGone = rendererGoneRef.current;
+        rendererGoneRef.current = false;
+        if (hasCommitted && webViewRef.current && !switching && !rendererGone) {
           webViewRef.current.reload();
         } else {
+          setRendererDead(false);
           setReloadKey(key => key + 1);
         }
       },
@@ -325,6 +372,40 @@ function WebAppScreen() {
   // The page the WebView is on, to reopen it after switching address.
   const currentUrlRef = useRef<string | null>(null);
   const initialPathRef = useRef('');
+
+  // The page the WebView is on, as an `initialPath`, so a remount reopens it
+  // rather than the page the app started on.
+  const pathToReopen = useCallback(() => {
+    const current = currentUrlRef.current;
+    const path =
+      (current && pathOnOurSite(current, ORIGINS)) || initialPathRef.current;
+    return path === '/' ? '' : path;
+  }, []);
+
+  // The OS killed the page's renderer (out of memory, mostly, and on iOS
+  // often while the app was in the background) or it crashed. Left alone that
+  // is a blank white screen, so bring the page back where the user was; a
+  // page that kills it over and over gets the error screen instead of a loop,
+  // and its Retry opens the home page: reopening that page would only kill
+  // the renderer again. initialPath changes in the same render as the remount
+  // or unmount, so the dead WebView is never told to navigate.
+  const handleRendererGone = useCallback(
+    (platform: string, didCrash?: boolean) => {
+      reportRendererGone(platform, didCrash);
+      rendererGoneRef.current = true;
+      if (rendererDeathsRef.current.allow()) {
+        setInitialPath(pathToReopen());
+        controller.retry();
+      } else {
+        // Cleared too, so an address switch from the error screen goes home.
+        currentUrlRef.current = null;
+        setInitialPath('');
+        setRendererDead(true);
+        controller.stop(RENDERER_GONE_ERROR);
+      }
+    },
+    [controller, pathToReopen],
+  );
   // Set while switching address, so the reload remounts the WebView on the
   // new address instead of reloading the old page.
   const switchingOriginRef = useRef(false);
@@ -536,6 +617,39 @@ function WebAppScreen() {
     errorDetailRef.current = errorDetail;
   }, [errorDetail]);
 
+  // Reports a load only once the user is left on the error screen: transient
+  // errors the retry loop gets past, and failures while the phone is offline,
+  // are noise. HTTP errors below 500 are the server answering, not failing.
+  // Once the screen clears, the next failure is a new one: a load deadline
+  // fails with the same LOAD_DEADLINE_ERROR object each time.
+  useEffect(() => {
+    const shown = errorDetail ?? httpErrorDetail;
+    if (!shown) {
+      reportedErrorRef.current = null;
+      return;
+    }
+    if (
+      shown === reportedErrorRef.current ||
+      isOffline ||
+      !hasSeenOnboarding ||
+      shown.code === RENDERER_GONE_CODE
+    ) {
+      return;
+    }
+    reportedErrorRef.current = shown;
+    const ours =
+      shown.url !== undefined && pathOnOurSite(shown.url, ORIGINS) !== null;
+    if (errorDetail) {
+      reportLoadFailure(errorDetail, 'load', ours);
+    } else if (shown.code >= 500) {
+      reportLoadFailure(shown, 'http', ours);
+    }
+  }, [errorDetail, httpErrorDetail, isOffline, hasSeenOnboarding]);
+
+  useEffect(() => {
+    setCrashKeys({ origin: baseUrl, locale });
+  }, [baseUrl, locale]);
+
   useEffect(() => {
     httpErrorDetailRef.current = httpErrorDetail;
   }, [httpErrorDetail]);
@@ -582,6 +696,7 @@ function WebAppScreen() {
       // isConnected will be false when there's no internet interface connection
       const offline = state.isConnected === false;
       setIsOffline(offline);
+      setCrashKeys({ network: state.type, offline: String(offline) });
       // If internet comes back, clear the webview error so it can retry rendering
       if (!offline && (errorDetailRef.current || httpErrorDetailRef.current)) {
         controller.retryOnReconnect();
@@ -708,19 +823,17 @@ function WebAppScreen() {
         console.warn('[Origins] Could not copy cookies to', next, error);
       }
 
-      const current = currentUrlRef.current;
-      const path =
-        (current && pathOnOurSite(current, ORIGINS)) || initialPathRef.current;
+      const path = pathToReopen();
       console.log('[Origins] switching to', next, 'at', path || '/');
       await AsyncStorage.setItem(ACTIVE_ORIGIN_KEY, next);
       baseUrlRef.current = next;
       switchingOriginRef.current = true;
-      setInitialPath(path === '/' ? '' : path);
+      setInitialPath(path);
       setBaseUrl(next);
       // Clears any error screen and shows the loader until the page is up.
       controller.retry();
     },
-    [controller, isDevMode],
+    [controller, isDevMode, pathToReopen],
   );
 
   // Asks every address for /api/ping. Switches only when the one in use is
@@ -900,6 +1013,7 @@ function WebAppScreen() {
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
+        ${WEB_ERROR_HOOK_JS}
         true;
       `;
     } else {
@@ -913,13 +1027,31 @@ function WebAppScreen() {
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
+        ${WEB_ERROR_HOOK_JS}
         true;
       `;
     }
   }, [storedToken, storedLocale, locale, cookieDomain, isDevMode]);
 
+  // The bridge guard runs only at document start, before any page script:
+  // run again in a page that is already up, an outside page could have
+  // replaced the built-ins its origin check uses and got the code.
+  const documentStartJS = useMemo(
+    () => `${BRIDGE_GUARD_JS}${cookieInjectionJS}`,
+    [cookieInjectionJS],
+  );
+
+  // Brings the page that is up in line with a new token or locale. Only our
+  // own pages get it: it carries the refresh token, and an outside page can
+  // read what a script writes to document.cookie.
   useEffect(() => {
-    if (cookieInjectionJS && webViewRef.current) {
+    const current = currentUrlRef.current;
+    if (
+      cookieInjectionJS &&
+      webViewRef.current &&
+      current &&
+      pathOnOurSite(current, ORIGINS) !== null
+    ) {
       webViewRef.current.injectJavaScript(cookieInjectionJS);
     }
   }, [cookieInjectionJS]);
@@ -944,8 +1076,8 @@ function WebAppScreen() {
   const overlay = showOnboarding
     ? null
     : isOffline || displayedErrorDetail
-      ? 'error'
-      : null;
+    ? 'error'
+    : null;
 
   return (
     <View style={styles.container}>
@@ -970,164 +1102,234 @@ function WebAppScreen() {
           </View>
         </TouchableOpacity>
       )}
-      <WebView
-        key={`${baseUrl}-${reloadKey}`}
-        ref={webViewRef}
-        source={{ uri: `${baseUrl}${initialPath}` }}
-        // On iPad, WKWebView sends the desktop Safari UA ("Macintosh", no
-        // "iPad"), so the server can't tell app traffic from a Mac browser.
-        // detectPlatform() in src/lib/analytics/server/userAgent.ts keys on this.
-        applicationNameForUserAgent={`XMobileApp/${DeviceInfo.getVersion()}`}
-        sharedCookiesEnabled={true}
-        thirdPartyCookiesEnabled={true}
-        cacheEnabled={true}
-        incognito={false}
-        domStorageEnabled={true}
-        onNavigationStateChange={navState => {
-          setCanGoBack(navState.canGoBack);
-          if (navState.url) {
-            currentUrlRef.current = navState.url;
-          }
-          persistGuestSessionFromCookie();
-        }}
-        onShouldStartLoadWithRequest={request => {
-          // iOS also asks for iframes; only the page itself moves.
-          if (request.isTopFrame === false) {
-            return true;
-          }
-          // A link to our other address (one written into a product
-          // description or a chat message): open it on the address in use,
-          // where the user is logged in and which their network can reach.
-          const target = redirectToActive(
-            request.url,
-            baseUrlRef.current,
-            ORIGINS,
-          );
-          if (!target) {
-            return true;
-          }
-          webViewRef.current?.injectJavaScript(
-            `window.location.assign(${JSON.stringify(target)}); true;`,
-          );
-          return false;
-        }}
-        style={styles.webview}
-        startInLoadingState={true}
-        javaScriptEnabled={true}
-        renderLoading={() => <LoadingView />}
-        allowsInlineMediaPlayback={true}
-        mediaPlaybackRequiresUserAction={false}
-        onLoadStart={syntheticEvent => {
-          if (syntheticEvent.nativeEvent.url) {
-            currentUrlRef.current = syntheticEvent.nativeEvent.url;
-          }
-          httpErrorDetailRef.current = null;
-          setHttpErrorDetail(null);
-          controller.handleLoadStart();
-        }}
-        onLoad={() => {
-          controller.handleLoadEnd();
-        }}
-        onError={syntheticEvent => {
-          const { nativeEvent } = syntheticEvent;
-          console.warn('WebView error: ', nativeEvent);
+      {!rendererDead && (
+        <WebView
+          key={`${baseUrl}-${reloadKey}`}
+          ref={webViewRef}
+          source={{ uri: `${baseUrl}${initialPath}` }}
+          // On iPad, WKWebView sends the desktop Safari UA ("Macintosh", no
+          // "iPad"), so the server can't tell app traffic from a Mac browser.
+          // detectPlatform() in src/lib/analytics/server/userAgent.ts keys on this.
+          applicationNameForUserAgent={`XMobileApp/${DeviceInfo.getVersion()}`}
+          sharedCookiesEnabled={true}
+          thirdPartyCookiesEnabled={true}
+          cacheEnabled={true}
+          incognito={false}
+          domStorageEnabled={true}
+          onNavigationStateChange={navState => {
+            setCanGoBack(navState.canGoBack);
+            if (navState.url) {
+              currentUrlRef.current = navState.url;
+              const page = pageForLog(
+                navState.url,
+                pathOnOurSite(navState.url, ORIGINS) !== null,
+              );
+              if (page !== lastBreadcrumbUrlRef.current) {
+                lastBreadcrumbUrlRef.current = page;
+                breadcrumb(`page ${page}`);
+              }
+            }
+            persistGuestSessionFromCookie();
+          }}
+          onShouldStartLoadWithRequest={request => {
+            // iOS also asks for iframes; only the page itself moves.
+            if (request.isTopFrame === false) {
+              return true;
+            }
+            // Any other site opens in the system browser: an outside page in
+            // the WebView would sit next to the bridge and the login token.
+            if (isOutsideLink(request.url, ORIGINS)) {
+              openOutside(request.url);
+              return false;
+            }
+            // A link to our other address (one written into a product
+            // description or a chat message): open it on the address in use,
+            // where the user is logged in and which their network can reach.
+            const target = redirectToActive(
+              request.url,
+              baseUrlRef.current,
+              ORIGINS,
+            );
+            if (!target) {
+              return true;
+            }
+            webViewRef.current?.injectJavaScript(
+              `window.location.assign(${JSON.stringify(target)}); true;`,
+            );
+            return false;
+          }}
+          // target="_blank" and window.open. Without this, Android opened them
+          // in a hidden WebView (nothing happened) and iOS in this one.
+          onOpenWindow={event => {
+            const url = event.nativeEvent.targetUrl;
+            if (isOutsideLink(url, ORIGINS)) {
+              openOutside(url);
+              return;
+            }
+            // Onto the address in use, and onto https. A link that is
+            // neither moved nor exactly ours (not a web page) goes nowhere.
+            const target =
+              redirectToActive(url, baseUrlRef.current, ORIGINS) ??
+              (pathOnOurSite(url, ORIGINS) !== null ? url : null);
+            if (target === null) {
+              return;
+            }
+            webViewRef.current?.injectJavaScript(
+              `window.location.assign(${JSON.stringify(target)}); true;`,
+            );
+          }}
+          style={styles.webview}
+          startInLoadingState={true}
+          javaScriptEnabled={true}
+          renderLoading={() => <LoadingView />}
+          allowsInlineMediaPlayback={true}
+          mediaPlaybackRequiresUserAction={false}
+          onLoadStart={syntheticEvent => {
+            if (syntheticEvent.nativeEvent.url) {
+              currentUrlRef.current = syntheticEvent.nativeEvent.url;
+            }
+            httpErrorDetailRef.current = null;
+            setHttpErrorDetail(null);
+            controller.handleLoadStart();
+          }}
+          onLoad={() => {
+            controller.handleLoadEnd();
+          }}
+          onError={syntheticEvent => {
+            const { nativeEvent } = syntheticEvent;
+            console.warn('WebView error: ', nativeEvent);
+            breadcrumb(
+              `load error ${nativeEvent.code} ${classifyWebViewError(
+                nativeEvent,
+              )}`,
+            );
 
-          controller.handleError({
-            code: nativeEvent.code,
-            description: nativeEvent.description,
-            url: nativeEvent.url,
-          });
-          if (classifyWebViewError(nativeEvent) !== 'ignore') {
-            // Perhaps this address is blocked on the user's network now.
-            checkOrigins('load error');
-          }
-        }}
-        onHttpError={syntheticEvent => {
-          const { nativeEvent } = syntheticEvent;
-          console.warn('WebView HTTP error: ', nativeEvent);
-          const detail = {
-            code: nativeEvent.statusCode,
-            description: nativeEvent.description,
-            url: nativeEvent.url,
-          };
-          httpErrorDetailRef.current = detail;
-          setHttpErrorDetail(detail);
-          // 502/504: the relay can't reach the server, or the server is down.
-          if (nativeEvent.statusCode >= 500) {
-            checkOrigins('http error');
-          }
-        }}
-        onMessage={async event => {
-          try {
-            const data = JSON.parse(event.nativeEvent.data);
-            console.log('WebView Message received:', data.type);
+            controller.handleError({
+              code: nativeEvent.code,
+              description: nativeEvent.description,
+              url: nativeEvent.url,
+            });
+            if (classifyWebViewError(nativeEvent) !== 'ignore') {
+              // Perhaps this address is blocked on the user's network now.
+              checkOrigins('load error');
+            }
+          }}
+          onHttpError={syntheticEvent => {
+            const { nativeEvent } = syntheticEvent;
+            console.warn('WebView HTTP error: ', nativeEvent);
+            breadcrumb(`http error ${nativeEvent.statusCode}`);
+            const detail = {
+              code: nativeEvent.statusCode,
+              description: nativeEvent.description,
+              url: nativeEvent.url,
+            };
+            httpErrorDetailRef.current = detail;
+            setHttpErrorDetail(detail);
+            // 502/504: the relay can't reach the server, or the server is down.
+            if (nativeEvent.statusCode >= 500) {
+              checkOrigins('http error');
+            }
+          }}
+          onRenderProcessGone={event => {
+            handleRendererGone('android', event.nativeEvent.didCrash);
+          }}
+          onContentProcessDidTerminate={() => {
+            handleRendererGone('ios');
+          }}
+          onMessage={async event => {
+            // The bridge is for our own pages. An outside site opened in the
+            // WebView (a link in a product description or a chat) could
+            // otherwise store its own login token, log the user out, set the
+            // crash-report user or write into crash reports.
+            if (pathOnOurSite(event.nativeEvent.url, ORIGINS) === null) {
+              console.warn(
+                '[Bridge] ignored a message from',
+                pageForLog(event.nativeEvent.url, false),
+              );
+              return;
+            }
+            const message = openBridgeMessage(
+              event.nativeEvent.data,
+              BRIDGE_CODE,
+            );
+            if (message === null) {
+              console.warn('[Bridge] ignored a message without the page code');
+              return;
+            }
+            try {
+              const data = JSON.parse(message);
+              if (data.type === 'WEB_ERROR') {
+                reportWebError(data.payload);
+                return;
+              }
+              console.log('WebView Message received:', data.type);
 
-            if (data.type === 'REQUEST_APP_VERSION') {
-              // Web app is ready, now it's safe to send the version
-              setIsWebAppReady(true);
-              const appVersion = DeviceInfo.getVersion();
-              if (webViewRef.current) {
-                const appVersionPayload = {
-                  type: 'APP_VERSION',
-                  payload: appVersion,
-                };
-                const onboardingPayload = {
-                  type: 'ONBOARDING_STATE',
-                  payload: { active: !hasSeenOnboardingRef.current },
-                };
-                const scripts: string[] = [
-                  `window.dispatchEvent(new MessageEvent('message', { data: ${JSON.stringify(
-                    appVersionPayload,
-                  )} }));`,
-                  `window.dispatchEvent(new MessageEvent('message', { data: ${JSON.stringify(
-                    onboardingPayload,
-                  )} }));`,
-                ];
+              if (data.type === 'REQUEST_APP_VERSION') {
+                // Web app is ready, now it's safe to send the version
+                setIsWebAppReady(true);
+                const appVersion = DeviceInfo.getVersion();
+                if (webViewRef.current) {
+                  const appVersionPayload = {
+                    type: 'APP_VERSION',
+                    payload: appVersion,
+                  };
+                  const onboardingPayload = {
+                    type: 'ONBOARDING_STATE',
+                    payload: { active: !hasSeenOnboardingRef.current },
+                  };
+                  const scripts: string[] = [
+                    `window.dispatchEvent(new MessageEvent('message', { data: ${JSON.stringify(
+                      appVersionPayload,
+                    )} }));`,
+                    `window.dispatchEvent(new MessageEvent('message', { data: ${JSON.stringify(
+                      onboardingPayload,
+                    )} }));`,
+                  ];
 
-                if (pendingClickAction) {
-                  const deepLinkPayload = JSON.stringify({
-                    type: 'NOTIFICATION_CLICK',
-                    payload: { target: pendingClickAction },
-                  });
-                  scripts.push(`window.dispatchEvent(new MessageEvent('message', {
+                  if (pendingClickAction) {
+                    const deepLinkPayload = JSON.stringify({
+                      type: 'NOTIFICATION_CLICK',
+                      payload: { target: pendingClickAction },
+                    });
+                    scripts.push(`window.dispatchEvent(new MessageEvent('message', {
                         data: ${deepLinkPayload}
                     }));`);
-                }
+                  }
 
-                if (fcmToken) {
-                  const uniqueId = DeviceInfo.getUniqueIdSync();
-                  const tokenPayload = JSON.stringify({
-                    type: 'FCM_TOKEN_AVAILABLE',
-                    payload: { token: fcmToken, uniqueId },
-                  });
-                  scripts.push(
-                    `window.dispatchEvent(new MessageEvent('message', { data: ${tokenPayload} }));`,
-                  );
-                }
+                  if (fcmToken) {
+                    const uniqueId = DeviceInfo.getUniqueIdSync();
+                    const tokenPayload = JSON.stringify({
+                      type: 'FCM_TOKEN_AVAILABLE',
+                      payload: { token: fcmToken, uniqueId },
+                    });
+                    scripts.push(
+                      `window.dispatchEvent(new MessageEvent('message', { data: ${tokenPayload} }));`,
+                    );
+                  }
 
-                webViewRef.current.injectJavaScript(`
+                  webViewRef.current.injectJavaScript(`
                     (function() {
                       ${scripts.join('\n')}
                     })();
                     true;
                   `);
-                if (pendingClickAction) {
-                  setPendingClickAction(null);
+                  if (pendingClickAction) {
+                    setPendingClickAction(null);
+                  }
                 }
-              }
-            } else if (data.type === 'REQUEST_FCM_TOKEN') {
-              const uniqueId = await DeviceInfo.getUniqueId();
-              let token = fcmToken;
-              if (!token) {
-                token = await fetchAndCacheToken();
-              }
-              if (webViewRef.current) {
-                const payload = JSON.stringify({
-                  type: 'FCM_TOKEN',
-                  payload: { token: token ?? null, uniqueId },
-                });
+              } else if (data.type === 'REQUEST_FCM_TOKEN') {
+                const uniqueId = await DeviceInfo.getUniqueId();
+                let token = fcmToken;
+                if (!token) {
+                  token = await fetchAndCacheToken();
+                }
+                if (webViewRef.current) {
+                  const payload = JSON.stringify({
+                    type: 'FCM_TOKEN',
+                    payload: { token: token ?? null, uniqueId },
+                  });
 
-                webViewRef.current.injectJavaScript(`
+                  webViewRef.current.injectJavaScript(`
                     (function() {
                       window.dispatchEvent(new MessageEvent('message', {
                         data: ${payload}
@@ -1135,100 +1337,107 @@ function WebAppScreen() {
                     })();
                     true;
                   `);
-              }
-            } else if (data.type === 'CHECK_PERMISSION') {
-              const status = await checkNotificationPermission();
-              if (webViewRef.current) {
-                const payload = JSON.stringify({
-                  type: 'NOTIFICATION_PERMISSION_STATUS',
-                  payload: { status, request: 'CHECK' },
-                });
-                webViewRef.current.injectJavaScript(`
+                }
+              } else if (data.type === 'CHECK_PERMISSION') {
+                const status = await checkNotificationPermission();
+                if (webViewRef.current) {
+                  const payload = JSON.stringify({
+                    type: 'NOTIFICATION_PERMISSION_STATUS',
+                    payload: { status, request: 'CHECK' },
+                  });
+                  webViewRef.current.injectJavaScript(`
                         window.dispatchEvent(new MessageEvent('message', { data: ${payload} }));
                         true;
                        `);
-              }
-            } else if (data.type === 'REQUEST_PERMISSION') {
-              const status = await requestNotificationPermission();
-              if (status === 'GRANTED') {
-                fetchAndCacheToken();
-              }
-              if (webViewRef.current) {
-                const payload = JSON.stringify({
-                  type: 'NOTIFICATION_PERMISSION_STATUS',
-                  payload: { status, request: 'REQUEST' },
-                });
-                webViewRef.current.injectJavaScript(`
+                }
+              } else if (data.type === 'REQUEST_PERMISSION') {
+                const status = await requestNotificationPermission();
+                if (status === 'GRANTED') {
+                  fetchAndCacheToken();
+                }
+                if (webViewRef.current) {
+                  const payload = JSON.stringify({
+                    type: 'NOTIFICATION_PERMISSION_STATUS',
+                    payload: { status, request: 'REQUEST' },
+                  });
+                  webViewRef.current.injectJavaScript(`
                          window.dispatchEvent(new MessageEvent('message', { data: ${payload} }));
                          true;
                         `);
-              }
-            } else if (data.type === 'OPEN_NOTIFICATION_SETTINGS') {
-              Linking.openSettings().catch(error => {
-                console.warn('Failed to open app settings:', error);
-              });
-            } else if (data.type === 'AUTH_STATE') {
-              const { REFRESH_TOKEN, NEXT_LOCALE } = data.payload;
-              if (REFRESH_TOKEN) {
-                await AsyncStorage.setItem('REFRESH_TOKEN', REFRESH_TOKEN);
-                setStoredToken(REFRESH_TOKEN);
-              } else {
-                // Token was deleted on web side — clear everything
+                }
+              } else if (data.type === 'OPEN_NOTIFICATION_SETTINGS') {
+                Linking.openSettings().catch(error => {
+                  console.warn('Failed to open app settings:', error);
+                });
+              } else if (data.type === 'AUTH_STATE') {
+                const { REFRESH_TOKEN, NEXT_LOCALE, USER_ID } = data.payload;
+                setCrashUser(
+                  REFRESH_TOKEN && typeof USER_ID === 'string' ? USER_ID : null,
+                );
+                if (REFRESH_TOKEN) {
+                  await AsyncStorage.setItem('REFRESH_TOKEN', REFRESH_TOKEN);
+                  setStoredToken(REFRESH_TOKEN);
+                } else {
+                  // Token was deleted on web side — clear everything
+                  await AsyncStorage.removeItem('REFRESH_TOKEN');
+                  await AsyncStorage.removeItem('FCM_TOKEN_CACHE');
+                  await CookieManager.clearAll(true);
+                  setStoredToken(null);
+                  setFcmToken(null);
+                }
+
+                if (NEXT_LOCALE) {
+                  await AsyncStorage.setItem('NEXT_LOCALE', NEXT_LOCALE);
+                  setStoredLocale(NEXT_LOCALE);
+                } else {
+                  await AsyncStorage.removeItem('NEXT_LOCALE');
+                  setStoredLocale(null);
+                }
+              } else if (data.type === 'LOCALE_CHOICE') {
+                // Sent by the web app when the user picks a language, signed in
+                // or not. Storing it is what turns the value into a choice the
+                // cookie seeding above will re-assert instead of stepping on.
+                const chosen = data.payload?.NEXT_LOCALE;
+                if (isSupportedLocale(chosen)) {
+                  await AsyncStorage.setItem('NEXT_LOCALE', chosen);
+                  setStoredLocale(chosen);
+                }
+              } else if (
+                data.type === 'SHARE_FILES' ||
+                data.type === 'SAVE_FILES'
+              ) {
+                // Files built in the page (procurement .xlsx); see lib/nativeFiles.
+                const result = await handleFilesRequest(
+                  data.type === 'SHARE_FILES' ? 'share' : 'save',
+                  data.payload,
+                );
+                if (result && webViewRef.current) {
+                  webViewRef.current.injectJavaScript(
+                    filesResultScript(result),
+                  );
+                }
+              } else if (data.type === 'SHARE_LINK') {
+                await handleShareLinkRequest(data.payload);
+              } else if (data.type === 'LOGOUT') {
+                setCrashUser(null);
                 await AsyncStorage.removeItem('REFRESH_TOKEN');
                 await AsyncStorage.removeItem('FCM_TOKEN_CACHE');
+                await AsyncStorage.removeItem('NEXT_LOCALE');
+                await AsyncStorage.removeItem('GUEST_SESSION_ID');
                 await CookieManager.clearAll(true);
                 setStoredToken(null);
+                setStoredLocale(null);
+                setStoredGuestSession(null);
                 setFcmToken(null);
               }
-
-              if (NEXT_LOCALE) {
-                await AsyncStorage.setItem('NEXT_LOCALE', NEXT_LOCALE);
-                setStoredLocale(NEXT_LOCALE);
-              } else {
-                await AsyncStorage.removeItem('NEXT_LOCALE');
-                setStoredLocale(null);
-              }
-            } else if (data.type === 'LOCALE_CHOICE') {
-              // Sent by the web app when the user picks a language, signed in
-              // or not. Storing it is what turns the value into a choice the
-              // cookie seeding above will re-assert instead of stepping on.
-              const chosen = data.payload?.NEXT_LOCALE;
-              if (isSupportedLocale(chosen)) {
-                await AsyncStorage.setItem('NEXT_LOCALE', chosen);
-                setStoredLocale(chosen);
-              }
-            } else if (
-              data.type === 'SHARE_FILES' ||
-              data.type === 'SAVE_FILES'
-            ) {
-              // Files built in the page (procurement .xlsx); see lib/nativeFiles.
-              const result = await handleFilesRequest(
-                data.type === 'SHARE_FILES' ? 'share' : 'save',
-                data.payload,
-              );
-              if (result && webViewRef.current) {
-                webViewRef.current.injectJavaScript(filesResultScript(result));
-              }
-            } else if (data.type === 'SHARE_LINK') {
-              await handleShareLinkRequest(data.payload);
-            } else if (data.type === 'LOGOUT') {
-              await AsyncStorage.removeItem('REFRESH_TOKEN');
-              await AsyncStorage.removeItem('FCM_TOKEN_CACHE');
-              await AsyncStorage.removeItem('NEXT_LOCALE');
-              await AsyncStorage.removeItem('GUEST_SESSION_ID');
-              await CookieManager.clearAll(true);
-              setStoredToken(null);
-              setStoredLocale(null);
-              setStoredGuestSession(null);
-              setFcmToken(null);
+              await persistGuestSessionFromCookie();
+            } catch (err) {
+              console.error('Failed to parse WebView message:', err);
             }
-            await persistGuestSessionFromCookie();
-          } catch (err) {
-            console.error('Failed to parse WebView message:', err);
-          }
-        }}
-        injectedJavaScriptBeforeContentLoaded={cookieInjectionJS}
-      />
+          }}
+          injectedJavaScriptBeforeContentLoaded={documentStartJS}
+        />
+      )}
       {isRetrying && !overlay && !showOnboarding && <LoadingView />}
       {overlay === 'error' ? (
         <View style={styles.stateContainer}>

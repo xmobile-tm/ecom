@@ -72,6 +72,9 @@ export function useWebViewSync(user?: ProtectedUser, accessToken?: string) {
             payload: {
               REFRESH_TOKEN: refreshToken || null,
               NEXT_LOCALE: nextLocale || null,
+              // Tags the app's crash reports with the account. The id only:
+              // it is enough to look the user up in admin.
+              USER_ID: user.id,
             },
           }),
         );

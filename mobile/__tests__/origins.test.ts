@@ -3,6 +3,7 @@ import {
   decideOrigin,
   DEV_ORIGINS,
   initialOrigin,
+  isOutsideLink,
   originOf,
   pathOnOurSite,
   probeAll,
@@ -30,6 +31,14 @@ describe('originOf', () => {
     'https://www.instagram.com/xmobiletm/',
     'tel:+99361004933',
     'about:blank',
+    // userinfo: the real host is the one after `@`
+    'https://xmobile.com.tm@evil.example/',
+    'https://xmobile.com.tm:@evil.example/',
+    'https://xmobile.com.tm:pw@evil.example/x',
+    'https://evil.example\\@xmobile.com.tm/',
+    // plain http on our host: anyone on the network can rewrite it
+    'http://xmobile.com.tm/',
+    'http://www.xmobiletm.com/cart',
   ])('%s is not ours', url => {
     expect(originOf(url, PRODUCTION_ORIGINS)).toBeNull();
   });
@@ -42,6 +51,36 @@ describe('originOf', () => {
       DEV_ORIGINS[1],
     );
     expect(originOf('http://localhost:4000/x', DEV_ORIGINS)).toBeNull();
+    expect(
+      originOf('http://localhost:3003@evil.example/x', DEV_ORIGINS),
+    ).toBeNull();
+  });
+});
+
+describe('isOutsideLink', () => {
+  it('is true for web pages on other sites', () => {
+    for (const url of [
+      'https://www.instagram.com/xmobiletm/',
+      'https://xmobile.com.tm.evil.example/',
+      'https://xmobile.com.tm:x@evil.example/',
+      'HTTP://evil.example/a',
+    ]) {
+      expect(isOutsideLink(url, PRODUCTION_ORIGINS)).toBe(true);
+    }
+  });
+
+  it('is false for our addresses and for other schemes', () => {
+    for (const url of [
+      `${MAIN}/product/a`,
+      'https://www.xmobile.com.tm/',
+      `${RELAY}/cart`,
+      'http://xmobile.com.tm/a',
+      'tel:+99312000000',
+      'blob:https://xmobile.com.tm/9b1c',
+      'about:blank',
+    ]) {
+      expect(isOutsideLink(url, PRODUCTION_ORIGINS)).toBe(false);
+    }
   });
 });
 
@@ -84,6 +123,18 @@ describe('redirectToActive', () => {
         PRODUCTION_ORIGINS,
       ),
     ).toBe('https://xmobile.com.tm/a');
+  });
+
+  it('moves http links on our hosts onto https', () => {
+    expect(
+      redirectToActive('http://xmobile.com.tm/a', MAIN, PRODUCTION_ORIGINS),
+    ).toBe('https://xmobile.com.tm/a');
+    expect(
+      redirectToActive('HTTP://xmobiletm.com/b', MAIN, PRODUCTION_ORIGINS),
+    ).toBe('https://xmobile.com.tm/b');
+    expect(pathOnOurSite('http://xmobile.com.tm/a', PRODUCTION_ORIGINS)).toBe(
+      null,
+    );
   });
 
   it('leaves links on the address in use, and other sites, alone', () => {
