@@ -107,7 +107,7 @@ describe('toSlack', () => {
 
   it('links code locations, dynamic routes included', () => {
     expect(convert('see `src/pages/product/[slug].page.tsx:12-20`')).toBe(
-      'see <https://gh/o/r/blob/abc/src/pages/product/%5Bslug%5D.page.tsx#L12|src/pages/product/[slug].page.tsx:12>',
+      'see <https://gh/o/r/blob/abc/src/pages/product/%5Bslug%5D.page.tsx#L12|product/[slug].page.tsx:12>',
     );
   });
 

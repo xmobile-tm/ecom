@@ -1,12 +1,15 @@
 # Daily alerts report: reads the Slack alerts channel, has Claude trace the errors to the
 # code, and posts a summary to the Slack dev channel. Setup and secrets: docs/deployment.md.
 #
-# This repository is public, so anyone can read these logs. No step may print an alert or
-# the report. For the same reason nothing is uploaded as an artifact.
+# Claude's memory between runs is the private repository xmobile-tm/alerts-journal: its
+# journal, the engineers' notes, alert counts per day and past reports.
 #
-# Claude only gets read access to the checkout (Read, Grep, Glob) and never sees the Slack
-# token: alerts can contain text typed by shoppers, so what it reads must not be able to
-# make it do anything else.
+# This repository is public, so anyone can read these logs. No step may print an alert, the
+# report or the journal. For the same reason nothing is uploaded as an artifact or cached.
+#
+# Claude only gets read access to the two checkouts (Read, Grep, Glob) and never sees the
+# Slack token or the journal key: alerts can contain text typed by shoppers, so what it
+# reads must not be able to make it do anything else. The script writes the journal.
 name: Alerts Report
 
 on:
@@ -29,6 +32,8 @@ concurrency:
 
 env:
   CLAUDE_CODE_VERSION: 2.1.353
+  JOURNAL_REPO: xmobile-tm/alerts-journal
+  JOURNAL_DIR: alerts-journal
 
 jobs:
   report:
@@ -39,6 +44,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 50
+          persist-credentials: false
+
+      - name: Checkout journal
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.JOURNAL_REPO }}
+          ssh-key: ${{ secrets.ALERTS_JOURNAL_DEPLOY_KEY }}
+          path: ${{ env.JOURNAL_DIR }}
           persist-credentials: false
 
       - name: Setup Node
@@ -59,7 +72,7 @@ jobs:
             --status success --limit 1 --json createdAt --jq '.[0].createdAt // ""')
           RECENT_COMMITS=$(git log --no-merges --since='3 days ago' --format='%h %cs %s')
           export LAST_SUCCESS_AT RECENT_COMMITS
-          node scripts/alerts-report/report.mjs fetch "$RUNNER_TEMP/alerts-prompt.md"
+          node scripts/alerts-report/report.mjs fetch "$RUNNER_TEMP"
 
       # Uses ANTHROPIC_API_KEY if it is set, otherwise the Claude subscription token.
       - name: Analyze with Claude
@@ -86,7 +99,8 @@ jobs:
             --max-turns 60 \
             --no-session-persistence \
             --output-format json \
-            < "$RUNNER_TEMP/alerts-prompt.md" > "$RUNNER_TEMP/alerts-result.json" 2> /dev/null
+            --json-schema "$(cat scripts/alerts-report/schema.json)" \
+            < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/result.json" 2> /dev/null
 
       - name: Post report to Slack
         if: steps.alerts.outputs.count != '0'
@@ -94,7 +108,27 @@ jobs:
           ALERTS_REPORT_SLACK_TOKEN: ${{ secrets.ALERTS_REPORT_SLACK_TOKEN }}
           SLACK_DEV_CHANNEL_ID: ${{ vars.SLACK_DEV_CHANNEL_ID }}
           REPORT_HEADER: ${{ steps.alerts.outputs.header }}
-        run: node scripts/alerts-report/report.mjs post "$RUNNER_TEMP/alerts-result.json"
+        run: node scripts/alerts-report/report.mjs post "$RUNNER_TEMP"
+
+      # After the post, so a failed run leaves no trace and the next one covers its alerts.
+      - name: Save the journal
+        if: steps.alerts.outputs.count != '0'
+        env:
+          DEPLOY_KEY: ${{ secrets.ALERTS_JOURNAL_DEPLOY_KEY }}
+          REPORT_HEADER: ${{ steps.alerts.outputs.header }}
+        run: |
+          node scripts/alerts-report/report.mjs save "$RUNNER_TEMP"
+          install -m 600 /dev/null "$RUNNER_TEMP/journal_key"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/journal_key"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/journal_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          cd "$JOURNAL_DIR"
+          git add -A
+          git -c user.name='Alerts Report' -c user.email='alerts-report@users.noreply.github.com' \
+            commit -q -m "Report $(TZ=Asia/Ashgabat date +%F)"
+          REMOTE="git@github.com:$JOURNAL_REPO.git"
+          # An engineer may have edited notes.md while Claude was working.
+          git pull -q --rebase "$REMOTE" main
+          git push -q "$REMOTE" HEAD:main
 
       - name: Tell the dev channel the report failed
         if: failure()
@@ -102,4 +136,4 @@ jobs:
           ALERTS_REPORT_SLACK_TOKEN: ${{ secrets.ALERTS_REPORT_SLACK_TOKEN }}
           SLACK_DEV_CHANNEL_ID: ${{ vars.SLACK_DEV_CHANNEL_ID }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: node scripts/alerts-report/report.mjs fail "$RUNNER_TEMP/alerts-result.json"
+        run: node scripts/alerts-report/report.mjs fail "$RUNNER_TEMP"
