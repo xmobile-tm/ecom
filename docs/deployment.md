@@ -10,7 +10,7 @@ The workflow **Build and Deploy** (`.github/workflows/build-and-deploy.yml`) bui
 
 1. **Resolve** – The input ref (branch or commit hash) is resolved to a short commit SHA.
 2. **Check VM** – The build job checks whether `/home/ubuntu/tar-file/xmobile-v1-<short-sha>.tar.gz` already exists on the VM.
-3. **Build** (only if tar is missing) – In CI: checkout, `yarn install`, `npx prisma generate`, `yarn build`, `yarn build:ws`. The tar includes source, `node_modules`, and **pre-built** `.next` and `dist`, so no build runs on the VM.
+3. **Build** (only if tar is missing) – In CI: checkout, `yarn install`, `npx prisma generate`, `yarn build`, `yarn build:ws`. The tar includes source, `node_modules`, and **pre-built** `.next` and `dist`, so no build runs on the VM. The build calls the live API through an SSH tunnel to the VM, so that nginx's API rate limits don't count it, and fails if the tunnel drops.
 4. **Deploy** – Extract the tar on the VM, copy files to `/home/ubuntu/xmobile-v1`, run `yarn db:generate-prod`, `yarn db:migrate-prod`, then restart the server. No `yarn build` / `yarn build:ws` on the VM.
 5. **Prune** – Only the 3 most recent tar files (by modification time) are kept on the VM; older ones are deleted.
 
