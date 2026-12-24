@@ -55,6 +55,7 @@ export const fetchProducts = async ({
   imageless,
   priceless,
   staffToken,
+  adminPanel,
 }: {
   categoryIds?: string[];
   brandIds?: string[];
@@ -83,6 +84,11 @@ export const fetchProducts = async ({
   priceless?: boolean;
   /** See {@link staffInit}. */
   staffToken?: string;
+  /**
+   * The admin panel is asking: a Helper's `staffToken` then counts as staff.
+   * Leave unset on the shop, where a Helper is a customer.
+   */
+  adminPanel?: boolean;
   /**
    * When set, the API strips names/descriptions down to this locale.
    * Leave unset for admin flows that need the raw multi-locale JSON
@@ -120,6 +126,7 @@ export const fetchProducts = async ({
   appendParam('limit', limit);
   appendParam('imageless', imageless ? '1' : undefined);
   appendParam('priceless', priceless ? '1' : undefined);
+  appendParam('adminPanel', adminPanel ? '1' : undefined);
 
   const { success, data, message }: ResponseApi<ExtendedProduct[]> = await (
     await fetch(url, staffInit(staffToken))

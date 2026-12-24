@@ -174,6 +174,7 @@ export default function AddEditBannerDialog({
         const results = await fetchProducts({
           searchKeyword: productInput || undefined,
           staffToken: accessToken,
+          adminPanel: true,
         });
         if (active) setProductOptions(results);
       } catch (error) {

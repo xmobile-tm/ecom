@@ -5,11 +5,11 @@ import {
   refreshFromCookie,
   verifyToken,
 } from '@/pages/api/utils/authMiddleware';
+import refuseHelperWrite from '@/pages/api/utils/refuseHelperWrite';
 import { ACCESS_SECRET } from '@/pages/api/utils/tokenUtils';
 import type { ResponseApi } from '@/pages/lib/types';
 import {
   canViewAdminPanel,
-  HELPER_NEEDS_APPROVAL,
   isHelperGrade,
   isStaffGrade,
   isSuperuserGrade,
@@ -43,14 +43,7 @@ export function staffAccess(
   return method === 'GET' || method === 'HEAD' ? 'allow' : 'needs-approval';
 }
 
-/** The one refusal a HELPER gets for a change they may not make directly. */
-export function refuseHelperWrite(res: NextApiResponse<ResponseApi>): void {
-  res.status(403).json({
-    success: false,
-    code: HELPER_NEEDS_APPROVAL,
-    message: 'This change needs approval',
-  });
-}
+export { refuseHelperWrite };
 
 /**
  * The shared staff gate for admin data, for `withAuth` routes (pass
@@ -150,8 +143,8 @@ async function requireBearerGrade(
 /**
  * True when the request carries a live staff access token. A HELPER is not
  * staff here: these are public routes, and on the shop a Helper is a customer.
- * A route that must show a Helper the Admin's view in the admin panel has to
- * tell that the panel is asking and check `canViewAdminPanel` itself.
+ * Admin panel screens send `adminPanel=1`, and then a HELPER gets the Admin's
+ * view too.
  * It never responds
  * and never renews an expired token (no cookie rotation on a public GET), so a
  * public route can widen what staff see without side effects; an expired or
@@ -166,7 +159,10 @@ export async function hasStaffBearer(req: NextApiRequest): Promise<boolean> {
       authHeader.split(' ')[1],
       ACCESS_SECRET,
     );
-    return isStaff((await currentGrade(userId)) ?? undefined);
+    const grade = (await currentGrade(userId)) ?? undefined;
+    return req.query?.adminPanel === '1'
+      ? canViewAdminPanel(grade)
+      : isStaff(grade);
   } catch {
     return false;
   }

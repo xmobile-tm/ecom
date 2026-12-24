@@ -29,8 +29,11 @@ tried live.
 - `src/pages/api/chat/session.page.ts`: GET and POST accept only `FREE` as a
   customer, so a Helper gets 403 and cannot open a chat. Treat `HELPER` as a
   customer there.
-- Same file, PATCH: only `FREE` is refused, so a Helper can close or reopen any
-  chat. Refuse everyone who is not staff (`isStaffGrade`).
+- Same file, PATCH: only `FREE` is refused. A Helper is already turned away
+  before the route, in `src/pages/api/utils/authMiddleware.ts`
+  (`isHelperChatStatusWrite`, coded 403), so nothing is open today. When the
+  route is changed, refuse everyone who is not staff (`isStaffGrade`); the
+  check in `authMiddleware.ts` can then go.
 - `src/ws-server/messageSchemas.ts` rejects `senderRole: 'HELPER'`, and
   `ChatContext` sends the account's own role. Store a Helper's message as
   `FREE`, so the waiting-chat counters (side menu, Overview) include it.

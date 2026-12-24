@@ -1,4 +1,6 @@
 import dbClient from '@/lib/dbClient';
+import { isHelperGrade } from '@/lib/roles';
+import refuseHelperWrite from '@/pages/api/utils/refuseHelperWrite';
 import { secureCookieAttr } from '@/pages/api/utils/requestScheme';
 import { ACCESS_SECRET, generateTokens } from '@/pages/api/utils/tokenUtils';
 import {
@@ -84,6 +86,21 @@ const BYPASS_AUTH_PATHS = [
 ];
 const BYPASS_AUTH_METHODS = ['GET'];
 
+/**
+ * Closing or reopening a chat is an admin write, but the chat route only turns
+ * away FREE, so a HELPER is refused here. Other methods are left to the route.
+ */
+function isHelperChatStatusWrite(req: NextApiRequest, grade: UserRole) {
+  if (!isHelperGrade(grade) || req.method !== 'PATCH') return false;
+  let path = req.url?.split('?')[0] ?? '';
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // A malformed escape never reaches a route; compare it as it is.
+  }
+  return path.replace(/\/+$/, '').endsWith('/api/chat/session');
+}
+
 const withAuth = (
   handler: (
     req: AuthenticatedRequest,
@@ -124,6 +141,7 @@ const withAuth = (
       }
       (req as AuthenticatedRequest).userId = userId;
       (req as AuthenticatedRequest).grade = grade;
+      if (isHelperChatStatusWrite(req, grade)) return refuseHelperWrite(res);
       return handler(req as AuthenticatedRequest, res);
     } catch (accessTokenError) {
       if (accessTokenError.name === 'TokenExpiredError') {
@@ -131,6 +149,9 @@ const withAuth = (
           const { userId, grade } = await refreshFromCookie(req, res);
           (req as AuthenticatedRequest).userId = userId;
           (req as AuthenticatedRequest).grade = grade;
+          if (isHelperChatStatusWrite(req, grade)) {
+            return refuseHelperWrite(res);
+          }
 
           const originalResponse = await handler(
             req as AuthenticatedRequest,

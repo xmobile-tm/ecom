@@ -140,6 +140,7 @@ export default function RecommendedProductsAdminPage() {
         const products = await fetchProducts({
           searchKeyword: term,
           staffToken: accessTokenRef.current,
+          adminPanel: true,
         });
         if (token !== searchToken.current) return;
         setResults(
