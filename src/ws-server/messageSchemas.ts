@@ -9,6 +9,9 @@ export const MessageSchema = z.object({
   senderRole: z.enum([UserRole.ADMIN, UserRole.FREE, UserRole.SUPERUSER]),
   content: z.string().max(CHAT_MESSAGE_MAX_LENGTH),
   timestamp: z.string(),
+  replyToId: z.string().max(64).nullable().optional(),
+  orderId: z.string().max(64).nullable().optional(),
+  productId: z.string().max(64).nullable().optional(),
 });
 
 export const GetMessagesSchema = z.object({

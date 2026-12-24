@@ -441,32 +441,34 @@ function WebAppScreen() {
     const unsubscribeOnMessage = messaging().onMessage(async remoteMessage => {
       console.log('[Native] Foreground FCM message received:', remoteMessage);
 
-      const title =
-        remoteMessage.notification?.title ||
-        (remoteMessage.data?.title as string) ||
-        'Täze bildiriş';
-      const body =
-        remoteMessage.notification?.body ||
-        (remoteMessage.data?.body as string) ||
-        'Täze bildiriş aldyňyz.';
+      if (remoteMessage.data?.type !== 'CHAT_ANSWERED') {
+        const title =
+          remoteMessage.notification?.title ||
+          (remoteMessage.data?.title as string) ||
+          'Täze bildiriş';
+        const body =
+          remoteMessage.notification?.body ||
+          (remoteMessage.data?.body as string) ||
+          'Täze bildiriş aldyňyz.';
 
-      // Use notificationId for deduplication in the queue
-      const notificationId =
-        (remoteMessage.data?.notificationId as string) ||
-        remoteMessage.messageId;
+        // Use notificationId for deduplication in the queue
+        const notificationId =
+          (remoteMessage.data?.notificationId as string) ||
+          remoteMessage.messageId;
 
-      setNotificationQueue(prev => {
-        // Prevent duplicate notifications in the queue
-        if (
-          prev.some(
-            notification =>
-              notification.data?.notificationId === notificationId,
-          )
-        ) {
-          return prev;
-        }
-        return [...prev, { title, body, data: remoteMessage.data || {} }];
-      });
+        setNotificationQueue(prev => {
+          // Prevent duplicate notifications in the queue
+          if (
+            prev.some(
+              notification =>
+                notification.data?.notificationId === notificationId,
+            )
+          ) {
+            return prev;
+          }
+          return [...prev, { title, body, data: remoteMessage.data || {} }];
+        });
+      }
 
       if (webViewRef.current && remoteMessage.data) {
         const payload = {
