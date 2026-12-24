@@ -87,6 +87,7 @@
   "errorPhoneNumberInput": "Please enter your phone number",
   "errorPasswordConfirm": "Passwords do not match",
   "passwordIncorrect": "Incorrect password",
+  "tooManyAttempts": "Too many attempts. Please wait a minute and try again.",
   "forgotPassword": "Forgot password?",
   "email": "Email",
   "password": "Password",
