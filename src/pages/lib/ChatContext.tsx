@@ -104,6 +104,8 @@ interface ChatContextProps {
     },
   ) => void;
   retryMessage: (tempId: string) => void;
+  /** Sets my reaction to a message; null takes it back. */
+  reactToMessage: (messageId: string, emoji: string | null) => void;
   loadOlder: () => void;
   joinSession: (sessionId: string, known?: ChatSession) => Promise<boolean>;
   loadMessages: (sessionId: string, cursorId?: string) => Promise<void>;
@@ -133,6 +135,7 @@ const ChatContext = createContext<ChatContextProps>({
   isLoadingOlder: false,
   sendMessage: () => {},
   retryMessage: () => {},
+  reactToMessage: () => {},
   loadOlder: () => {},
   joinSession: async () => false,
   loadMessages: async () => {},
@@ -682,6 +685,17 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       );
     });
 
+    const unsubscribeReactions = subscribe('reactions', (data) => {
+      if (sessionRef.current?.id !== data.sessionId) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.messageId === data.messageId
+            ? { ...m, reactions: data.reactions }
+            : m,
+        ),
+      );
+    });
+
     const unsubscribeSessionUpdate = subscribe('session_update', (data) => {
       const activeSession = sessionRef.current;
 
@@ -759,6 +773,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       unsubscribeHistory();
       unsubscribeMessage();
       unsubscribeSeen();
+      unsubscribeReactions();
       unsubscribeSessionUpdate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1068,6 +1083,28 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     [accessToken, isConnected, send],
   );
 
+  const reactToMessage = useCallback(
+    (messageId: string, emoji: string | null) => {
+      const myId = user?.id;
+      if (!isConnected || !myId) return;
+      send({ type: 'react', messageId, emoji });
+      // Shown at once; the server's list replaces it when it arrives.
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.messageId !== messageId) return m;
+          const others = (m.reactions ?? []).filter((r) => r.userId !== myId);
+          return {
+            ...m,
+            reactions: emoji
+              ? [...others, { userId: myId, emoji, name: user?.name }]
+              : others,
+          };
+        }),
+      );
+    },
+    [isConnected, send, user?.id, user?.name],
+  );
+
   const contextValue = useMemo(
     () => ({
       isConnected,
@@ -1080,6 +1117,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       isLoadingOlder,
       sendMessage,
       retryMessage,
+      reactToMessage,
       loadOlder,
       joinSession,
       loadMessages,
@@ -1106,6 +1144,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       isLoadingOlder,
       sendMessage,
       retryMessage,
+      reactToMessage,
       loadOlder,
       joinSession,
       loadMessages,

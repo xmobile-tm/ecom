@@ -1,6 +1,7 @@
 import ChatHeader, {
   HeaderIconButton,
 } from '@/pages/components/chat/ChatHeader';
+import ChatRatingCard from '@/pages/components/chat/ChatRatingCard';
 import ChatWindow from '@/pages/components/chat/ChatWindow';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { SUPPORT_PHONES } from '@/pages/lib/constants';
@@ -345,6 +346,7 @@ export default function CustomerChat({
             boxShadow: '0 1px 4px rgba(23, 22, 29, 0.08)',
           }}
         >
+          <ChatRatingCard />
           <Typography align="center" sx={{ fontSize: '15px', color: ink }}>
             {t('chatNeedHelpPrompt')}
           </Typography>

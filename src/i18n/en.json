@@ -1287,5 +1287,20 @@
   "chatOpenCustomerChat": "Open the customer's chat",
   "chatTyping": "typing…",
   "chatNameTyping": "{name} is typing…",
-  "chatSeen": "Seen"
+  "chatSeen": "Seen",
+  "chatMoreActions": "More actions",
+  "chatCopy": "Copy",
+  "chatPin": "Pin",
+  "chatUnpin": "Unpin",
+  "chatPinned": "Pinned message",
+  "chatReactWith": "React with {emoji}",
+  "chatRateQuestion": "How was our support?",
+  "chatRateGood": "Good",
+  "chatRateBad": "Bad",
+  "chatRateComment": "Tell us more (optional)",
+  "chatRateThanks": "Thank you for your feedback!",
+  "chatCustomerRating": "Customer's rating",
+  "customerNoteAdd": "Add a note",
+  "customerNotesHint": "Only admins can see these notes",
+  "chatOpenInAdmin": "Open in admin panel"
 }

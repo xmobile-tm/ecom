@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import type { ChatReaction } from '@/lib/chatReactions';
 import { mentionedUserIds } from '@/lib/chatMentions';
 import { isStaffGrade } from '@/lib/roles';
 import { isStaffDmSession } from '@/lib/staffDirectChat';
@@ -39,13 +40,20 @@ function withoutReplyStaffName(replyTo: any) {
   return { ...replyTo, senderName: undefined };
 }
 
+const withoutReactionNames = (reactions?: ChatReaction[]) =>
+  reactions?.map(({ userId, emoji }) => ({ userId, emoji }));
+
 // Customers must not learn which staff member replied.
 function withoutStaffName(message: any) {
+  if (message?.type === 'reactions') {
+    return { ...message, reactions: withoutReactionNames(message.reactions) };
+  }
   if (message?.type === 'message') {
     return {
       ...message,
       senderName: undefined,
       replyTo: withoutReplyStaffName(message.replyTo),
+      reactions: withoutReactionNames(message.reactions),
     };
   }
   if (message?.type === 'ack') {

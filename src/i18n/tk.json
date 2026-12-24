@@ -1289,5 +1289,20 @@
   "chatOpenCustomerChat": "Müşderiniň söhbetini aç",
   "chatTyping": "ýazýar…",
   "chatNameTyping": "{name} ýazýar…",
-  "chatSeen": "Görüldi"
+  "chatSeen": "Görüldi",
+  "chatMoreActions": "Ýene",
+  "chatCopy": "Nusgala",
+  "chatPin": "Berkit",
+  "chatUnpin": "Berkitmäni aýyr",
+  "chatPinned": "Berkidilen habar",
+  "chatReactWith": "{emoji} bilen jogap ber",
+  "chatRateQuestion": "Goldawymyz nähili boldy?",
+  "chatRateGood": "Gowy",
+  "chatRateBad": "Erbet",
+  "chatRateComment": "Giňişleýin ýazyň (hökman däl)",
+  "chatRateThanks": "Pikiriňiz üçin sag boluň!",
+  "chatCustomerRating": "Müşderiniň bahasy",
+  "customerNoteAdd": "Bellik goş",
+  "customerNotesHint": "Bu bellikleri diňe dolandyryjylar görýär",
+  "chatOpenInAdmin": "Dolandyryş panelinde aç"
 }

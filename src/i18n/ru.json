@@ -1289,5 +1289,20 @@
   "chatOpenCustomerChat": "Открыть чат клиента",
   "chatTyping": "печатает…",
   "chatNameTyping": "{name} печатает…",
-  "chatSeen": "Прочитано"
+  "chatSeen": "Прочитано",
+  "chatMoreActions": "Ещё",
+  "chatCopy": "Копировать",
+  "chatPin": "Закрепить",
+  "chatUnpin": "Открепить",
+  "chatPinned": "Закреплённое сообщение",
+  "chatReactWith": "Реакция {emoji}",
+  "chatRateQuestion": "Как вам наша поддержка?",
+  "chatRateGood": "Хорошо",
+  "chatRateBad": "Плохо",
+  "chatRateComment": "Расскажите подробнее (необязательно)",
+  "chatRateThanks": "Спасибо за отзыв!",
+  "chatCustomerRating": "Оценка клиента",
+  "customerNoteAdd": "Добавить заметку",
+  "customerNotesHint": "Эти заметки видят только админы",
+  "chatOpenInAdmin": "Открыть в админ-панели"
 }

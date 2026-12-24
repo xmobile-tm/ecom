@@ -85,6 +85,9 @@ vi.mock('@/pages/lib/hooks/useChatHeaderPresence', () => ({
 vi.mock('@/pages/lib/hooks/useSessionClosedNotice', () => ({
   useSessionClosedNotice: () => ({ open: false, close: vi.fn() }),
 }));
+vi.mock('@/pages/components/chat/CustomerNotes', () => ({
+  default: (): null => null,
+}));
 vi.mock('@/pages/components/chat/ChatSessionList', () => ({
   default: ({
     onSelectSession,
@@ -850,6 +853,71 @@ describe('AdminChatPanel', () => {
     });
   });
 
+  describe('corner window (popup)', () => {
+    const popup = (sessionId?: string) => ({
+      sessionId,
+      onNavigate: vi.fn(),
+      onClose: vi.fn(),
+    });
+
+    it('shows one column on a wide screen and ignores the page address', async () => {
+      mediaState.isXlUp = true;
+      routerState.query = { session: 's1' };
+      const props = popup();
+      ctx();
+      renderWithProviders(createElement(AdminChatPanel, { popup: props }));
+      expect(screen.getByText('LIST')).toBeVisible();
+      expect(screen.queryByText('Select a chat on the left')).toBeNull();
+      expect(joinSession).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole('button', { name: enMessages.chatBack }),
+      ).toBeNull();
+      // The list has room for the words
+      expect(
+        screen.getByRole('button', { name: enMessages.adminPanel }),
+      ).toHaveTextContent('Admin panel');
+      await userEvent.click(
+        screen.getByRole('button', { name: enMessages.close }),
+      );
+      expect(props.onClose).toHaveBeenCalled();
+    });
+
+    it('opens the asked-for chat, and back returns to the list in place', async () => {
+      const props = popup('s1');
+      const setCurrentSession = vi.fn();
+      ctx();
+      const { rerender } = renderWithProviders(
+        createElement(AdminChatPanel, { popup: props }),
+      );
+      await waitFor(() => expect(joinSession).toHaveBeenCalledWith('s1'));
+
+      joinSession.mockClear();
+      ctx({
+        currentSession: { id: 's1', status: 'ACTIVE' },
+        setCurrentSession,
+      });
+      rerender(createElement(AdminChatPanel, { popup: props }));
+      expect(screen.getByText('WINDOW')).toBeVisible();
+      expect(screen.getByText('LIST')).not.toBeVisible();
+      await userEvent.click(
+        screen.getByRole('button', { name: enMessages.chatBack }),
+      );
+      expect(setCurrentSession).toHaveBeenCalledWith(undefined);
+      expect(props.onNavigate).toHaveBeenCalledWith(undefined);
+    });
+
+    it('has an icon that opens the same chat in the admin panel', async () => {
+      const props = popup('s1');
+      ctx({ currentSession: { id: 's1', status: 'ACTIVE' } });
+      renderWithProviders(createElement(AdminChatPanel, { popup: props }));
+      await userEvent.click(
+        screen.getByRole('button', { name: enMessages.chatOpenInAdmin }),
+      );
+      expect(props.onClose).toHaveBeenCalled();
+      expect(routerState.push).toHaveBeenCalledWith('/admin/chat?session=s1');
+    });
+  });
+
   describe('fullScreen phone mode', () => {
     it('renders the list top bar with h1 title and back button calling onExit', async () => {
       mediaState.isMdUp = false;
@@ -1066,6 +1134,26 @@ describe('AdminChatPanel', () => {
       );
 
       expect(setCurrentSession).toHaveBeenCalledWith(undefined);
+    });
+
+    it('opens the customer details over the chat on phones', async () => {
+      mediaState.isMdUp = false;
+      routerState.query = { session: 's1' };
+      ctx({
+        currentSession: {
+          id: 's1',
+          status: 'ACTIVE',
+          users: [{ id: 'c1', name: 'Leyli', grade: 'FREE' }],
+        },
+      });
+      renderWithProviders(
+        createElement(AdminChatPanel, { fullScreen: true, onExit: vi.fn() }),
+      );
+      expect(screen.queryByText('Leyli')).toBeNull();
+      await userEvent.click(
+        screen.getByRole('button', { name: enMessages.customerDetails }),
+      );
+      expect(await screen.findByText('Leyli')).toBeTruthy();
     });
 
     it('keeps the list mounted but hidden while a chat is open', () => {

@@ -18,7 +18,7 @@ import {
   AUTH_REFRESH_COOKIE_NAME,
   CHAT_MESSAGES_PAGE_SIZE,
 } from '@/pages/lib/constants';
-import { ChatMessage } from '@/pages/lib/types';
+import { ChatMessage, ChatPinnedMessage } from '@/pages/lib/types';
 import {
   adminUserIdsOnline,
   touchAdminLastSeen,
@@ -27,6 +27,7 @@ import {
   attachMessageRefs,
   resolveMessageRefs,
 } from '@/ws-server/lib/chatRefs';
+import { loadReactions } from '@/ws-server/lib/reactions';
 import { AuthenticatedConnection } from '@/ws-server/lib/types';
 import {
   createNotificationsForSession,
@@ -57,6 +58,8 @@ import {
   MarkNotificationReadSchema,
   MessageSchema,
   MessagesSeenSchema,
+  PinMessageSchema,
+  ReactSchema,
   TypingSchema,
   ViewingSessionSchema,
 } from '@/ws-server/messageSchemas';
@@ -769,6 +772,117 @@ const handleForwardMessage = async (
   }
 };
 
+/** Sets, changes or (with null) removes the sender's reaction to a message. */
+const handleReact = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { messageId, emoji } = ReactSchema.parse(parsed);
+    const { userId, userGrade } = safeConnection;
+    const target = await dbClient.chatMessage.findUnique({
+      where: { id: messageId },
+      select: { sessionId: true },
+    });
+    if (!target) return;
+    const { sessionId } = target;
+    const { session } = await verifySessionParticipant(
+      sessionId,
+      userId,
+      userGrade,
+    );
+    if (!session || session.status === 'CLOSED') return;
+
+    if (emoji) {
+      await dbClient.chatMessageReaction.upsert({
+        where: { messageId_userId: { messageId, userId } },
+        create: { messageId, userId, emoji },
+        update: { emoji },
+      });
+    } else {
+      await dbClient.chatMessageReaction.deleteMany({
+        where: { messageId, userId },
+      });
+    }
+
+    const reactions = (await loadReactions([messageId])).get(messageId) ?? [];
+    const event = {
+      type: 'reactions' as const,
+      sessionId,
+      messageId,
+      reactions,
+    };
+    if (isStaffGroupSession(sessionId)) {
+      await broadcastToStaffGroup(adminConnections, event);
+    } else {
+      broadcastToSession(connections, adminConnections, session, event);
+    }
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handleReact error:', error);
+    }
+  }
+};
+
+const PINNED_PREVIEW_MAX = 200;
+
+const loadPinnedMessage = async (): Promise<ChatPinnedMessage | null> => {
+  const group = await dbClient.chatSession.findUnique({
+    where: { id: STAFF_GROUP_SESSION_ID },
+    select: {
+      pinnedMessage: { select: { id: true, content: true, senderId: true } },
+    },
+  });
+  const pinned = group?.pinnedMessage;
+  if (!pinned) return null;
+  const sender = await dbClient.user.findUnique({
+    where: { id: pinned.senderId },
+    select: { name: true },
+  });
+  return {
+    messageId: pinned.id,
+    content: pinned.content.slice(0, PINNED_PREVIEW_MAX),
+    senderName: sender?.name,
+  };
+};
+
+/** Pins one message on top of the staff group, or (with null) unpins it. */
+const handlePinMessage = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { messageId } = PinMessageSchema.parse(parsed);
+    const { session } = await verifySessionParticipant(
+      STAFF_GROUP_SESSION_ID,
+      safeConnection.userId,
+      safeConnection.userGrade,
+    );
+    if (!session) return;
+
+    if (messageId) {
+      const target = await dbClient.chatMessage.findUnique({
+        where: { id: messageId },
+        select: { sessionId: true },
+      });
+      if (target?.sessionId !== STAFF_GROUP_SESSION_ID) return;
+    }
+    await dbClient.chatSession.update({
+      where: { id: STAFF_GROUP_SESSION_ID },
+      data: { pinnedMessageId: messageId, updatedAt: session.updatedAt },
+    });
+    await broadcastToStaffGroup(adminConnections, {
+      type: 'pinned_message',
+      sessionId: STAFF_GROUP_SESSION_ID,
+      pinned: await loadPinnedMessage(),
+    });
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handlePinMessage error:', error);
+    }
+  }
+};
+
 const handleGetMessages = async (
   incomingMessage: RawData,
   safeConnection: AuthenticatedConnection,
@@ -812,14 +926,19 @@ const handleGetMessages = async (
       staffNameMapping,
     );
 
+    const reactions = await loadReactions(messages.map((m) => m.id));
+    const withPinned = !cursorId && isStaffGroupSession(sessionId);
+
     sendMessage(safeConnection, {
       type: 'history',
       sessionId,
+      ...(withPinned ? { pinned: await loadPinnedMessage() } : {}),
       messages: messagesWithRefs.map((message) => ({
         ...message,
         type: 'message',
         messageId: message.id,
         senderName: staffNameMapping[message.senderId],
+        reactions: reactions.get(message.id),
       })),
     });
   } catch (error) {
@@ -1230,6 +1349,10 @@ wsServer.on('connection', async (connection, request) => {
             handleTyping(parsed, safeConnection);
           } else if (parsed.type === 'messages_seen') {
             handleMessagesSeen(parsed, safeConnection);
+          } else if (parsed.type === 'react') {
+            handleReact(parsed, safeConnection);
+          } else if (parsed.type === 'pin_message') {
+            handlePinMessage(parsed, safeConnection);
           } else if (parsed.type === 'forward_message') {
             handleForwardMessage(parsed, safeConnection);
           } else if (parsed.type === 'viewing_session') {

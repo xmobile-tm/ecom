@@ -523,7 +523,8 @@ describe('Chat API (integration)', () => {
     });
     await prisma.chatSession.update({
       where: { id: older.id },
-      data: { updatedAt: new Date() },
+      // Prisma's clock can run ahead of Node's by a few ms, so not new Date().
+      data: { updatedAt: new Date(newer.updatedAt.getTime() + 1000) },
     });
 
     const list = createMocks({

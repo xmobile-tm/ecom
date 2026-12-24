@@ -2,6 +2,9 @@ import { isStaffGrade } from '@/lib/roles';
 import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
 import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import { forwardedFromSessionId } from '@/lib/forwardedMessage';
+import { usePinnedMessage } from '@/pages/lib/hooks/usePinnedMessage';
+import ChatPinnedBanner from '@/pages/components/chat/ChatPinnedBanner';
+import ChatRatingCard from '@/pages/components/chat/ChatRatingCard';
 import ChatForwardDialog from '@/pages/components/chat/ChatForwardDialog';
 import { useSendTyping } from '@/pages/lib/hooks/useChatTyping';
 import { useStaffMembers } from '@/pages/lib/hooks/useStaffMembers';
@@ -156,6 +159,7 @@ const ChatWindowInner = (
     messages,
     sendMessage,
     retryMessage,
+    reactToMessage,
     loadOlder,
     hasOlder,
     isLoadingOlder,
@@ -217,6 +221,7 @@ const ChatWindowInner = (
   const isStaffGroup = isStaffGroupSession(currentSession?.id);
   const isStaffOnly = isStaffOnlySession(currentSession?.id);
   const staffMembers = useStaffMembers(isStaffGroup);
+  const { pinned, pin } = usePinnedMessage(currentSession?.id);
   const sendTyping = useSendTyping(currentSession?.id);
   const canForward = isAdminView && !isStaffOnly;
   const isSessionEmpty = messages.length === 0;
@@ -610,6 +615,14 @@ const ChatWindowInner = (
         backgroundColor: chatWallpaperBg,
       }}
     >
+      {pinned && (
+        <ChatPinnedBanner
+          pinned={pinned}
+          onOpen={() => handleJumpToReply(pinned.messageId)}
+          onUnpin={() => pin(null)}
+        />
+      )}
+
       {/* Wallpaper + Scrollable Messages Area */}
       <Box
         sx={{
@@ -737,6 +750,12 @@ const ChatWindowInner = (
                       ? setForwarding
                       : undefined
                   }
+                  onReact={isSessionClosed ? undefined : reactToMessage}
+                  onPin={isStaffGroup ? pin : undefined}
+                  isPinned={
+                    Boolean(pinned) &&
+                    pinned?.messageId === row.message.messageId
+                  }
                   mentionPeople={isStaffGroup ? staffMembers : undefined}
                   myId={user?.id}
                   sourceChatHref={
@@ -838,6 +857,22 @@ const ChatWindowInner = (
             >
               {isAdminView ? t('chatReadOnlyMode') : t('chatSessionClosed')}
             </Typography>
+            {isAdminView && currentSession.ratedGood != null && (
+              <Typography
+                align="center"
+                sx={{
+                  mt: '8px',
+                  fontSize: '14px',
+                  color: ink,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {`${t('chatCustomerRating')}: ${currentSession.ratedGood ? '👍' : '👎'}`}
+                {currentSession.ratingComment &&
+                  ` “${currentSession.ratingComment}”`}
+              </Typography>
+            )}
+            {!isAdminView && <ChatRatingCard />}
             {!isAdminView && onStartNew && (
               <Button
                 variant="contained"

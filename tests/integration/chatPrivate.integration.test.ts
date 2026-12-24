@@ -174,7 +174,7 @@ describe('one-to-one staff chats, typing, seen and forwarding (integration)', ()
   };
 
   const call = async (
-    page: 'session' | 'message' | 'orders' | 'staff',
+    page: 'session' | 'message' | 'orders' | 'staff' | 'rating' | 'notes',
     token: string,
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     opts: { query?: Record<string, string>; body?: object } = {},
@@ -184,6 +184,8 @@ describe('one-to-one staff chats, typing, seen and forwarding (integration)', ()
       message: () => import('@/pages/api/chat/message.page'),
       orders: () => import('@/pages/api/chat/orders.page'),
       staff: () => import('@/pages/api/chat/staff.page'),
+      rating: () => import('@/pages/api/chat/rating.page'),
+      notes: () => import('@/pages/api/chat/notes.page'),
     };
     const { default: handler } = await pages[page]();
     const { req, res } = createMocks({
@@ -548,6 +550,212 @@ describe('one-to-one staff chats, typing, seen and forwarding (integration)', ()
       (s: { id: string }) => s.id === customerSessionId,
     );
     expect(chat.messages[0].content).toBe('still visible');
+  });
+
+  it('reactions: one each, live and in history, names only for staff', async () => {
+    const msg = await prisma.chatMessage.create({
+      data: {
+        sessionId: customerSessionId,
+        senderId: customer.userId,
+        senderRole: UserRole.FREE,
+        content: 'react to me',
+      },
+    });
+    const [wsA, wsCust] = await Promise.all([
+      connect(a.accessToken),
+      connect(customer.accessToken),
+    ]);
+    const react = (emoji: string | null) => ({
+      type: 'react',
+      messageId: msg.id,
+      emoji,
+    });
+    const next = (c: WsTestClient) =>
+      c.nextMatching((m) => m.type === 'reactions');
+
+    wsA.sendJson(react('👍'));
+    expect((await next(wsCust)).reactions).toEqual([
+      { userId: a.userId, emoji: '👍' },
+    ]);
+    expect((await next(wsA)).reactions[0].name).toBeTruthy();
+    wsA.sendJson(react('✅'));
+    expect((await next(wsCust)).reactions).toEqual([
+      { userId: a.userId, emoji: '✅' },
+    ]);
+    // A customer's reaction leaves "awaiting reply" alone
+    await next(wsA);
+    wsCust.sendJson(react('❤️'));
+    expect((await next(wsA)).reactions).toHaveLength(2);
+
+    wsCust.sendJson({ type: 'get_messages', sessionId: customerSessionId });
+    const history = await wsCust.nextMatching((m) => m.type === 'history');
+    const row = history.messages.find(
+      (m: { messageId: string }) => m.messageId === msg.id,
+    );
+    expect(row.reactions).toHaveLength(2);
+    expect(JSON.stringify(row.reactions)).not.toContain('name');
+
+    wsCust.sendJson(react('not-an-emoji'));
+    wsA.sendJson(react(null));
+    expect((await next(wsA)).reactions).toEqual([
+      expect.objectContaining({ userId: customer.userId, emoji: '❤️' }),
+    ]);
+
+    // Nobody reacts inside a private chat they are not in
+    const dm = await prisma.chatMessage.findFirstOrThrow({
+      where: { sessionId: dmId },
+    });
+    const wsOut = await connect(outsider.accessToken);
+    wsOut.sendJson({ type: 'react', messageId: dm.id, emoji: '👍' });
+    await nothingArrives(wsOut, (m) => m.type === 'reactions');
+    expect(
+      await prisma.chatMessageReaction.count({ where: { messageId: dm.id } }),
+    ).toBe(0);
+  });
+
+  it('pins one group message for all staff; not customers, not other chats', async () => {
+    const [group, foreign] = await Promise.all(
+      [STAFF_GROUP_SESSION_ID, customerSessionId].map((sessionId) =>
+        prisma.chatMessage.create({
+          data: {
+            sessionId,
+            senderId: a.userId,
+            senderRole: UserRole.ADMIN,
+            content: 'Rate today 19.5',
+          },
+        }),
+      ),
+    );
+    const [wsA, wsB, wsCust] = await Promise.all([
+      connect(a.accessToken),
+      connect(b.accessToken),
+      connect(customer.accessToken),
+    ]);
+    const pin = (messageId: string | null) => ({
+      type: 'pin_message',
+      messageId,
+    });
+    wsCust.sendJson(pin(group.id));
+    wsA.sendJson(pin(foreign.id));
+    await nothingArrives(wsB, (m) => m.type === 'pinned_message');
+
+    wsA.sendJson(pin(group.id));
+    const event = await wsB.nextMatching((m) => m.type === 'pinned_message');
+    expect(event.pinned).toMatchObject({
+      messageId: group.id,
+      content: 'Rate today 19.5',
+    });
+    await nothingArrives(wsCust, (m) => m.type === 'pinned_message');
+    wsB.sendJson({ type: 'get_messages', sessionId: STAFF_GROUP_SESSION_ID });
+    const history = await wsB.nextMatching((m) => m.type === 'history');
+    expect(history.pinned.messageId).toBe(group.id);
+
+    await prisma.chatMessage.delete({ where: { id: group.id } });
+    wsB.sendJson({ type: 'get_messages', sessionId: STAFF_GROUP_SESSION_ID });
+    expect(
+      (await wsB.nextMatching((m) => m.type === 'history')).pinned,
+    ).toBeNull();
+  });
+
+  it('rating: only the customer, only after a closed and answered chat', async () => {
+    const other = await signupTestUser('dm-rater');
+    const make = (staffAnswered: boolean) =>
+      prisma.chatSession.create({
+        data: {
+          status: 'CLOSED',
+          users: { connect: { id: other.userId } },
+          messages: staffAnswered
+            ? {
+                create: {
+                  senderId: a.userId,
+                  senderRole: UserRole.ADMIN,
+                  content: 'Done',
+                },
+              }
+            : undefined,
+        },
+      });
+    try {
+      await make(false);
+      const ask = () => call('rating', other.accessToken, 'GET');
+      expect((await ask()).body.data.sessionId).toBeNull();
+      const closed = await make(true);
+      expect((await ask()).body.data.sessionId).toBe(closed.id);
+
+      const body = { sessionId: closed.id, good: true };
+      const rate = (token: string, extra = {}) =>
+        call('rating', token, 'POST', { body: { ...body, ...extra } });
+      expect((await rate(customer.accessToken)).status).toBe(404);
+      expect((await rate(a.accessToken)).status).toBe(403);
+      expect(
+        (await rate(other.accessToken, { sessionId: customerSessionId }))
+          .status,
+      ).toBe(404);
+      expect((await rate(other.accessToken)).status).toBe(200);
+      expect(
+        (await rate(other.accessToken, { comment: ' quick ' })).status,
+      ).toBe(200);
+      expect((await ask()).body.data.sessionId).toBeNull();
+
+      const row = await prisma.chatSession.findUniqueOrThrow({
+        where: { id: closed.id },
+      });
+      expect(row).toMatchObject({ ratedGood: true, ratingComment: 'quick' });
+      expect(row.updatedAt).toEqual(closed.updatedAt);
+      const seen = await call('session', a.accessToken, 'GET', {
+        query: { id: closed.id },
+      });
+      expect(seen.body.data[0].ratedGood).toBe(true);
+    } finally {
+      await prisma.chatSession.deleteMany({
+        where: { users: { some: { id: other.userId } } },
+      });
+      await prisma.user.delete({ where: { id: other.userId } });
+    }
+  });
+
+  it('notes: staff only, and an admin deletes only their own', async () => {
+    const add = (token: string, body: object) =>
+      call('notes', token, 'POST', { body });
+    const note = { customerId: customer.userId, content: 'Prefers evenings' };
+    expect((await add(customer.accessToken, note)).status).toBe(404);
+    expect(
+      (await add(a.accessToken, { ...note, customerId: b.userId })).status,
+    ).toBe(404);
+    expect((await add(a.accessToken, { ...note, content: '  ' })).status).toBe(
+      400,
+    );
+    const { status, body } = await add(a.accessToken, note);
+    expect(status).toBe(201);
+
+    const query = { customerId: customer.userId };
+    expect(
+      (await call('notes', customer.accessToken, 'GET', { query })).status,
+    ).toBe(404);
+    const list = await call('notes', b.accessToken, 'GET', { query });
+    expect(list.body.data).toHaveLength(1);
+    expect(list.body.data[0].content).toBe('Prefers evenings');
+    const own = await call('session', customer.accessToken, 'GET');
+    expect(JSON.stringify(own.body)).not.toContain('Prefers');
+
+    const remove = (token: string) =>
+      call('notes', token, 'DELETE', { body: { id: body.data.id } });
+    expect((await remove(b.accessToken)).status).toBe(404);
+    expect((await remove(outsider.accessToken)).status).toBe(200);
+  });
+
+  it('does not hand out colleagues’ e-mail and phone in a private chat', async () => {
+    const { body } = await call('session', a.accessToken, 'POST', {
+      body: { peerId: b.userId },
+    });
+    const peer = body.data.session.users.find(
+      (u: { id: string }) => u.id === b.userId,
+    );
+    expect(peer).toMatchObject({
+      name: 'Bahar Admin',
+      email: '',
+      phoneNumber: null,
+    });
   });
 
   it('the chat server answers only our own processes over HTTP', async () => {

@@ -1289,5 +1289,20 @@
   "chatOpenCustomerChat": "Klientiň çatyny aç",
   "chatTyping": "ýazotran…",
   "chatNameTyping": "{name} ýazotran…",
-  "chatSeen": "Okalan"
+  "chatSeen": "Okalan",
+  "chatMoreActions": "Ýene-de",
+  "chatCopy": "Kopirowat et",
+  "chatPin": "Zakrepit et",
+  "chatUnpin": "Otkrepit et",
+  "chatPinned": "Zakrepit edilen soobşeniýe",
+  "chatReactWith": "{emoji} reaksiýa goý",
+  "chatRateQuestion": "Podderžkamyz nähili boldy?",
+  "chatRateGood": "Zor",
+  "chatRateBad": "Ýaman",
+  "chatRateComment": "Podrobnyý ýazyň (hökman ämäz)",
+  "chatRateThanks": "Otzywyňyz üçin sag boluň!",
+  "chatCustomerRating": "Klientiň osenkasy",
+  "customerNoteAdd": "Bellik koş",
+  "customerNotesHint": "Bu bellikläri diňe adminler göredi",
+  "chatOpenInAdmin": "Admin panelde aç"
 }

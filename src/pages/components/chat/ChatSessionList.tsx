@@ -256,6 +256,8 @@ const SessionListItem = ({
             }}
           >
             {displayName}
+            {chatSession.ratedGood != null &&
+              (chatSession.ratedGood ? ' 👍' : ' 👎')}
           </Typography>
           <Typography
             sx={{

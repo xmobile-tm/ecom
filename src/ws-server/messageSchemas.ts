@@ -1,3 +1,4 @@
+import { CHAT_REACTIONS } from '@/lib/chatReactions';
 import { CHAT_MESSAGE_MAX_LENGTH } from '@/pages/lib/constants';
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
@@ -38,6 +39,17 @@ export const TypingSchema = z.object({
 export const MessagesSeenSchema = z.object({
   type: z.literal('messages_seen'),
   sessionId: z.string().max(128),
+});
+
+export const ReactSchema = z.object({
+  type: z.literal('react'),
+  messageId: z.string().max(64),
+  emoji: z.enum(CHAT_REACTIONS).nullable(),
+});
+
+export const PinMessageSchema = z.object({
+  type: z.literal('pin_message'),
+  messageId: z.string().max(64).nullable(),
 });
 
 export const ForwardMessageSchema = z.object({

@@ -78,6 +78,10 @@ type FormattedStaffSession = Omit<StaffSessionRow, 'messages'> & {
 function formatStaffSession(session: StaffSessionRow): FormattedStaffSession {
   return {
     ...session,
+    // Colleagues need each other's names here, not their contact details.
+    users: isStaffDmSession(session.id)
+      ? session.users.map((u) => ({ ...u, email: '', phoneNumber: null }))
+      : session.users,
     messages: session.messages.map((message) => ({
       ...message,
       content: message.content.slice(0, MESSAGE_PREVIEW_MAX_LENGTH),
