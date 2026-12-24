@@ -158,6 +158,7 @@ describe('Recommended products admin page', () => {
     expect(fetchProducts).toHaveBeenCalledWith({
       searchKeyword: 'wa',
       staffToken: 'token',
+      adminPanel: true,
     });
     expect(
       (screen.getByRole('button', { name: 'Added' }) as HTMLButtonElement)

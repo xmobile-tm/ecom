@@ -355,6 +355,8 @@ describe('Helper on the product, chat status and remaining routes (integration)'
       '/api/chat/session/',
       '/api/chat/session?x=1',
       '/api/chat/%73ession',
+      '/api/chat/session#x',
+      '/_next/data/development/ru/api/chat/session.json',
     ]) {
       const { status, body } = await patchChat(helper, url);
       expect([url, status, body.code]).toEqual([

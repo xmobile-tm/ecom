@@ -98,7 +98,9 @@ function isHelperChatStatusWrite(req: NextApiRequest, grade: UserRole) {
   } catch {
     // A malformed escape never reaches a route; compare it as it is.
   }
-  return path.replace(/\/+$/, '').endsWith('/api/chat/session');
+  // Not an exact ending: Next also runs the route for `session#x`, which stays
+  // in `req.url`.
+  return /\/api\/chat\/session(?![\w-])/.test(path);
 }
 
 const withAuth = (
