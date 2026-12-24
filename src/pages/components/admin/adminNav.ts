@@ -38,6 +38,8 @@ export interface AdminNavItem {
   badge?: AdminBadgeKey;
   /** Only SUPERUSER sees (and may open) this page. */
   superuserOnly?: boolean;
+  /** Real staff only: hidden from a HELPER, who otherwise sees all ADMIN does. */
+  staffOnly?: boolean;
   /**
    * Sub-pages. The parent only expands/collapses (it has no page of its own)
    * and starts open, highlighted, while one of its sub-pages is the current
@@ -160,6 +162,7 @@ export const adminNav: AdminNavGroup[] = [
       {
         labelKey: 'aiApps',
         href: '/admin/ai-apps',
+        staffOnly: true,
         icon: SmartToyOutlinedIcon,
       },
       {
@@ -190,20 +193,25 @@ export const adminNav: AdminNavGroup[] = [
   },
 ];
 
-/** The menu a given grade sees, without the SUPERUSER-only entries. */
-export function visibleAdminNav(isSuperuser: boolean): AdminNavGroup[] {
+/** The menu a given grade sees. A group left without entries is dropped. */
+export function visibleAdminNav(
+  isSuperuser: boolean,
+  isHelper = false,
+): AdminNavGroup[] {
   if (isSuperuser) return adminNav;
-  return adminNav.map((group) => ({
-    ...group,
-    items: group.items
-      .filter((item) => !item.superuserOnly)
-      .map((item) =>
-        item.children
-          ? {
-              ...item,
-              children: item.children.filter((c) => !c.superuserOnly),
-            }
-          : item,
-      ),
-  }));
+  return adminNav
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => !item.superuserOnly && !(isHelper && item.staffOnly))
+        .map((item) =>
+          item.children
+            ? {
+                ...item,
+                children: item.children.filter((c) => !c.superuserOnly),
+              }
+            : item,
+        ),
+    }))
+    .filter((group) => group.items.length > 0);
 }

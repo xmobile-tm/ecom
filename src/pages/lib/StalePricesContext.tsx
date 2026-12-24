@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import type { StaleProduct } from '@/lib/priceStaleness';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -15,11 +15,17 @@ import {
 } from 'react';
 
 // Stale-price warnings for staff, fetched once and shared by every product
-// card and red dot. Customers never trigger the request.
+// card and red dot. Customers never trigger the request. A HELPER is a customer
+// on the shop, so they get the warnings inside the admin panel only.
 
 // A page change re-reads the list when it is older than this, so an admin who
 // leaves a tab open still sees today's state without a request per page.
 const MAX_AGE_MS = 5 * 60 * 1000;
+
+const NO_STALE: Record<string, StaleProduct> = {};
+
+const isAdminPath = (pathname: string | undefined) =>
+  pathname === '/admin' || Boolean(pathname?.startsWith('/admin/'));
 
 type StalePricesContextProps = {
   staleByProductId: Record<string, StaleProduct>;
@@ -48,7 +54,9 @@ export default function StalePricesContextProvider({
     Record<string, StaleProduct>
   >({});
   const fetchedAtRef = useRef(0);
-  const isStaff = isStaffGrade(user?.grade);
+  const canSee =
+    isStaffGrade(user?.grade) ||
+    (isHelperGrade(user?.grade) && isAdminPath(router.pathname));
   // The token rotates on any authenticated response; reading it through a ref
   // keeps a rotation from counting as a reason to refetch.
   const tokenRef = useRef(accessToken);
@@ -71,35 +79,38 @@ export default function StalePricesContextProvider({
   }, [fetchWithCreds]);
 
   useEffect(() => {
-    if (isStaff && hasToken) {
+    if (canSee && hasToken) {
       load();
     } else {
-      // Signed out or not staff: drop whatever a previous admin session saw.
+      // No longer allowed to see them: drop what was loaded before.
       fetchedAtRef.current = 0;
       setStaleByProductId({});
     }
-  }, [isStaff, hasToken, user?.id, load]);
+  }, [canSee, hasToken, user?.id, load]);
 
   useEffect(() => {
-    if (!isStaff) return () => undefined;
+    if (!canSee) return () => undefined;
     const onRouteChange = () => {
       if (Date.now() - fetchedAtRef.current > MAX_AGE_MS) load();
     };
     router.events?.on('routeChangeComplete', onRouteChange);
     return () => router.events?.off('routeChangeComplete', onRouteChange);
-  }, [isStaff, router.events, load]);
+  }, [canSee, router.events, load]);
 
   const refresh = useCallback(() => {
-    if (isStaff) load();
-  }, [isStaff, load]);
+    if (canSee) load();
+  }, [canSee, load]);
 
+  // Gated here too, so nothing shows on the render before the effect clears it
+  // or when a late response arrives.
+  const visible = canSee ? staleByProductId : NO_STALE;
   const value = useMemo(
     () => ({
-      staleByProductId,
-      staleCount: Object.keys(staleByProductId).length,
+      staleByProductId: visible,
+      staleCount: Object.keys(visible).length,
       refresh,
     }),
-    [staleByProductId, refresh],
+    [visible, refresh],
   );
 
   return (

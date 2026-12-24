@@ -9,7 +9,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
 
-const routerState = vi.hoisted(() => ({ pathname: '/admin' }));
+const routerState = vi.hoisted(() => ({
+  pathname: '/admin',
+  replace: vi.fn(),
+}));
 const screenState = vi.hoisted(() => ({ isDesktop: true }));
 
 vi.mock('next/router', () => ({
@@ -19,7 +22,7 @@ vi.mock('next/router', () => ({
     query: {},
     locale: 'en',
     defaultLocale: 'ru',
-    replace: vi.fn(),
+    replace: routerState.replace,
     push: vi.fn(),
   }),
 }));
@@ -53,6 +56,7 @@ const renderAs = (grade: string, pathname = '/admin') => {
 describe('AdminLayout', () => {
   beforeEach(() => {
     screenState.isDesktop = true;
+    routerState.replace.mockClear();
     vi.mocked(useAdminBadges).mockReturnValue({
       orders: 3,
       chat: 0,
@@ -70,6 +74,21 @@ describe('AdminLayout', () => {
     expect(screen.getByText('Connected AI apps')).toBeTruthy();
     expect(screen.queryByText('Admin Activity')).toBeNull();
     expect(screen.queryByText('Server Logs')).toBeNull();
+  });
+
+  it('lets a Helper in, labelled Helper, with the Admin menu but no AI apps', () => {
+    renderAs('HELPER');
+    expect(routerState.replace).not.toHaveBeenCalled();
+    expect(screen.getByText('Helper')).toBeTruthy();
+    expect(screen.getByText('Analytics')).toBeTruthy();
+    expect(screen.queryByText('Connected AI apps')).toBeNull();
+    expect(screen.queryByText('System')).toBeNull();
+    expect(screen.queryByText('Admin Activity')).toBeNull();
+  });
+
+  it('sends a customer back to the shop', () => {
+    renderAs('FREE');
+    expect(routerState.replace).toHaveBeenCalledWith('/');
   });
 
   it('titles the first group Main and puts Prices 4th, AI apps in System', () => {

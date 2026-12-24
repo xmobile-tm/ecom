@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import { countUnansweredChats } from '@/pages/lib/adminBadges';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
@@ -16,10 +16,13 @@ export type AdminBadges = {
 };
 
 /**
- * Side-menu counters for staff, from data the app already has: unanswered chats
+ * Side-menu counters for the admin panel, from data the app already has: unanswered chats
  * come from the shared ChatContext (kept live by the WebSocket), stale prices
  * from StalePricesContext, and new orders from one cheap count request
  * (limit=1, only `pagination.total` is read) re-read once a minute.
+ *
+ * A HELPER gets the orders and prices numbers. Chat stays 0 for them: the chat
+ * API treats a HELPER as a customer, so the list would be their own chats.
  */
 export default function useAdminBadges(): AdminBadges {
   const { user, accessToken } = useUserContext();
@@ -28,6 +31,7 @@ export default function useAdminBadges(): AdminBadges {
   const { staleCount } = useStalePrices();
   const [orders, setOrders] = useState(0);
   const isStaff = isStaffGrade(user?.grade);
+  const canView = canViewAdminPanel(user?.grade);
   const hasToken = Boolean(accessToken);
   const tokenRef = useRef(accessToken);
   tokenRef.current = accessToken;
@@ -51,7 +55,7 @@ export default function useAdminBadges(): AdminBadges {
   }, [fetchWithCreds]);
 
   useEffect(() => {
-    if (!isStaff || !hasToken) {
+    if (!canView || !hasToken) {
       setOrders(0);
       return undefined;
     }
@@ -60,7 +64,7 @@ export default function useAdminBadges(): AdminBadges {
       if (document.visibilityState === 'visible') loadOrders();
     }, ORDERS_POLL_MS);
     return () => clearInterval(timer);
-  }, [isStaff, hasToken, loadOrders]);
+  }, [canView, hasToken, loadOrders]);
 
   // The chat list is otherwise only loaded when the old widget opens.
   useEffect(() => {
@@ -71,6 +75,6 @@ export default function useAdminBadges(): AdminBadges {
   return {
     orders,
     chat: isStaff ? countUnansweredChats(sessions) : 0,
-    prices: isStaff ? staleCount : 0,
+    prices: canView ? staleCount : 0,
   };
 }

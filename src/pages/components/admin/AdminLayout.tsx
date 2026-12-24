@@ -1,4 +1,8 @@
-import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
+import {
+  canViewAdminPanel,
+  isHelperGrade,
+  isSuperuserGrade,
+} from '@/lib/roles';
 import NotificationBadge from '@/pages/components/NotificationBadge';
 import NotificationMenu from '@/pages/components/NotificationMenu';
 import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
@@ -76,16 +80,19 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isSuperuser = isSuperuserGrade(user?.grade);
-  const isStaff = isStaffGrade(user?.grade);
+  const isHelper = isHelperGrade(user?.grade);
+  const canView = canViewAdminPanel(user?.grade);
+  let roleKey = isHelper ? 'roleHelper' : 'roleAdmin';
+  if (isSuperuser) roleKey = 'roleSuperuser';
   const badges = useAdminBadges();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [bellAnchor, setBellAnchor] = useState<null | HTMLElement>(null);
 
-  // The server already blocks non-staff; this covers a session that ends
+  // The server already blocks everyone else; this covers a session that ends
   // while the page is open.
   useEffect(() => {
-    if (!isLoading && !isStaff) router.replace('/');
-  }, [isLoading, isStaff, router]);
+    if (!isLoading && !canView) router.replace('/');
+  }, [isLoading, canView, router]);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -117,7 +124,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
       component="nav"
       sx={{ px: 1.5, py: 2, overflowY: 'auto', height: '100%' }}
     >
-      {visibleAdminNav(isSuperuser).map((group) => (
+      {visibleAdminNav(isSuperuser, isHelper).map((group) => (
         <Box key={group.titleKey} sx={{ mb: 2 }}>
           <Typography
             sx={{
@@ -361,7 +368,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
               {user?.name}
             </Typography>
             <Typography sx={{ fontSize: 12, color: muted }}>
-              {isSuperuser ? t('roleSuperuser') : t('roleAdmin')}
+              {t(roleKey)}
             </Typography>
           </Box>
         </Link>

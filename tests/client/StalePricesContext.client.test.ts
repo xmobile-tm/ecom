@@ -5,7 +5,8 @@ import StalePricesContextProvider, {
 } from '@/pages/lib/StalePricesContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import mockRouter from 'next-router-mock';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,6 +53,27 @@ describe('StalePricesContext', () => {
       path: '/api/prices/stale',
       method: 'GET',
     });
+  });
+
+  it('gives a Helper the list inside the admin panel only', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'u3', grade: 'HELPER' },
+      accessToken: 'token',
+    } as never);
+    mockRouter.setCurrentUrl('/product/phone');
+    renderProvider();
+    expect(screen.getByTestId('probe')).toHaveTextContent('0:');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await act(() => mockRouter.push('/admin/prices/update'));
+    await waitFor(() =>
+      expect(screen.getByTestId('probe')).toHaveTextContent('2:p1,p2'),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(() => mockRouter.push('/'));
+    expect(screen.getByTestId('probe')).toHaveTextContent('0:');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('never asks for a customer', async () => {
