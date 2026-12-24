@@ -30,9 +30,10 @@ interface SelectCellProps {
   allowEmpty?: boolean;
   // Opt-in inline creation. Resolves to the new option's id, or null when the
   // name was blank or the create failed — the caller owns error reporting.
+  // False keeps the field open with the typed name (a refused create).
   // Omitted by the category columns, whose tree is not something to extend
   // from a table row.
-  onCreate?: (name: string) => Promise<string | null>;
+  onCreate?: (name: string) => Promise<string | null | false>;
   createLabel?: string;
   createPlaceholder?: string;
   // Wide enough for a category path by default. Columns holding short labels
@@ -69,10 +70,13 @@ function SelectCell({
   // twice. Latched for the lifetime of one draft and released when the next
   // one opens.
   const settled = useRef(false);
+  // A refused draft stays open: blur leaves it alone, Enter asks again.
+  const refused = useRef(false);
   const name = options.find((option) => option.id === value)?.name;
 
   const openCreate = () => {
     settled.current = false;
+    refused.current = false;
     setDraftName('');
     setMode('create');
   };
@@ -88,10 +92,16 @@ function SelectCell({
     settled.current = true;
     try {
       const createdId = await onCreate(draftName);
+      if (createdId === false) {
+        refused.current = true;
+        return;
+      }
       if (createdId != null) onChange(id, createdId);
     } finally {
-      setDraftName('');
-      setMode('idle');
+      if (!refused.current) {
+        setDraftName('');
+        setMode('idle');
+      }
     }
   };
 
@@ -103,11 +113,21 @@ function SelectCell({
         sx={{ minWidth }}
         placeholder={createPlaceholder}
         value={draftName}
-        onChange={(e) => setDraftName(e.target.value)}
+        onChange={(e) => {
+          if (refused.current) {
+            refused.current = false;
+            settled.current = false;
+          }
+          setDraftName(e.target.value);
+        }}
         onBlur={submitDraft}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
+            if (refused.current) {
+              refused.current = false;
+              settled.current = false;
+            }
             submitDraft();
           } else if (e.key === 'Escape') {
             // Latches `settled` too, so the blur that follows this unmount

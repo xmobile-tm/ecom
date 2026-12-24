@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
@@ -81,6 +81,7 @@ export default function ProductsOverview() {
   const { user, accessToken } = useUserContext();
   const { categories } = useCategoryContext();
   const fetchWithCreds = useFetchWithCreds();
+  const isHelper = isHelperGrade(user?.grade);
 
   const [products, setProducts] = useState<AdminProductListItem[]>([]);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
@@ -204,7 +205,7 @@ export default function ProductsOverview() {
   // edit stores a brand id, so the brand has to exist before there is anything
   // to stage. Returning the id hands the cell what it needs to select it.
   const handleCreateBrand = useCallback(
-    async (name: string): Promise<string | null> => {
+    async (name: string): Promise<string | null | false> => {
       const selection = resolveBrandSelection(brands, name);
       if (selection.kind === 'noop') return null;
       // Typing the name of a brand that already exists picks it instead of
@@ -218,6 +219,8 @@ export default function ProductsOverview() {
         accessToken,
         fetchWithCreds,
       });
+      // Refused: the admin layout says why, and the typed name stays put.
+      if (isHelperRefusal(res)) return false;
       const created = res.data as BrandProps | undefined;
       if (!res.success || created == null) {
         notify('createBrandError', 'error');
@@ -365,7 +368,7 @@ export default function ProductsOverview() {
           p: 2,
         }}
       >
-        {isStaffGrade(user?.grade) && (
+        {canViewAdminPanel(user?.grade) && (
           <Box className="flex flex-col gap-2">
             <Box className="flex flex-row items-center justify-between gap-2">
               <Typography
@@ -608,6 +611,8 @@ export default function ProductsOverview() {
                       <Checkbox
                         size="small"
                         checked={product.isRecommended}
+                        // The recommended list is not a Helper's to change.
+                        disabled={isHelper}
                         onChange={(e) =>
                           handleRecommendedChange(product.id, e.target.checked)
                         }

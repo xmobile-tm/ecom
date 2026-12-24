@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import ProductImagesEditor, {
   isValidUrl,
   ProductImage,
@@ -242,7 +243,10 @@ export default function AddEditProductDialog({
   const { setProducts, setSelectedProduct } = useProductContext();
   const { categories, selectedCategoryId } = useCategoryContext();
   const { setPrevCategory, setPrevProducts } = usePrevProductContext();
-  const { accessToken } = useUserContext();
+  const { user, accessToken } = useUserContext();
+  // Buttons for changes a Helper may ask for stay; the server refuses them.
+  // What they can't ask for at all is turned off here.
+  const isHelper = isHelperGrade(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
 
   const t = useTranslations();
@@ -1006,6 +1010,7 @@ export default function AddEditProductDialog({
                   control={
                     <Switch
                       checked={isRecommended}
+                      disabled={isHelper}
                       onChange={(e) => setIsRecommended(e.target.checked)}
                     />
                   }
@@ -1128,15 +1133,21 @@ export default function AddEditProductDialog({
                             >
                               <Edit fontSize="small" />
                             </IconButton>
-                            <IconButton
-                              size="small"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteBrand(brand);
-                              }}
-                            >
-                              <DeleteOutlined fontSize="small" color="error" />
-                            </IconButton>
+                            {!isHelper && (
+                              <IconButton
+                                size="small"
+                                aria-label={t('delete')}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteBrand(brand);
+                                }}
+                              >
+                                <DeleteOutlined
+                                  fontSize="small"
+                                  color="error"
+                                />
+                              </IconButton>
+                            )}
                           </Box>
                         </>
                       )}
