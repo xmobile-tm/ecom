@@ -8,6 +8,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 import HiddenProductGroups from './HiddenProductGroups';
+import useEditProductDialog from './useEditProductDialog';
 
 export const getServerSideProps = adminServerSideProps();
 
@@ -22,6 +23,10 @@ export default function HiddenProductsPage() {
   const tokenRef = useRef(accessToken);
   tokenRef.current = accessToken;
   const hasToken = Boolean(accessToken);
+  // An edit can move a product to another group or out of the list.
+  const { openEditDialog, editDialog } = useEditProductDialog(() =>
+    setAttempt((n) => n + 1),
+  );
 
   useEffect(() => {
     if (!hasToken) return;
@@ -67,8 +72,13 @@ export default function HiddenProductsPage() {
           />
         )}
         {groups && (
-          <HiddenProductGroups groups={groups} locale={locale ?? 'ru'} />
+          <HiddenProductGroups
+            groups={groups}
+            locale={locale ?? 'ru'}
+            onEdit={openEditDialog}
+          />
         )}
+        {editDialog}
       </Box>
     </AdminLayout>
   );

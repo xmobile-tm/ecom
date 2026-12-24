@@ -171,14 +171,17 @@ function StatusPill({ status }: { status: ActionableOrderStatus }) {
 function MiniProductCard({
   item,
   locale,
+  onEdit,
 }: {
   item: OverviewHiddenProduct;
   locale: string;
+  onEdit: (productId: string) => void;
 }) {
   return (
     <Box
-      component={Link}
-      href={`/product/${item.slug}`}
+      component="button"
+      type="button"
+      onClick={() => onEdit(item.id)}
       data-testid="overview-mini-card"
       sx={{
         display: 'flex',
@@ -186,10 +189,13 @@ function MiniProductCard({
         gap: 0.75,
         p: 1,
         minWidth: 0,
+        width: '100%',
+        font: 'inherit',
+        textAlign: 'left',
+        cursor: 'pointer',
         borderRadius: 2.5,
         border: `1px solid ${hairline}`,
         color: 'inherit',
-        textDecoration: 'none',
         backgroundColor: '#fff',
         transition: 'box-shadow .15s, transform .15s',
         '&:hover': {
@@ -253,10 +259,12 @@ export default function OverviewBlocks({
   data,
   now,
   locale = 'ru',
+  onEditProduct,
 }: {
   data: AdminOverview;
   now: number;
   locale?: string;
+  onEditProduct: (productId: string) => void;
 }) {
   const t = useTranslations();
   const { chats, orders, prices } = data;
@@ -305,7 +313,11 @@ export default function OverviewBlocks({
               minWidth: 0,
             }}
           >
-            <MiniProductCard item={item} locale={locale} />
+            <MiniProductCard
+              item={item}
+              locale={locale}
+              onEdit={onEditProduct}
+            />
           </Box>
         ))}
       </Box>
