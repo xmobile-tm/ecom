@@ -18,6 +18,7 @@ const DollarRateContext = createContext<DollarRateContextProps>({
 
 export const useDollarRateContext = () => useContext(DollarRateContext);
 
+/** Staff only, like the API behind it: mount it on admin pages, not in _app. */
 export default function DollarRateContextProvider({
   children,
 }: {
@@ -35,6 +36,7 @@ export default function DollarRateContextProvider({
   }, [rates, setRates]);
 
   useEffect(() => {
+    if (!accessToken) return;
     (async () => {
       const resp = await fetchWithCreds<DollarRate[]>({
         accessToken,
@@ -45,7 +47,9 @@ export default function DollarRateContextProvider({
         setRates(resp.data);
       }
     })();
-  }, []);
+    // Load once per sign-in; a silently refreshed token must not reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(accessToken)]);
 
   return (
     <DollarRateContext.Provider value={dollarRateContextState}>
