@@ -871,6 +871,8 @@
   "roleAdmin": "Dolandyryjy",
   "roleSuperuser": "Zvezda",
   "roleHelper": "Kömekçi",
+  "roleHelperHint": "Dolandyryjy ýaly, ýöne üýtgetmeleri tassyklanmaly.",
+  "rolePromoteHelperWarning": "Onuň üýtgetmeleri tassyklanmazdan derrew güýje girer.",
   "rolesSearch": "Ady, telefony ýa-da email",
   "rolesRole": "Wezipe",
   "rolesYou": "siz",

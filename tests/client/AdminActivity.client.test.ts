@@ -79,6 +79,22 @@ describe('StaffCards', () => {
     expect(within(chary).getByText('Superuser')).toBeTruthy();
   });
 
+  it('badges a Helper, without presence or customers answered', () => {
+    renderWithProviders(
+      createElement(StaffCards, {
+        staff: [{ ...staff[1], grade: 'HELPER', name: 'Dowlet' }],
+        selectedId: undefined,
+        onSelect: vi.fn(),
+      }),
+    );
+
+    const card = screen.getByRole('button', { name: /Dowlet/ });
+    expect(within(card).getByText('Helper')).toBeTruthy();
+    expect(within(card).getByText('Changes')).toBeTruthy();
+    expect(within(card).queryByText(/Last seen/)).toBeNull();
+    expect(within(card).queryByText('Customers answered')).toBeNull();
+  });
+
   it('selects an admin on click and deselects on a second click', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();

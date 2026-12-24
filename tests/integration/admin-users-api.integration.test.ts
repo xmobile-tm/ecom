@@ -169,6 +169,50 @@ describe('Admin users API (integration)', () => {
     ).toBe('FREE');
   });
 
+  it('lets only a superuser give or take the Helper role', async () => {
+    const target = await makeUser('RoleApi Helper', {
+      lastSeenAt: new Date(),
+    });
+    const setRole = (token: string, grade: UserRole) =>
+      call('PATCH', token, { body: { userId: target.id, grade } });
+    const staffCards = async (query: Record<string, string> = {}) => {
+      const handler = (await import('@/pages/api/admin/activity/staff.page'))
+        .default;
+      const { req, res } = createMocks({
+        method: 'GET',
+        query,
+        headers: { authorization: `Bearer ${superToken}` },
+      });
+      await handler(
+        req as unknown as NextApiRequest,
+        res as unknown as NextApiResponse,
+      );
+      return (
+        JSON.parse(res._getData() as string).data as { id: string }[]
+      ).filter((member) => member.id === target.id);
+    };
+
+    expect((await setRole(adminToken, 'HELPER')).status).toBe(403);
+    expect((await setRole(superToken, 'HELPER')).status).toBe(200);
+
+    const helperToken = await tokenFor(target.id, 'HELPER');
+    expect((await call('GET', helperToken)).status).toBe(403);
+    expect((await setRole(helperToken, 'ADMIN')).status).toBe(403);
+
+    // Listed with the role so it can be demoted, but not tracked as staff.
+    expect(await staffCards()).toEqual([
+      expect.objectContaining({
+        grade: 'HELPER',
+        online: false,
+        lastSeenAt: null,
+      }),
+    ]);
+    expect(await staffCards({ presence: '1' })).toEqual([]);
+
+    expect((await setRole(superToken, 'FREE')).status).toBe(200);
+    expect(await staffCards()).toEqual([]);
+  });
+
   it("refuses to change the caller's own role", async () => {
     const response = await call('PATCH', superToken, {
       body: { userId: superId, grade: 'FREE' },

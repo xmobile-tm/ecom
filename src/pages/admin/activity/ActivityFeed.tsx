@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import {
   ACTIVITY_ACTION_LABEL_KEYS,
   ACTIVITY_ACTIONS,
@@ -81,7 +82,9 @@ export default function ActivityFeed({
           <MenuItem value={ALL}>{t('activityAllAdmins')}</MenuItem>
           {staff.map((member) => (
             <MenuItem key={member.id} value={member.id}>
-              {member.name}
+              {isHelperGrade(member.grade)
+                ? `${member.name} (${t('roleHelper')})`
+                : member.name}
             </MenuItem>
           ))}
         </TextField>

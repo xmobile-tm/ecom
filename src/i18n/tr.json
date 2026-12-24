@@ -869,6 +869,8 @@
   "roleAdmin": "Yönetici",
   "roleSuperuser": "Süper kullanıcı",
   "roleHelper": "Yardımcı",
+  "roleHelperHint": "Yönetici gibi, ancak değişiklikleri onay gerektirir.",
+  "rolePromoteHelperWarning": "Bu kullanıcının değişiklikleri onay beklemeden hemen yayına girecek.",
   "rolesSearch": "Ad, telefon veya e-posta",
   "rolesRole": "Rol",
   "rolesYou": "siz",

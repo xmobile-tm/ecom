@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import {
   relativeSeen,
   StaffMember,
@@ -65,6 +66,10 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
     >
       {staff.map((member) => {
         const selected = member.id === selectedId;
+        const helper = isHelperGrade(member.grade);
+        let badge: string | undefined;
+        if (helper) badge = t('roleHelper');
+        if (member.grade === 'SUPERUSER') badge = t('activitySuperuserBadge');
         return (
           <ButtonBase
             key={member.id}
@@ -85,16 +90,18 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
             }}
           >
             <Box className="flex flex-row items-center gap-2">
-              <Box
-                aria-hidden
-                sx={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  flexShrink: 0,
-                  backgroundColor: member.online ? onlineGreen : muted,
-                }}
-              />
+              {!helper && (
+                <Box
+                  aria-hidden
+                  sx={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    backgroundColor: member.online ? onlineGreen : muted,
+                  }}
+                />
+              )}
               {/* The badge drops below a name it has no room beside. */}
               <Box
                 className="flex flex-row flex-wrap items-center gap-x-2 gap-y-1"
@@ -107,7 +114,7 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
                 >
                   {member.name}
                 </Typography>
-                {member.grade === 'SUPERUSER' && (
+                {badge && (
                   <Typography
                     component="span"
                     fontSize={11}
@@ -122,27 +129,32 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
                       backgroundColor: fill,
                     }}
                   >
-                    {t('activitySuperuserBadge')}
+                    {badge}
                   </Typography>
                 )}
               </Box>
             </Box>
-            <Typography
-              fontSize={13}
-              color={member.online ? onlineGreen : muted}
-              className={fontClassName.className}
-            >
-              {presenceText(member)}
-            </Typography>
+            {!helper && (
+              <Typography
+                fontSize={13}
+                color={member.online ? onlineGreen : muted}
+                className={fontClassName.className}
+              >
+                {presenceText(member)}
+              </Typography>
+            )}
             <Box className="flex flex-row gap-6">
               <Stat
                 value={member.totalChanges}
                 label={t('activityChangesLabel')}
               />
-              <Stat
-                value={member.customersAnswered}
-                label={t('activityAnsweredLabel')}
-              />
+              {/* A Helper does not answer customers as support. */}
+              {!helper && (
+                <Stat
+                  value={member.customersAnswered}
+                  label={t('activityAnsweredLabel')}
+                />
+              )}
             </Box>
           </ButtonBase>
         );
