@@ -89,13 +89,17 @@ describe('updateOrderStatusSchema', () => {
 });
 
 describe('updateAdminNotesSchema', () => {
-  it('requires non-empty adminNotes', () => {
-    expect(updateAdminNotesSchema.safeParse({ adminNotes: 'ok' }).success).toBe(
-      true,
-    );
-    expect(updateAdminNotesSchema.safeParse({ adminNotes: '' }).success).toBe(
-      false,
-    );
+  it('accepts an empty note so it can be erased', () => {
+    expect(updateAdminNotesSchema.parse({ adminNotes: 'ok' })).toEqual({
+      adminNotes: 'ok',
+    });
+    expect(updateAdminNotesSchema.parse({ adminNotes: '' })).toEqual({
+      adminNotes: '',
+    });
+    expect(updateAdminNotesSchema.parse({ adminNotes: '  ' })).toEqual({
+      adminNotes: '',
+    });
+    expect(updateAdminNotesSchema.safeParse({}).success).toBe(false);
   });
 });
 

@@ -65,14 +65,17 @@ export const cancelOrderSchema = z.object({
   cancellationReason: z.string().optional(),
 });
 
+// An empty (or blank) note erases the stored one
+const adminNotesField = z.string().transform((val) => (val.trim() ? val : ''));
+
 export const updateOrderStatusSchema = z.object({
   status: z.nativeEnum(UserOrderStatus),
-  adminNotes: z.string().optional(),
+  adminNotes: adminNotesField.optional(),
   cancellationReason: z.string().optional(),
 });
 
 export const updateAdminNotesSchema = z.object({
-  adminNotes: z.string().min(1, 'Admin notes cannot be empty'),
+  adminNotes: adminNotesField,
 });
 
 export const updateDeliveryPriceSchema = z.object({

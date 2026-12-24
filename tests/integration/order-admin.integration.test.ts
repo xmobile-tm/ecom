@@ -262,6 +262,73 @@ describe('Admin order API (integration)', () => {
     await prisma.user.delete({ where: { id: admin.userId } });
   });
 
+  it('ADMIN cancels, reopens and erases the note', async () => {
+    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const detailHandler = (await import('@/pages/api/order/admin/[id].page'))
+      .default;
+    const order = await prisma.userOrder.create({
+      data: {
+        orderNumber: `ORD-INTCNL-${Date.now()}`,
+        totalPrice: '50',
+        deliveryAddress: 'Addr',
+        deliveryPhone: '+99361000003',
+        status: 'PENDING',
+      },
+    });
+
+    const put = async (action: string, body: Record<string, unknown>) => {
+      const { req, res } = createMocks({
+        method: 'PUT',
+        url: '/api/order/admin/x',
+        headers: { authorization: `Bearer ${admin.accessToken}` },
+        query: { id: order.id, action },
+        body,
+      });
+      await detailHandler(
+        req as unknown as NextApiRequest,
+        res as unknown as NextApiResponse,
+      );
+      expect(res._getStatusCode()).toBe(200);
+      return prisma.userOrder.findUniqueOrThrow({ where: { id: order.id } });
+    };
+
+    const cancelled = await put('status', {
+      status: 'USER_CANCELLED',
+      cancellationReason: 'Asked by phone',
+      adminNotes: 'called',
+    });
+    expect(cancelled.cancellationReason).toBe('Asked by phone');
+    expect(cancelled.cancelledAt).not.toBeNull();
+
+    const resaved = await put('status', {
+      status: 'USER_CANCELLED',
+      cancellationReason: 'Changed mind',
+      adminNotes: '',
+    });
+    expect(resaved.cancelledAt).toEqual(cancelled.cancelledAt);
+    expect(resaved.cancellationReason).toBe('Changed mind');
+    expect(resaved.adminNotes).toBe('');
+
+    await prisma.userOrder.update({
+      where: { id: order.id },
+      data: { cancelledBy: 'someone' },
+    });
+    const reopened = await put('status', { status: 'IN_PROGRESS' });
+    expect(reopened).toMatchObject({
+      cancelledAt: null,
+      cancelledBy: null,
+      cancellationReason: null,
+    });
+
+    expect((await put('notes', { adminNotes: 'Packed' })).adminNotes).toBe(
+      'Packed',
+    );
+    expect((await put('notes', { adminNotes: '' })).adminNotes).toBe('');
+
+    await prisma.userOrder.delete({ where: { id: order.id } });
+    await prisma.user.delete({ where: { id: admin.userId } });
+  });
+
   it('returns 405 for POST on admin order index', async () => {
     const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
     const listHandler = (await import('@/pages/api/order/admin/index.page'))

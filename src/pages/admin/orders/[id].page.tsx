@@ -7,6 +7,7 @@ import {
   deliveryFeeLabel,
   isClosedOrder,
   isPickupOrder,
+  isCancelledOrder,
   orderDeliveryFee,
   orderItemsSubtotal,
   showDeliveryFee,
@@ -578,7 +579,7 @@ export default function UserOrderDetailPage() {
                 {formatDate(order.updatedAt)}
               </Typography>
             </Box>
-            {order.cancelledAt && (
+            {isCancelledOrder(order) && order.cancelledAt && (
               <Box className={userOrdersDetailClasses.infoRow[platform]}>
                 <Typography
                   className={`${fontClassName.className} ${userOrdersDetailClasses.infoLabel[platform]}`}
@@ -592,7 +593,7 @@ export default function UserOrderDetailPage() {
                 </Typography>
               </Box>
             )}
-            {order.cancellationReason && (
+            {isCancelledOrder(order) && order.cancellationReason && (
               <Box className={userOrdersDetailClasses.infoRow[platform]}>
                 <Typography
                   className={`${fontClassName.className} ${userOrdersDetailClasses.infoLabel[platform]}`}

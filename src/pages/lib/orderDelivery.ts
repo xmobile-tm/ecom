@@ -59,7 +59,7 @@ const isPreDeliveryPricingOrder = (order: OrderDelivery) =>
   order.createdAt != null &&
   new Date(order.createdAt).getTime() < DELIVERY_PRICING_START.getTime();
 
-const isCancelledOrder = (order: { status: string }) =>
+export const isCancelledOrder = (order: { status: string }) =>
   ['USER_CANCELLED', 'ADMIN_CANCELLED'].includes(order.status);
 
 // null while an open delivery order still waits for an admin to price it;

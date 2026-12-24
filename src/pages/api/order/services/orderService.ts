@@ -6,6 +6,7 @@ import { getPrice } from '@/pages/api/prices/index.page';
 import { OUT_OF_STOCK_ERROR } from '@/pages/lib/constants';
 import {
   DELIVERY_FEE_ITEM_NAME,
+  isCancelledOrder,
   isClosedOrder,
   isPickupOrder,
   splitDeliveryFee,
@@ -769,11 +770,18 @@ export async function updateOrderStatus(
       updateData.completedAt = new Date();
     }
 
-    if (status === 'ADMIN_CANCELLED') {
-      updateData.cancelledAt = new Date();
+    if (isCancelledOrder({ status })) {
+      // Saving a note on a cancelled order must not move its cancel date
+      if (status !== order.status || !order.cancelledAt) {
+        updateData.cancelledAt = new Date();
+      }
       if (cancellationReason) {
         updateData.cancellationReason = cancellationReason;
       }
+    } else {
+      updateData.cancelledAt = null;
+      updateData.cancelledBy = null;
+      updateData.cancellationReason = null;
     }
 
     const updated = await tx.userOrder.update({

@@ -34,10 +34,6 @@ export default function UpdateNotesDialog({
   }, [open, currentNotes]);
 
   const handleSubmit = async () => {
-    if (!adminNotes.trim()) {
-      return;
-    }
-
     setLoading(true);
     try {
       await onSubmit(adminNotes);
@@ -74,7 +70,7 @@ export default function UpdateNotesDialog({
         <Button
           onClick={handleSubmit}
           variant="contained"
-          disabled={loading || !adminNotes.trim()}
+          disabled={loading}
           sx={{ textTransform: 'none' }}
         >
           {t('save')}

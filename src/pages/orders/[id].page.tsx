@@ -10,6 +10,7 @@ import {
   deliveryFeeLabel as formatDeliveryFee,
   isPickupOrder,
   MAX_DELIVERY_DAYS,
+  isCancelledOrder,
   orderDeliveryFee,
   orderItemsSubtotal,
   showDeliveryFee,
@@ -302,7 +303,7 @@ export default function OrderDetailPage() {
           },
         ]
       : []),
-    ...(order.cancelledAt
+    ...(isCancelledOrder(order) && order.cancelledAt
       ? [
           {
             label: t('cancelledAt'),
@@ -310,7 +311,7 @@ export default function OrderDetailPage() {
           },
         ]
       : []),
-    ...(order.cancellationReason
+    ...(isCancelledOrder(order) && order.cancellationReason
       ? [{ label: t('cancellationReason'), value: order.cancellationReason }]
       : []),
   ];
@@ -332,7 +333,7 @@ export default function OrderDetailPage() {
                   {formatDate(order.createdAt, platform)}
                 </Typography>
               </Box>
-              {order.cancellationReason && (
+              {isCancelledOrder(order) && order.cancellationReason && (
                 <Typography
                   className={`${fontClassName.className} ${ordersDetailClasses.infoText.mobile} mt-2`}
                 >
