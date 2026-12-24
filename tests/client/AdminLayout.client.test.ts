@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 
+import { HELPER_NEEDS_APPROVAL } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
 import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -84,6 +92,32 @@ describe('AdminLayout', () => {
     expect(screen.queryByText('Connected AI apps')).toBeNull();
     expect(screen.queryByText('System')).toBeNull();
     expect(screen.queryByText('Admin Activity')).toBeNull();
+  });
+
+  it('tells only a Helper that the panel is view only', () => {
+    const { unmount } = renderAs('HELPER');
+    expect(screen.getByTestId('helper-view-only-hint').textContent).toBe(
+      'Helper: view only for now',
+    );
+    unmount();
+    renderAs('ADMIN');
+    expect(screen.queryByTestId('helper-view-only-hint')).toBeNull();
+  });
+
+  it('warns when the server refuses a change, over an open dialog too', () => {
+    renderAs('HELPER');
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => {
+      reportHelperRefusal({ success: false, code: HELPER_NEEDS_APPROVAL });
+    });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain(
+      'This change needs approval and was not saved.',
+    );
+    // Portalled out of the page, which an open dialog hides.
+    expect(screen.getByRole('main').contains(alert)).toBe(false);
+    fireEvent.click(within(alert).getByRole('button'));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('sends a customer back to the shop', () => {

@@ -11,6 +11,7 @@ import { fontClassName, hairline, fill, muted, navy } from '@/styles/theme';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LayoutDashboardIcon from '@mui/icons-material/DashboardOutlined';
 import MenuIcon from '@mui/icons-material/Menu';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Avatar,
   Box,
@@ -37,6 +38,7 @@ import {
   isNavPathActive,
   visibleAdminNav,
 } from './adminNav';
+import HelperRefusalSnackbar from './HelperRefusalSnackbar';
 
 const SIDEBAR_WIDTH = 264;
 const TOPBAR_HEIGHT = 64;
@@ -407,8 +409,31 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           pl: { md: `${SIDEBAR_WIDTH}px` },
         }}
       >
-        <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1400 }}>{children}</Box>
+        <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1400 }}>
+          {isHelper && (
+            // Sits partly in the top padding: full-height screens have no room.
+            <Box
+              data-testid="helper-view-only-hint"
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                mt: { xs: -1, md: -2 },
+                mb: 1.5,
+                color: muted,
+              }}
+            >
+              <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
+              <Typography sx={{ fontSize: 13, lineHeight: 1.4 }}>
+                {t('helperViewOnlyHint')}
+              </Typography>
+            </Box>
+          )}
+          {children}
+        </Box>
       </Box>
+
+      <HelperRefusalSnackbar />
     </Box>
   );
 }

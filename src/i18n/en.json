@@ -869,6 +869,8 @@
   "roleAdmin": "Admin",
   "roleSuperuser": "Superuser",
   "roleHelper": "Helper",
+  "helperChangeRefused": "This change needs approval and was not saved.",
+  "helperViewOnlyHint": "Helper: view only for now",
   "roleHelperHint": "Like an admin, but changes need approval.",
   "rolePromoteHelperWarning": "Their changes will go live at once, without approval.",
   "rolesSearch": "Name, phone or email",

@@ -871,6 +871,8 @@
   "roleAdmin": "Dolandyryjy",
   "roleSuperuser": "Zvezda",
   "roleHelper": "Kömekçi",
+  "helperChangeRefused": "Bu üýtgeşme tassyklama talap edýär we ýatda saklanmady.",
+  "helperViewOnlyHint": "Kömekçi: häzirlikçe diňe görmek bolýar",
   "roleHelperHint": "Dolandyryjy ýaly, ýöne üýtgetmeleri tassyklanmaly.",
   "rolePromoteHelperWarning": "Onuň üýtgetmeleri tassyklanmazdan derrew güýje girer.",
   "rolesSearch": "Ady, telefony ýa-da email",

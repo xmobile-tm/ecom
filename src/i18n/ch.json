@@ -871,6 +871,8 @@
   "roleAdmin": "Admin",
   "roleSuperuser": "Zvezda",
   "roleHelper": "Kömäkçi",
+  "helperChangeRefused": "Bu üýtgäşmä podtwerždeniýe gäräk, ol sohranit edilmedi.",
+  "helperViewOnlyHint": "Kömäkçi: hazyrlykça diňe görüp bolady",
   "roleHelperHint": "Admin ýaly, ýöne üýtgätmelerini tassyklamak gäräk.",
   "rolePromoteHelperWarning": "Onuň üýtgätmeleri tassyklanman, derrew saýta çykady.",
   "rolesSearch": "At, telefon ýa-da email",
