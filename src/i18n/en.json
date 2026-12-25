@@ -876,6 +876,7 @@
   "helperSuggestionBlocked": "Another change here is still waiting. Nothing was sent.",
   "helperSuggestionLimit": "You have too many changes waiting. Nothing was sent.",
   "helperNothingChanged": "Nothing changed, so nothing was sent.",
+  "helperWaitingImagesFull": "Nothing was saved: there is no room for more pictures waiting for approval. An admin needs to approve or reject waiting changes to free some.",
   "roleHelperHint": "Like an admin, but changes need approval.",
   "rolePromoteHelperWarning": "Their changes will go live at once, without approval.",
   "rolesSearch": "Name, phone or email",

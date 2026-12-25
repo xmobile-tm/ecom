@@ -876,6 +876,7 @@
   "helperSuggestionBlocked": "Burada başka bir değişiklik hâlâ bekliyor. Hiçbir şey gönderilmedi.",
   "helperSuggestionLimit": "Onay bekleyen çok fazla değişikliğiniz var. Hiçbir şey gönderilmedi.",
   "helperNothingChanged": "Hiçbir şey değişmediği için gönderilmedi.",
+  "helperWaitingImagesFull": "Hiçbir şey kaydedilmedi: onay bekleyen yeni resimler için yer kalmadı. Yer açmak için bir yöneticinin bekleyen değişiklikleri onaylaması veya reddetmesi gerekiyor.",
   "roleHelperHint": "Yönetici gibi, ancak değişiklikleri onay gerektirir.",
   "rolePromoteHelperWarning": "Bu kullanıcının değişiklikleri onay beklemeden hemen yayına girecek.",
   "rolesSearch": "Ad, telefon veya e-posta",

@@ -878,6 +878,7 @@
   "helperSuggestionBlocked": "Bu ýerde başga üýtgeşme heniz garaşýar. Hiç zat iberilmedi.",
   "helperSuggestionLimit": "Siziň garaşýan üýtgeşmeleriňiz gaty köp. Hiç zat iberilmedi.",
   "helperNothingChanged": "Hiç zat üýtgemedi, şonuň üçin iberilmedi.",
+  "helperWaitingImagesFull": "Hiç zat ýatda saklanmady: tassyklamaga garaşýan suratlar üçin boş ýer galmady. Ýer açmak üçin admin garaşýan üýtgeşmeleri tassyklamaly ýa-da ret etmeli.",
   "roleHelperHint": "Dolandyryjy ýaly, ýöne üýtgetmeleri tassyklanmaly.",
   "rolePromoteHelperWarning": "Onuň üýtgetmeleri tassyklanmazdan derrew güýje girer.",
   "rolesSearch": "Ady, telefony ýa-da email",

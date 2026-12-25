@@ -2,6 +2,7 @@ import {
   SENT_FOR_APPROVAL,
   SUGGESTION_BLOCKED,
   SUGGESTION_HELD,
+  SUGGESTION_IMAGES_FULL,
   SUGGESTION_LIMIT,
   SUGGESTION_NOTHING_CHANGED,
   SuggestionHeldData,
@@ -36,6 +37,10 @@ const NOTICES: Record<string, HelperNotice> = {
   [SUGGESTION_HELD]: { key: 'helperSuggestionHeld', severity: 'warning' },
   [SUGGESTION_BLOCKED]: { key: 'helperSuggestionBlocked', severity: 'warning' },
   [SUGGESTION_LIMIT]: { key: 'helperSuggestionLimit', severity: 'warning' },
+  [SUGGESTION_IMAGES_FULL]: {
+    key: 'helperWaitingImagesFull',
+    severity: 'warning',
+  },
   [SUGGESTION_NOTHING_CHANGED]: {
     key: 'helperNothingChanged',
     severity: 'info',

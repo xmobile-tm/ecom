@@ -878,6 +878,7 @@
   "helperSuggestionBlocked": "Bärde başga üýtgäşmä heli garaşyp dur. Hiç zat ugradylmady.",
   "helperSuggestionLimit": "Siziň garaşýan üýtgäşmäňiz gaty köp. Hiç zat ugradylmady.",
   "helperNothingChanged": "Hiç zat üýtgänok, şonuň üçin ugradylmady.",
+  "helperWaitingImagesFull": "Hiç zat sohranit edilmedi: podtwerždeniýe garaşyp duran suratlar üçin orun galmady. Orun açmak üçin admin garaşyp duran üýtgäşmäläni podtwerdit etmäli ýa otklonit etmäli.",
   "roleHelperHint": "Admin ýaly, ýöne üýtgätmelerini tassyklamak gäräk.",
   "rolePromoteHelperWarning": "Onuň üýtgätmeleri tassyklanman, derrew saýta çykady.",
   "rolesSearch": "At, telefon ýa-da email",

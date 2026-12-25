@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { waitingImageRefusal } from '@/lib/approvalCodes';
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -148,4 +149,40 @@ describe('helper change sent for approval', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe('waiting picture refused', () => {
+  it('tells a Helper that the waiting area is full', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeHelperRefusal(listener);
+    const { status, resp } = waitingImageRefusal({
+      code: 'FULL',
+      message: 'Full',
+    });
+
+    expect(status).toBe(409);
+    expect(resp).toMatchObject({
+      success: false,
+      code: 'SUGGESTION_IMAGES_FULL',
+    });
+    expect(reportHelperRefusal(resp).message).toBe('helperWaitingImagesFull');
+    expect(listener).toHaveBeenCalledWith({
+      key: 'helperWaitingImagesFull',
+      severity: 'warning',
+    });
+    unsubscribe();
+  });
+
+  it('answers a bad picture like other invalid changes', () => {
+    expect(
+      waitingImageRefusal({ code: 'INVALID', message: 'Not an image' }),
+    ).toEqual({
+      status: 400,
+      resp: {
+        success: false,
+        code: 'SUGGESTION_INVALID',
+        message: 'Not an image',
+      },
+    });
+  });
 });

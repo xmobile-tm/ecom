@@ -4,6 +4,8 @@
  * `roles.ts`. Browser-safe. Every one of these comes with `success: false`:
  * nothing is live, so no screen may say "saved".
  */
+import type { WaitingImageError } from '@/lib/suggestions/waitingImages';
+import type { ResponseApi } from '@/pages/lib/types';
 
 /** 202: the change now waits for approval. */
 export const SENT_FOR_APPROVAL = 'SENT_FOR_APPROVAL';
@@ -17,6 +19,24 @@ export const SUGGESTION_LIMIT = 'SUGGESTION_LIMIT';
 export const SUGGESTION_NOTHING_CHANGED = 'SUGGESTION_NOTHING_CHANGED';
 /** 400/404: refused like a direct change; `message` says why. */
 export const SUGGESTION_INVALID = 'SUGGESTION_INVALID';
+/** 409: no room for more waiting pictures until an admin decides some. */
+export const SUGGESTION_IMAGES_FULL = 'SUGGESTION_IMAGES_FULL';
+
+/** How a handler answers a picture that `saveWaitingImage` would not keep. */
+export const waitingImageRefusal = ({
+  code,
+  message,
+}: Pick<WaitingImageError, 'code' | 'message'>): {
+  status: number;
+  resp: ResponseApi;
+} => ({
+  status: code === 'FULL' ? 409 : 400,
+  resp: {
+    success: false,
+    code: code === 'FULL' ? SUGGESTION_IMAGES_FULL : SUGGESTION_INVALID,
+    message,
+  },
+});
 
 export type SentForApprovalData = {
   suggestionIds: string[];
