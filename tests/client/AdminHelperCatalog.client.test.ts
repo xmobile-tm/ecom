@@ -29,6 +29,7 @@ vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 vi.mock('@/pages/lib/fetch', () => ({
   fetchWithoutCreds: vi.fn(),
   useFetchWithCreds: vi.fn(),
+  useFetchBlobWithCreds: vi.fn(),
 }));
 vi.mock('@/pages/lib/CategoryContext', () => {
   // One object, as the real context: a new list each render would reset the

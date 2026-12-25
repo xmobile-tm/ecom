@@ -1450,5 +1450,6 @@
   "imageTooLarge": "Surat gaty uly. Has kiçisini saýlaň.",
   "imageTooSmall": "Surat gaty kiçi. Has ulusyny saýlaň.",
   "waitingPicturesNote": "Bu suratlar tassyklanmagyna garaşýar. Müşderiler häzirlikçe könelerini görýär.",
-  "waitingPicturesLoadError": "Garaşýan suratlaryňyzy ýükläp bolmady."
+  "waitingPicturesLoadError": "Garaşýan suratlaryňyzy ýükläp bolmady.",
+  "waitingPictureRemovalNote": "Suraty aýyrmak tassyklanmagyna garaşýar. Müşderiler häzirlikçe ony görýär."
 }

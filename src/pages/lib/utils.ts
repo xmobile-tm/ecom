@@ -329,6 +329,7 @@ export const addEditCategory = async ({
   categoryImageUrl,
   categoryImageFile,
   removeImage,
+  imagesBase,
   selectedCategoryId,
   categoryIdForEdit,
   popular,
@@ -342,6 +343,8 @@ export const addEditCategory = async ({
   categoryImageFile: File | undefined;
   /** The admin took the stored image off; ignored when a new one is given. */
   removeImage?: boolean;
+  /** A Helper's dialog that showed their waiting picture: that suggestion. */
+  imagesBase?: string;
   selectedCategoryId: string | undefined;
   categoryIdForEdit?: string;
   popular?: boolean;
@@ -379,6 +382,9 @@ export const addEditCategory = async ({
     newFormData.append('imageUrl', resizedImage);
   } else if (type === 'edit' && removeImage) {
     newFormData.append('imageUrl', '');
+  }
+  if (type === 'edit' && imagesBase) {
+    newFormData.append('imagesBase', imagesBase);
   }
 
   const authHeaders = accessToken

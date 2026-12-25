@@ -1,7 +1,9 @@
 import useWaitingNewThings, {
   mergeWaitingNewThings,
 } from '@/pages/components/admin/approvals/useWaitingNewThings';
-import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
+import useWaitingPictures from '@/pages/components/admin/approvals/useWaitingPictures';
+import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
+import { WaitingSuggestionsView } from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { isHelperRefusal, isSentForApproval } from '@/pages/lib/helperRefusal';
 import {
   getCategoryMediaUrl,
@@ -25,14 +27,16 @@ import {
   parseName,
 } from '@/pages/lib/utils';
 import { addEditCategoriesDialogClasses } from '@/styles/classMaps/components/addEditCategoriesDialog';
-import { DeleteOutlined } from '@mui/icons-material';
+import { BrokenImageOutlined, DeleteOutlined } from '@mui/icons-material';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import LoadingButton from '@mui/lab/LoadingButton';
 import {
+  Alert,
   Autocomplete,
   Box,
   Button,
   Checkbox,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -44,7 +48,7 @@ import {
 } from '@mui/material';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type SnackbarSeverity = 'error' | 'warning' | 'success';
 
@@ -116,12 +120,66 @@ export default function AddEditCategoriesDialog({
     setPopularChecked(initialPopular ?? false);
   }, [initialPopular]);
 
+  const ownId = dialogType === 'edit' ? editCategoryId : undefined;
+  const suggestions = useWaitingSuggestions({
+    itemType: 'category',
+    ids: ownId,
+  });
+  const waitingPictures = useWaitingPictures({
+    data: suggestions,
+    action: 'category.images',
+    itemId: ownId,
+  });
+  // The Helper's waiting picture suggestion this form is built on, if any.
+  const [imagesBase, setImagesBase] = useState<string>();
+  // Set when a save was answered "nothing changed", which can mean that it
+  // withdrew that suggestion.
+  const nothingChanged = useRef(false);
+
+  const resetImage = useCallback((url: string) => {
+    setUrlText(url);
+    setPickedLogo(undefined);
+    setCategoryImageFile(undefined);
+    setLogoRemoved(false);
+  }, []);
+  const liveUrl =
+    imageUrl != null && isRemoteImageUrl(imageUrl) ? imageUrl : '';
+
+  // A card that disappears by itself leaves the draft: the server then refuses
+  // the old base and asks to reload.
+  useEffect(() => {
+    const { suggestionId } = waitingPictures;
+    if (suggestionId) {
+      setImagesBase(suggestionId);
+      // Nothing of the live picture may be sent on top of the waiting one.
+      resetImage('');
+    } else if (nothingChanged.current) {
+      setImagesBase(undefined);
+    }
+    nothingChanged.current = false;
+  }, [waitingPictures.suggestionId]);
+
+  const waitingShown =
+    imagesBase != null && imagesBase === waitingPictures.suggestionId;
+  const imageDrafted = Boolean(categoryImageUrl || pickedLogo || logoRemoved);
+  const waitingPicture =
+    waitingShown && !imageDrafted ? waitingPictures.pictures[0] : undefined;
+
   const categoryPreviewSrc = useMemo(() => {
     if (categoryImageUrl) return categoryImageUrl;
     if (pickedLogo) return pickedLogo;
-    if (logoRemoved || !imageUrl) return undefined;
+    if (logoRemoved) return undefined;
+    if (waitingShown) return waitingPicture?.src || undefined;
+    if (!imageUrl) return undefined;
     return getCategoryMediaUrl(imageUrl) ?? PRODUCT_IMAGE_FALLBACK;
-  }, [categoryImageUrl, pickedLogo, logoRemoved, imageUrl]);
+  }, [
+    categoryImageUrl,
+    pickedLogo,
+    logoRemoved,
+    waitingShown,
+    waitingPicture?.src,
+    imageUrl,
+  ]);
 
   const addEditCategoryCache = useCallback(
     async (formJson: {
@@ -132,6 +190,7 @@ export default function AddEditCategoriesDialog({
         categoryImageFile,
         categoryImageUrl,
         removeImage: logoRemoved,
+        imagesBase,
         formJson,
         setCategories,
         selectedCategoryId,
@@ -152,6 +211,7 @@ export default function AddEditCategoriesDialog({
       categoryImageFile,
       categoryImageUrl,
       logoRemoved,
+      imagesBase,
       setCategories,
       predecessorId,
     ],
@@ -210,9 +270,10 @@ export default function AddEditCategoriesDialog({
             handleClose();
             return;
           }
+          const msg = (error as Error).message;
+          if (msg === 'helperNothingChanged') nothingChanged.current = true;
           // The admin layout already says why; the draft stays.
           if (isHelperRefusal(error)) return;
-          const msg = (error as Error).message;
           onSuccess(
             t(serverMessageKey(msg) ?? 'categoryHierarchyUpdateError'),
             msg === POPULAR_ROOT_LIMIT_CODE ? 'warning' : 'error',
@@ -228,9 +289,13 @@ export default function AddEditCategoriesDialog({
         {dialogType === 'add' ? t('addNewCategory') : t('editCategory')}
       </DialogTitle>
       <DialogContent sx={{ padding: 0 }}>
-        <WaitingSuggestionsNote
-          itemType="category"
-          ids={dialogType === 'edit' ? editCategoryId : undefined}
+        <WaitingSuggestionsView
+          data={suggestions}
+          onWithdrawn={(card) => {
+            if (card.id !== imagesBase) return;
+            setImagesBase(undefined);
+            resetImage(liveUrl);
+          }}
           sx={{ mx: 2, mt: 1 }}
         />
         <Box className={addEditCategoriesDialogClasses.box.flex.gapP}>
@@ -314,79 +379,136 @@ export default function AddEditCategoriesDialog({
                 style={{ fontSize: '12px' }}
               >{`(${t('notRequired')})`}</span>
             </Typography>
-            <Box
-              className={addEditCategoriesDialogClasses.box.flex.list[platform]}
-            >
-              <Box className={addEditCategoriesDialogClasses.box.flex.gapFull}>
-                <Button
-                  component="label"
-                  role={undefined}
-                  variant="contained"
-                  tabIndex={-1}
-                  startIcon={<CloudUploadIcon />}
-                  sx={{ textTransform: 'none' }}
-                  className={addEditCategoriesDialogClasses.button[platform]}
-                >
-                  {t('uploadCategoryImage')}
-                  <VisuallyHiddenInput
-                    type="file"
-                    name="categoryImage"
-                    accept="image/*"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      setCategoryImageFile(file);
-                      setPickedLogo(undefined);
-                      if (file) {
-                        // A URL left in the field would win over the file.
-                        setUrlText('');
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          setPickedLogo(reader.result as string);
-                        };
-                        reader.readAsDataURL(file);
-                      }
-                      event.target.value = '';
-                    }}
-                  />
-                </Button>
-                <Box sx={{ width: '100%' }}>
-                  <TextField
-                    label={t('categoryImageURL')}
-                    className={
-                      addEditCategoriesDialogClasses.imgTxtField[platform]
-                    }
-                    // The browser refuses to submit an unfinished URL.
-                    type="url"
-                    value={urlText}
-                    onChange={(event) => setUrlText(event.target.value)}
-                  />
-                </Box>
+            {/* Not before it is known which picture to show: a change made
+            to the live one meanwhile would replace the waiting one. */}
+            {waitingPictures.status === 'loading' && (
+              <Box display="flex" justifyContent="center" p={3}>
+                <CircularProgress />
               </Box>
-              {categoryPreviewSrc != null && (
-                <Box className={addEditCategoriesDialogClasses.box.item}>
-                  <img
-                    alt="asdf"
-                    src={categoryPreviewSrc}
-                    width={200}
-                    onError={(error) => {
-                      error.currentTarget.onerror = null;
-                      error.currentTarget.src = PRODUCT_IMAGE_FALLBACK;
-                    }}
-                  />
-                  <IconButton
-                    className={addEditCategoriesDialogClasses.icon}
-                    onClick={() => {
-                      setPickedLogo(undefined);
-                      setUrlText('');
-                      setCategoryImageFile(undefined);
-                      setLogoRemoved(true);
-                    }}
+            )}
+            {waitingPictures.status === 'failed' && (
+              <Alert
+                severity="error"
+                action={
+                  <Button
+                    color="inherit"
+                    onClick={waitingPictures.retry}
+                    sx={{ minHeight: 44 }}
                   >
-                    <DeleteOutlined fontSize="medium" color="error" />
-                  </IconButton>
+                    {t('tryAgain')}
+                  </Button>
+                }
+              >
+                {t('waitingPicturesLoadError')}
+              </Alert>
+            )}
+            {waitingPictures.status === 'ready' && (
+              <>
+                {waitingShown && !imageDrafted && (
+                  <Alert severity="warning">
+                    {t(
+                      waitingPicture
+                        ? 'waitingPicturesNote'
+                        : 'waitingPictureRemovalNote',
+                    )}
+                  </Alert>
+                )}
+                <Box
+                  className={
+                    addEditCategoriesDialogClasses.box.flex.list[platform]
+                  }
+                >
+                  <Box
+                    className={addEditCategoriesDialogClasses.box.flex.gapFull}
+                  >
+                    <Button
+                      component="label"
+                      role={undefined}
+                      variant="contained"
+                      tabIndex={-1}
+                      startIcon={<CloudUploadIcon />}
+                      sx={{ textTransform: 'none' }}
+                      className={
+                        addEditCategoriesDialogClasses.button[platform]
+                      }
+                    >
+                      {t('uploadCategoryImage')}
+                      <VisuallyHiddenInput
+                        type="file"
+                        name="categoryImage"
+                        accept="image/*"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          setCategoryImageFile(file);
+                          setPickedLogo(undefined);
+                          if (file) {
+                            // A URL left in the field would win over the file.
+                            setUrlText('');
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              setPickedLogo(reader.result as string);
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                          event.target.value = '';
+                        }}
+                      />
+                    </Button>
+                    <Box sx={{ width: '100%' }}>
+                      <TextField
+                        label={t('categoryImageURL')}
+                        className={
+                          addEditCategoriesDialogClasses.imgTxtField[platform]
+                        }
+                        // The browser refuses to submit an unfinished URL.
+                        type="url"
+                        value={urlText}
+                        onChange={(event) => setUrlText(event.target.value)}
+                      />
+                    </Box>
+                  </Box>
+                  {(categoryPreviewSrc != null || waitingPicture != null) && (
+                    <Box className={addEditCategoriesDialogClasses.box.item}>
+                      {categoryPreviewSrc != null && (
+                        <img
+                          alt={t('categoryLogo')}
+                          src={categoryPreviewSrc}
+                          width={200}
+                          style={{ maxWidth: '100%' }}
+                          onError={(error) => {
+                            error.currentTarget.onerror = null;
+                            error.currentTarget.src = PRODUCT_IMAGE_FALLBACK;
+                          }}
+                        />
+                      )}
+                      {/* The waiting picture while it loads, or if it cannot. */}
+                      {categoryPreviewSrc == null &&
+                        (waitingPicture?.unavailable ? (
+                          <BrokenImageOutlined
+                            color="disabled"
+                            titleAccess={t('approvalPictureUnavailable')}
+                          />
+                        ) : (
+                          <CircularProgress size={24} />
+                        ))}
+                      <IconButton
+                        aria-label={t('delete')}
+                        sx={{ minWidth: 44, minHeight: 44 }}
+                        className={addEditCategoriesDialogClasses.icon}
+                        onClick={() => {
+                          setPickedLogo(undefined);
+                          setUrlText('');
+                          setCategoryImageFile(undefined);
+                          setLogoRemoved(true);
+                        }}
+                      >
+                        <DeleteOutlined fontSize="medium" color="error" />
+                      </IconButton>
+                    </Box>
+                  )}
                 </Box>
-              )}
-            </Box>
+              </>
+            )}
           </Box>
         </Box>
       </DialogContent>

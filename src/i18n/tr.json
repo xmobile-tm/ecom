@@ -1448,5 +1448,6 @@
   "imageTooLarge": "Resim çok büyük. Daha küçük bir resim seçin.",
   "imageTooSmall": "Resim çok küçük. Daha büyük bir resim seçin.",
   "waitingPicturesNote": "Bu resimler onay bekliyor. Müşteriler şimdilik eskilerini görüyor.",
-  "waitingPicturesLoadError": "Onay bekleyen resimleriniz yüklenemedi."
+  "waitingPicturesLoadError": "Onay bekleyen resimleriniz yüklenemedi.",
+  "waitingPictureRemovalNote": "Resmin kaldırılması onay bekliyor. Müşteriler şimdilik onu görüyor."
 }

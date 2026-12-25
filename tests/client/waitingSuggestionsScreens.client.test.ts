@@ -232,7 +232,14 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
 
     await user.click(screen.getByRole('button', { name: 'Edit Category' }));
     const form = await screen.findByRole('dialog');
-    await shows('category c1 -');
+    // The form asks for its own cards, for the note and the picture.
+    await waitFor(() =>
+      expect(
+        fetchWithCreds.mock.calls.some(([{ path }]) =>
+          path.endsWith('itemType=category&id=c1'),
+        ),
+      ).toBe(true),
+    );
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(asked()).toBe(3));
   });

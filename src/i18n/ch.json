@@ -1450,5 +1450,6 @@
   "imageTooLarge": "Surat gaty uly. Kiçiräk surat saýlaň.",
   "imageTooSmall": "Surat gaty kiçi. Ulyrak surat saýlaň.",
   "waitingPicturesNote": "Bu suratlar tassyklanmaga karaşylotran. Klientlar hazyrlykça könelerini göredi.",
-  "waitingPicturesLoadError": "Karaşyp duran suratlaryňyzy zagruzit edip bolmady."
+  "waitingPicturesLoadError": "Karaşyp duran suratlaryňyzy zagruzit edip bolmady.",
+  "waitingPictureRemovalNote": "Surady aýyrmak tassyklanmaga karaşylotran. Klientlar hazyrlykça ony göredi."
 }
