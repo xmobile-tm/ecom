@@ -91,7 +91,14 @@ export default function ApprovalFilters({
             <Tab
               key={value}
               value={value}
-              sx={{ minHeight: 48, minWidth: 0, px: 0.5 }}
+              // Not upper case: long tk and tr names must fit three across on a phone.
+              sx={{
+                minHeight: 48,
+                minWidth: 0,
+                px: 0.5,
+                textTransform: 'none',
+                overflowWrap: 'anywhere',
+              }}
               label={
                 <Box
                   component="span"

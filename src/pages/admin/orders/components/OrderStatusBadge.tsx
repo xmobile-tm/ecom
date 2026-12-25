@@ -47,6 +47,10 @@ export default function OrderStatusBadge({ status }: OrderStatusBadgeProps) {
         backgroundColor: statusBgColors[status],
         color: 'white',
         fontWeight: 600,
+        // Long status names (tk, ch) wrap instead of leaving a phone screen.
+        height: 'auto',
+        minHeight: 24,
+        '& .MuiChip-label': { whiteSpace: 'normal', textAlign: 'center' },
       }}
       size="small"
     />

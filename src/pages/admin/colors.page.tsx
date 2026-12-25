@@ -211,164 +211,167 @@ export default function UpdateColors() {
             )}
           </Box>
 
+          {/* The table is wider than a phone: it scrolls, not the page. */}
           {filteredColors.length > 0 && (
-            <Table>
-              <TableHead>
-                <TableRow>
-                  {[t('colorName'), t('color'), t('brand'), 'ID'].map(
-                    (header) => (
-                      <TableCell key={header}>
-                        <Typography
-                          fontWeight={600}
-                          fontSize={isMdUp ? 18 : 16}
+            <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}>
+              <Table sx={{ minWidth: 640 }}>
+                <TableHead>
+                  <TableRow>
+                    {[t('colorName'), t('color'), t('brand'), 'ID'].map(
+                      (header) => (
+                        <TableCell key={header}>
+                          <Typography
+                            fontWeight={600}
+                            fontSize={isMdUp ? 18 : 16}
+                          >
+                            {header}
+                          </Typography>
+                        </TableCell>
+                      ),
+                    )}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {colorGroups.map((group) => (
+                    <Fragment key={group.brandId ?? NO_BRAND}>
+                      <TableRow>
+                        <TableCell
+                          colSpan={4}
+                          sx={{ bgcolor: 'action.hover', py: 1 }}
                         >
-                          {header}
-                        </Typography>
-                      </TableCell>
-                    ),
-                  )}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {colorGroups.map((group) => (
-                  <Fragment key={group.brandId ?? NO_BRAND}>
-                    <TableRow>
-                      <TableCell
-                        colSpan={4}
-                        sx={{ bgcolor: 'action.hover', py: 1 }}
-                      >
-                        <Typography fontWeight={600}>
-                          {`${group.brandName ?? t('noBrand')} (${group.colors.length})`}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                    {group.colors.map((saved) => {
-                      const color = updatedColors[saved.id] ?? saved;
-                      return (
-                        <TableRow
-                          key={color.id}
-                          onMouseOver={() => setHoveredColor(color.id)}
-                          onMouseOut={() => setHoveredColor(undefined)}
-                        >
-                          <TableCell className="relative">
-                            {canEdit && hoveredColor === color.id && (
-                              <IconButton
-                                className="absolute -left-4 top-1"
-                                onClick={() => {
-                                  setSelectedColor(color.id);
-                                  setShowDeleteDialog(true);
-                                }}
-                              >
-                                <DeleteIcon color="error" />
-                              </IconButton>
-                            )}
-                            <TextField
-                              variant="standard"
-                              value={color.name}
-                              inputProps={{ readOnly: !canEdit }}
-                              onChange={(e) =>
-                                handleFieldChange(
-                                  color.id,
-                                  'name',
-                                  e.target.value,
-                                )
-                              }
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <Box className="flex flex-row gap-2 items-center">
-                              <input
-                                type="color"
-                                disabled={!canEdit}
-                                value={color.hex}
-                                onChange={(e) =>
-                                  handleFieldChange(
-                                    color.id,
-                                    'hex',
-                                    e.target.value,
-                                  )
-                                }
-                                style={{
-                                  width: 36,
-                                  height: 36,
-                                  border: 'none',
-                                  background: 'none',
-                                  cursor: canEdit ? 'pointer' : 'default',
-                                }}
-                              />
+                          <Typography fontWeight={600}>
+                            {`${group.brandName ?? t('noBrand')} (${group.colors.length})`}
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                      {group.colors.map((saved) => {
+                        const color = updatedColors[saved.id] ?? saved;
+                        return (
+                          <TableRow
+                            key={color.id}
+                            onMouseOver={() => setHoveredColor(color.id)}
+                            onMouseOut={() => setHoveredColor(undefined)}
+                          >
+                            <TableCell className="relative">
+                              {canEdit && hoveredColor === color.id && (
+                                <IconButton
+                                  className="absolute -left-4 top-1"
+                                  onClick={() => {
+                                    setSelectedColor(color.id);
+                                    setShowDeleteDialog(true);
+                                  }}
+                                >
+                                  <DeleteIcon color="error" />
+                                </IconButton>
+                              )}
                               <TextField
                                 variant="standard"
-                                value={color.hex}
+                                value={color.name}
                                 inputProps={{ readOnly: !canEdit }}
                                 onChange={(e) =>
                                   handleFieldChange(
                                     color.id,
-                                    'hex',
+                                    'name',
                                     e.target.value,
                                   )
                                 }
                               />
-                            </Box>
-                          </TableCell>
-                          <TableCell>
-                            <Select
-                              size="small"
-                              variant="standard"
-                              displayEmpty
-                              readOnly={!canEdit}
-                              value={
-                                color.brandId != null &&
-                                knownBrandIds.has(color.brandId)
-                                  ? color.brandId
-                                  : ''
-                              }
-                              onChange={(e) =>
-                                handleFieldChange(
-                                  color.id,
-                                  'brandId',
-                                  e.target.value || null,
-                                )
-                              }
-                              sx={{ minWidth: 120 }}
-                            >
-                              <MenuItem value="">
-                                <em>{t('noBrand')}</em>
-                              </MenuItem>
-                              {sortedBrands.map((brand) => (
-                                <MenuItem value={brand.id} key={brand.id}>
-                                  {brand.name}
-                                </MenuItem>
-                              ))}
-                            </Select>
-                          </TableCell>
-                          <TableCell className="relative">
-                            {hoveredColor === color.id && (
-                              <IconButton
-                                className="absolute -left-4 top-1"
-                                onClick={async () => {
-                                  try {
-                                    await navigator.clipboard.writeText(
+                            </TableCell>
+                            <TableCell>
+                              <Box className="flex flex-row gap-2 items-center">
+                                <input
+                                  type="color"
+                                  disabled={!canEdit}
+                                  value={color.hex}
+                                  onChange={(e) =>
+                                    handleFieldChange(
                                       color.id,
-                                    );
-                                    notify('copied', 'success');
-                                  } catch (error) {
-                                    console.error(error);
-                                    notify('copyFailed', 'error');
+                                      'hex',
+                                      e.target.value,
+                                    )
                                   }
-                                }}
+                                  style={{
+                                    width: 36,
+                                    height: 36,
+                                    border: 'none',
+                                    background: 'none',
+                                    cursor: canEdit ? 'pointer' : 'default',
+                                  }}
+                                />
+                                <TextField
+                                  variant="standard"
+                                  value={color.hex}
+                                  inputProps={{ readOnly: !canEdit }}
+                                  onChange={(e) =>
+                                    handleFieldChange(
+                                      color.id,
+                                      'hex',
+                                      e.target.value,
+                                    )
+                                  }
+                                />
+                              </Box>
+                            </TableCell>
+                            <TableCell>
+                              <Select
+                                size="small"
+                                variant="standard"
+                                displayEmpty
+                                readOnly={!canEdit}
+                                value={
+                                  color.brandId != null &&
+                                  knownBrandIds.has(color.brandId)
+                                    ? color.brandId
+                                    : ''
+                                }
+                                onChange={(e) =>
+                                  handleFieldChange(
+                                    color.id,
+                                    'brandId',
+                                    e.target.value || null,
+                                  )
+                                }
+                                sx={{ minWidth: 120 }}
                               >
-                                <ContentCopyIcon color="primary" />
-                              </IconButton>
-                            )}
-                            {color.id}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </Fragment>
-                ))}
-              </TableBody>
-            </Table>
+                                <MenuItem value="">
+                                  <em>{t('noBrand')}</em>
+                                </MenuItem>
+                                {sortedBrands.map((brand) => (
+                                  <MenuItem value={brand.id} key={brand.id}>
+                                    {brand.name}
+                                  </MenuItem>
+                                ))}
+                              </Select>
+                            </TableCell>
+                            <TableCell className="relative">
+                              {hoveredColor === color.id && (
+                                <IconButton
+                                  className="absolute -left-4 top-1"
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(
+                                        color.id,
+                                      );
+                                      notify('copied', 'success');
+                                    } catch (error) {
+                                      console.error(error);
+                                      notify('copyFailed', 'error');
+                                    }
+                                  }}
+                                >
+                                  <ContentCopyIcon color="primary" />
+                                </IconButton>
+                              )}
+                              {color.id}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
+                </TableBody>
+              </Table>
+            </Box>
           )}
 
           <Snackbar
