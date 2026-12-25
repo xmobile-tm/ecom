@@ -55,11 +55,17 @@ function localized(value: string, locale: string): string {
   );
 }
 
+/**
+ * The one key the server also puts inside a longer value, e.g. a variant whose
+ * price is deleted: "XL, approvalItemGone".
+ */
+const GONE = 'approvalItemGone';
+
 /** An item or group name, or a `from`, `to` or `live` value. */
 export function approvalName(ctx: ApprovalTextContext, value: string): string {
-  return value.startsWith('{')
-    ? localized(value, ctx.locale)
-    : approvalWord(ctx, value);
+  if (value.startsWith('{')) return localized(value, ctx.locale);
+  const word = approvalWord(ctx, value);
+  return word.includes(GONE) ? word.split(GONE).join(ctx.t(GONE)) : word;
 }
 
 /** A line's `from`, `to` or `live`; nothing there reads "Empty". */

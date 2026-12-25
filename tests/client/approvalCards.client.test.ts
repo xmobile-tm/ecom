@@ -208,6 +208,23 @@ describe('ApprovalCard', () => {
     expect(screen.queryByText(/Expires/)).toBeNull();
   });
 
+  it('puts words for a key inside a longer value', () => {
+    show({
+      card: card({
+        lines: [
+          {
+            label: 'approvalFieldVariants',
+            from: 'XL, approvalItemGone',
+            to: 'XL',
+          },
+        ],
+      }),
+    });
+    expect(screen.getByTestId('approval-line').textContent).not.toContain(
+      'approval',
+    );
+  });
+
   it('never shows ids, keys or raw JSON', () => {
     const { container } = show({
       card: card({

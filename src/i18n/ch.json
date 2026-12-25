@@ -1329,7 +1329,7 @@
   "approvalWarningDeleteProduct": "Bu towar öçürilädi we klientlärin korzinalaryndan aýrylady.",
   "approvalWarningDeleteCategory": "Bu kategoriýa we içindäki hämmä zat öçürilädi, klientlärin korzinalaryndan häm aýrylady.",
   "productNotDeleted": "Bu towar öçürilmändir. Stranisany tazalaň.",
-  "approvalStatusWaiting": "Garaşyp dur",
+  "approvalStatusWaiting": "Karaşyp dur",
   "approvalStatusApplying": "Ulanylotran",
   "approvalStatusApproved": "Podtwerdit edildi",
   "approvalStatusRejected": "Otklonit edildi",
@@ -1367,6 +1367,6 @@
   "approvalPictureUnavailable": "Surat indi ýok",
   "approvalPicturesNone": "Hiç surat ýok",
   "approvalChangesCount": "Üýtgäşmälär: {count}",
-  "approvalWaitsFor": "Ilki başga garaşyp duran üýtgäşmäni podtwerdit etmäli",
+  "approvalWaitsFor": "Ilki başga karaşyp duran üýtgäşmäni podtwerdit etmäli",
   "approvalRejectsAlso": "Otklonit etseňiz, ýenä {count} üýtgäşmä otklonit ediledi"
 }

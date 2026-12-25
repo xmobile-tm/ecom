@@ -31,6 +31,7 @@ import type {
 } from './apiTypes';
 import { refreshSuggestions } from './engine';
 import { APPROVAL, CATEGORY_ROOT } from './handlers/common';
+import { withLiveLines } from './liveLines';
 import { CREATE_FIELD, isPlaceholder } from './placeholders';
 import { getSuggestionHandler } from './registry';
 import type { SuggestionDescription } from './types';
@@ -481,9 +482,7 @@ export async function approvalCards(
       group: root
         ? await rootGroup(root)
         : groupOf(row, { name: description.itemName, picture }),
-      lines: description.lines.map((line, index) =>
-        live ? { ...line, live: live[index]?.from ?? null } : line,
-      ),
+      lines: live ? withLiveLines(description.lines, live) : description.lines,
       ...(description.pictures
         ? {
             pictures: await cardPictures(
