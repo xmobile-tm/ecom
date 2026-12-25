@@ -23,7 +23,6 @@ const ROUTES = {
   listingRank: () => import('@/pages/api/product/listing-rank.page'),
   recommended: () => import('@/pages/api/product/recommended.page'),
   category: () => import('@/pages/api/category.page'),
-  pricesBulk: () => import('@/pages/api/prices/bulk.page'),
   stale: () => import('@/pages/api/prices/stale.page'),
   banner: () => import('@/pages/api/promo-banner.page'),
   localImage: () => import('@/pages/api/localImage.page'),
@@ -242,7 +241,6 @@ describe('Helper on the product, chat status and remaining routes (integration)'
   it('refuses every Helper catalog write with the coded 403', async () => {
     const before = await catalog();
     const writes: [Route, RequestMethod, Record<string, string>][] = [
-      ['pricesBulk', 'POST', {}],
       ['listingRank', 'PUT', {}],
       ['recommended', 'PUT', {}],
       ['banner', 'POST', {}],

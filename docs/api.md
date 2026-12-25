@@ -48,7 +48,7 @@ It needs `Authorization: Bearer`, which an `<img src>` cannot send (the refresh 
 
 ### What a Helper's write answers
 
-A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`. For products: `POST` and `PUT` on `api/product`, pictures included (see below). Deleting products and categories and restoring products: see "Deleting and restoring".
+A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`. For products: `POST` and `PUT` on `api/product`, pictures included (see below). Deleting products and categories and restoring products: see "Deleting and restoring". Moving many products and uploading a price sheet: see "Many at once". Everything else a Helper could write is refused, `403` `HELPER_NEEDS_APPROVAL`: among others `api/prices/assign-rate` and `api/prices/rate` (dollar rates), a price's `categoryId`, `dollarRateId` or `markChecked` on `PUT api/prices`, banners, the recommended list, the listing order, brand order and brand delete, colors and order statuses. `api/product/bulk` (the product sheet) stays Superuser only.
 
 - A new thing has a placeholder id, `new-<uuid>`, until it is approved. Its author can use it in follow-up requests like a real id: as `predecessorId` or `newPredecessorId`, or to edit the waiting thing itself (`PUT api/category?categoryId=new-…`, `PUT api/brand`, `setParent`, `setPopular`). An edit of a waiting thing is folded into its creation, so `placeholderIds` carries the same id again. A placeholder stays usable after approval and then means the real id. Another Helper's placeholder is not found.
 - A new price (`POST api/prices`) takes `name`, `price`, `priceInTmt`, `displayPriceTmt`, `salePriceTmt`, `categoryId`, `productId` and `dollarRateId`; any other key is refused. `categoryId` and `productId` may be the author's own placeholders. Manat that only follows from the dollars at the chosen rate is worked out again at approval. A name equal to a live or waiting price's is refused.
@@ -60,6 +60,14 @@ A covered change is not made: the answer is `202` with `success: false`, `code: 
 - A new category can be reordered (`reorderSibling`) only after approval (400 until then).
 - A new or still waiting category can have a picture, see "Category picture" below.
 - A name already taken, live or by a waiting creation, is refused (`SUGGESTION_INVALID` or `SUGGESTION_HELD`).
+
+### Many at once
+
+`POST api/product/move` (JSON `productIds`, 1-50, and `categoryId`) moves products into one category. Admin and Superuser move them at once: `200`, `data.results` with one `{ id, name, result, reason? }` per product (`result`: `moved`, `unchanged`, `notFound` or `refused`; `name` is the raw multi-locale string), or `404` `Category not found` and nothing moved. A Helper's becomes one `product.edit` category suggestion per product, all in one group, so wrong ones can be left out at approval (`202`). All or nothing: a product another Helper is moving (`SUGGESTION_HELD`), an unknown product (`404`) or category (`SUGGESTION_INVALID`) stores none. Products already there are left out. The category and the products may be the Helper's own waiting ones.
+
+A Helper's `POST api/prices/bulk` (the price sheet) previews like an admin's (`dryRun: true`). Applying it (`dryRun: false`) makes the same checks and then one `price.edit` suggestion per changed price, all in one group (`202`), saving nothing. Manat left to the formula is worked out at approval; a typed manat figure is kept. More than the 300 waiting changes a Helper may have: `429` `SUGGESTION_LIMIT`, nothing stored.
+
+`api/approvals/bulk` takes 20 ids at a time, so larger sets are approved in several calls.
 
 ### Deleting and restoring
 

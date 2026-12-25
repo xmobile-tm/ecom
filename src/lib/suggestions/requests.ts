@@ -16,6 +16,7 @@ import dbClient from '@/lib/dbClient';
 import { PRODUCT_NOT_DELETED, PRODUCT_NOT_FOUND } from '@/lib/productWrites';
 import { referencedPriceIds } from '@/lib/outOfStock';
 import { ownedPriceIds } from '@/lib/productPriceLinks';
+import type { PriceSheetChange } from '@/lib/priceSheetPlan';
 import { fileToken } from '@/lib/productImageOrder';
 import { trimLocaleName, trimName } from '@/lib/trimName';
 import {
@@ -600,6 +601,61 @@ export async function productEditRequest(
     change(PRODUCT_STOCK, 'stock', stock === 'true');
   }
   return withProductPictures(product, { changes }, form, authorId);
+}
+
+/**
+ * `POST /api/product/move`: one line per product, as an edit of its category
+ * alone. All of them share a group, so wrong ones can be left out at approval.
+ */
+export async function productMoveRequest(
+  productIds: string[],
+  categoryId: string,
+  authorId: string,
+): Promise<HelperRequest> {
+  const form = { fields: { categoryId: [categoryId] }, hasFiles: false };
+  const changes: ProposedChange[] = [];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const productId of new Set(productIds)) {
+    // eslint-disable-next-line no-await-in-loop
+    const request = await productEditRequest(productId, form, authorId);
+    if (!('changes' in request)) return request;
+    changes.push(...request.changes);
+  }
+  return { changes };
+}
+
+/**
+ * `POST /api/prices/bulk`: the changed rows of an uploaded price sheet. Manat
+ * that only follows from the dollars is worked out at approval.
+ */
+export function priceSheetRequest(
+  changes: PriceSheetChange[],
+  current: Map<string, { displayPriceTmt: string | null }>,
+): HelperRequest {
+  return {
+    changes: changes.map(({ id, data, to, pinned }) => {
+      let amount: typeof data = data;
+      if (pinned) {
+        // Also one that stays as it is: new dollars must not move it.
+        const display =
+          data.displayPriceTmt ?? current.get(id)?.displayPriceTmt;
+        amount = {
+          ...data,
+          priceInTmt: to.tmt,
+          ...(display != null && { displayPriceTmt: display }),
+        };
+      } else if (data.price != null) {
+        amount = { price: data.price };
+      }
+      return {
+        action: PRICE_EDIT,
+        itemType: 'price',
+        itemId: id,
+        field: 'amount',
+        newValue: amount,
+      };
+    }),
+  };
 }
 
 const PRICE_KEYS = [

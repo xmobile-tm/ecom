@@ -21,7 +21,6 @@ const ROUTES: Record<string, () => Promise<{ default: unknown }>> = {
     import('@/pages/api/prices/assign-rate.page'),
   '/api/prices/brands': () => import('@/pages/api/prices/brands.page'),
   '/api/prices/categories': () => import('@/pages/api/prices/categories.page'),
-  '/api/prices/bulk': () => import('@/pages/api/prices/bulk.page'),
   '/api/prices/stale': () => import('@/pages/api/prices/stale.page'),
 };
 
@@ -96,17 +95,6 @@ describe('Helper on the brand, color and price routes (integration)', () => {
       'PUT',
       '/api/prices/assign-rate',
       { body: { priceIds: [priceId], rateId } },
-    ],
-    [
-      'POST',
-      '/api/prices/bulk',
-      {
-        body: {
-          dryRun: false,
-          rows: [{ row: 2, id: priceId, usd: '99', tmt: '' }],
-          expected: [{ id: priceId, usd: '10', tmt: '200' }],
-        },
-      },
     ],
   ];
 

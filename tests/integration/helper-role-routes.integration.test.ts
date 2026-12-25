@@ -77,6 +77,7 @@ const ADMIN_ROUTES: Record<string, Rules> = {
   },
   'product/deleted': { GET: 'read' },
   'product/restore': { POST: 'forApproval' },
+  'product/move': { POST: 'forApproval' },
   localImage: { DELETE: 'needsApproval' },
   'product/admin-list': { GET: 'read' },
   'product/listing-rank': { GET: 'read', PUT: 'needsApproval' },
@@ -103,7 +104,7 @@ const ADMIN_ROUTES: Record<string, Rules> = {
     PUT: 'forApproval',
     DELETE: 'forApproval',
   },
-  'prices/bulk': { POST: 'needsApproval' },
+  'prices/bulk': { POST: 'forApproval' },
   'prices/assign-rate': { PUT: 'needsApproval' },
   'prices/brands': { GET: 'read' },
   'prices/categories': { GET: 'read' },
@@ -304,8 +305,16 @@ describe('Helper role across all API routes (integration)', () => {
         POST: {
           body: {
             dryRun: false,
-            rows: [{ row: 2, id: ids.price, usd: '99', tmt: '' }],
+            rows: [{ row: 2, id: ids.price, usd: '99', tmt: '990' }],
             expected: [{ id: ids.price, usd: '10', tmt: '200' }],
+          },
+        },
+      },
+      'product/move': {
+        POST: {
+          body: {
+            productIds: [ids.product],
+            categoryId: ids.childCategory,
           },
         },
       },
