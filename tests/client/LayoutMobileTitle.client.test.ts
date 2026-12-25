@@ -42,6 +42,8 @@ describe('Layout on mobile', () => {
   // crawler gets on a category page.
   it('renders the page title as the h1', () => {
     renderWithProviders(
+      // Layout's type requires `children` among the props.
+      // eslint-disable-next-line react/no-children-prop
       createElement(Layout, {
         mobileBackButton: true,
         mobilePageTitle: 'Watches',
