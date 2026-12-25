@@ -19,6 +19,7 @@ Requires `DATABASE_URL` in `.env.local`.
 | **Category** | Tree (predecessor/successor); has products; UI metadata (`slug`, `popular`) |
 | **Product** | Name, description, images, price, category, brand, tags |
 | **Brand** | Brand name; products |
+| **Suggestion**, **SuggestionLock** | Helper changes waiting for approval, and the one-change-per-thing locks |
 | **UserOrder** / **UserOrderItem** | Customer orders and line items |
 | **Prices** | Named price lists (e.g. TMT/USD) |
 | **DollarRate** | Exchange rate for procurement |

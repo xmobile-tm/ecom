@@ -56,6 +56,9 @@ tried live.
   customer of a chat by `grade === 'FREE'`. Include `HELPER`.
 - `src/ws-server/lib/utils.ts` picks who to notify by `grade === 'FREE'`. Count a
   Helper as a customer there too.
+- `sendMessage` in the same file removes the staff member's name
+  (`withoutStaffName`) only for `FREE` sockets, so a Helper chatting as a
+  customer would see who answers. Remove it for Helpers too.
 
 ### Hidden for a Helper until the chat works for them
 
