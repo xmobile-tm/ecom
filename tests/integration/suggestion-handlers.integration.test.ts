@@ -510,6 +510,55 @@ describe('Product and price suggestion handlers (integration)', () => {
     ]);
   });
 
+  it('keeps them when the same values are saved again', async () => {
+    const save = async (group: string) => [
+      await made(ann, 'product.edit', productId, 'price', freePriceId, group),
+      await made(
+        ann,
+        'product.edit',
+        productId,
+        'tags',
+        [`128GB [${freePriceId}]`],
+        group,
+      ),
+    ];
+    const [base, tags] = await save(`${RUN}-first-${n}`);
+    const again = await save(`${RUN}-second-${n}`);
+    expect(again.map((row) => row.id)).toEqual([base.id, tags.id]);
+    expect(await statusOf(base.id)).toBe('WAITING');
+    expect(await statusOf(tags.id)).toBe('WAITING');
+  });
+
+  it('asks "Are you sure?" when the shop price jumps past the typed figure', async () => {
+    await prisma.prices.update({
+      where: { id: priceId },
+      data: { displayPriceTmt: null },
+    });
+    const card = await made(ann, 'price.edit', priceId, 'amount', {
+      displayPriceTmt: '200',
+    });
+    const words = await registry
+      .getSuggestionHandler('price.edit')!
+      .describe(card);
+    expect(words.warnings).toEqual(['approvalWarningBigChange']);
+    expect(await approve(card.id)).toMatchObject({ code: 'CONFIRM_REQUIRED' });
+  });
+
+  it('never shows the id of a deleted base price', async () => {
+    const card = await made(
+      ann,
+      'product.edit',
+      productId,
+      'price',
+      freePriceId,
+    );
+    await prisma.prices.delete({ where: { id: freePriceId } });
+    const words = await registry
+      .getSuggestionHandler('product.edit')!
+      .describe(card);
+    expect(words.lines[0].to).toBe('approvalItemGone');
+  });
+
   it('refuses a price another product owns, when suggested and at approval', async () => {
     const connect = await made(
       ann,

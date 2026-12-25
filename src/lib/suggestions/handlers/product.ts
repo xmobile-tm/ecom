@@ -284,8 +284,11 @@ async function formatter(
     format = (value) => path(String(value)) ?? APPROVAL.gone;
   } else if (field === 'price') {
     const names = await priceNames(present.map(String));
-    // A legacy hand-typed amount names no row: shown as it is.
-    format = (value) => names.get(String(value)) ?? String(value);
+    // A legacy hand-typed amount names no row: shown as it is. Anything else
+    // unnamed is the id of a deleted price.
+    format = (value) =>
+      names.get(String(value)) ??
+      (Number.isFinite(Number(value)) ? String(value) : APPROVAL.gone);
   } else if (field === 'stock') {
     format = (value) => (value ? APPROVAL.outOfStock : APPROVAL.inStock);
   } else if (field === 'videoUrls') {

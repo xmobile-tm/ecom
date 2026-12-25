@@ -182,6 +182,24 @@ const productName = async (id: string | null | undefined) => {
   return product ? categoryLabel(product.name) : APPROVAL.gone;
 };
 
+/**
+ * Whether the shop's price jumps or ends up near zero. The edited figures
+ * alone miss some: a first shown price, or a rate that moved in the meantime.
+ */
+function shownJump(row: Prices, edit: PriceEdit) {
+  const after = regularPriceOf({
+    priceInTmt: edit.priceInTmt ?? row.priceInTmt,
+    displayPriceTmt:
+      edit.displayPriceTmt !== undefined
+        ? edit.displayPriceTmt
+        : row.displayPriceTmt,
+  });
+  return {
+    big: isBigChange(regularPriceOf(row), after),
+    nearZero: isNearZero(after),
+  };
+}
+
 async function amountLines(
   suggestion: Suggestion,
   row: Prices | null,
@@ -193,14 +211,10 @@ async function amountLines(
     from: before[key as AmountKey] ?? APPROVAL.none,
     to: amount ?? APPROVAL.none,
   }));
-  const warnings: string[] = [];
   const changes = Object.entries(after) as [AmountKey, string | null][];
-  if (changes.some(([key, amount]) => isBigChange(before[key], amount))) {
-    warnings.push(APPROVAL.bigChange);
-  }
-  if (changes.some(([, amount]) => isNearZero(amount))) {
-    warnings.push(APPROVAL.nearZero);
-  }
+  let big = changes.some(([key, amount]) => isBigChange(before[key], amount));
+  let nearZero = changes.some(([, amount]) => isNearZero(amount));
+  let saleStops = false;
   // Only while waiting: later the row no longer shows what it was.
   if (row && suggestion.status === 'WAITING') {
     const edit = await editFor(row, 'amount', after);
@@ -219,10 +233,16 @@ async function amountLines(
           : row.displayPriceTmt,
       salePriceTmt: row.salePriceTmt,
     };
-    if (salePriceOf(row) != null && salePriceOf(next) == null) {
-      warnings.push(APPROVAL.saleStops);
-    }
+    saleStops = salePriceOf(row) != null && salePriceOf(next) == null;
+    const shown = shownJump(row, edit);
+    big ||= shown.big;
+    nearZero ||= shown.nearZero;
   }
+  const warnings = [
+    ...(big ? [APPROVAL.bigChange] : []),
+    ...(nearZero ? [APPROVAL.nearZero] : []),
+    ...(saleStops ? [APPROVAL.saleStops] : []),
+  ];
   return { lines, warnings };
 }
 
@@ -377,10 +397,14 @@ const priceEdit: SuggestionHandler = {
   async needsConfirm(live, newValue, target?: SuggestionTarget) {
     if (target?.field === 'amount') {
       const before = live as Amount;
-      return Object.entries(newValue as Amount).some(
+      const typed = Object.entries(newValue as Amount).some(
         ([key, amount]) =>
           isNearZero(amount) || isBigChange(before[key as AmountKey], amount),
       );
+      if (typed) return true;
+      const row = (await findPrice(target.itemId))!;
+      const shown = shownJump(row, await editFor(row, 'amount', newValue));
+      return shown.big || shown.nearZero;
     }
     if (target?.field === 'salePriceTmt') {
       // Starting or ending a sale moves the price from or to the regular one.

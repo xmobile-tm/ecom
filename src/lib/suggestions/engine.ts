@@ -240,7 +240,6 @@ async function insertSuggestion(
     return no('HELD_BY_OTHER', { heldBy: nameClash.suggestion.authorName });
   }
   const byId = new Map(locks.map((l) => [l.suggestion.id, l.suggestion]));
-  let saveGroupId = input.groupId;
   if (input.replacesId != null) {
     // A correction may change the lock keys (a new name), so name the row.
     const corrected = await tx.suggestion.findUnique({
@@ -248,17 +247,15 @@ async function insertSuggestion(
     });
     if (corrected?.status !== 'WAITING') return no('NOT_WAITING');
     byId.set(corrected.id, corrected);
-    saveGroupId = corrected.groupId;
   }
-  // Other fields of the same thing saved together (a base price and the
-  // variants naming it) don't replace each other: a shared lock stays with
-  // the first.
+  // Other fields of the same thing (a base price and the variants naming it)
+  // never replace each other, in one Save or the next: a shared lock stays
+  // with the first.
   const siblings = new Set(
     [...byId.values()]
       .filter(
         (row) =>
           row.authorId === author.id &&
-          row.groupId === saveGroupId &&
           row.itemType === itemType &&
           row.itemId === itemId &&
           row.field !== field,
