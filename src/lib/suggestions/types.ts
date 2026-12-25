@@ -1,0 +1,114 @@
+import type { Revalidatable } from '@/lib/revalidate';
+import type { Prisma, Suggestion } from '@prisma/client';
+
+/**
+ * What a kind of Helper change (an "action") must tell the engine. The engine
+ * (`engine.ts`) knows nothing about products or prices: it stores, locks and
+ * decides, and asks the handler for everything else.
+ */
+
+export type Json = Prisma.JsonValue;
+
+/**
+ * What a suggestion changes. One suggestion per thing and field: each
+ * description language, a price's amount, a product's stock are separate.
+ * For a new thing, `itemId` is a placeholder id chosen by the caller.
+ */
+export type SuggestionTarget = {
+  itemType: string;
+  itemId: string;
+  field: string;
+};
+
+export type SuggestionKeys = {
+  /**
+   * Only one waiting suggestion may hold each key (enforced by the database).
+   * Usually "type:id:field"; add more for changes that are the same thing in
+   * practice (a product's stock and its prices' stock), or a name two new
+   * things must not share. At least one.
+   */
+  lockKeys: string[];
+  /** The thing and everything containing it, as "type:id". */
+  scopeKeys: string[];
+  /**
+   * For deletions: the "type:id" keys that would disappear. Refused while
+   * anything waits under them, and nothing new is accepted under them while
+   * the deletion waits.
+   */
+  deletesKeys?: string[];
+};
+
+export type Person = { id: string; name: string };
+
+export type ApplyContext = {
+  suggestionId: string;
+  /** Who approves; the change is made as them. */
+  actor: Person;
+  /** Who suggested it. */
+  author: Person;
+  /** For the shared write libs' activity log entry. */
+  activityMeta: Prisma.InputJsonObject;
+  /** The request's `res`, to refresh shop pages. */
+  revalidator: Revalidatable;
+  /** For a child: the `resultId` of its approved parent. */
+  parentResultId: string | null;
+};
+
+export type ApplyResult =
+  | { ok: true; resultId?: string }
+  /** Refused without changing anything; the suggestion stays waiting. */
+  | { ok: false; reason: string };
+
+/** Plain words for a card: never ids or raw data. */
+export type SuggestionDescription = {
+  itemName: string;
+  pictureUrl?: string | null;
+  lines: {
+    label: string;
+    locale?: string;
+    from: string | null;
+    to: string | null;
+  }[];
+  warnings?: string[];
+};
+
+export type ValidateStage = 'suggest' | 'approve';
+
+export type SuggestionHandler = {
+  /** Unique, stored on each row, e.g. "price.edit". */
+  action: string;
+
+  /**
+   * The live value now, in the same shape as the wanted value. `null` is "empty"
+   * (also the live value of a thing that is to be created, including a child of
+   * a parent that does not exist yet). `undefined` means the thing is gone.
+   */
+  readLive(target: SuggestionTarget, newValue: Json): Promise<Json | undefined>;
+
+  keys(target: SuggestionTarget, newValue: Json): Promise<SuggestionKeys>;
+
+  /** A refusal reason, or null when the change is allowed. */
+  validate(
+    target: SuggestionTarget,
+    newValue: Json,
+    stage: ValidateStage,
+  ): Promise<string | null>;
+
+  /** Defaults to deep equality (object key order ignored). */
+  equals?(a: Json, b: Json): boolean;
+
+  /** True for a big price jump or a price near zero: approval must confirm. */
+  needsConfirm?(liveValue: Json, newValue: Json): boolean | Promise<boolean>;
+
+  /**
+   * Makes the change with the same code a direct admin change uses. Throwing
+   * means "may be half done": the suggestion becomes FAILED and is not retried.
+   */
+  apply(
+    target: SuggestionTarget,
+    newValue: Json,
+    context: ApplyContext,
+  ): Promise<ApplyResult>;
+
+  describe(suggestion: Suggestion): Promise<SuggestionDescription>;
+};

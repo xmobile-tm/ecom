@@ -705,3 +705,76 @@ model McpGrant {
 
   @@index([userId])
 }
+
+// Helper changes waiting for approval (src/lib/suggestions). `authorId` and
+// `deciderId` are deliberately not relations: deleting or demoting a user must
+// not remove their rows, and the name snapshots keep the cards readable.
+enum SuggestionStatus {
+  WAITING
+  APPLYING // claimed by an approval that has not finished
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  REPLACED // by a newer suggestion of the same Helper
+  OUTDATED
+  ALREADY_DONE
+  EXPIRED
+  FAILED
+}
+
+model Suggestion {
+  id            String           @id @default(uuid())
+
+  authorId      String
+  authorName    String
+
+  action        String // handler key, e.g. "price.edit"
+  itemType      String
+  itemId        String
+  field         String
+  oldValue      Json // live value when suggested
+  newValue      Json // wanted value
+  liveValue     Json? // live value that made it outdated
+
+  groupId       String
+  parentId      String?
+  parent        Suggestion?      @relation("SuggestionParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children      Suggestion[]     @relation("SuggestionParent")
+  resultId      String? // id of the thing approval created, for children
+
+  scopeKeys     String[] // the thing and everything that contains it
+  deletesKeys   String[] // what approval would make disappear
+
+  status        SuggestionStatus @default(WAITING)
+  deciderId     String?
+  deciderName   String?
+  decidedAt     DateTime?
+  reason        String? // why it was rejected
+  failureReason String? // why applying was refused or failed
+  applyingSince DateTime?
+  dismissedAt   DateTime?
+
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  expiresAt     DateTime
+
+  locks         SuggestionLock[]
+
+  @@index([status, createdAt])
+  @@index([authorId, status])
+  @@index([groupId])
+  @@index([parentId])
+  @@index([itemType, itemId])
+  @@index([scopeKeys], type: Gin)
+  @@index([deletesKeys], type: Gin)
+}
+
+// One waiting change per thing and field: the primary key enforces it. Rows are
+// deleted when their suggestion stops waiting.
+model SuggestionLock {
+  key          String     @id
+  suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  suggestionId String
+
+  @@index([suggestionId])
+}
