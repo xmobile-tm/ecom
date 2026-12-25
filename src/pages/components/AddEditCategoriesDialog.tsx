@@ -1,5 +1,8 @@
+import useWaitingNewThings, {
+  mergeWaitingNewThings,
+} from '@/pages/components/admin/approvals/useWaitingNewThings';
 import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
-import { isHelperRefusal } from '@/pages/lib/helperRefusal';
+import { isHelperRefusal, isSentForApproval } from '@/pages/lib/helperRefusal';
 import {
   getCategoryMediaUrl,
   isRemoteImageUrl,
@@ -14,6 +17,7 @@ import {
 } from '@/pages/lib/categoryPathUtils';
 import { HIGHEST_LEVEL_CATEGORY_ID } from '@/pages/lib/constants';
 import { POPULAR_ROOT_LIMIT_CODE } from '@/pages/lib/popularCategoriesLayout';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import { EditCategoriesProps } from '@/pages/lib/types';
 import {
   VisuallyHiddenInput,
@@ -153,9 +157,12 @@ export default function AddEditCategoriesDialog({
     ],
   );
 
+  // A Helper can also put a category under one still waiting for approval.
+  const newCategories = useWaitingNewThings('category');
+
   const flattenedCats = useMemo(() => {
     const flat = flattenCategories(categories);
-    return [
+    const options = [
       {
         id: HIGHEST_LEVEL_CATEGORY_ID,
         name: t('categoryParentRoot'),
@@ -166,7 +173,12 @@ export default function AddEditCategoriesDialog({
         name: parseName(cat.name, router.locale ?? 'tk'),
       })),
     ].filter((cat) => cat.id !== editCategoryId);
-  }, [categories, router.locale, editCategoryId]);
+    return mergeWaitingNewThings(options, newCategories, (thing, level) => ({
+      id: thing.id,
+      name: thing.label,
+      level,
+    }));
+  }, [categories, router.locale, editCategoryId, newCategories]);
 
   return (
     <Dialog
@@ -193,14 +205,18 @@ export default function AddEditCategoriesDialog({
           );
         } catch (error) {
           setLoading(false);
-          // The admin layout already says why.
+          // Sent for approval: the form is done, the admin layout says so.
+          if (isSentForApproval(error)) {
+            handleClose();
+            return;
+          }
+          // The admin layout already says why; the draft stays.
           if (isHelperRefusal(error)) return;
           const msg = (error as Error).message;
-          if (msg === POPULAR_ROOT_LIMIT_CODE) {
-            onSuccess(t('categoryHierarchyPopularLimitReached'), 'warning');
-          } else {
-            onSuccess(msg, 'error');
-          }
+          onSuccess(
+            t(serverMessageKey(msg) ?? 'categoryHierarchyUpdateError'),
+            msg === POPULAR_ROOT_LIMIT_CODE ? 'warning' : 'error',
+          );
           return;
         }
 

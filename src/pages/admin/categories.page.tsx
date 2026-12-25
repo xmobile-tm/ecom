@@ -1,15 +1,21 @@
 import { canViewAdminPanel } from '@/lib/roles';
 import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
-import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
+import {
+  mergeWaitingNewThings,
+  useNewThingsOf,
+} from '@/pages/components/admin/approvals/useWaitingNewThings';
+import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
+import { WaitingSuggestionsView } from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { fetchWithoutCreds, useFetchWithCreds } from '@/pages/lib/fetch';
-import { isHelperRefusal } from '@/pages/lib/helperRefusal';
+import { isHelperRefusal, isSentForApproval } from '@/pages/lib/helperRefusal';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import {
   POPULAR_CATEGORIES_SECTION_MAX,
   POPULAR_ROOT_LIMIT_CODE,
 } from '@/pages/lib/popularCategoriesLayout';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import {
   EditCategoriesProps,
   ExtendedCategory,
@@ -72,8 +78,8 @@ function flattenForParentSelect(
   locale: string,
   excludeIds: Set<string>,
   depth = 0,
-  out: { id: string; label: string }[] = [],
-): { id: string; label: string }[] {
+  out: { id: string; label: string; level: number }[] = [],
+): { id: string; label: string; level: number }[] {
   cats.forEach((c) => {
     if (excludeIds.has(c.id)) {
       return;
@@ -82,6 +88,7 @@ function flattenForParentSelect(
     out.push({
       id: c.id,
       label: `${prefix}${parseName(c.name, locale)}`,
+      level: depth,
     });
     flattenForParentSelect(
       c.successorCategories ?? [],
@@ -278,6 +285,13 @@ export default function CategoryHierarchyPage() {
   // Counted up when the waiting suggestions may have changed.
   const [waitingKey, setWaitingKey] = useState(0);
 
+  const waiting = useWaitingSuggestions({
+    itemType: 'category',
+    ids: 'all',
+    refreshKey: waitingKey,
+  });
+  const newCategories = useNewThingsOf(waiting.cards, 'category');
+
   const [parentDialogCat, setParentDialogCat] =
     useState<ExtendedCategory | null>(null);
   const [parentSelectValue, setParentSelectValue] =
@@ -316,7 +330,9 @@ export default function CategoryHierarchyPage() {
         setCategories(res.data);
         return res.data;
       }
-      setLoadError(res.message ?? t('categoryHierarchyLoadError'));
+      setLoadError(
+        t(serverMessageKey(res.message) ?? 'categoryHierarchyLoadError'),
+      );
       return null;
     } catch {
       setLoadError(t('categoryHierarchyLoadError'));
@@ -345,8 +361,17 @@ export default function CategoryHierarchyPage() {
   const parentOptions = useMemo(() => {
     if (!parentDialogCat) return [];
     const exclude = collectSubtreeIds(parentDialogCat);
-    return flattenForParentSelect(categories, locale, exclude);
-  }, [parentDialogCat, categories, locale]);
+    // A waiting category under an excluded one is left out with it.
+    return mergeWaitingNewThings(
+      flattenForParentSelect(categories, locale, exclude),
+      newCategories,
+      (thing, level) => ({
+        id: thing.id,
+        label: `${'\u2014 '.repeat(level)}${thing.label}`,
+        level,
+      }),
+    );
+  }, [parentDialogCat, categories, locale, newCategories]);
 
   const popularRootCount = useMemo(
     () =>
@@ -441,13 +466,18 @@ export default function CategoryHierarchyPage() {
           showSnackbar(t('categoryHierarchyUpdateSuccess'), 'success');
           return true;
         }
+        // The admin layout already says so; true closes the move dialog.
+        if (isSentForApproval(res)) return true;
         // The admin layout already says why.
         if (isHelperRefusal(res)) return false;
         if (res.message === POPULAR_ROOT_LIMIT_CODE) {
           showSnackbar(t('categoryHierarchyPopularLimitReached'), 'warning');
           return false;
         }
-        showSnackbar(res.message ?? t('categoryHierarchyUpdateError'), 'error');
+        showSnackbar(
+          t(serverMessageKey(res.message) ?? 'categoryHierarchyUpdateError'),
+          'error',
+        );
         return false;
       } catch {
         showSnackbar(t('categoryHierarchyUpdateError'), 'error');
@@ -610,11 +640,7 @@ export default function CategoryHierarchyPage() {
           {t('categoryHierarchySubtitle')}
         </Typography>
 
-        <WaitingSuggestionsNote
-          itemType="category"
-          ids="all"
-          refreshKey={waitingKey}
-        />
+        <WaitingSuggestionsView data={waiting} />
 
         <Box className="flex justify-end">
           <Button
@@ -669,7 +695,11 @@ export default function CategoryHierarchyPage() {
             >
               <MenuItem value={ROOT_VALUE}>{t('categoryParentRoot')}</MenuItem>
               {parentOptions.map((opt) => (
-                <MenuItem key={opt.id} value={opt.id}>
+                <MenuItem
+                  key={opt.id}
+                  value={opt.id}
+                  sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+                >
                   {opt.label}
                 </MenuItem>
               ))}

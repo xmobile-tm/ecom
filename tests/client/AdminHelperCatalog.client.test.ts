@@ -2,13 +2,17 @@
 
 /**
  * A HELPER opens the categories, brands and hidden products screens. Category
- * saves are refused with nothing lost; brand order is not theirs to change.
+ * saves are sent for approval (or held, with nothing lost); brand order is not
+ * theirs to change.
  */
 import BrandOrderPage from '@/pages/admin/brands.page';
 import CategoryHierarchyPage from '@/pages/admin/categories.page';
 import HiddenProductsPage from '@/pages/admin/products/hidden.page';
 import { fetchWithoutCreds, useFetchWithCreds } from '@/pages/lib/fetch';
-import { subscribeHelperRefusal } from '@/pages/lib/helperRefusal';
+import {
+  reportHelperRefusal,
+  subscribeHelperRefusal,
+} from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -26,14 +30,17 @@ vi.mock('@/pages/lib/fetch', () => ({
   fetchWithoutCreds: vi.fn(),
   useFetchWithCreds: vi.fn(),
 }));
-vi.mock('@/pages/lib/CategoryContext', () => ({
-  useCategoryContext: () => ({
+vi.mock('@/pages/lib/CategoryContext', () => {
+  // One object, as the real context: a new list each render would reset the
+  // parent picked in the form.
+  const value = {
     categories: [] as never[],
     setCategories: vi.fn(),
     selectedCategoryId: 'c1',
     setSelectedCategoryId: vi.fn(),
-  }),
-}));
+  };
+  return { useCategoryContext: () => value };
+});
 vi.mock('@/pages/components/admin/AdminLayout', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
@@ -51,6 +58,35 @@ const fetchMock = vi.fn();
 const refused = vi.fn();
 let unsubscribe: () => void;
 
+/** What the server answers to every write, seen as the fetch wrappers do. */
+let answer: { status: number; code: string; message?: string };
+const body = () => ({
+  success: false,
+  code: answer.code,
+  message: answer.message,
+  data: { holderName: 'Aman' },
+});
+let waitingCards: unknown[];
+
+const newCategory = (id: string, name: string, parentId: string | null) => ({
+  id: `s-${id}`,
+  status: 'WAITING',
+  action: 'category.create',
+  kind: 'category',
+  itemId: id,
+  itemName: name,
+  isMine: true,
+  createdAt: '2026-12-01T00:00:00Z',
+  lines: [] as never[],
+  warnings: [] as never[],
+  actions: { withdraw: true },
+  wantedValue: {
+    name: JSON.stringify({ en: name }),
+    predecessorId: parentId,
+    popular: false,
+  },
+});
+
 const signIn = (grade: string) =>
   vi.mocked(useUserContext).mockReturnValue({
     user: { id: 'me', grade },
@@ -63,10 +99,16 @@ beforeEach(() => {
   push.mockReset();
   vi.mocked(useFetchWithCreds).mockReturnValue(fetchWithCreds as never);
   fetchWithCreds.mockReset();
-  fetchWithCreds.mockImplementation(async () => ({
-    success: false,
-    code: 'HELPER_NEEDS_APPROVAL',
-  }));
+  answer = { status: 202, code: 'SENT_FOR_APPROVAL' };
+  waitingCards = [];
+  fetchWithCreds.mockImplementation(async ({ method }: { method: string }) =>
+    method === 'GET'
+      ? {
+          success: true,
+          data: { items: waitingCards, total: waitingCards.length },
+        }
+      : reportHelperRefusal(body()),
+  );
   vi.mocked(fetchWithoutCreds).mockImplementation(async (path) => ({
     success: true,
     message: '',
@@ -79,9 +121,9 @@ beforeEach(() => {
   }));
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => ({
-    ok: false,
-    status: 403,
-    json: async () => ({ success: false, code: 'HELPER_NEEDS_APPROVAL' }),
+    ok: answer.status < 300,
+    status: answer.status,
+    json: async () => body(),
   }));
   vi.stubGlobal('fetch', fetchMock);
   refused.mockReset();
@@ -102,7 +144,7 @@ const openCategories = async () => {
 };
 
 describe('categories as a Helper', { timeout: 20_000 }, () => {
-  it('leaves a refused popular toggle and reorder as they were', async () => {
+  it('sends a popular toggle and reorder without saying saved', async () => {
     const user = await openCategories();
     const [star] = screen.getAllByRole('button', { name: /popular/i });
 
@@ -119,7 +161,21 @@ describe('categories as a Helper', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('keeps the move dialog open after a refusal', async () => {
+  it('closes the move dialog once sent for approval', async () => {
+    const user = await openCategories();
+    await user.click(
+      screen.getAllByRole('button', { name: /change parent/i })[0],
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the move dialog open while another Helper holds it', async () => {
+    answer = { status: 409, code: 'SUGGESTION_HELD' };
     const user = await openCategories();
     await user.click(
       screen.getAllByRole('button', { name: /change parent/i })[0],
@@ -133,7 +189,105 @@ describe('categories as a Helper', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('keeps a refused new category in the open form', async () => {
+  it('closes the form of a new category sent for approval', async () => {
+    const user = await openCategories();
+    await user.click(screen.getByRole('button', { name: /add new category/i }));
+    const name = await screen.findByRole('textbox', { name: /in english/i });
+    await user.type(name, 'Watches');
+
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(refused).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'helperSentForApproval' }),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('translates any other refusal and keeps the draft', async () => {
+    answer = {
+      status: 400,
+      code: 'SUGGESTION_INVALID_OTHER',
+      message:
+        'A category with a similar name creates a duplicate URL. Please try another name.',
+    };
+    const user = await openCategories();
+    await user.click(screen.getByRole('button', { name: /add new category/i }));
+    const name = await screen.findByRole('textbox', { name: /in english/i });
+    await user.type(name, 'Phones');
+
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+
+    const alert = await screen.findByRole('alert', { hidden: true });
+    expect(alert.textContent).toContain('already has this web address');
+    expect((name as HTMLInputElement).value).toBe('Phones');
+  });
+
+  it('offers waiting new categories as parents, marked', async () => {
+    waitingCards = [
+      newCategory('new-b', 'Straps', 'new-a'),
+      newCategory('new-a', 'Watches', 'c1'),
+    ];
+    const user = await openCategories();
+    await screen.findByText('Straps');
+
+    await user.click(
+      screen.getAllByRole('button', { name: /change parent/i })[1],
+    );
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('combobox'),
+    );
+
+    expect(
+      screen.getAllByRole('option').map((option) => option.textContent),
+    ).toEqual([
+      expect.any(String),
+      'Phones',
+      '\u2014 Watches (waiting for approval)',
+      '\u2014 \u2014 Straps (waiting for approval)',
+    ]);
+    await user.click(screen.getByRole('option', { name: /watches/i }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(fetchWithCreds).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'POST',
+          body: {
+            action: 'setParent',
+            categoryId: 'c2',
+            newPredecessorId: 'new-a',
+          },
+        }),
+      ),
+    );
+  });
+
+  it('adds a subcategory under a waiting one', async () => {
+    waitingCards = [newCategory('new-a', 'Watches', null)];
+    const user = await openCategories();
+    await screen.findByText('Watches');
+    await user.click(screen.getByRole('button', { name: /add new category/i }));
+    await user.click(screen.getByRole('combobox', { name: /parent/i }));
+    await user.click(
+      await screen.findByRole('option', {
+        name: /watches \(waiting for approval\)/i,
+      }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /in english/i }),
+      'Straps',
+    );
+
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const [, init] = fetchMock.mock.calls[0];
+    expect((init.body as FormData).get('predecessorId')).toBe('new-a');
+  });
+
+  it('keeps a held new category in the open form', async () => {
+    answer = { status: 409, code: 'SUGGESTION_HELD' };
     const user = await openCategories();
     await user.click(screen.getByRole('button', { name: /add new category/i }));
     const name = await screen.findByRole('textbox', { name: /in english/i });

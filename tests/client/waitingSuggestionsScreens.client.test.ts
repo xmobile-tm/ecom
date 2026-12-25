@@ -27,6 +27,8 @@ vi.mock('@/pages/components/admin/approvals/WaitingSuggestionsNote', () => ({
     refreshKey?: number;
   }) =>
     ids ? `[waiting ${itemType} ${ids} ${refreshKey ?? '-'}]` : (null as null),
+  // The categories page asks itself and hands the cards to the view.
+  WaitingSuggestionsView: (): null => null,
 }));
 vi.mock('next/router', () => ({
   useRouter: () => ({
@@ -198,16 +200,20 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderWithProviders(createElement(CategoryHierarchyPage));
     await screen.findByText('Phones');
-    await shows('category all 0');
+    const asked = () =>
+      fetchWithCreds.mock.calls.filter(
+        ([call]) => call.path === '/api/approvals/item?itemType=category',
+      ).length;
+    await waitFor(() => expect(asked()).toBe(1));
 
     await user.click(screen.getByRole('button', { name: 'Popular category' }));
-    await shows('category all 1');
+    await waitFor(() => expect(asked()).toBe(2));
 
     await user.click(screen.getByRole('button', { name: 'Edit Category' }));
     const form = await screen.findByRole('dialog');
-    await shows('category all 1', 'category c1 -');
+    await shows('category c1 -');
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
-    await shows('category all 2');
+    await waitFor(() => expect(asked()).toBe(3));
   });
 
   it('brands: all of them', async () => {
