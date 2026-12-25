@@ -1,3 +1,4 @@
+import type { FieldChange } from '@/lib/adminActivity';
 import { syncBrandProductCount } from '@/lib/brandProductCount';
 import {
   recordCategoriesReordered,
@@ -63,6 +64,8 @@ export type CategoryWriteResult = {
 type CategoryWriteActor = {
   userId: string | undefined;
   activityMeta?: Prisma.InputJsonObject;
+  /** Set when an approved suggestion is applied. */
+  approval?: { nameChange?: FieldChange };
 };
 
 /** Whether no other top-level category can be marked popular. */
@@ -181,7 +184,7 @@ export type CategoryEdit = {
  * must be an active category, and not the category itself or one under it,
  * which would make a loop. Walks up from the new parent, one row per level.
  */
-async function parentRefusal(
+export async function categoryParentRefusal(
   categoryId: string,
   parentId: string,
 ): Promise<CategoryWriteResult | null> {
@@ -267,7 +270,7 @@ export async function editCategory(
     const predecessorKey = predId != null && predId !== '' ? predId : null;
     if (predecessorKey !== existingCat.predecessorId) {
       if (predecessorKey != null) {
-        const refusal = await parentRefusal(categoryId, predecessorKey);
+        const refusal = await categoryParentRefusal(categoryId, predecessorKey);
         if (refusal != null) return refusal;
       }
       data.predecessorId = predecessorKey;
@@ -290,6 +293,7 @@ export async function editCategory(
     existingCat,
     category,
     actor.activityMeta,
+    actor.approval?.nameChange,
   ).catch(() => undefined);
   // Own pages, plus both parents' grids — deduped when nothing moved.
   // Product pages under this category carry its name in their breadcrumb

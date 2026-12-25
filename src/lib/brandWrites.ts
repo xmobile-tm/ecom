@@ -46,7 +46,10 @@ export async function brandProductPaths(brandId: string): Promise<string[]> {
  * Whether another brand has this (trimmed) name. Older rows may still hold
  * spaces around theirs, so an exact lookup would miss them.
  */
-async function brandNameTaken(name: string, ownId?: string): Promise<boolean> {
+export async function brandNameTaken(
+  name: string,
+  ownId?: string,
+): Promise<boolean> {
   const similar = await dbClient.brand.findMany({
     where: { name: { contains: name } },
     select: { id: true, name: true },

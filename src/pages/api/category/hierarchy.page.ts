@@ -7,6 +7,7 @@ import {
   categorySiblingOrderBy,
   collectActiveSubtreeCategoryIds,
   nextSiblingSortOrder,
+  stepSiblingOrder,
 } from '@/lib/categoryHierarchy';
 import { popularRootLimitReached } from '@/lib/categoryWrites';
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
@@ -59,16 +60,15 @@ async function handleReorderSibling(
   });
 
   const ids = siblings.map((s) => s.id);
-  const idx = ids.indexOf(categoryId);
-  if (idx < 0) {
+  if (!ids.includes(categoryId)) {
     return {
       status: 500,
       resp: { success: false, message: 'Category not in sibling list' },
     };
   }
 
-  const swapWith = direction === 'up' ? idx - 1 : idx + 1;
-  if (swapWith < 0 || swapWith >= ids.length) {
+  const newOrder = stepSiblingOrder(ids, categoryId, direction);
+  if (newOrder == null) {
     return {
       status: 400,
       resp: {
@@ -80,9 +80,6 @@ async function handleReorderSibling(
       },
     };
   }
-
-  const newOrder = [...ids];
-  [newOrder[idx], newOrder[swapWith]] = [newOrder[swapWith], newOrder[idx]];
 
   await dbClient.$transaction(
     newOrder.map((id, sortOrder) =>

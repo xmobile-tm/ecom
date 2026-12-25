@@ -56,12 +56,15 @@ export function buildCategoryUpdateMeta(
   before: CategorySnapshot,
   after: CategorySnapshot,
   parentNames: { from: string | null; to: string | null },
+  /** For a name edit the English-first label doesn't show. */
+  nameChange?: FieldChange,
 ): Prisma.InputJsonObject | null {
   const changes: Record<string, FieldChange> = changedFields(
     { name: categoryLabel(before.name), popular: before.popular },
     { name: categoryLabel(after.name), popular: after.popular },
     ['name', 'popular'],
   );
+  if (nameChange != null && changes.name == null) changes.name = nameChange;
   if (before.predecessorId !== after.predecessorId) {
     changes.parent = { from: parentNames.from, to: parentNames.to };
   }
@@ -101,6 +104,7 @@ export async function recordCategoryUpdated(
   after: CategorySnapshot,
   /** Added to the entry, e.g. `{ via: 'mcp' }`. */
   extraMeta?: Prisma.InputJsonObject,
+  nameChange?: FieldChange,
 ): Promise<void> {
   const moved = before.predecessorId !== after.predecessorId;
   const [from, to] = moved
@@ -109,7 +113,7 @@ export async function recordCategoryUpdated(
         categoryNameById(after.predecessorId),
       ])
     : [null, null];
-  const meta = buildCategoryUpdateMeta(before, after, { from, to });
+  const meta = buildCategoryUpdateMeta(before, after, { from, to }, nameChange);
   if (meta == null) return;
   logAdminActivity({
     userId,

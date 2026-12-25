@@ -107,3 +107,25 @@ describe('buildCategoryUpdateMeta', () => {
     ).toEqual({ name: 'Phones', changes: {}, imageChanged: true });
   });
 });
+
+describe('buildCategoryUpdateMeta with a name change', () => {
+  const before = {
+    id: 'c',
+    name: '{"en":"Phones","ru":"a"}',
+    popular: false,
+    predecessorId: null as string | null,
+    imgUrl: null as string | null,
+  };
+
+  it('reports a language the English label does not show', () => {
+    const after = { ...before, name: '{"en":"Phones","ru":"b"}' };
+    const names: { from: string | null; to: string | null } = {
+      from: null,
+      to: null,
+    };
+    expect(buildCategoryUpdateMeta(before, after, names)).toBeNull();
+    expect(
+      buildCategoryUpdateMeta(before, after, names, { from: 'a', to: 'b' }),
+    ).toEqual({ name: 'Phones', changes: { name: { from: 'a', to: 'b' } } });
+  });
+});

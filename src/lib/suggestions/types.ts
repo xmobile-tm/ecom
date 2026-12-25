@@ -28,6 +28,11 @@ export type SuggestionKeys = {
    * things must not share. At least one.
    */
   lockKeys: string[];
+  /**
+   * The lock keys that are a name: a waiting suggestion for another thing is
+   * never replaced by this one, not even the author's own.
+   */
+  nameKeys?: string[];
   /** The thing and everything containing it, as "type:id". */
   scopeKeys: string[];
   /**

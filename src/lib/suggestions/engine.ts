@@ -230,6 +230,15 @@ async function insertSuggestion(
     where: { key: { in: lockKeys } },
     include: { suggestion: true },
   });
+  const nameClash = locks.find(
+    (l) =>
+      keys.nameKeys?.includes(l.key) &&
+      l.suggestionId !== input.replacesId &&
+      (l.suggestion.itemType !== itemType || l.suggestion.itemId !== itemId),
+  );
+  if (nameClash) {
+    return no('HELD_BY_OTHER', { heldBy: nameClash.suggestion.authorName });
+  }
   const byId = new Map(locks.map((l) => [l.suggestion.id, l.suggestion]));
   let saveGroupId = input.groupId;
   if (input.replacesId != null) {

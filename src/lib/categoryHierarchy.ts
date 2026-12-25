@@ -5,6 +5,23 @@ import type { Prisma } from '@prisma/client';
 export const categorySiblingOrderBy: Prisma.CategoryOrderByWithRelationInput[] =
   [{ sortOrder: 'asc' }, { createdAt: 'asc' }];
 
+/**
+ * The sibling ids with `id` swapped one step up or down, or null when it is
+ * already first or last.
+ */
+export function stepSiblingOrder(
+  ids: string[],
+  id: string,
+  direction: 'up' | 'down',
+): string[] | null {
+  const from = ids.indexOf(id);
+  const to = direction === 'up' ? from - 1 : from + 1;
+  if (from < 0 || to < 0 || to >= ids.length) return null;
+  const next = [...ids];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
 /** Active category ids in subtree (root + descendants), excluding already-deleted rows. */
 export async function collectActiveSubtreeCategoryIds(
   rootId: string,

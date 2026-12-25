@@ -29,6 +29,24 @@ export const PRICE_EDIT = 'price.edit';
 /** Field "delete", value `true`. */
 export const PRICE_DELETE = 'price.delete';
 
+/**
+ * `itemType` "category", `itemId` the category id. Field "name.<locale>"
+ * (string|null, never empty for en).
+ */
+export const CATEGORY_RENAME = 'category.rename';
+/** Field "parentId", string|null (null is the top level). */
+export const CATEGORY_MOVE = 'category.move';
+/** Field "popular", boolean. */
+export const CATEGORY_POPULAR = 'category.popular';
+/**
+ * `itemType` "category", `itemId` the parent's id or CATEGORY_ROOT. Field
+ * "order", the child ids in the wanted order.
+ */
+export const CATEGORY_REORDER = 'category.reorder';
+export const CATEGORY_ROOT = 'root';
+/** `itemType` "brand", field "name", string. */
+export const BRAND_RENAME = 'brand.rename';
+
 /** i18n keys of the cards' labels, fixed words and warnings. */
 export const APPROVAL = {
   name: 'approvalFieldName',
@@ -52,6 +70,13 @@ export const APPROVAL = {
   nearZero: 'approvalWarningNearZero',
   saleStops: 'approvalWarningSaleStops',
   deletes: 'approvalWarningDelete',
+  parentCategory: 'approvalFieldParentCategory',
+  topLevel: 'approvalTopLevel',
+  popular: 'approvalFieldPopular',
+  isPopular: 'approvalPopular',
+  notPopular: 'approvalNotPopular',
+  order: 'approvalFieldOrder',
+  popularCleared: 'approvalWarningPopularCleared',
 } as const;
 
 /** "type:id:field", the lock every suggestion holds. */
