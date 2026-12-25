@@ -1,0 +1,112 @@
+import dbClient from '@/lib/dbClient';
+
+import type { SuggestionTarget } from '../types';
+
+/**
+ * What the handlers share: action names and target shapes (the route gate
+ * builds its changes from these), lock and scope keys, and the i18n keys used
+ * on the cards.
+ */
+
+/**
+ * `itemType` "product", `itemId` the product id. `product.edit` fields:
+ * "name.<locale>" (string|null, never empty for en), "brandId" (string),
+ * "price" (the base price's id, or null), "tags", "videoUrls" (string[]).
+ */
+export const PRODUCT_EDIT = 'product.edit';
+/** Field "description.<locale>", string|null. */
+export const PRODUCT_DESCRIPTION = 'product.description';
+/** Field "categoryId", string. */
+export const PRODUCT_CATEGORY = 'product.category';
+/** Field "stock", true means out of stock. */
+export const PRODUCT_STOCK = 'product.stock';
+/**
+ * `itemType` "price". Fields: "amount" (only the edited keys of
+ * {price, priceInTmt, displayPriceTmt}), "name", "salePriceTmt" (string|null),
+ * "isOutOfStock" (boolean), "productId" (string|null).
+ */
+export const PRICE_EDIT = 'price.edit';
+/** Field "delete", value `true`. */
+export const PRICE_DELETE = 'price.delete';
+
+/** i18n keys of the cards' labels, fixed words and warnings. */
+export const APPROVAL = {
+  name: 'approvalFieldName',
+  description: 'approvalFieldDescription',
+  brand: 'approvalFieldBrand',
+  category: 'approvalFieldCategory',
+  stock: 'approvalFieldStock',
+  basePrice: 'approvalFieldBasePrice',
+  variants: 'approvalFieldVariants',
+  videos: 'approvalFieldVideos',
+  priceUsd: 'approvalFieldPriceUsd',
+  priceTmt: 'approvalFieldPriceTmt',
+  shownPrice: 'approvalFieldShownPrice',
+  salePrice: 'approvalFieldSalePrice',
+  product: 'approvalFieldProduct',
+  inStock: 'approvalInStock',
+  outOfStock: 'approvalOutOfStock',
+  none: 'approvalNone',
+  gone: 'approvalItemGone',
+  bigChange: 'approvalWarningBigChange',
+  nearZero: 'approvalWarningNearZero',
+  saleStops: 'approvalWarningSaleStops',
+  deletes: 'approvalWarningDelete',
+} as const;
+
+/** "type:id:field", the lock every suggestion holds. */
+export const fieldLock = ({ itemType, itemId, field }: SuggestionTarget) =>
+  `${itemType}:${itemId}:${field}`;
+
+/** Which product a price belongs to, however it is changed. */
+export const priceOwnerLock = (priceId: string) => `price-owner:${priceId}`;
+
+/** A price's stock, shared with its product's stock. */
+export const priceStockLock = (priceId: string) => `stock:price:${priceId}`;
+
+/** "category:<id>" for each category and all their ancestors. */
+export async function categoryScopeKeys(
+  ids: (string | null | undefined)[],
+): Promise<string[]> {
+  const found = new Set<string>();
+  let next = ids.filter((id): id is string => id != null);
+  // A depth cap, in case a cycle ever slips into the data.
+  for (let depth = 0; next.length > 0 && depth < 20; depth += 1) {
+    next.forEach((id) => found.add(id));
+    // eslint-disable-next-line no-await-in-loop
+    const rows = await dbClient.category.findMany({
+      where: { id: { in: next } },
+      select: { predecessorId: true },
+    });
+    next = rows
+      .map((row) => row.predecessorId)
+      .filter((id): id is string => id != null && !found.has(id));
+  }
+  return [...found].map((id) => `category:${id}`);
+}
+
+/** The products and their categories, up to the top. */
+export async function productScopeKeys(
+  productIds: (string | null | undefined)[],
+): Promise<string[]> {
+  const ids = [...new Set(productIds.filter((id): id is string => id != null))];
+  if (ids.length === 0) return [];
+  const rows = await dbClient.product.findMany({
+    where: { id: { in: ids } },
+    select: { categoryId: true },
+  });
+  return [
+    ...ids.map((id) => `product:${id}`),
+    ...(await categoryScopeKeys(rows.map((row) => row.categoryId))),
+  ];
+}
+
+export const textOrNull = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+
+/** Equal texts: outer spaces and "" against null don't count. */
+export const sameText = (a: unknown, b: unknown): boolean =>
+  textOrNull(a) === textOrNull(b);
+
+export const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');

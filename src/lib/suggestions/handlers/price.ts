@@ -1,0 +1,469 @@
+import { categoryLabel } from '@/lib/categoryActivity';
+import dbClient from '@/lib/dbClient';
+import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
+import { BIG_CHANGE_RATIO } from '@/lib/priceSheetPlan';
+import {
+  deletePrice,
+  priceAssignmentError,
+  PriceEdit,
+  SALE_PRICE_INVALID,
+  updatePrices,
+} from '@/lib/priceWrites';
+import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
+import { regularPriceOf, salePriceOf } from '@/pages/lib/priceDisplay';
+import { Prices, Prisma, Suggestion } from '@prisma/client';
+
+import type {
+  Json,
+  SuggestionDescription,
+  SuggestionHandler,
+  SuggestionTarget,
+} from '../types';
+import {
+  APPROVAL,
+  categoryScopeKeys,
+  fieldLock,
+  PRICE_DELETE,
+  PRICE_EDIT,
+  priceOwnerLock,
+  priceStockLock,
+  productScopeKeys,
+  sameText,
+  textOrNull,
+} from './common';
+
+const PRICE_GONE = 'Price not found';
+/** Below one dollar or manat is taken for a typing mistake. */
+const NEAR_ZERO = 1;
+
+const AMOUNT_KEYS = ['price', 'priceInTmt', 'displayPriceTmt'] as const;
+type AmountKey = (typeof AMOUNT_KEYS)[number];
+type Amount = Partial<Record<AmountKey, string | null>>;
+
+const AMOUNT_LABELS: Record<AmountKey, string> = {
+  price: APPROVAL.priceUsd,
+  priceInTmt: APPROVAL.priceTmt,
+  displayPriceTmt: APPROVAL.shownPrice,
+};
+
+const findPrice = (id: string) => dbClient.prices.findUnique({ where: { id } });
+
+/** "100" and "100.00" are the same price. */
+const sameAmount = (a: unknown, b: unknown): boolean =>
+  sameText(a, b) ||
+  (textOrNull(a) != null && textOrNull(b) != null && Number(a) === Number(b));
+
+const isBigChange = (from: unknown, to: unknown): boolean => {
+  const before = Number(textOrNull(from));
+  const after = Number(textOrNull(to));
+  if (!(before > 0) || textOrNull(to) == null || !Number.isFinite(after)) {
+    return false;
+  }
+  // toFixed absorbs float noise, so exactly 30% counts.
+  return (
+    parseFloat((Math.abs(after - before) / before).toFixed(6)) >=
+    BIG_CHANGE_RATIO
+  );
+};
+
+const isNearZero = (value: unknown): boolean =>
+  textOrNull(value) != null && Number(value) < NEAR_ZERO;
+
+/** What the dollar amount comes to at the price's current rate, as MCP does. */
+async function manatFor(row: Prices, usd: string) {
+  const rates = await dbClient.dollarRate.findMany({
+    where: { currency: 'TMT' },
+  });
+  const rate = rateForPrice(row, rates);
+  return rate ? recomputedPriceFields(usd, rate.rate) : null;
+}
+
+/** What a delete would take away. Manat figures move with the rate alone. */
+const contentsOf = (row: Prices) => ({
+  name: row.name,
+  price: row.price,
+  salePriceTmt: row.salePriceTmt,
+  isOutOfStock: row.outOfStockAt != null,
+  productId: row.productId,
+  categoryId: row.categoryId,
+});
+
+/** The price, its product and both their categories. */
+async function priceScopeKeys(
+  row: Prices,
+  newProductId?: string | null,
+): Promise<string[]> {
+  return [
+    `price:${row.id}`,
+    ...(await productScopeKeys([row.productId, newProductId])),
+    ...(await categoryScopeKeys([row.categoryId])),
+  ];
+}
+
+async function amountError(row: Prices, value: Json): Promise<string | null> {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    return 'invalidPrice';
+  }
+  const entries = Object.entries(value);
+  const valid =
+    entries.length > 0 &&
+    entries.every(
+      ([key, amount]) =>
+        AMOUNT_KEYS.includes(key as AmountKey) &&
+        (key === 'displayPriceTmt' && amount === null
+          ? true
+          : typeof amount === 'string' &&
+            amount.trim() !== '' &&
+            Number.isFinite(Number(amount)) &&
+            Number(amount) >= 0),
+    );
+  if (!valid) return 'invalidPrice';
+  const { price, priceInTmt } = value as Amount;
+  if (price != null && priceInTmt == null && !(await manatFor(row, price))) {
+    return 'priceBulkErrorNoRate';
+  }
+  return null;
+}
+
+async function editError(
+  field: string,
+  row: Prices,
+  value: Json,
+): Promise<string | null> {
+  switch (field) {
+    case 'amount':
+      return amountError(row, value);
+    case 'name':
+      return textOrNull(value) == null ? 'emptyField' : null;
+    case 'salePriceTmt': {
+      if (value === null) return null;
+      return typeof value === 'string' &&
+        salePriceOf({ ...row, salePriceTmt: value }) != null
+        ? null
+        : SALE_PRICE_INVALID;
+    }
+    case 'isOutOfStock':
+      return typeof value === 'boolean' ? null : 'emptyField';
+    case 'productId': {
+      if (value === null) return null;
+      const product = await dbClient.product.findFirst({
+        where: { id: String(value), deletedAt: null },
+        select: { id: true },
+      });
+      if (!product) return PRODUCT_NOT_FOUND;
+      return priceAssignmentError(row, product.id);
+    }
+    default:
+      // categoryId, dollarRateId and markChecked are view only for Helpers.
+      return 'Unknown field';
+  }
+}
+
+/** The pair `updatePrices` gets for one approved field. */
+async function editFor(
+  row: Prices,
+  field: string,
+  value: Json,
+): Promise<PriceEdit> {
+  if (field !== 'amount') return { id: row.id, [field]: value };
+  const amount = value as Amount;
+  const manat =
+    amount.price != null ? await manatFor(row, amount.price) : undefined;
+  // Figures the Helper typed outrank the ones the rate gives.
+  return { id: row.id, ...manat, ...amount } as PriceEdit;
+}
+
+const productName = async (id: string | null | undefined) => {
+  if (id == null) return APPROVAL.none;
+  const product = await dbClient.product.findUnique({
+    where: { id },
+    select: { name: true },
+  });
+  return product ? categoryLabel(product.name) : APPROVAL.gone;
+};
+
+async function amountLines(
+  suggestion: Suggestion,
+  row: Prices | null,
+): Promise<{ lines: SuggestionDescription['lines']; warnings: string[] }> {
+  const before = suggestion.oldValue as Amount;
+  const after = suggestion.newValue as Amount;
+  const lines = Object.entries(after).map(([key, amount]) => ({
+    label: AMOUNT_LABELS[key as AmountKey],
+    from: before[key as AmountKey] ?? APPROVAL.none,
+    to: amount ?? APPROVAL.none,
+  }));
+  const warnings: string[] = [];
+  const changes = Object.entries(after) as [AmountKey, string | null][];
+  if (changes.some(([key, amount]) => isBigChange(before[key], amount))) {
+    warnings.push(APPROVAL.bigChange);
+  }
+  if (changes.some(([, amount]) => isNearZero(amount))) {
+    warnings.push(APPROVAL.nearZero);
+  }
+  // Only while waiting: later the row no longer shows what it was.
+  if (row && suggestion.status === 'WAITING') {
+    const edit = await editFor(row, 'amount', after);
+    if (after.price != null && after.priceInTmt == null && edit.priceInTmt) {
+      lines.push({
+        label: APPROVAL.priceTmt,
+        from: row.priceInTmt,
+        to: edit.priceInTmt,
+      });
+    }
+    const next = {
+      priceInTmt: edit.priceInTmt ?? row.priceInTmt,
+      displayPriceTmt:
+        edit.displayPriceTmt !== undefined
+          ? edit.displayPriceTmt
+          : row.displayPriceTmt,
+      salePriceTmt: row.salePriceTmt,
+    };
+    if (salePriceOf(row) != null && salePriceOf(next) == null) {
+      warnings.push(APPROVAL.saleStops);
+    }
+  }
+  return { lines, warnings };
+}
+
+const EDIT_LABELS: Record<string, string> = {
+  name: APPROVAL.name,
+  salePriceTmt: APPROVAL.salePrice,
+  isOutOfStock: APPROVAL.stock,
+  productId: APPROVAL.product,
+};
+
+async function describePrice(
+  suggestion: Suggestion,
+): Promise<SuggestionDescription> {
+  const row = await findPrice(suggestion.itemId);
+  const { field, oldValue, newValue } = suggestion;
+  // A deleted price is only remembered by the delete's own snapshot.
+  const snapshot =
+    field === 'delete' ? (oldValue as ReturnType<typeof contentsOf>) : null;
+  const productId =
+    row?.productId ??
+    snapshot?.productId ??
+    (field === 'productId' ? (oldValue as string | null) : null);
+  const product =
+    productId != null
+      ? await dbClient.product.findUnique({
+          where: { id: productId },
+          select: { imgUrls: true },
+        })
+      : null;
+  const head = {
+    itemName: row?.name ?? snapshot?.name ?? APPROVAL.gone,
+    pictureUrl: product?.imgUrls[0] ?? null,
+  };
+
+  if (snapshot) {
+    const gone = (label: string, from: string) => ({
+      label,
+      from,
+      to: null as string | null,
+    });
+    return {
+      ...head,
+      lines: [
+        gone(APPROVAL.name, snapshot.name),
+        gone(APPROVAL.priceUsd, snapshot.price),
+        ...(snapshot.salePriceTmt != null
+          ? [gone(APPROVAL.salePrice, snapshot.salePriceTmt)]
+          : []),
+        ...(snapshot.productId != null
+          ? [gone(APPROVAL.product, await productName(snapshot.productId))]
+          : []),
+      ],
+      warnings: [APPROVAL.deletes],
+    };
+  }
+
+  if (field === 'amount') {
+    return { ...head, ...(await amountLines(suggestion, row)) };
+  }
+
+  const format = async (value: Json) => {
+    if (field === 'productId') return productName(value as string | null);
+    if (field === 'isOutOfStock') {
+      return value ? APPROVAL.outOfStock : APPROVAL.inStock;
+    }
+    return textOrNull(value) ?? APPROVAL.none;
+  };
+  const warnings: string[] = [];
+  if (field === 'salePriceTmt' && row) {
+    const regular = regularPriceOf(row);
+    if (isBigChange(oldValue ?? regular, newValue ?? regular)) {
+      warnings.push(APPROVAL.bigChange);
+    }
+    if (isNearZero(newValue)) warnings.push(APPROVAL.nearZero);
+  }
+  return {
+    ...head,
+    lines: [
+      {
+        label: EDIT_LABELS[field],
+        from: await format(oldValue),
+        to: await format(newValue),
+      },
+    ],
+    warnings,
+  };
+}
+
+const priceEdit: SuggestionHandler = {
+  action: PRICE_EDIT,
+
+  async readLive(target, newValue) {
+    const row = await findPrice(target.itemId);
+    if (!row) return undefined;
+    switch (target.field) {
+      case 'amount':
+        // Only the edited figures, so a rate change alone never outdates it.
+        return Object.fromEntries(
+          Object.keys((newValue ?? {}) as Amount).map((key) => [
+            key,
+            row[key as AmountKey] ?? null,
+          ]),
+        );
+      case 'name':
+        return row.name;
+      case 'salePriceTmt':
+        return row.salePriceTmt;
+      case 'isOutOfStock':
+        return row.outOfStockAt != null;
+      case 'productId':
+        return row.productId;
+      default:
+        // Not suggestable: `validate` refuses it.
+        return null;
+    }
+  },
+
+  async keys(target, newValue) {
+    const row = (await findPrice(target.itemId))!;
+    const lockKeys = [fieldLock(target)];
+    if (target.field === 'isOutOfStock') lockKeys.push(priceStockLock(row.id));
+    if (target.field === 'productId') lockKeys.push(priceOwnerLock(row.id));
+    return {
+      lockKeys,
+      scopeKeys: await priceScopeKeys(
+        row,
+        target.field === 'productId' ? (newValue as string | null) : null,
+      ),
+    };
+  },
+
+  async validate(target, newValue) {
+    if (target.itemType !== 'price') return 'Unknown field';
+    const row = await findPrice(target.itemId);
+    return row ? editError(target.field, row, newValue) : PRICE_GONE;
+  },
+
+  equals(a, b) {
+    if (typeof a === 'boolean' || typeof b === 'boolean') return a === b;
+    if (a != null && b != null && typeof a === 'object') {
+      const left = a as Amount;
+      const right = b as Amount;
+      return AMOUNT_KEYS.every(
+        (key) =>
+          key in left === key in right && sameAmount(left[key], right[key]),
+      );
+    }
+    // Names are text: "12" and "12.0" are different names.
+    return sameText(a, b);
+  },
+
+  async needsConfirm(live, newValue, target?: SuggestionTarget) {
+    if (target?.field === 'amount') {
+      const before = live as Amount;
+      return Object.entries(newValue as Amount).some(
+        ([key, amount]) =>
+          isNearZero(amount) || isBigChange(before[key as AmountKey], amount),
+      );
+    }
+    if (target?.field === 'salePriceTmt') {
+      // Starting or ending a sale moves the price from or to the regular one.
+      const row = (await findPrice(target.itemId))!;
+      const regular = regularPriceOf(row);
+      return (
+        isNearZero(newValue) ||
+        isBigChange(live ?? regular, newValue ?? regular)
+      );
+    }
+    return false;
+  },
+
+  async apply(target, newValue, context) {
+    const row = await findPrice(target.itemId);
+    if (!row) return { ok: false, reason: PRICE_GONE };
+    const { status, body } = await updatePrices(
+      context.actor.id,
+      [await editFor(row, target.field, newValue)],
+      context.revalidator,
+      context.activityMeta,
+    );
+    return status === 200
+      ? { ok: true, resultId: row.id }
+      : { ok: false, reason: body.message ?? 'Failed to save' };
+  },
+
+  describe: describePrice,
+};
+
+const priceDelete: SuggestionHandler = {
+  action: PRICE_DELETE,
+
+  // A price already gone reads as what was asked for: "Already done".
+  async readLive(target) {
+    const row = await findPrice(target.itemId);
+    return row ? contentsOf(row) : true;
+  },
+
+  async keys(target) {
+    const row = (await findPrice(target.itemId))!;
+    return {
+      lockKeys: [fieldLock(target)],
+      scopeKeys: await priceScopeKeys(row),
+      deletesKeys: [`price:${row.id}`],
+    };
+  },
+
+  async validate(target, newValue) {
+    if (
+      target.itemType !== 'price' ||
+      target.field !== 'delete' ||
+      newValue !== true
+    ) {
+      return 'Unknown field';
+    }
+    return (await findPrice(target.itemId)) ? null : PRICE_GONE;
+  },
+
+  async apply(target, _newValue, context) {
+    try {
+      const { status, body } = await deletePrice(
+        context.actor.id,
+        target.itemId,
+        context.revalidator,
+        context.activityMeta,
+      );
+      return status === 200
+        ? { ok: true }
+        : { ok: false, reason: body.message ?? 'Failed to delete' };
+    } catch (error) {
+      // Deleted by someone else since it was read.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        return { ok: true };
+      }
+      throw error;
+    }
+  },
+
+  describe: describePrice,
+};
+
+export const priceHandlers: SuggestionHandler[] = [priceEdit, priceDelete];

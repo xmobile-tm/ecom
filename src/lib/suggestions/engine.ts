@@ -6,6 +6,7 @@ import dbClient from '@/lib/dbClient';
 import type { Revalidatable } from '@/lib/revalidate';
 import { Prisma, Suggestion, SuggestionStatus } from '@prisma/client';
 
+import './handlers';
 import { getSuggestionHandler } from './registry';
 import type {
   Json,
@@ -221,7 +222,7 @@ async function insertSuggestion(
   newValue: Json,
 ): Promise<SuggestionOutcome> {
   const { author, action, itemType, itemId, field } = input;
-  const lockKeys = [...new Set(keys.lockKeys)];
+  let lockKeys = [...new Set(keys.lockKeys)];
   const scopeKeys = [...new Set(keys.scopeKeys)];
   const deletesKeys = [...new Set(keys.deletesKeys ?? [])];
 
@@ -230,6 +231,7 @@ async function insertSuggestion(
     include: { suggestion: true },
   });
   const byId = new Map(locks.map((l) => [l.suggestion.id, l.suggestion]));
+  let saveGroupId = input.groupId;
   if (input.replacesId != null) {
     // A correction may change the lock keys (a new name), so name the row.
     const corrected = await tx.suggestion.findUnique({
@@ -237,7 +239,26 @@ async function insertSuggestion(
     });
     if (corrected?.status !== 'WAITING') return no('NOT_WAITING');
     byId.set(corrected.id, corrected);
+    saveGroupId = corrected.groupId;
   }
+  // Other fields of the same thing saved together (a base price and the
+  // variants naming it) don't replace each other: a shared lock stays with
+  // the first.
+  const siblings = new Set(
+    [...byId.values()]
+      .filter(
+        (row) =>
+          row.authorId === author.id &&
+          row.groupId === saveGroupId &&
+          row.itemType === itemType &&
+          row.itemId === itemId &&
+          row.field !== field,
+      )
+      .map((row) => row.id),
+  );
+  siblings.forEach((id) => byId.delete(id));
+  const shared = locks.filter((l) => siblings.has(l.suggestionId));
+  lockKeys = lockKeys.filter((key) => !shared.some((l) => l.key === key));
   const holders = [...byId.values()];
   const other = holders.find((row) => row.authorId !== author.id);
   if (other) return no('HELD_BY_OTHER', { heldBy: other.authorName });
@@ -579,7 +600,10 @@ export async function approveSuggestion(
     }
     const refusal = await handler.validate(target, row.newValue, 'approve');
     if (refusal != null) return await release('APPLY_REFUSED', refusal);
-    if (!confirmed && (await handler.needsConfirm?.(live, row.newValue))) {
+    if (
+      !confirmed &&
+      (await handler.needsConfirm?.(live, row.newValue, target))
+    ) {
       return await release('CONFIRM_REQUIRED');
     }
   } catch (error) {

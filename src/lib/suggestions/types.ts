@@ -98,7 +98,11 @@ export type SuggestionHandler = {
   equals?(a: Json, b: Json): boolean;
 
   /** True for a big price jump or a price near zero: approval must confirm. */
-  needsConfirm?(liveValue: Json, newValue: Json): boolean | Promise<boolean>;
+  needsConfirm?(
+    liveValue: Json,
+    newValue: Json,
+    target?: SuggestionTarget,
+  ): boolean | Promise<boolean>;
 
   /**
    * Makes the change with the same code a direct admin change uses. Throwing

@@ -9,6 +9,7 @@ import {
 } from '@/lib/outOfStock';
 import { recordPricesUpdated } from '@/lib/priceActivity';
 import { getPrice } from '@/lib/priceWrites';
+import type { FieldChange } from '@/lib/adminActivity';
 import {
   recordProductCreated,
   recordProductDeleted,
@@ -93,6 +94,12 @@ export interface ProductWriteResult {
 export type ProductWriteActor = {
   userId: string | undefined;
   activityMeta?: Prisma.InputJsonObject;
+  /**
+   * An approved Helper change (`editProduct` only): the log gets just the
+   * product's entry, without rows for the prices the save moved.
+   * `nameChange` puts a name edit in that entry whatever its language.
+   */
+  approval?: { nameChange?: FieldChange };
 };
 
 export type NewProduct = {
@@ -497,10 +504,15 @@ export async function editProduct(
     edited,
     recommendedChange ?? undefined,
     actor.activityMeta,
+    actor.approval?.nameChange,
   ).catch(() => undefined);
-  recordPricesUpdated(actor.userId, priceLinkChanges, actor.activityMeta).catch(
-    () => undefined,
-  );
+  if (actor.approval == null) {
+    recordPricesUpdated(
+      actor.userId,
+      priceLinkChanges,
+      actor.activityMeta,
+    ).catch(() => undefined);
+  }
   // Both categories: the listing the product left loses a card, the one it
   // joined gains one. The old category is deduped away when the product
   // didn't move.

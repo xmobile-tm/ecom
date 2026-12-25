@@ -1,0 +1,407 @@
+import { categoryLabel } from '@/lib/categoryActivity';
+import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
+import dbClient from '@/lib/dbClient';
+import {
+  categoryPaths,
+  Locale,
+  LOCALES,
+  mergeLocaleText,
+  parseLocaleText,
+  storedLocaleText,
+} from '@/lib/mcp/catalogKit';
+import {
+  hasPriceLinkConflict,
+  ownedPriceIds,
+  PRICE_TAKEN_MESSAGE,
+} from '@/lib/productPriceLinks';
+import {
+  editProduct,
+  PRODUCT_NOT_FOUND,
+  ProductEdit,
+} from '@/lib/productWrites';
+import { referencedPriceIds } from '@/lib/outOfStock';
+import { basePriceIdOf } from '@/pages/lib/saleVariant';
+import { parseVariantTag } from '@/pages/product/utils';
+import type { Product, Suggestion } from '@prisma/client';
+
+import type {
+  Json,
+  SuggestionDescription,
+  SuggestionHandler,
+  SuggestionTarget,
+} from '../types';
+import {
+  APPROVAL,
+  categoryScopeKeys,
+  fieldLock,
+  isStringList,
+  PRODUCT_CATEGORY,
+  PRODUCT_DESCRIPTION,
+  PRODUCT_EDIT,
+  PRODUCT_STOCK,
+  priceOwnerLock,
+  priceStockLock,
+  sameText,
+  textOrNull,
+} from './common';
+
+type TextField = { key: 'name' | 'description'; locale: Locale };
+
+/** "name.ru" and "description.tk"; null for any other field. */
+function textField(field: string): TextField | null {
+  const [key, locale] = field.split('.');
+  return (key === 'name' || key === 'description') &&
+    LOCALES.includes(locale as Locale)
+    ? { key, locale: locale as Locale }
+    : null;
+}
+
+const activeProduct = (id: string) =>
+  dbClient.product.findFirst({ where: { id, deletedAt: null } });
+
+/** The base price's id; a legacy hand-typed amount is served as it is. */
+const basePriceOf = (product: Product): string | null =>
+  basePriceIdOf(product.price) ?? product.price ?? null;
+
+const storedBasePrice = (value: Json): string | null =>
+  value == null ? null : `[${String(value)}]`;
+
+function liveValue(product: Product, field: string): Json {
+  const text = textField(field);
+  if (text) return parseLocaleText(product[text.key])[text.locale] ?? null;
+  switch (field) {
+    case 'brandId':
+      return product.brandId;
+    case 'categoryId':
+      return product.categoryId;
+    case 'price':
+      return basePriceOf(product);
+    case 'tags':
+      return product.tags;
+    case 'videoUrls':
+      return product.videoUrls;
+    case 'stock':
+      return product.outOfStockAt != null;
+    default:
+      // Not suggestable: `validate` refuses it.
+      return null;
+  }
+}
+
+const FIELDS: Record<string, (field: string) => boolean> = {
+  [PRODUCT_EDIT]: (field) =>
+    textField(field)?.key === 'name' ||
+    ['brandId', 'price', 'tags', 'videoUrls'].includes(field),
+  [PRODUCT_DESCRIPTION]: (field) => textField(field)?.key === 'description',
+  [PRODUCT_CATEGORY]: (field) => field === 'categoryId',
+  [PRODUCT_STOCK]: (field) => field === 'stock',
+};
+
+/** The price ids the product would own with this one field changed. */
+function ownedAfter(product: Product, field: string, value: Json): string[] {
+  return ownedPriceIds(
+    field === 'price' ? storedBasePrice(value) : product.price,
+    field === 'tags' ? (value as string[]) : product.tags,
+  );
+}
+
+async function keys(target: SuggestionTarget, value: Json) {
+  const product = (await activeProduct(target.itemId))!;
+  const { field } = target;
+  const lockKeys = [fieldLock(target)];
+  const scopeKeys = [
+    `product:${product.id}`,
+    ...(await categoryScopeKeys([
+      product.categoryId,
+      field === 'categoryId' ? String(value) : null,
+    ])),
+  ];
+
+  if (field === 'brandId') scopeKeys.push(`brand:${value}`);
+  if (field === 'price' || field === 'tags') {
+    const before = ownedPriceIds(product.price, product.tags);
+    const after = ownedAfter(product, field, value);
+    [
+      ...before.filter((id) => !after.includes(id)),
+      ...after.filter((id) => !before.includes(id)),
+    ].forEach((id) => lockKeys.push(priceOwnerLock(id)));
+    // Every price the field named or names: none may be deleted meanwhile.
+    const referenced =
+      field === 'price'
+        ? referencedPriceIds(product.price, []).concat(
+            value == null ? [] : [String(value)],
+          )
+        : referencedPriceIds(null, [...product.tags, ...(value as string[])]);
+    referenced.forEach((id) => scopeKeys.push(`price:${id}`));
+  }
+  if (field === 'stock') {
+    const prices = await dbClient.prices.findMany({
+      where: { productId: product.id },
+      select: { id: true },
+    });
+    prices.forEach(({ id }) => {
+      lockKeys.push(priceStockLock(id));
+      scopeKeys.push(`price:${id}`);
+    });
+  }
+  return { lockKeys, scopeKeys };
+}
+
+/** The type of the wanted value; the reason it is refused, or null. */
+function shapeError(field: string, value: Json): string | null {
+  const text = textField(field);
+  if (text) {
+    if (value !== null && typeof value !== 'string') return 'emptyField';
+    return text.key === 'name' &&
+      text.locale === 'en' &&
+      textOrNull(value) == null
+      ? 'englishNameRequired'
+      : null;
+  }
+  switch (field) {
+    case 'brandId':
+      return textOrNull(value) == null ? 'brandRequired' : null;
+    case 'categoryId':
+      return textOrNull(value) == null ? CATEGORY_NOT_FOUND : null;
+    case 'price':
+      return value === null || textOrNull(value) != null ? null : 'emptyField';
+    case 'stock':
+      return typeof value === 'boolean' ? null : 'emptyField';
+    default:
+      return isStringList(value) ? null : 'emptyField';
+  }
+}
+
+async function validate(
+  action: string,
+  target: SuggestionTarget,
+  value: Json,
+): Promise<string | null> {
+  const { field } = target;
+  if (target.itemType !== 'product' || !FIELDS[action](field)) {
+    return 'Unknown field';
+  }
+  const invalid = shapeError(field, value);
+  if (invalid != null) return invalid;
+  const product = await activeProduct(target.itemId);
+  if (product == null) return PRODUCT_NOT_FOUND;
+
+  if (field === 'brandId') {
+    const brand = await dbClient.brand.findUnique({
+      where: { id: String(value) },
+      select: { id: true },
+    });
+    if (!brand) return 'brandNotFound';
+  }
+  if (field === 'categoryId') {
+    const category = await dbClient.category.findFirst({
+      where: { id: String(value), deletedAt: null },
+      select: { id: true },
+    });
+    if (!category) return CATEGORY_NOT_FOUND;
+  }
+  if (field === 'price' && value !== null) {
+    const price = await dbClient.prices.findUnique({
+      where: { id: String(value) },
+      select: { id: true },
+    });
+    if (!price) return 'Price not found';
+  }
+  if (
+    (field === 'price' || field === 'tags') &&
+    (await hasPriceLinkConflict(
+      dbClient,
+      product.id,
+      ownedPriceIds(product.price, product.tags),
+      ownedAfter(product, field, value),
+    ))
+  ) {
+    return PRICE_TAKEN_MESSAGE;
+  }
+  return null;
+}
+
+/** The same save `editProduct` gets from the admin form and the MCP tools. */
+function editFor(product: Product, field: string, value: Json): ProductEdit {
+  const text = textField(field);
+  if (text) {
+    const current = parseLocaleText(product[text.key]);
+    const merged = mergeLocaleText(current, {
+      [text.locale]: textOrNull(value) == null ? '' : String(value),
+    });
+    if (text.key === 'name') return { name: storedLocaleText(merged) };
+    return {
+      description:
+        Object.keys(merged).length > 0 ? storedLocaleText(merged) : null,
+    };
+  }
+  switch (field) {
+    case 'brandId':
+      return { brandId: String(value) };
+    case 'categoryId':
+      return { categoryId: String(value) };
+    case 'price':
+      return { price: storedBasePrice(value) };
+    case 'tags':
+      return { tags: value as string[] };
+    case 'videoUrls':
+      return { videoUrls: value as string[] };
+    default:
+      return { isOutOfStock: value === true };
+  }
+}
+
+async function priceNames(ids: string[]) {
+  const rows = await dbClient.prices.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, name: true, price: true, priceInTmt: true },
+  });
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      `${row.name} ($${row.price}, ${row.priceInTmt} TMT)`,
+    ]),
+  );
+}
+
+/** Turns a stored value into words: names instead of ids. */
+async function formatter(
+  field: string,
+  values: Json[],
+): Promise<(value: Json) => string> {
+  const present = values.filter((value) => value != null);
+  let format = (value: Json) => String(value);
+
+  if (field === 'brandId') {
+    const brands = await dbClient.brand.findMany({
+      where: { id: { in: present.map(String) } },
+      select: { id: true, name: true },
+    });
+    const names = new Map(brands.map((brand) => [brand.id, brand.name]));
+    format = (value) => names.get(String(value)) ?? APPROVAL.gone;
+  } else if (field === 'categoryId') {
+    const path = await categoryPaths(present.map(String));
+    format = (value) => path(String(value)) ?? APPROVAL.gone;
+  } else if (field === 'price') {
+    const names = await priceNames(present.map(String));
+    // A legacy hand-typed amount names no row: shown as it is.
+    format = (value) => names.get(String(value)) ?? String(value);
+  } else if (field === 'stock') {
+    format = (value) => (value ? APPROVAL.outOfStock : APPROVAL.inStock);
+  } else if (field === 'videoUrls') {
+    format = (value) => (value as string[]).join('\n') || APPROVAL.none;
+  } else if (field === 'tags') {
+    const tags = (present as string[][]).flat().map(parseVariantTag);
+    const [prices, colors] = await Promise.all([
+      priceNames(tags.flatMap((tag) => tag.priceId ?? [])),
+      dbClient.color.findMany({
+        where: { id: { in: tags.flatMap((tag) => tag.colorId ?? []) } },
+        select: { id: true, name: true },
+      }),
+    ]);
+    const colorNames = new Map(colors.map((color) => [color.id, color.name]));
+    format = (value) =>
+      (value as string[])
+        .map((tag) => {
+          const { specText, colorId, priceId } = parseVariantTag(tag);
+          return [
+            specText,
+            colorId && (colorNames.get(colorId) ?? APPROVAL.gone),
+            priceId && (prices.get(priceId) ?? APPROVAL.gone),
+          ]
+            .filter(Boolean)
+            .join(', ');
+        })
+        .join('; ') || APPROVAL.none;
+  }
+  return (value) =>
+    value == null || value === '' ? APPROVAL.none : format(value);
+}
+
+const LABELS: Record<string, string> = {
+  name: APPROVAL.name,
+  description: APPROVAL.description,
+  brandId: APPROVAL.brand,
+  categoryId: APPROVAL.category,
+  price: APPROVAL.basePrice,
+  tags: APPROVAL.variants,
+  videoUrls: APPROVAL.videos,
+  stock: APPROVAL.stock,
+};
+
+async function describe(row: Suggestion): Promise<SuggestionDescription> {
+  const product = await dbClient.product.findUnique({
+    where: { id: row.itemId },
+    select: { name: true, imgUrls: true },
+  });
+  const text = textField(row.field);
+  const format = await formatter(row.field, [row.oldValue, row.newValue]);
+  return {
+    itemName: product ? categoryLabel(product.name) : APPROVAL.gone,
+    pictureUrl: product?.imgUrls[0] ?? null,
+    lines: [
+      {
+        label: LABELS[text?.key ?? row.field],
+        ...(text ? { locale: text.locale } : {}),
+        from: format(row.oldValue),
+        to: format(row.newValue),
+      },
+    ],
+  };
+}
+
+function productHandler(action: string): SuggestionHandler {
+  return {
+    action,
+    async readLive(target) {
+      const product = await activeProduct(target.itemId);
+      return product ? liveValue(product, target.field) : undefined;
+    },
+    keys,
+    validate: (target, value) => validate(action, target, value),
+    // Texts: outer spaces and "" against null are no change. Everything else:
+    // strings, booleans and ordered lists of strings, so JSON text will do.
+    equals: (a, b) =>
+      typeof a === 'string' || typeof b === 'string'
+        ? sameText(a, b)
+        : JSON.stringify(a) === JSON.stringify(b),
+    async apply(target, value, context) {
+      const product = await activeProduct(target.itemId);
+      if (!product) return { ok: false, reason: PRODUCT_NOT_FOUND };
+      const edit = editFor(product, target.field, value);
+      const text = textField(target.field);
+      const result = await editProduct(
+        {
+          userId: context.actor.id,
+          activityMeta: context.activityMeta,
+          approval: {
+            // The log names a product by one language; say what changed in
+            // the others too.
+            ...(text?.key === 'name'
+              ? {
+                  nameChange: {
+                    from: liveValue(product, target.field) as string | null,
+                    to: textOrNull(value),
+                  },
+                }
+              : {}),
+          },
+        },
+        product.id,
+        edit,
+        context.revalidator,
+      );
+      return result.success
+        ? { ok: true, resultId: product.id }
+        : { ok: false, reason: result.message ?? 'Failed to save' };
+    },
+    describe,
+  };
+}
+
+export const productHandlers: SuggestionHandler[] = [
+  PRODUCT_EDIT,
+  PRODUCT_DESCRIPTION,
+  PRODUCT_CATEGORY,
+  PRODUCT_STOCK,
+].map(productHandler);
