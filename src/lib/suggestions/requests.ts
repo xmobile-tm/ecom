@@ -43,9 +43,11 @@ import {
   PRICE_EDIT,
   PriceCreateValue,
   PRODUCT_CATEGORY,
+  PRODUCT_CREATE,
   PRODUCT_DESCRIPTION,
   PRODUCT_EDIT,
   PRODUCT_STOCK,
+  ProductCreateValue,
   sameText,
   textOrNull,
 } from './handlers/common';
@@ -143,6 +145,58 @@ function changesImages(
     parseImageOrder(fields.imageOrder?.[0]),
   );
   return !sameList(next, current);
+}
+
+/** A locale map as it is stored, so equal names compare equal. */
+const storedName = (name: string): string =>
+  storedLocaleText(parseLocaleText(trimLocaleName(name)));
+
+/**
+ * `POST /api/product`: a new product without images. One with images is
+ * refused whole: nothing is ever dropped.
+ */
+export async function productCreateRequest({
+  fields,
+  hasFiles,
+}: HelperForm): Promise<HelperRequest> {
+  if (hasFiles || !only(fields, PRODUCT_FIELDS)) return NOT_COVERED;
+  const value = (key: string): string | undefined => fields[key]?.[0];
+  const list = (key: string) => stringList(value(key) || '[]');
+
+  const pasted = list('imageUrls');
+  const dropped = list('deleteImageUrls');
+  const tags = list('tags');
+  const videoUrls = list('videoUrls');
+  if (!pasted || !dropped || !tags || !videoUrls) return BAD_REQUEST;
+  if (pasted.length > 0 || dropped.length > 0) return NOT_COVERED;
+  // The recommended list is blocked for Helpers.
+  if (value('isRecommended') === 'true') return NOT_COVERED;
+
+  const description = parseLocaleText(value('description'));
+  const newValue: ProductCreateValue = {
+    name: storedName(value('name') ?? '{}'),
+    categoryId: value('categoryId') ?? '',
+    brandId: value('brandId') ?? '',
+    description:
+      Object.keys(description).length > 0
+        ? storedLocaleText(description)
+        : null,
+    tags,
+    videoUrls: videoUrls.filter(Boolean),
+    price: storedPrice(value('price') || null),
+    isOutOfStock: value('isOutOfStock') === 'true',
+  };
+  return {
+    changes: [
+      {
+        action: PRODUCT_CREATE,
+        itemType: 'product',
+        itemId: newPlaceholderId(),
+        field: CREATE_FIELD,
+        newValue,
+      },
+    ],
+  };
 }
 
 /** `PUT /api/product` */
@@ -484,10 +538,6 @@ export async function priceDeleteRequest(id: unknown): Promise<HelperRequest> {
 }
 
 const CATEGORY_FIELDS = ['name', 'popular', 'predecessorId', 'imageUrl'];
-
-/** A locale map as it is stored, so equal names compare equal. */
-const storedName = (name: string): string =>
-  storedLocaleText(parseLocaleText(trimLocaleName(name)));
 
 const popularFlag = (fields: HelperForm['fields']): boolean | undefined => {
   const flag = fields.popular?.[0]?.toLowerCase();

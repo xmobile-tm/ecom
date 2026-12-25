@@ -14,11 +14,14 @@ import {
   PRICE_TAKEN_MESSAGE,
 } from '@/lib/productPriceLinks';
 import {
+  checkNewProduct,
+  createProduct,
   editProduct,
   PRODUCT_NOT_FOUND,
   ProductEdit,
 } from '@/lib/productWrites';
 import { referencedPriceIds } from '@/lib/outOfStock';
+import { slugify } from '@/pages/lib/utils';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { basePriceIdOf } from '@/pages/lib/saleVariant';
 import { parseVariantTag } from '@/pages/product/utils';
@@ -41,10 +44,13 @@ import {
   isBigChange,
   isNearZero,
   isStringList,
+  PriceCreateValue,
   PRODUCT_CATEGORY,
+  PRODUCT_CREATE,
   PRODUCT_DESCRIPTION,
   PRODUCT_EDIT,
   PRODUCT_STOCK,
+  ProductCreateValue,
   priceOwnerLock,
   priceStockLock,
   sameText,
@@ -264,15 +270,26 @@ function editFor(product: Product, field: string, value: Json): ProductEdit {
   }
 }
 
+/** "Name ($10, 200 TMT)"; a price still to be made has its manat only if typed. */
 async function priceNames(ids: string[]) {
   const rows = await dbClient.prices.findMany({
     where: { id: { in: ids } },
     select: { id: true, name: true, price: true, priceInTmt: true },
   });
+  const waiting = await creationValues(ids.filter(isPlaceholder));
+  const all = [
+    ...rows,
+    ...[...waiting].map(([id, value]) => ({
+      id,
+      ...(value as PriceCreateValue),
+    })),
+  ];
   return new Map(
-    rows.map((row) => [
+    all.map((row) => [
       row.id,
-      `${row.name} ($${row.price}, ${row.priceInTmt} TMT)`,
+      `${row.name} ($${row.price}${
+        row.priceInTmt == null ? '' : `, ${row.priceInTmt} TMT`
+      })`,
     ]),
   );
 }
@@ -493,9 +510,193 @@ function productHandler(action: string): SuggestionHandler {
   };
 }
 
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+/** A correction sends raw JSON, so every key is checked. */
+const CREATE_SHAPE: Record<
+  keyof ProductCreateValue,
+  (value: unknown) => boolean
+> = {
+  name: isText,
+  categoryId: isText,
+  brandId: isText,
+  description: (value) => value === null || isText(value),
+  tags: isStringList,
+  videoUrls: isStringList,
+  price: (value) => value === null || isText(value),
+  isOutOfStock: (value) => typeof value === 'boolean',
+};
+
+const hasCreateShape = (value: unknown): value is ProductCreateValue =>
+  value != null &&
+  typeof value === 'object' &&
+  Object.keys(value).every((key) => key in CREATE_SHAPE) &&
+  Object.entries(CREATE_SHAPE).every(([key, is]) =>
+    is((value as Record<string, unknown>)[key]),
+  );
+
+const slugOf = (name: string): string =>
+  slugify(parseLocaleText(name).en ?? '');
+
+/**
+ * The checks of `createProduct`, where the category, brand and prices may be
+ * the author's own that still wait to be made.
+ */
+async function newProductError(
+  productId: string,
+  value: ProductCreateValue,
+  alongside?: ProposedChange[],
+): Promise<string | null> {
+  // `createProduct` reads it as JSON.
+  if (Object.keys(parseLocaleText(value.name)).length === 0) {
+    return 'englishNameRequired';
+  }
+  const { categoryId, brandId, price, tags } = value;
+  const waiting = {
+    category:
+      isPlaceholder(categoryId) &&
+      (await waitingThing(categoryId, 'category', alongside)) != null,
+    brand:
+      isPlaceholder(brandId) &&
+      (await waitingThing(brandId, 'brand', alongside)) != null,
+  };
+  const checked = await checkNewProduct(value, waiting);
+  if (checked.ok === false) return checked.message;
+
+  const owned = ownedPriceIds(price, tags);
+  const referenced = referencedPriceIds(price, tags);
+  const live = await dbClient.prices.findMany({
+    where: { id: { in: referenced.filter((id) => !isPlaceholder(id)) } },
+    select: { id: true },
+  });
+  const found = new Set(live.map(({ id }) => id));
+  // eslint-disable-next-line no-restricted-syntax
+  for (const id of referenced.filter((one) => !found.has(one))) {
+    const wanted = isPlaceholder(id)
+      ? // eslint-disable-next-line no-await-in-loop
+        ((await waitingThing(
+          id,
+          'price',
+          alongside,
+        )) as PriceCreateValue | null)
+      : null;
+    if (wanted == null) return 'Price not found';
+    // A waiting price may already be meant for another new product.
+    if (
+      wanted.productId != null &&
+      wanted.productId !== productId &&
+      owned.includes(id)
+    ) {
+      return PRICE_TAKEN_MESSAGE;
+    }
+  }
+  return null;
+}
+
+/** What a new product will be, in names and values. */
+async function describeNewProduct(
+  row: Suggestion,
+): Promise<SuggestionDescription> {
+  const value = row.newValue as ProductCreateValue;
+  const line = async (
+    label: string,
+    field: string,
+    wanted: Json,
+  ): Promise<SuggestionDescription['lines']> => [
+    { label, from: null, to: (await formatter(field, [wanted]))(wanted) },
+  ];
+  const texts = (label: string, raw: string | null) => {
+    const text = parseLocaleText(raw);
+    return LOCALES.flatMap((locale) =>
+      text[locale]
+        ? [{ label, locale, from: null, to: text[locale] as string }]
+        : [],
+    );
+  };
+  const basePrice = basePriceIdOf(value.price) ?? value.price;
+  return {
+    itemName: categoryLabel(value.name),
+    pictureUrl: null,
+    lines: [
+      ...texts(APPROVAL.name, value.name),
+      ...texts(APPROVAL.description, value.description),
+      ...(await line(APPROVAL.category, 'categoryId', value.categoryId)),
+      ...(await line(APPROVAL.brand, 'brandId', value.brandId)),
+      ...(basePrice != null
+        ? await line(APPROVAL.basePrice, 'price', basePrice)
+        : []),
+      ...(value.tags.length > 0
+        ? await line(APPROVAL.variants, 'tags', value.tags)
+        : []),
+      ...(value.videoUrls.length > 0
+        ? await line(APPROVAL.videos, 'videoUrls', value.videoUrls)
+        : []),
+      ...(value.isOutOfStock ? await line(APPROVAL.stock, 'stock', true) : []),
+    ],
+    warnings: row.status === 'WAITING' ? [APPROVAL.noImage] : [],
+  };
+}
+
+const productCreate: SuggestionHandler = {
+  action: PRODUCT_CREATE,
+
+  // Never asked for a placeholder; nothing to compare with.
+  async readLive() {
+    return null;
+  },
+
+  async keys(target, newValue) {
+    const { name, categoryId, brandId, price, tags } =
+      newValue as ProductCreateValue;
+    const nameKey = `product-slug:${slugOf(name)}`;
+    // Refused, never replaced: the author's own change of another thing that
+    // claims one of these prices stays.
+    const priceKeys = ownedPriceIds(price, tags).map(priceOwnerLock);
+    return {
+      lockKeys: [fieldLock(target), nameKey, ...priceKeys],
+      nameKeys: [nameKey, ...priceKeys],
+      scopeKeys: [
+        `product:${target.itemId}`,
+        `brand:${brandId}`,
+        ...referencedPriceIds(price, tags).map((id) => `price:${id}`),
+        ...(await categoryScopeKeys([categoryId])),
+      ],
+    };
+  },
+
+  async validate(target, newValue, _stage, alongside) {
+    if (target.itemType !== 'product') return 'Unknown field';
+    return hasCreateShape(newValue)
+      ? newProductError(target.itemId, newValue, alongside)
+      : 'emptyField';
+  },
+
+  async apply(_target, newValue, context) {
+    const result = await createProduct(
+      {
+        userId: context.actor.id,
+        activityMeta: context.activityMeta,
+        approval: {},
+      },
+      {
+        ...(newValue as ProductCreateValue),
+        description: (newValue as ProductCreateValue).description ?? undefined,
+        imgUrls: [],
+        isRecommended: false,
+      },
+      context.revalidator,
+    );
+    return result.success
+      ? { ok: true, resultId: result.data!.id }
+      : { ok: false, reason: result.message ?? 'Failed to save' };
+  },
+
+  describe: describeNewProduct,
+};
+
 export const productHandlers: SuggestionHandler[] = [
-  PRODUCT_EDIT,
-  PRODUCT_DESCRIPTION,
-  PRODUCT_CATEGORY,
-  PRODUCT_STOCK,
-].map(productHandler);
+  productCreate,
+  ...[PRODUCT_EDIT, PRODUCT_DESCRIPTION, PRODUCT_CATEGORY, PRODUCT_STOCK].map(
+    productHandler,
+  ),
+];

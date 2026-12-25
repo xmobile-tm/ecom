@@ -1314,5 +1314,6 @@
   "approvalReasonNotNeeded": "Gerek däl",
   "approvalWarningNoPrice": "Haryt bahasyz galar.",
   "approvalCheckFailed": "Barlap bolmady. Hiç zat üýtgemedi, täzeden synanyşyň.",
-  "approvalFailedHalfDone": "Ulanylanda säwlik boldy. Ýarym ýerine ýetirilen bolmagy mümkin: barlap görüň."
+  "approvalFailedHalfDone": "Ulanylanda säwlik boldy. Ýarym ýerine ýetirilen bolmagy mümkin: barlap görüň.",
+  "approvalWarningNoImage": "Suraty bolýança gizlener"
 }

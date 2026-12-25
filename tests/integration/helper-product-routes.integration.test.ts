@@ -242,7 +242,6 @@ describe('Helper on the product, chat status and remaining routes (integration)'
   it('refuses every Helper catalog write with the coded 403', async () => {
     const before = await catalog();
     const writes: [Route, RequestMethod, Record<string, string>][] = [
-      ['product', 'POST', {}],
       ['product', 'DELETE', { productId: shownId }],
       ['category', 'DELETE', { categoryId }],
       ['pricesBulk', 'POST', {}],

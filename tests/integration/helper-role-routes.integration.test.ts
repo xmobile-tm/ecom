@@ -69,7 +69,7 @@ const STAFF_CRUD: Rules = {
 // Keys are the file paths under src/pages/api without `.page.ts`.
 const ADMIN_ROUTES: Record<string, Rules> = {
   // Products and their images (plan section 3).
-  'product/index': { ...STAFF_CRUD, PUT: 'forApproval' },
+  'product/index': { ...STAFF_CRUD, POST: 'forApproval', PUT: 'forApproval' },
   localImage: { DELETE: 'needsApproval' },
   'product/admin-list': { GET: 'read' },
   'product/listing-rank': { GET: 'read', PUT: 'needsApproval' },

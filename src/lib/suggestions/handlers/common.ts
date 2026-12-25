@@ -63,6 +63,25 @@ export const BRAND_CREATE = 'brand.create';
  */
 export const PRICE_CREATE = 'price.create';
 
+/**
+ * A new product without images, as `ProductCreateValue`: what `createProduct`
+ * takes, less the images and the recommended flag.
+ */
+export const PRODUCT_CREATE = 'product.create';
+
+export type ProductCreateValue = {
+  /** The locale map as it is stored. */
+  name: string;
+  categoryId: string;
+  brandId: string;
+  description: string | null;
+  tags: string[];
+  videoUrls: string[];
+  /** The base price as "[priceId]", or null. */
+  price: string | null;
+  isOutOfStock: boolean;
+};
+
 export type PriceCreateValue = {
   name: string;
   price: string;
@@ -88,7 +107,7 @@ export type BrandCreateValue = { name: string };
  */
 export async function waitingThing(
   placeholderId: string,
-  itemType: 'category' | 'brand' | 'product',
+  itemType: 'category' | 'brand' | 'product' | 'price',
   alongside: ProposedChange[] = [],
 ): Promise<unknown> {
   const unsaved = alongside.find(
@@ -145,6 +164,7 @@ export const APPROVAL = {
   notPopular: 'approvalNotPopular',
   order: 'approvalFieldOrder',
   popularCleared: 'approvalWarningPopularCleared',
+  noImage: 'approvalWarningNoImage',
 } as const;
 
 /** "type:id:field", the lock every suggestion holds. */

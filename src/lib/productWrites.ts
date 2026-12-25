@@ -95,8 +95,8 @@ export type ProductWriteActor = {
   userId: string | undefined;
   activityMeta?: Prisma.InputJsonObject;
   /**
-   * An approved Helper change (`editProduct` only): the log gets just the
-   * product's entry, without rows for the prices the save moved.
+   * An approved Helper change (`createProduct` and `editProduct`): the log gets
+   * just the product's entry, without rows for the prices the save moved.
    * `nameChange` puts a name edit in that entry whatever its language.
    */
   approval?: { nameChange?: FieldChange };
@@ -125,47 +125,74 @@ const refuse = (message: string, status: number): ProductWriteResult => ({
   status,
 });
 
+export type NewProductCheck =
+  | {
+      ok: true;
+      name: string;
+      slug: string;
+      categoryId: string;
+      brandId: string;
+    }
+  | { ok: false; message: string; status: number };
+
+/**
+ * Why a new product can't be made, or the columns that follow from its input.
+ * A Helper's suggestion is checked with it too: `waiting` says the category or
+ * brand named is one that still waits to be made.
+ */
+export async function checkNewProduct(
+  input: Pick<NewProduct, 'name' | 'categoryId' | 'brandId' | 'price' | 'tags'>,
+  waiting: { category?: boolean; brand?: boolean } = {},
+): Promise<NewProductCheck> {
+  const no = (message: string, status: number): NewProductCheck => ({
+    ok: false,
+    message,
+    status,
+  });
+  const { categoryId, brandId } = input;
+
+  const categoryOk =
+    waiting.category ||
+    (categoryId
+      ? await dbClient.category.findFirst({
+          where: { id: categoryId, deletedAt: null },
+        })
+      : null);
+  if (!categoryOk || categoryId == null) return no(CATEGORY_NOT_FOUND, 404);
+
+  const brandError = waiting.brand ? null : await brandFieldError(brandId);
+  if (brandError || brandId == null) {
+    return no(brandError ?? 'brandRequired', 400);
+  }
+
+  const name = trimLocaleName(input.name || '{}');
+  const productEnglishName = JSON.parse(name)?.en;
+  if (!productEnglishName) return no('englishNameRequired', 400);
+
+  const slug = slugify(productEnglishName);
+  if (!slug) return no('invalidSlugError', 400);
+  if (slug.length > 80) return no('slugTooLongError', 400);
+
+  const existingProduct = await dbClient.product.findUnique({
+    where: { slug },
+  });
+  if (existingProduct) return no('duplicateProductError', 400);
+
+  const linked = ownedPriceIds(storedPrice(input.price), input.tags);
+  if (await hasPriceLinkConflict(dbClient, null, [], linked)) {
+    return no(PRICE_TAKEN_MESSAGE, 409);
+  }
+  return { ok: true, name, slug, categoryId, brandId };
+}
+
 export async function createProduct(
   actor: ProductWriteActor,
   input: NewProduct,
   res: Revalidatable,
 ): Promise<ProductWriteResult> {
-  const categoryOk = input.categoryId
-    ? await dbClient.category.findFirst({
-        where: { id: input.categoryId, deletedAt: null },
-      })
-    : null;
-  if (!categoryOk || input.categoryId == null) {
-    return refuse(CATEGORY_NOT_FOUND, 404);
-  }
-
-  const brandError = await brandFieldError(input.brandId);
-  if (brandError || input.brandId == null) {
-    return refuse(brandError ?? 'brandRequired', 400);
-  }
-
-  const name = trimLocaleName(input.name || '{}');
-  const productEnglishName = JSON.parse(name)?.en;
-
-  if (!productEnglishName) {
-    return refuse('englishNameRequired', 400);
-  }
-
-  const productSlug = slugify(productEnglishName);
-  if (!productSlug) {
-    return refuse('invalidSlugError', 400);
-  }
-
-  if (productSlug.length > 80) {
-    return refuse('slugTooLongError', 400);
-  }
-
-  const existingProduct = await dbClient.product.findUnique({
-    where: { slug: productSlug },
-  });
-  if (existingProduct) {
-    return refuse('duplicateProductError', 400);
-  }
+  const checked = await checkNewProduct(input);
+  if (checked.ok === false) return refuse(checked.message, checked.status);
+  const { name, slug: productSlug, categoryId, brandId } = checked;
 
   const basePrice = storedPrice(input.price);
   const basePriceRow = await getPrice(basePrice);
@@ -174,16 +201,12 @@ export async function createProduct(
   const variantColumns = deriveVariantColumns(productTags);
 
   const linkedPriceIds = ownedPriceIds(basePrice, productTags);
-  if (await hasPriceLinkConflict(dbClient, null, [], linkedPriceIds)) {
-    return refuse(PRICE_TAKEN_MESSAGE, 409);
-  }
 
   const wantsRecommended = input.isRecommended;
   if (wantsRecommended && (await recommendedListIsFull(dbClient))) {
     return refuse(RECOMMENDED_FULL_MESSAGE, 400);
   }
 
-  const { categoryId, brandId } = input;
   let product: Product;
   let priceLinkChanges: PriceLinkChange[];
   try {
@@ -253,9 +276,13 @@ export async function createProduct(
   recordProductCreated(actor.userId, created, actor.activityMeta).catch(
     () => undefined,
   );
-  recordPricesUpdated(actor.userId, priceLinkChanges, actor.activityMeta).catch(
-    () => undefined,
-  );
+  if (actor.approval == null) {
+    recordPricesUpdated(
+      actor.userId,
+      priceLinkChanges,
+      actor.activityMeta,
+    ).catch(() => undefined);
+  }
   revalidateInBackground(res, () => productRevalidationPaths([created.id]));
 
   return { success: true, data: created, status: 200 };

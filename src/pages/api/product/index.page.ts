@@ -15,7 +15,10 @@ import {
 } from '@/lib/productWrites';
 import { isHelperGrade } from '@/lib/roles';
 import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
-import { productEditRequest } from '@/lib/suggestions/requests';
+import {
+  productCreateRequest,
+  productEditRequest,
+} from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
 import {
   listingOrderBy,
@@ -477,8 +480,14 @@ export default async function handler(
   addCors(res);
   const { method, query } = req;
   if (method === 'POST') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
+    // A HELPER's new product waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, async () =>
+        productCreateRequest(await readHelperForm(req)),
+      );
+    }
     try {
       const retData = await createProduct(req, res, actor.userId);
       return res.status(retData.status).json(retData);
