@@ -171,45 +171,51 @@ describe('home endless feed', () => {
     expect(feed.props?.restoreScroll).toBe(true);
   });
 
-  // The platform starts as 'web' (the server's guess) and turns 'mobile'
-  // after mount. Web lifts the two newest into promo tiles; the phone's grid
-  // keeps them, so what the feed leaves out must follow the switch.
-  it('leaves out the phone grid’s cards, not the first web render’s', () => {
-    // The same props objects across the switch, as on a real page.
-    const props = {
-      locale: null,
-      banners: [],
-      initialProducts: products('New', 12),
-      recommendedProducts: products('Pick', 3),
-      initialSearch: null,
-      brands: [],
-      initialBrand: null,
-      saleProducts: [],
-      hasMoreSale: false,
-    } as never;
-    vi.mocked(useHomeSearch).mockReturnValue({
-      isSearching: false,
-      results: [],
-      isLoading: false,
-      hasMore: false,
-      failed: false,
-      retry: vi.fn(),
-      sentinelRef: { current: null },
-    } as ReturnType<typeof useHomeSearch>);
-    vi.mocked(usePlatform).mockReturnValue('web');
-    const { rerender } = renderWithProviders(createElement(Home, props), {
-      locale: 'en',
-    });
-    vi.mocked(usePlatform).mockReturnValue('mobile');
-    rerender(createElement(Home, props));
+  // The platform starts as 'mobile' (the server's guess) and turns 'web' on a
+  // desktop after mount. Web lifts the two newest into promo tiles; the
+  // phone's grid keeps them, so what the feed leaves out must follow a switch.
+  it.each([
+    ['mobile', 'web'],
+    ['web', 'mobile'],
+  ] as const)(
+    'after a switch from %s to %s leaves out the new cards',
+    (from, to) => {
+      // The same props objects across the switch, as on a real page.
+      const props = {
+        locale: null,
+        banners: [],
+        initialProducts: products('New', 12),
+        recommendedProducts: products('Pick', 3),
+        initialSearch: null,
+        brands: [],
+        initialBrand: null,
+        saleProducts: [],
+        hasMoreSale: false,
+      } as never;
+      vi.mocked(useHomeSearch).mockReturnValue({
+        isSearching: false,
+        results: [],
+        isLoading: false,
+        hasMore: false,
+        failed: false,
+        retry: vi.fn(),
+        sentinelRef: { current: null },
+      } as ReturnType<typeof useHomeSearch>);
+      vi.mocked(usePlatform).mockReturnValue(from);
+      const { rerender } = renderWithProviders(createElement(Home, props), {
+        locale: 'en',
+      });
+      vi.mocked(usePlatform).mockReturnValue(to);
+      rerender(createElement(Home, props));
 
-    const shownIds = screen
-      .getAllByTestId('card')
-      .map((card) => card.textContent?.replace(' ', '-'));
-    expect([...(feed.props?.request?.excludeIds ?? [])].sort()).toEqual(
-      [...shownIds].sort(),
-    );
-  });
+      const shownIds = screen
+        .getAllByTestId('card')
+        .map((card) => card.textContent?.replace(' ', '-'));
+      expect([...(feed.props?.request?.excludeIds ?? [])].sort()).toEqual(
+        [...shownIds].sort(),
+      );
+    },
+  );
 
   it('never asks the API to exclude more than 100 ids', () => {
     renderHome('mobile', {

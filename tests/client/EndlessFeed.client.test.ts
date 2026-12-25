@@ -23,10 +23,13 @@ vi.mock('@/pages/lib/UserContext', () => ({
 // the loadMore the feed passes it.
 const sentinel = vi.hoisted(() => ({
   last: null as null | { loadMore: () => void; enabled: boolean },
+  /** `enabled` on every render so far. */
+  enabled: [] as boolean[],
 }));
 vi.mock('@/pages/lib/hooks/useLoadMoreSentinel', () => ({
   useLoadMoreSentinel: (args: { loadMore: () => void; enabled: boolean }) => {
     sentinel.last = args;
+    sentinel.enabled.push(args.enabled);
   },
 }));
 
@@ -81,8 +84,8 @@ const page = (items: { id: string }[], nextCursor: string | null) => ({
 
 const request: ProductFeedRequest = { anchorCategoryId: 'phones' };
 
-/** Answers the platform's media queries; null: neither, as while hydrating. */
-function setScreen(screenType: 'mobile' | 'web' | null) {
+/** Answers the platform's media queries. */
+function setScreen(screenType: 'mobile' | 'web') {
   vi.spyOn(window, 'matchMedia').mockImplementation(
     (query) =>
       ({
@@ -130,6 +133,7 @@ describe('EndlessFeed', () => {
     clearFeedSnapshots();
     observers.clear();
     sentinel.last = null;
+    sentinel.enabled = [];
     mockRouter.setCurrentUrl('/category/phones');
     vi.stubGlobal('IntersectionObserver', FakeObserver);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -147,13 +151,22 @@ describe('EndlessFeed', () => {
     expect(sentinel.last?.enabled).toBe(false);
   });
 
-  it('waits while the screen is only assumed to be a computer', () => {
-    // Every page starts on the web layout, phones too.
-    setScreen(null);
-    const { container } = renderFeed();
-    expect(container).toBeEmptyDOMElement();
-    expect(sentinel.last?.enabled).toBe(false);
-  });
+  it.each(['web', 'mobile'] as const)(
+    'waits while hydrating, when the layout is only a guess (%s)',
+    (screenType) => {
+      setScreen(screenType);
+      // The server rendered nothing for the feed, so an empty box matches.
+      const container = document.body.appendChild(
+        document.createElement('div'),
+      );
+      renderWithProviders(createElement(EndlessFeed, { request }), {
+        container,
+        hydrate: true,
+      });
+      expect(sentinel.enabled[0]).toBe(false);
+      expect(sentinel.enabled.at(-1)).toBe(true);
+    },
+  );
 
   it('loads on a computer', async () => {
     setScreen('web');

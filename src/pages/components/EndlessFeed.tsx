@@ -131,7 +131,7 @@ export default function EndlessFeed({
   const t = useTranslations();
   const platform = usePlatform();
   const grid = gridClassName ?? endlessFeedClasses.grid[platform];
-  // A phone shows the web layout for a moment first; its feed must not load.
+  // A desktop starts out on the mobile layout; that one's feed must not load.
   const request = usePlatformSettled() ? wantedRequest : null;
   const { columns, probeRef } = useGridColumns(2);
   const feed = useEndlessFeed(request, { restoreScroll });

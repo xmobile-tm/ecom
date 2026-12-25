@@ -1,14 +1,6 @@
 import { useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import {
-  createContext,
-  ReactNode,
-  startTransition,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { createContext, ReactNode, useContext, useMemo } from 'react';
 
 export type Platform = 'mobile' | 'web';
 
@@ -26,16 +18,18 @@ export default function PlatformContextProvider({
   children: ReactNode;
 }) {
   const theme = useTheme();
-  const isMobileQuery = useMediaQuery(theme.breakpoints.down('md'));
-  const [platform, setPlatform] = useState<Platform>('web');
+  // Most visitors are on phones, so the server renders the mobile layout and
+  // desktops switch once hydration has read the real media query. Not in a
+  // transition: the switch must land in the commit that removes the _app
+  // splash, or a desktop shows the mobile layout in between.
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'), {
+    defaultMatches: true,
+  });
 
-  useEffect(() => {
-    startTransition(() => {
-      setPlatform(isMobileQuery ? 'mobile' : 'web');
-    });
-  }, [isMobileQuery]);
-
-  const value = useMemo(() => ({ platform }), [platform]);
+  const value = useMemo<PlatformContextType>(
+    () => ({ platform: isMobile ? 'mobile' : 'web' }),
+    [isMobile],
+  );
 
   return (
     <PlatformContext.Provider value={value}>
@@ -52,22 +46,21 @@ export const usePlatform = (): Platform => {
         'usePlatform must be used within <PlatformContextProvider />',
       );
     }
-    return 'web';
+    return 'mobile';
   }
   return context.platform;
 };
 
 /**
  * Whether the platform is known rather than guessed. Every page starts out as
- * 'web', and a phone turns 'mobile' only after hydration, so anything the web
- * layout does on its own (like loading a feed) must wait for this, or phones
- * would do it too.
+ * 'mobile', and a desktop turns 'web' only after hydration, so anything a
+ * layout does on its own (like loading a feed) must wait for this, or desktops
+ * would do it for the mobile layout first.
  */
 export const usePlatformSettled = (): boolean => {
   const platform = usePlatform();
   const theme = useTheme();
-  // false on the server and while hydrating, unlike a `down('md')` query,
-  // whose false there reads as "desktop".
-  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
-  return platform === 'mobile' || isDesktop;
+  // Unlike the provider's query, false on the server and while hydrating.
+  const isPhone = useMediaQuery(theme.breakpoints.down('md'));
+  return platform === 'web' || isPhone;
 };

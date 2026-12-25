@@ -723,7 +723,7 @@ export default function ProductGridContent({
           {/* Title block spans the full width above the rail — spec 1439-1442 */}
           <Box className={productIndexPageClasses.header[platform]}>
             <Typography
-              component={platform === 'web' ? 'h1' : 'p'}
+              component="h1"
               className={`${fontClassName.className} ${productIndexPageClasses.pageTitle[platform]}`}
             >
               {titleText}
