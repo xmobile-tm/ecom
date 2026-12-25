@@ -21,7 +21,7 @@ import { ArrowLeft } from 'lucide-react';
 import { GetStaticProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import OrderCard from './components/OrderCard';
 import OrderWebCard from './components/OrderWebCard';
 import { getUserOrdersList, UserOrderWithItems } from './lib/apiUtils';
@@ -82,7 +82,14 @@ export default function OrdersPage() {
     return allowed ? list.filter((o) => allowed.includes(o.status)) : list;
   };
 
+  // The page asks as a guest until the sign-in is restored. On a slow network
+  // that answer can arrive last, so only the newest request may set the list.
+  const latestRequest = useRef(0);
+
   const fetchOrders = async () => {
+    latestRequest.current += 1;
+    const request = latestRequest.current;
+    const isStale = () => request !== latestRequest.current;
     setLoading(true);
     try {
       if (!user) {
@@ -90,6 +97,7 @@ export default function OrdersPage() {
           '/api/guest/order',
           'GET',
         );
+        if (isStale()) return;
         if (!guestResp.success) {
           setSnackbarOpen(true);
           setSnackbarMessage({
@@ -121,6 +129,7 @@ export default function OrdersPage() {
         limit,
         fetchWithCreds,
       });
+      if (isStale()) return;
 
       if (result.success && result.data) {
         // Web already filtered server-side via `getStatusFilter`.
@@ -140,6 +149,7 @@ export default function OrdersPage() {
         });
       }
     } catch (error) {
+      if (isStale()) return;
       console.error('Error fetching orders:', error);
       setSnackbarOpen(true);
       setSnackbarMessage({
@@ -147,7 +157,7 @@ export default function OrdersPage() {
         severity: 'error',
       });
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   };
 
