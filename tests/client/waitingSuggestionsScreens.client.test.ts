@@ -3,6 +3,7 @@
 /** Which waiting suggestions each admin edit screen asks to see, and when. */
 import BrandOrderPage from '@/pages/admin/brands.page';
 import CategoryHierarchyPage from '@/pages/admin/categories.page';
+import PricesBulkTab from '@/pages/admin/prices/bulkUpload/PricesBulkTab';
 import UpdatePrices from '@/pages/admin/prices/update.page';
 import ProductsOverview from '@/pages/admin/products/edit.page';
 import { fetchBrands, fetchProducts } from '@/pages/lib/apis';
@@ -169,7 +170,8 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const form = await screen.findByRole('dialog');
-    await shows('product all 0', 'product p1 -');
+    // The form has its own note and one for the brands edited in it.
+    await shows('product all 0', 'product p1 -', 'brand all -');
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
     await shows('product all 1');
   });
@@ -179,7 +181,17 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
     renderWithProviders(createElement(ProductsOverview));
     await user.click(screen.getByRole('button', { name: 'Add new product' }));
     await screen.findByRole('dialog');
-    await shows('product all 0');
+    await shows('product all 0', 'brand all -');
+  });
+
+  it('products: a Helper also sees the brands they suggested', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'HELPER' },
+      accessToken: 'token',
+      isLoading: false,
+    } as never);
+    renderWithProviders(createElement(ProductsOverview));
+    await shows('product all 0', 'brand all -');
   });
 
   it('categories: all, the edit form its own, again after a change', async () => {
@@ -201,6 +213,11 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
   it('brands: all of them', async () => {
     renderWithProviders(createElement(BrandOrderPage));
     await shows('brand all -');
+  });
+
+  it('price sheet upload: all waiting prices', async () => {
+    renderWithProviders(createElement(PricesBulkTab));
+    await shows('price all -');
   });
 
   it('update prices: all of them', async () => {

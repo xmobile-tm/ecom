@@ -405,6 +405,11 @@ export default function ProductsOverview() {
               ids="all"
               refreshKey={waitingKey}
             />
+            {/* A Helper can add a brand from a row. An Admin is not told here:
+                two counts side by side would not say which is which. */}
+            {isHelperGrade(user?.grade) && (
+              <WaitingSuggestionsNote itemType="brand" ids="all" />
+            )}
 
             <Box className="flex flex-row flex-wrap gap-2">
               <TextField

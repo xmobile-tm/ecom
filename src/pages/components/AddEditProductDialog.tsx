@@ -1026,6 +1026,12 @@ export default function AddEditProductDialog({
               </FormCard>
 
               <FormCard title={t('brand')}>
+                {/* Brands are created and renamed right here. */}
+                <WaitingSuggestionsNote
+                  itemType="brand"
+                  ids="all"
+                  sx={{ mb: 1 }}
+                />
                 <Box display="flex" gap={1} mb={1}>
                   <TextField
                     fullWidth

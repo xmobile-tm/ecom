@@ -8,6 +8,7 @@ import {
   type PriceSheetError,
   type PriceSheetErrorCode,
 } from '@/lib/priceSheetPlan';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import {
   HELPER_REFUSAL_MESSAGE_KEY,
@@ -265,6 +266,14 @@ export default function PricesBulkTab() {
       <Alert severity="info" sx={{ maxWidth: 720 }}>
         {t('bulkPricesHint')}
       </Alert>
+
+      {/* Price changes still waiting, a Helper's sheet included. */}
+      <WaitingSuggestionsNote
+        itemType="price"
+        ids="all"
+        refreshKey={updatedCount}
+        sx={{ maxWidth: 720 }}
+      />
 
       <PriceSelectionFields selection={selection} />
 
