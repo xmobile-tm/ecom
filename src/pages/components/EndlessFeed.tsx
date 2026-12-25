@@ -2,7 +2,9 @@ import ProductCard from '@/pages/components/ProductCard';
 import { ProductGridSkeleton } from '@/pages/components/SkeletonLoader';
 import { ProductFeedRequest } from '@/pages/lib/apis';
 import { useEndlessFeed } from '@/pages/lib/hooks/useEndlessFeed';
+import { useGridColumns } from '@/pages/lib/hooks/useGridColumns';
 import { useLoadMoreSentinel } from '@/pages/lib/hooks/useLoadMoreSentinel';
+import { usePlatform, usePlatformSettled } from '@/pages/lib/PlatformContext';
 import { ExtendedProduct } from '@/pages/lib/types';
 import { endlessFeedClasses } from '@/styles/classMaps/components/endlessFeed';
 import { fontClassName } from '@/styles/theme';
@@ -10,7 +12,10 @@ import { Box, ButtonBase, Typography } from '@mui/material';
 import { useTranslations } from 'next-intl';
 import { memo, useEffect, useRef, useState } from 'react';
 
-/** Cards per rendered chunk: one feed page, an even count for 2 columns. */
+/**
+ * Cards per rendered chunk: one feed page. Rounded up to whole rows, since
+ * each chunk is a grid of its own and would otherwise end on a gap.
+ */
 export const FEED_CHUNK_SIZE = 20;
 /**
  * A chunk this far outside the viewport is swapped for an empty box of its
@@ -22,8 +27,10 @@ export const FEED_KEEP_MARGIN = '2500px 0px';
 
 const FeedChunk = memo(function FeedChunk({
   products,
+  gridClassName,
 }: {
   products: ExtendedProduct[];
+  gridClassName: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [collapsedHeight, setCollapsedHeight] = useState<number | null>(null);
@@ -58,7 +65,7 @@ const FeedChunk = memo(function FeedChunk({
       style={collapsedHeight != null ? { height: collapsedHeight } : undefined}
     >
       {collapsedHeight == null && (
-        <Box className={endlessFeedClasses.grid}>
+        <Box className={gridClassName}>
           {products.map((product) => (
             <ProductCard
               key={product.id}
@@ -106,19 +113,27 @@ interface EndlessFeedProps {
   hideWhenEmpty?: boolean;
   /** See useEndlessFeed. */
   restoreScroll?: boolean;
+  /** The grid of the list above, so the feed's cards line up with its own. */
+  gridClassName?: string;
 }
 
 /**
  * The endless "You might also like" feed under a list or a product
- * (issue #533). Mobile only: the callers render it on the mobile layout.
+ * (issue #533).
  */
 export default function EndlessFeed({
-  request,
+  request: wantedRequest,
   endOfResultsText,
   hideWhenEmpty = false,
   restoreScroll = false,
+  gridClassName,
 }: EndlessFeedProps) {
   const t = useTranslations();
+  const platform = usePlatform();
+  const grid = gridClassName ?? endlessFeedClasses.grid[platform];
+  // A desktop starts out on the mobile layout; that one's feed must not load.
+  const request = usePlatformSettled() ? wantedRequest : null;
+  const { columns, probeRef } = useGridColumns(2);
   const feed = useEndlessFeed(request, { restoreScroll });
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -132,12 +147,21 @@ export default function EndlessFeed({
   });
 
   if (request == null) return null;
-  const empty = feed.products.length === 0;
+  // A page of 20 rarely fills 3, 6 or 7 columns: the cards of an unfinished
+  // last row wait for the next page, so the feed never shows a gap mid-way.
+  const shown = feed.done
+    ? feed.products
+    : feed.products.slice(
+        0,
+        feed.products.length - (feed.products.length % columns),
+      );
+  const empty = shown.length === 0;
   if (hideWhenEmpty && feed.done && empty) return null;
 
+  const chunkSize = Math.ceil(FEED_CHUNK_SIZE / columns) * columns;
   const chunks: ExtendedProduct[][] = [];
-  for (let i = 0; i < feed.products.length; i += FEED_CHUNK_SIZE) {
-    chunks.push(feed.products.slice(i, i + FEED_CHUNK_SIZE));
+  for (let i = 0; i < shown.length; i += chunkSize) {
+    chunks.push(shown.slice(i, i + chunkSize));
   }
 
   return (
@@ -153,7 +177,7 @@ export default function EndlessFeed({
         >
           <span className={endlessFeedClasses.endOfResultsLine} />
           <Typography
-            className={`${fontClassName.className} ${endlessFeedClasses.endOfResultsText}`}
+            className={`${fontClassName.className} ${endlessFeedClasses.endOfResultsText[platform]}`}
           >
             {endOfResultsText}
           </Typography>
@@ -161,24 +185,30 @@ export default function EndlessFeed({
         </Box>
       )}
       {!empty && (
-        <Box className={endlessFeedClasses.head}>
+        <Box className={endlessFeedClasses.head[platform]}>
           <Typography
             component="h2"
-            className={`${fontClassName.className} ${endlessFeedClasses.title}`}
+            className={`${fontClassName.className} ${endlessFeedClasses.title[platform]}`}
           >
             {t('youMightAlsoLike')}
           </Typography>
         </Box>
       )}
-      <Box className={endlessFeedClasses.chunks}>
+      <div key={platform} ref={probeRef} className={grid} aria-hidden />
+      <Box className={endlessFeedClasses.chunks[platform]}>
+        {/* A new column count makes new chunks: their saved heights are off */}
         {chunks.map((chunk) => (
-          <FeedChunk key={chunk[0].id} products={chunk} />
+          <FeedChunk
+            key={`${columns}-${chunk[0].id}`}
+            products={chunk}
+            gridClassName={grid}
+          />
         ))}
         {/* Inside the chunk column, so its gap spaces this like one more chunk */}
         {feed.isLoading && (
           <ProductGridSkeleton
-            count={empty ? 4 : 2}
-            className={endlessFeedClasses.grid}
+            count={empty ? columns * 2 : columns}
+            className={grid}
           />
         )}
       </Box>

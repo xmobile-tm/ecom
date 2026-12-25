@@ -387,6 +387,10 @@ function MobileSectionHead({ title, href }: { title: string; href?: string }) {
   );
 }
 
+/** Phones show fewer sale cards than were fetched for desktop. */
+const saleCap = (platform: 'web' | 'mobile') =>
+  platform === 'web' ? HOME_SALE_PRODUCTS_WEB : HOME_SALE_PRODUCTS_MOBILE;
+
 /** The products on sale, set apart on a tinted panel. */
 function SaleSection({
   products,
@@ -400,9 +404,7 @@ function SaleSection({
 }) {
   const t = useTranslations();
   const sale = homePageClasses.sale;
-  // Phones show fewer cards than were fetched for desktop.
-  const cap =
-    platform === 'web' ? HOME_SALE_PRODUCTS_WEB : HOME_SALE_PRODUCTS_MOBILE;
+  const cap = saleCap(platform);
   const shown = products.slice(0, cap);
   const showViewAll = hasMore || products.length > cap;
   return (
@@ -588,19 +590,22 @@ export default function Home({
     promoIds,
   );
 
-  // --- Endless feed (issue #533), mobile only ----------------------------
+  // --- Endless feed (issue #533) ------------------------------------------
   // Under the last section: "You might also like" across the whole catalog,
-  // minus the cards home already shows. After a picked brand's row it moves
-  // on to the other brands; a search continues past its last result.
+  // minus the cards home already shows. After a picked brand's row (mobile
+  // only) it moves on to the other brands; a search continues past its last
+  // result.
   // Rebuilt each render: the grid changes with the platform (web takes two
   // cards out for its promo tiles), so it must be read after the switch.
   // Joined into a string so the request below only changes with the ids.
+  const brandPicked = platform === 'mobile' && selectedBrand != null;
   const shownOnHomeKey = (
-    selectedBrand
+    brandPicked
       ? brandProducts.products
       : [
+          ...promoProducts,
           ...recommended,
-          ...onSale.slice(0, HOME_SALE_PRODUCTS_MOBILE),
+          ...onSale.slice(0, saleCap(platform)),
           ...gridProducts,
         ]
   )
@@ -612,12 +617,11 @@ export default function Home({
     !search.hasMore &&
     !search.failed;
   const brandLoaded =
-    !selectedBrand || (!brandProducts.isLoading && !brandProducts.failed);
+    !brandPicked || (!brandProducts.isLoading && !brandProducts.failed);
   const topResultCategoryId = search.results[0]?.categoryId as
     | string
     | undefined;
   const feedRequest = useMemo<ProductFeedRequest | null>(() => {
-    if (platform !== 'mobile') return null;
     if (search.isSearching) {
       return searchEnded
         ? {
@@ -634,7 +638,6 @@ export default function Home({
         : undefined,
     };
   }, [
-    platform,
     search.isSearching,
     searchEnded,
     topResultCategoryId,
@@ -661,6 +664,18 @@ export default function Home({
       subtitle: `${t('supportHoursDays')}, ${t('supportHoursTime')}`,
     },
   ];
+
+  const endlessFeed = (
+    <EndlessFeed
+      request={feedRequest}
+      endOfResultsText={
+        search.isSearching && search.results.length > 0
+          ? t('feedEndOfResults')
+          : undefined
+      }
+      restoreScroll
+    />
+  );
 
   if (platform === 'web' && search.isSearching) {
     return (
@@ -700,6 +715,7 @@ export default function Home({
               </Typography>
             )}
           <div ref={search.sentinelRef} />
+          {endlessFeed}
         </Box>
       </Layout>
     );
@@ -905,6 +921,7 @@ export default function Home({
               </Typography>
             )}
           </Box>
+          <Box className={web.feed}>{endlessFeed}</Box>
         </Box>
       </Layout>
     );
@@ -1056,15 +1073,7 @@ export default function Home({
               {search.isSearching && <div ref={search.sentinelRef} />}
             </Box>
           )}
-          <EndlessFeed
-            request={feedRequest}
-            endOfResultsText={
-              search.isSearching && search.results.length > 0
-                ? t('feedEndOfResults')
-                : undefined
-            }
-            restoreScroll
-          />
+          {endlessFeed}
         </Box>
       </Box>
     </Layout>

@@ -149,10 +149,15 @@ describe('product page endless feed', () => {
     });
   });
 
-  it('has no feed on the web layout', async () => {
+  it('has the same feed on the web layout', async () => {
     platform.current = 'web';
     render(makeProduct('prod-1', 'phones'));
-    await screen.findAllByText('Phone');
-    expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+
+    expect(await screen.findByTestId('endless-feed')).toBeInTheDocument();
+    expect(feed.props).toEqual({
+      request: { anchorCategoryId: 'phones', excludeIds: ['prod-1'] },
+      hideWhenEmpty: true,
+      restoreScroll: true,
+    });
   });
 });
