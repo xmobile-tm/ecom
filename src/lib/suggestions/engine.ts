@@ -342,7 +342,13 @@ async function insertSuggestion(
       row.field === field &&
       canonical(row.newValue) === canonical(newValue),
   );
-  if (same && holders.length === 1) {
+  // A deletion asked for again after the contents changed is a new card: the
+  // old one would only turn out outdated.
+  const current =
+    same &&
+    (deletesKeys.length === 0 ||
+      canonical(same.oldValue) === canonical(oldValue));
+  if (same && current && holders.length === 1) {
     return { ok: true, suggestion: same, unchanged: true };
   }
   const replacedIds = holders.map((row) => row.id);

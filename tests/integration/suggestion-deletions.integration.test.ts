@@ -284,6 +284,18 @@ describe('Delete and restore suggestions (integration)', () => {
     expect(await approve(product.id)).toMatchObject({ code: 'OUTDATED' });
   });
 
+  it('makes a new card when a delete is asked for again after a change', async () => {
+    const first = await made(ann, 'category.delete', topId, 'delete', true);
+    const same = await made(ann, 'category.delete', topId, 'delete', true);
+    expect(same.id).toBe(first.id);
+    await category('Added', subId);
+
+    const again = await made(ann, 'category.delete', topId, 'delete', true);
+    expect(again.id).not.toBe(first.id);
+    expect(await approve(first.id)).toMatchObject({ code: 'NOT_WAITING' });
+    expect(await approve(again.id)).toMatchObject({ ok: true });
+  });
+
   it('is already done when an admin deleted it first', async () => {
     const card = await made(ann, 'product.delete', productId, 'delete', true);
     await prisma.product.update({
