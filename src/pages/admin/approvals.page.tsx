@@ -61,7 +61,7 @@ export default function ApprovalsPage() {
     `${query.tab}|${query.kind}|${query.author}`,
   );
   const { panel, notice, busy, selected } = decisions;
-  useReportApprovalsWaiting(list.counts?.waiting);
+  useReportApprovalsWaiting(list.counts);
 
   const waitingIds = new Set(
     list.cards

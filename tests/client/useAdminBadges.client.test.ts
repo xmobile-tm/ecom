@@ -90,7 +90,10 @@ describe('useAdminBadges', () => {
     const before = fetchMock.mock.calls.length;
 
     const page = renderHook(
-      ({ waiting }) => useReportApprovalsWaiting(waiting),
+      ({ waiting }) =>
+        useReportApprovalsWaiting(
+          waiting === undefined ? undefined : { waiting, outdated: 0 },
+        ),
       { initialProps: { waiting: undefined as number | undefined } },
     );
     expect(result.current.approvals).toBe(7);

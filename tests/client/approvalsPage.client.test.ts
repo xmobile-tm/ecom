@@ -2,6 +2,7 @@
 
 import type { ApprovalCard as Card } from '@/lib/suggestions/apiTypes';
 import ApprovalsPage from '@/pages/admin/approvals.page';
+import { APPROVALS_WAITING_EVENT } from '@/pages/components/admin/AdminBadgesContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -412,6 +413,43 @@ describe('Approvals page', { timeout: 30_000 }, () => {
     expect(await screen.findByText('Dismissed.')).toBeTruthy();
     expect(screen.queryByText('Item a')).toBeNull();
     expect(writes()[0].path).toBe('/api/approvals/dismiss');
+  });
+
+  it('reports every fresh count to the menu, and none on a failed load', async () => {
+    const reported: number[] = [];
+    const listen = (event: Event) =>
+      reported.push((event as CustomEvent<number>).detail);
+    window.addEventListener(APPROVALS_WAITING_EVENT, listen);
+    let fail = true;
+    listAnswer = ({ path }) => {
+      if (fail) throw new Error('offline');
+      return path.includes('tab=outdated')
+        ? page([
+            card('a', {
+              status: 'OUTDATED',
+              actions: { ...none, dismiss: true },
+            }),
+          ])
+        : page([card('b')]);
+    };
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Could not load the list.');
+    expect(reported).toEqual([]);
+
+    fail = false;
+    await user.click(button('Try again'));
+    await screen.findByText('Item b');
+    expect(reported).toEqual([7]);
+
+    await user.click(screen.getByRole('tab', { name: /Outdated/ }));
+    await screen.findByText('Item a');
+    // The same number again: the menu may have polled another one since.
+    expect(reported).toEqual([7, 7]);
+
+    await user.click(button('Dismiss'));
+    await waitFor(() => expect(reported).toEqual([7, 7, 6]));
+    window.removeEventListener(APPROVALS_WAITING_EVENT, listen);
   });
 
   it('gives a Helper no decisions, selection or Helper filter', async () => {
