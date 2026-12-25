@@ -97,6 +97,10 @@ const ADMIN_ROUTES: Record<string, Rules> = {
   'admin/analytics': { GET: 'read' },
   'admin/overview/index': { GET: 'read' },
   'admin/hidden-products/index': { GET: 'read' },
+  // Approvals: a Helper sees only their own (approvals-read test).
+  'approvals/index': { GET: 'read' },
+  'approvals/counts': { GET: 'read' },
+  'approvals/item': { GET: 'read' },
   // Connected AI apps: not for Helpers at all.
   'mcp/grants': {
     GET: 'staffOnly',
@@ -296,6 +300,7 @@ describe('Helper role across all API routes (integration)', () => {
         DELETE: { query: { id: ids.banner } },
       },
       'product/recommended': { PUT: { body: { productIds: [ids.product] } } },
+      'approvals/item': { GET: { query: { itemType: 'product' } } },
       'order/admin/[id]': {
         GET: { query: { id: ids.order } },
         PUT: [

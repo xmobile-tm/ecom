@@ -35,3 +35,15 @@ REST API lives under **`src/pages/api/`**. File name `*.page.ts` → route by pa
 | Health        | `api/ping`                                                       | No auth                                                                         |
 
 Shared auth types: `AuthenticatedRequest` (req with `userId`, `grade`). Admin checks use `grade === ADMIN` (or equivalent) where needed.
+
+## Approvals (Helper changes waiting)
+
+GET only so far. Signed-in Helper, Admin or Superuser (by the grade in the database); everyone else gets 401. Admins see everything, a Helper only their own. Response types: `src/lib/suggestions/apiTypes.ts` (browser-safe; it also explains which strings are i18n keys).
+
+| Path                   | Query                                                                                                 | Answers                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `api/approvals`        | `tab=waiting\|outdated\|history`, `kind=product\|price\|category\|brand`, `author=<userId>`, `cursor` | `ApprovalList`: 20 cards; the first page also has the tab counts and the authors for the filter |
+| `api/approvals/counts` |                                                                                                       | `ApprovalCounts`, for the red badge and the Overview box                                        |
+| `api/approvals/item`   | `itemType`, `id` (optional, comma separated)                                                          | `ApprovalItemList`: the waiting cards for one edit screen; `product` includes its prices        |
+
+The `outdated` tab also holds failed cards until they are dismissed. The list (first page) and `item` first bring waiting cards up to date (expired, stuck, outdated).
