@@ -400,6 +400,21 @@ describe('MCP server and its OAuth flow (integration)', () => {
       }
     });
 
+    it('stops a live connection once its Admin becomes a Helper', async () => {
+      const demoted = await createStaffPrincipal(prisma, UserRole.ADMIN);
+      try {
+        const { access_token: accessToken } = await connect(demoted);
+        expect((await rpc(accessToken, 'ping')).status).toBe(200);
+        await prisma.user.update({
+          where: { id: demoted.userId },
+          data: { grade: UserRole.HELPER },
+        });
+        expect((await rpc(accessToken, 'ping')).status).toBe(401);
+      } finally {
+        await prisma.user.delete({ where: { id: demoted.userId } });
+      }
+    });
+
     it('refuses plain PKCE and an unregistered redirect', async () => {
       const { challenge } = pkcePair();
       const plain = await authorize(superuser, challenge, {
