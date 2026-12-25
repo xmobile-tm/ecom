@@ -16,6 +16,7 @@ import { isHelperGrade } from '@/lib/roles';
 import { withSale } from '@/lib/saleProducts';
 import {
   categoryCreateRequest,
+  categoryDeleteRequest,
   categoryEditRequest,
 } from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
@@ -24,10 +25,7 @@ import {
   readHelperPictureForm,
   sendForApproval,
 } from '@/pages/api/utils/helperGate';
-import {
-  requireStaffBearerAuth,
-  requireSuggesterBearerAuth,
-} from '@/pages/api/utils/staffAuth';
+import { requireSuggesterBearerAuth } from '@/pages/api/utils/staffAuth';
 import { localeOptions } from '@/pages/lib/constants';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { ExtendedCategory, ResponseApi } from '@/pages/lib/types';
@@ -356,7 +354,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't edit the category" });
     }
   } else if (method === 'DELETE') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) {
       return undefined;
     }
@@ -366,6 +364,12 @@ export default async function handler(
       return res
         .status(400)
         .json({ success: false, message: 'Category ID not provided' });
+    }
+    // A HELPER's delete waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        categoryDeleteRequest(categoryId, actor.userId!),
+      );
     }
     try {
       const result = await deleteCategoryTree(

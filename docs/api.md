@@ -48,7 +48,7 @@ It needs `Authorization: Bearer`, which an `<img src>` cannot send (the refresh 
 
 ### What a Helper's write answers
 
-A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`. For products: `POST` and `PUT` on `api/product`, pictures included (see below).
+A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`. For products: `POST` and `PUT` on `api/product`, pictures included (see below). Deleting products and categories and restoring products: see "Deleting and restoring".
 
 - A new thing has a placeholder id, `new-<uuid>`, until it is approved. Its author can use it in follow-up requests like a real id: as `predecessorId` or `newPredecessorId`, or to edit the waiting thing itself (`PUT api/category?categoryId=new-…`, `PUT api/brand`, `setParent`, `setPopular`). An edit of a waiting thing is folded into its creation, so `placeholderIds` carries the same id again. A placeholder stays usable after approval and then means the real id. Another Helper's placeholder is not found.
 - A new price (`POST api/prices`) takes `name`, `price`, `priceInTmt`, `displayPriceTmt`, `salePriceTmt`, `categoryId`, `productId` and `dollarRateId`; any other key is refused. `categoryId` and `productId` may be the author's own placeholders. Manat that only follows from the dollars at the chosen rate is worked out again at approval. A name equal to a live or waiting price's is refused.
@@ -60,6 +60,22 @@ A covered change is not made: the answer is `202` with `success: false`, `code: 
 - A new category can be reordered (`reorderSibling`) only after approval (400 until then).
 - A new or still waiting category can have a picture, see "Category picture" below.
 - A name already taken, live or by a waiting creation, is refused (`SUGGESTION_INVALID` or `SUGGESTION_HELD`).
+
+### Deleting and restoring
+
+`DELETE api/product?productId=` and `DELETE api/category?categoryId=` delete at once for Admin and Superuser. A Helper's becomes a `product.delete` or `category.delete` suggestion (`202`), and nothing changes until it is approved. Customers and guests get 401.
+
+- A thing that does not exist or is already deleted: 404.
+- The Helper's own new product or category that still waits is withdrawn instead (`200`, `data.replaced`), its own waiting picture with it. While other waiting changes depend on it (a price, something inside the category): `409` `SUGGESTION_BLOCKED`.
+- Refused with `409` `SUGGESTION_BLOCKED` while other changes wait on the thing or inside it. While a delete waits, new changes to the thing or anything inside it are refused the same way.
+- An active banner leading to it: `400` `SUGGESTION_INVALID`, message `productHasActiveBanner` or `categoryHasActiveBanner` (an admin's direct delete answers 409).
+- A category suggestion whose contents changed since it was made is outdated, and approval deletes nothing.
+
+`POST api/product/restore` (JSON `productId`, optional `categoryId` and `brandId`) brings a deleted product back. A left out or empty id means the one the product had, so `categoryId` is required when that category is deleted and `brandId` when the product has no brand. Admin and Superuser restore at once (`200`); a Helper's becomes a `product.restore` suggestion (`202`). Customers and guests get 401.
+
+Refusals carry these `message`s (a Helper's also has `code: SUGGESTION_INVALID`): `Product not found` (404), `productNotDeleted` (409, it is already live), `Category not found` (404), `brandRequired` or `brandNotFound` (400). Another Helper's waiting restore of the product: `409` `SUGGESTION_HELD`, `data.holderName`; a waiting delete of the target category: `409` `SUGGESTION_BLOCKED`.
+
+`GET api/product/deleted?page=` (Admin, Superuser and Helper) lists deleted products, newest first, 20 a page: `data` is `{ products, total, page, hasMore }`. A product has `id`, `name` (the raw multi-locale string), `imgUrl`, `deletedAt`, `category` (`id`, `path` of raw names from the top, `deleted`: another one must be chosen), `brand` (`id`, `name`, or null: one must be chosen) and `waitingRestore` (`suggestionId`, `authorId`, `authorName`, or null). Types: `DeletedProductList` in `src/pages/api/product/deleted.page.ts`.
 
 ### Product pictures
 

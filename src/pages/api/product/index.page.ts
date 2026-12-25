@@ -17,6 +17,7 @@ import { isHelperGrade } from '@/lib/roles';
 import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
 import {
   productCreateRequest,
+  productDeleteRequest,
   productEditRequest,
 } from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
@@ -36,7 +37,6 @@ import {
 } from '@/pages/api/utils/helperGate';
 import {
   hasStaffBearer,
-  requireStaffBearerAuth,
   requireSuggesterBearerAuth,
 } from '@/pages/api/utils/staffAuth';
 import {
@@ -520,8 +520,14 @@ export default async function handler(
       };
     }
   } else if (method === 'DELETE') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
+    // A HELPER's delete waits for approval.
+    if (isHelperGrade(actor.grade) && query.productId != null) {
+      return sendForApproval(res, actor.userId, () =>
+        productDeleteRequest(query.productId, actor.userId!),
+      );
+    }
     try {
       const { productId } = query;
       if (productId == null) {

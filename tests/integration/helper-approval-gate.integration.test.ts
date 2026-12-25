@@ -464,14 +464,6 @@ describe('Helper changes wait for approval (integration)', () => {
       ],
       ['checked mark', () => pricePut([{ id: ids.price, markChecked: true }])],
       [
-        'product delete',
-        () => call('product', 'DELETE', { query: { productId: ids.product } }),
-      ],
-      [
-        'category delete',
-        () => call('category', 'DELETE', { query: { categoryId: ids.top2 } }),
-      ],
-      [
         'brand delete',
         () => call('brand', 'DELETE', { query: { id: ids.brand2 } }),
       ],

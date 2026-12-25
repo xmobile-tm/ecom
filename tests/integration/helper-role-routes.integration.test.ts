@@ -69,13 +69,25 @@ const STAFF_CRUD: Rules = {
 // Keys are the file paths under src/pages/api without `.page.ts`.
 const ADMIN_ROUTES: Record<string, Rules> = {
   // Products and their images (plan section 3).
-  'product/index': { ...STAFF_CRUD, POST: 'forApproval', PUT: 'forApproval' },
+  'product/index': {
+    ...STAFF_CRUD,
+    POST: 'forApproval',
+    PUT: 'forApproval',
+    DELETE: 'forApproval',
+  },
+  'product/deleted': { GET: 'read' },
+  'product/restore': { POST: 'forApproval' },
   localImage: { DELETE: 'needsApproval' },
   'product/admin-list': { GET: 'read' },
   'product/listing-rank': { GET: 'read', PUT: 'needsApproval' },
   'product/bulk': { GET: 'superuserOnly', POST: 'superuserOnly' },
   // Categories.
-  category: { ...STAFF_CRUD, POST: 'forApproval', PUT: 'forApproval' },
+  category: {
+    ...STAFF_CRUD,
+    POST: 'forApproval',
+    PUT: 'forApproval',
+    DELETE: 'forApproval',
+  },
   'category/hierarchy': { POST: 'forApproval' },
   // Brands.
   'brand/index': {
@@ -240,6 +252,7 @@ describe('Helper role across all API routes (integration)', () => {
         PUT: { query: { productId: ids.product } },
         DELETE: { query: { productId: ids.product } },
       },
+      'product/restore': { POST: { body: { productId: ids.product } } },
       localImage: { DELETE: { query: { imgUrl: imagePath } } },
       'product/listing-rank': {
         GET: { query: { categoryId: ids.category } },

@@ -13,7 +13,7 @@ import { SUGGESTION_BLOCKED } from '@/lib/approvalCodes';
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
 import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
-import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
+import { PRODUCT_NOT_DELETED, PRODUCT_NOT_FOUND } from '@/lib/productWrites';
 import { referencedPriceIds } from '@/lib/outOfStock';
 import { ownedPriceIds } from '@/lib/productPriceLinks';
 import { fileToken } from '@/lib/productImageOrder';
@@ -39,6 +39,7 @@ import {
   BRAND_RENAME,
   BrandCreateValue,
   CATEGORY_CREATE,
+  CATEGORY_DELETE,
   CategoryCreateValue,
   CATEGORY_IMAGES,
   CATEGORY_MOVE,
@@ -51,9 +52,11 @@ import {
   PriceCreateValue,
   PRODUCT_CATEGORY,
   PRODUCT_CREATE,
+  PRODUCT_DELETE,
   PRODUCT_DESCRIPTION,
   PRODUCT_EDIT,
   PRODUCT_IMAGES,
+  PRODUCT_RESTORE,
   PRODUCT_STOCK,
   ProductCreateValue,
   sameText,
@@ -1349,6 +1352,127 @@ export async function brandRenameRequest(
         itemId: brand.id,
         field: 'name',
         newValue: trimName(name),
+      },
+    ],
+  };
+}
+
+const deleteChange = (
+  itemType: 'product' | 'category',
+  itemId: string,
+): ProposedChange => ({
+  action: itemType === 'product' ? PRODUCT_DELETE : CATEGORY_DELETE,
+  itemType,
+  itemId,
+  field: 'delete',
+  newValue: true,
+});
+
+/**
+ * Takes back a new thing of the author's own instead of deleting it. Its own
+ * waiting pictures and fields go with it; anything else that waits under it has
+ * to be withdrawn first.
+ */
+async function withdrawNewThing(
+  thing: WaitingThing,
+  what: 'product' | 'category',
+): Promise<HelperRequest> {
+  const others = (await waitingDependents(thing.rowId)).filter(
+    (row) => row.itemId !== thing.placeholder,
+  );
+  return others.length > 0
+    ? {
+        status: 409,
+        code: SUGGESTION_BLOCKED,
+        message: `Other waiting changes use this new ${what}. Withdraw them first.`,
+      }
+    : { withdrawOnly: thing.rowId };
+}
+
+/** `DELETE /api/product?productId=` */
+export async function productDeleteRequest(
+  productId: unknown,
+  authorId: string,
+): Promise<HelperRequest> {
+  const thing =
+    typeof productId === 'string'
+      ? await thingOf(productId, 'product', authorId)
+      : null;
+  if (thing && 'placeholder' in thing) {
+    return withdrawNewThing(thing, 'product');
+  }
+  const product =
+    thing && 'id' in thing
+      ? await dbClient.product.findFirst({
+          where: { id: thing.id, deletedAt: null },
+          select: { id: true },
+        })
+      : null;
+  if (product == null) return { status: 404, message: PRODUCT_NOT_FOUND };
+  return { changes: [deleteChange('product', product.id)] };
+}
+
+/** `DELETE /api/category?categoryId=` */
+export async function categoryDeleteRequest(
+  categoryId: unknown,
+  authorId: string,
+): Promise<HelperRequest> {
+  const thing =
+    typeof categoryId === 'string'
+      ? await thingOf(categoryId, 'category', authorId)
+      : null;
+  if (thing && 'placeholder' in thing) {
+    return withdrawNewThing(thing, 'category');
+  }
+  const category =
+    thing && 'id' in thing
+      ? await dbClient.category.findFirst({
+          where: { id: thing.id, deletedAt: null },
+          select: { id: true },
+        })
+      : null;
+  if (category == null) return { status: 404, message: CATEGORY_NOT_FOUND };
+  return { changes: [deleteChange('category', category.id)] };
+}
+
+/**
+ * `POST /api/product/restore`. Refuses with the codes a direct restore gives;
+ * the category and brand left out are the ones the product had.
+ */
+export async function productRestoreRequest(into: {
+  productId: string;
+  categoryId?: string;
+  brandId?: string;
+}): Promise<HelperRequest> {
+  const product = await dbClient.product.findUnique({
+    where: { id: into.productId },
+    select: { id: true, deletedAt: true, categoryId: true, brandId: true },
+  });
+  if (product == null) return { status: 404, message: PRODUCT_NOT_FOUND };
+  if (product.deletedAt == null) {
+    return { status: 409, message: PRODUCT_NOT_DELETED };
+  }
+  const categoryId = into.categoryId ?? product.categoryId;
+  const category = await dbClient.category.findFirst({
+    where: { id: categoryId, deletedAt: null },
+    select: { id: true },
+  });
+  if (category == null) return { status: 404, message: CATEGORY_NOT_FOUND };
+  const brandId = into.brandId ?? product.brandId;
+  if (brandId == null) return { status: 400, message: 'brandRequired' };
+  const brand = await dbClient.brand.findUnique({
+    where: { id: brandId },
+    select: { id: true },
+  });
+  if (brand == null) return { status: 400, message: BRAND_NOT_FOUND };
+  return {
+    changes: [
+      {
+        action: PRODUCT_RESTORE,
+        itemType: 'product',
+        itemId: product.id,
+        field: 'restore',
+        newValue: { categoryId, brandId },
       },
     ],
   };
