@@ -1,14 +1,20 @@
 import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
-import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
+import useBrandOptions from '@/pages/components/admin/approvals/useBrandOptions';
+import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
+import WaitingSuggestionsNote, {
+  WaitingSuggestionsView,
+} from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
 import {
   isHelperRefusal,
+  isSentForApproval,
   reportHelperRefusal,
 } from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { fetchBrands, fetchProducts } from '@/pages/lib/apis';
 import {
@@ -103,6 +109,20 @@ export default function ProductsOverview() {
   const [savingEdits, setSavingEdits] = useState(false);
   // Counted up when the waiting suggestions may have changed.
   const [waitingKey, setWaitingKey] = useState(0);
+  // A Helper's waiting brands; an Admin is not shown them here.
+  const brandSuggestions = useWaitingSuggestions({
+    itemType: 'brand',
+    ids: isHelper ? 'all' : undefined,
+  });
+  const {
+    options: brandOptions,
+    addSent: addSentBrand,
+    forget: forgetBrand,
+  } = useBrandOptions(brands, brandSuggestions.cards);
+  const brandCellOptions = useMemo(
+    () => brandOptions.map(({ id, label }) => ({ id, name: label })),
+    [brandOptions],
+  );
   const [addEditProductDialog, setAddEditProductDialog] =
     useState<AddEditProductProps>({ open: false, imageUrls: [] });
   const [snackbarOpen, setSnackbarOpen] = useState(false);
@@ -209,7 +229,7 @@ export default function ProductsOverview() {
   // to stage. Returning the id hands the cell what it needs to select it.
   const handleCreateBrand = useCallback(
     async (name: string): Promise<string | null | false> => {
-      const selection = resolveBrandSelection(brands, name);
+      const selection = resolveBrandSelection(brandOptions, name);
       if (selection.kind === 'noop') return null;
       // Typing the name of a brand that already exists picks it instead of
       // failing on the unique index.
@@ -222,11 +242,17 @@ export default function ProductsOverview() {
         accessToken,
         fetchWithCreds,
       });
+      if (isSentForApproval(res)) {
+        const placeholderId: string | undefined = res.data?.placeholderIds?.[0];
+        if (placeholderId == null) return null;
+        addSentBrand(placeholderId, selection.name);
+        return placeholderId;
+      }
       // Refused: the admin layout says why, and the typed name stays put.
       if (isHelperRefusal(res)) return false;
       const created = res.data as BrandProps | undefined;
       if (!res.success || created == null) {
-        notify('createBrandError', 'error');
+        notify(serverMessageKey(res.message) ?? 'createBrandError', 'error');
         return null;
       }
       // Added locally rather than refetched: the brand column resolves ids to
@@ -234,8 +260,23 @@ export default function ProductsOverview() {
       setBrands((prev) => [...prev, { id: created.id, name: created.name }]);
       return created.id;
     },
-    [brands, accessToken, fetchWithCreds],
+    [brandOptions, accessToken, fetchWithCreds, addSentBrand],
   );
+
+  // A withdrawn new brand can't stay picked in a row.
+  const handleBrandWithdrawn = (brandId: string) => {
+    forgetBrand(brandId);
+    setUpdatedProducts((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).flatMap(([productId, edit]) => {
+          if (edit.brandId !== brandId) return [[productId, edit]];
+          const rest = { ...edit };
+          delete rest.brandId;
+          return Object.keys(rest).length > 0 ? [[productId, rest]] : [];
+        }),
+      ),
+    );
+  };
 
   const handleOutOfStockChange = useCallback(
     (productId: string, isOutOfStock: boolean) => {
@@ -407,8 +448,15 @@ export default function ProductsOverview() {
             />
             {/* A Helper can add a brand from a row. An Admin is not told here:
                 two counts side by side would not say which is which. */}
-            {isHelperGrade(user?.grade) && (
-              <WaitingSuggestionsNote itemType="brand" ids="all" />
+            {isHelper && (
+              <WaitingSuggestionsView
+                data={brandSuggestions}
+                onWithdrawn={(card) => {
+                  if (card.action === 'brand.create') {
+                    handleBrandWithdrawn(card.itemId);
+                  }
+                }}
+              />
             )}
 
             <Box className="flex flex-row flex-wrap gap-2">
@@ -576,7 +624,7 @@ export default function ProductsOverview() {
                       <SelectCell
                         id={product.id}
                         value={product.brandId}
-                        options={brands}
+                        options={brandCellOptions}
                         emptyLabel={t('noBrand')}
                         allowEmpty={false}
                         dirty={'brandId' in (updatedProducts[product.id] ?? {})}
@@ -676,6 +724,7 @@ export default function ProductsOverview() {
               // and the form can add, rename and delete brands.
               loadProducts();
               fetchBrands().then(setBrands);
+              brandSuggestions.reload();
               // Saved, or a suggestion withdrawn in the form.
               setWaitingKey((key) => key + 1);
             }}

@@ -6,6 +6,8 @@ import ProductImagesEditor, {
 } from '@/pages/components/ProductImagesEditor';
 import TikTokIcon from '@/pages/components/TikTokIcon';
 import { fetchBrands, fetchColors, fetchPrices } from '@/pages/lib/apis';
+import { isHelperRefusal, isSentForApproval } from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { groupColorsByBrand } from '@/pages/lib/colorGroups';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
@@ -29,7 +31,11 @@ import {
   ExtendedCategory,
   PriceWithOwner,
 } from '@/pages/lib/types';
-import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
+import useBrandOptions from '@/pages/components/admin/approvals/useBrandOptions';
+import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
+import WaitingSuggestionsNote, {
+  WaitingSuggestionsView,
+} from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   addEditBrand,
@@ -274,6 +280,15 @@ export default function AddEditProductDialog({
   const [brandSearch, setBrandSearch] = useState('');
   const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
   const [editBrandName, setEditBrandName] = useState('');
+  const brandSuggestions = useWaitingSuggestions({
+    itemType: 'brand',
+    ids: 'all',
+  });
+  const {
+    options: brandOptions,
+    addSent: addSentBrand,
+    forget: forgetBrand,
+  } = useBrandOptions(brands, brandSuggestions.cards);
 
   const [colorOptions, setColorOptions] = useState<Color[]>([]);
   // The pool the pickers offer: every price sitting in the product's own
@@ -384,7 +399,7 @@ export default function AddEditProductDialog({
   const handleCreateBrand = async () => {
     const trimmedBrandSearch = brandSearch.trim();
     if (!trimmedBrandSearch) return;
-    const existing = brands.find(
+    const existing = brandOptions.find(
       (b) => b.name.toLowerCase() === trimmedBrandSearch.toLowerCase(),
     );
     if (existing) {
@@ -411,8 +426,18 @@ export default function AddEditProductDialog({
       await loadBrands();
       setBrandId(res.data.id);
       setBrandSearch('');
-    } else if (snackbarErrorHandler) {
-      snackbarErrorHandler(res.message || t('createBrandError'));
+    } else if (isSentForApproval(res)) {
+      const placeholderId = res.data?.placeholderIds?.[0];
+      if (placeholderId) {
+        addSentBrand(placeholderId, trimmedBrandSearch);
+        setBrandId(placeholderId);
+      }
+      setBrandSearch('');
+    } else if (!isHelperRefusal(res)) {
+      // Any other refusal of a Helper's is already told, and the draft stays.
+      snackbarErrorHandler?.(
+        serverMessageKey(res.message) ?? 'createBrandError',
+      );
     }
   };
 
@@ -433,12 +458,15 @@ export default function AddEditProductDialog({
     });
     setLoading(false);
 
-    if (res.success) {
-      await loadBrands();
+    if (res.success || isSentForApproval(res)) {
+      // A rename that waits for approval leaves the live name.
+      if (res.success) await loadBrands();
       setEditingBrandId(null);
       setEditBrandName('');
-    } else if (snackbarErrorHandler) {
-      snackbarErrorHandler(res.message || t('updateBrandError'));
+    } else if (!isHelperRefusal(res)) {
+      snackbarErrorHandler?.(
+        serverMessageKey(res.message) ?? 'updateBrandError',
+      );
     }
   };
 
@@ -517,7 +545,7 @@ export default function AddEditProductDialog({
     setFlattenedCats(flatCats);
   }, [categories]);
 
-  const filteredBrands = brands.filter((b) =>
+  const filteredBrands = brandOptions.filter((b) =>
     b.name.toLowerCase().includes(brandSearch.toLowerCase()),
   );
 
@@ -1027,9 +1055,13 @@ export default function AddEditProductDialog({
 
               <FormCard title={t('brand')}>
                 {/* Brands are created and renamed right here. */}
-                <WaitingSuggestionsNote
-                  itemType="brand"
-                  ids="all"
+                <WaitingSuggestionsView
+                  data={brandSuggestions}
+                  onWithdrawn={(card) => {
+                    if (card.action !== 'brand.create') return;
+                    forgetBrand(card.itemId);
+                    if (brandId === card.itemId) setBrandId('');
+                  }}
                   sx={{ mb: 1 }}
                 />
                 <Box display="flex" gap={1} mb={1}>
@@ -1133,7 +1165,11 @@ export default function AddEditProductDialog({
                                 fontSize="small"
                               />
                             )}
-                            <Typography>{brand.name}</Typography>
+                            <Typography
+                              sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+                            >
+                              {brand.label}
+                            </Typography>
                           </Box>
                           <Box>
                             <IconButton

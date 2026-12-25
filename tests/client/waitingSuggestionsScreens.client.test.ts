@@ -158,6 +158,16 @@ const shows = (...texts: string[]) =>
     expect(notes()).toEqual(texts.map((text) => `[waiting ${text}]`)),
   );
 
+/** The brands are asked for by the screen itself, which draws their view. */
+const asksBrands = () =>
+  waitFor(() =>
+    expect(
+      fetchWithCreds.mock.calls.some(
+        ([call]) => call.path === '/api/approvals/item?itemType=brand',
+      ),
+    ).toBe(true),
+  );
+
 describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
   it('products: all of them, the form its own, again after a save', async () => {
     const user = userEvent.setup();
@@ -173,7 +183,8 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const form = await screen.findByRole('dialog');
     // The form has its own note and one for the brands edited in it.
-    await shows('product all 0', 'product p1 -', 'brand all -');
+    await shows('product all 0', 'product p1 -');
+    await asksBrands();
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
     await shows('product all 1');
   });
@@ -183,7 +194,8 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
     renderWithProviders(createElement(ProductsOverview));
     await user.click(screen.getByRole('button', { name: 'Add new product' }));
     await screen.findByRole('dialog');
-    await shows('product all 0', 'brand all -');
+    await shows('product all 0');
+    await asksBrands();
   });
 
   it('products: a Helper also sees the brands they suggested', async () => {
@@ -193,7 +205,8 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
       isLoading: false,
     } as never);
     renderWithProviders(createElement(ProductsOverview));
-    await shows('product all 0', 'brand all -');
+    await shows('product all 0');
+    await asksBrands();
   });
 
   it('categories: all, the edit form its own, again after a change', async () => {
