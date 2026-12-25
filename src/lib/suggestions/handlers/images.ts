@@ -208,7 +208,7 @@ async function apply(
     await discard();
     return { ok: false as const, reason: result.message ?? 'Failed to save' };
   }
-  return { ok: true as const, resultId: target.itemId };
+  return { ok: true as const, resultId: target.itemId, stored: images };
 }
 
 /**

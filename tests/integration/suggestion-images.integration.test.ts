@@ -260,13 +260,15 @@ describe('Product images suggestion handler (integration)', () => {
     await approve(approved.id);
     const card = await cardOf(approved.id);
     expect(card.status).toBe('APPROVED');
+    // The card keeps where the upload went, so it can still be shown.
+    const stored = (await images())[0];
     expect(card.pictures).toEqual({
       before: [
         picture(first, null, 'removed', true),
         picture(second, media(second), 'kept'),
       ],
       after: [
-        picture(refs[1], null, 'added', true),
+        picture(stored, media(stored), 'added', true),
         picture(PASTED, PASTED, 'added'),
         picture(second, media(second), 'kept'),
       ],

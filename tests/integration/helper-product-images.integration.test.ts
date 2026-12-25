@@ -266,6 +266,21 @@ describe('Helper picture changes on the product routes (integration)', () => {
     expect((await pictures()).list).toEqual([PASTED, first, second]);
   });
 
+  it('keeps the waiting order when a live screen only adds a picture', async () => {
+    await save({ imageOrder: json([second, first]) });
+
+    await save(
+      { imageOrder: json([first, second, 'file:0']) },
+      { uploads: [upload()] },
+    );
+
+    expect((await pictures()).list).toEqual([
+      second,
+      first,
+      expect.stringMatching(/^waiting:/),
+    ]);
+  });
+
   it('leaves a waiting list alone on a save that keeps the live pictures', async () => {
     await save({ imageOrder: json([second, first]) });
     const before = await pictures();

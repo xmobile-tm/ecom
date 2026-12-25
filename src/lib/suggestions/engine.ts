@@ -971,6 +971,7 @@ export async function approveSuggestion(
     await move(id, ['APPLYING', 'FAILED'], {
       status: 'APPROVED',
       resultId: result.resultId ?? null,
+      ...(result.stored !== undefined && { newValue: toJson(result.stored) }),
       failureReason: null,
       deciderId: decider.id,
       deciderName: decider.name,

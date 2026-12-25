@@ -394,7 +394,8 @@ async function productPictures(
   if (pictures === 'uncovered') return NOT_COVERED;
   if (pictures === 'invalid') return BAD_REQUEST;
 
-  const live = product.imgUrls;
+  // Each picture once, as the arranged lists have them.
+  const live = [...new Set(product.imgUrls)];
   const shown = fields.imagesBase?.[0];
   if (
     !shown &&
@@ -432,7 +433,20 @@ async function productPictures(
   }
 
   const { refs, discard } = await keepUploads(authorId, pictures);
-  const next = arrangePictures(base, pictures, refs);
+  // A live screen posting the default order reordered nothing: applying it
+  // would undo the order that is waiting.
+  const tokens = pictures.uploads.map(({ token }) => token);
+  const reordered =
+    shown != null ||
+    !sameList(
+      arrangePictures(live, pictures, tokens),
+      arrangePictures(live, { ...pictures, order: null }, tokens),
+    );
+  const next = arrangePictures(
+    base,
+    reordered ? pictures : { ...pictures, order: null },
+    refs,
+  );
   if (sameList(next, live)) {
     return { changes: [], supersedes: waiting ? [waiting.id] : [] };
   }

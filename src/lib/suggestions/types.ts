@@ -69,7 +69,11 @@ export type ApplyContext = {
 };
 
 export type ApplyResult =
-  | { ok: true; resultId?: string }
+  /**
+   * `stored`: what the value became (published pictures), kept in its place
+   * for the history card.
+   */
+  | { ok: true; resultId?: string; stored?: Json }
   /** Refused without changing anything; the suggestion stays waiting. */
   | { ok: false; reason: string };
 
