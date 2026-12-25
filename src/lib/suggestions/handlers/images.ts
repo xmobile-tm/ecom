@@ -130,7 +130,7 @@ const product: ImageOwner = {
 const OWNERS: Record<string, ImageOwner> = { product };
 
 /** A pasted link, as opposed to a path on our own disk. */
-function isPastedUrl(value: string): boolean {
+export function isPastedUrl(value: string): boolean {
   if (!isRemoteImageUrl(value) || /\s/.test(value)) return false;
   try {
     return new URL(value).hostname !== '';

@@ -30,7 +30,11 @@ import {
   ProductWhereOptions,
 } from '@/pages/api/product/productWhere';
 import addCors from '@/pages/api/utils/addCors';
-import { readHelperForm, sendForApproval } from '@/pages/api/utils/helperGate';
+import {
+  readHelperForm,
+  readHelperPictureForm,
+  sendForApproval,
+} from '@/pages/api/utils/helperGate';
 import {
   hasStaffBearer,
   requireStaffBearerAuth,
@@ -569,11 +573,9 @@ export default async function handler(
 
     // A HELPER's edit waits for approval.
     if (isHelperGrade(actor.grade)) {
-      return sendForApproval(res, actor.userId, async () =>
-        productEditRequest(
-          productId as string,
-          await readHelperForm(req),
-          actor.userId!,
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          productEditRequest(productId as string, form, actor.userId!),
         ),
       );
     }

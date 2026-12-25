@@ -161,6 +161,7 @@ const NOT_ADMIN_ROUTES: Record<string, string> = {
   'product/new': 'storefront read',
   'product/slugs': 'storefront read',
   'media/[...path]': 'public images',
+  'approvals/image': 'a Helper sees only their own, see waiting-images',
   ping: 'health check',
   'ngrok-path': 'public read',
   'telekom/balance': 'public read',

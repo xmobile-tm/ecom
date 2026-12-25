@@ -9,10 +9,10 @@
  *
  * To cover one more action: give it a handler, then return its change here.
  */
+import { SUGGESTION_BLOCKED } from '@/lib/approvalCodes';
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
 import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
-import { applyImageOrder, parseImageOrder } from '@/lib/productImageOrder';
 import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
 import { referencedPriceIds } from '@/lib/outOfStock';
 import { ownedPriceIds } from '@/lib/productPriceLinks';
@@ -51,13 +51,22 @@ import {
   PRODUCT_CREATE,
   PRODUCT_DESCRIPTION,
   PRODUCT_EDIT,
+  PRODUCT_IMAGES,
   PRODUCT_STOCK,
   ProductCreateValue,
   sameText,
   textOrNull,
 } from './handlers/common';
+import {
+  arrangePictures,
+  FormUpload,
+  keepUploads,
+  readFormPictures,
+} from './formPictures';
 import { categoryOrderStep } from './handlers/category';
+import { isPastedUrl } from './handlers/images';
 import { newPriceBody } from './handlers/price';
+import { refreshSuggestions } from './engine';
 import { waitingDependents } from './lifecycle';
 import { CREATE_FIELD, isPlaceholder, newPlaceholderId } from './placeholders';
 import type { ProposedChange } from './types';
@@ -67,13 +76,21 @@ export type HelperRequest =
    * `withdraw`: a waiting suggestion to take back when nothing is left to
    * change (reorder steps that add up to the live order again).
    */
-  /** `supersedes`: waiting suggestions these changes make pointless. */
-  | { changes: ProposedChange[]; withdraw?: string; supersedes?: string[] }
+  /**
+   * `supersedes`: waiting suggestions these changes make pointless.
+   * `discard`: removes what was saved for them, if they end up not stored.
+   */
+  | {
+      changes: ProposedChange[];
+      withdraw?: string;
+      supersedes?: string[];
+      discard?: () => Promise<unknown>;
+    }
   /** The author takes back their own waiting suggestion, nothing else. */
   | { withdrawOnly: string }
   /** Not covered: the plain "needs approval" refusal. */
   | { needsApproval: true }
-  | { status: number; message: string };
+  | { status: number; message: string; code?: string };
 
 const NOT_COVERED: HelperRequest = { needsApproval: true };
 const BAD_REQUEST: HelperRequest = { status: 400, message: 'Invalid request' };
@@ -82,6 +99,8 @@ const BAD_REQUEST: HelperRequest = { status: 400, message: 'Invalid request' };
 export type HelperForm = {
   fields: Record<string, string[]>;
   hasFiles: boolean;
+  /** The files, only for a request that can take pictures. */
+  uploads?: FormUpload[];
 };
 
 const only = (object: object, allowed: string[]) =>
@@ -137,25 +156,6 @@ const PRODUCT_FIELDS = [
   'deleteImageUrls',
   'imageOrder',
 ];
-
-/** Whether the form would leave the product's image list other than it is. */
-function changesImages(
-  current: string[],
-  fields: Record<string, string[]>,
-): boolean {
-  const list = (key: string) =>
-    fields[key]?.[0] ? stringList(fields[key][0]) : [];
-  const dropped = list('deleteImageUrls');
-  const pasted = list('imageUrls');
-  if (dropped == null || pasted == null) return true;
-  const next = applyImageOrder(
-    [...current.filter((url) => !dropped.includes(url)), ...pasted].map(
-      (url) => ({ token: url, path: url }),
-    ),
-    parseImageOrder(fields.imageOrder?.[0]),
-  );
-  return !sameList(next, current);
-}
 
 /** A locale map as it is stored, so equal names compare equal. */
 const storedName = (name: string): string =>
@@ -265,6 +265,8 @@ async function foldedProduct(
   if (!pasted || !dropped) return BAD_REQUEST;
   if (hasFiles || pasted.length > 0 || dropped.length > 0) return NOT_COVERED;
   if (value('isRecommended') === 'true') return NOT_COVERED;
+  // Its pictures can't be suggested yet, so no screen can have shown any.
+  if (value('imagesBase')) return NOT_COVERED;
 
   const before = thing.wanted as ProductCreateValue;
   const next = { ...before };
@@ -374,17 +376,84 @@ async function foldedProduct(
   return { changes, supersedes };
 }
 
+/**
+ * What a product form does with the pictures, as one `product.images` change
+ * holding the whole wanted list. It builds on the author's own waiting list, if
+ * any. A screen showing the live pictures posts them on every save, so a form
+ * that would not change the live list leaves a waiting one alone; one that
+ * showed the waiting list says so with `imagesBase`.
+ */
+async function productPictures(
+  product: { id: string; imgUrls: string[] },
+  { fields, hasFiles, uploads = [] }: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  // A file nobody can read is never dropped silently.
+  if (hasFiles && uploads.length === 0) return NOT_COVERED;
+  const pictures = readFormPictures(fields, uploads);
+  if (pictures === 'uncovered') return NOT_COVERED;
+  if (pictures === 'invalid') return BAD_REQUEST;
+
+  const live = product.imgUrls;
+  const shown = fields.imagesBase?.[0];
+  if (
+    !shown &&
+    uploads.length === 0 &&
+    sameList(arrangePictures(live, pictures), live)
+  ) {
+    return { changes: [] };
+  }
+
+  const target = {
+    action: PRODUCT_IMAGES,
+    itemType: 'product',
+    itemId: product.id,
+  };
+  // One whose live pictures have moved on is outdated, not a base to build on.
+  await refreshSuggestions({ ...target, authorId });
+  const waiting = await dbClient.suggestion.findFirst({
+    where: { ...target, authorId, status: 'WAITING' },
+  });
+  if (shown && waiting?.id !== shown) {
+    return {
+      status: 409,
+      code: SUGGESTION_BLOCKED,
+      message: 'The waiting pictures changed. Reload and try again.',
+    };
+  }
+  const base = waiting ? (waiting.newValue as string[]) : live;
+  // Only links may be new: never a local path or someone else's upload.
+  if (
+    pictures.pasted.some(
+      (url) => !live.includes(url) && !base.includes(url) && !isPastedUrl(url),
+    )
+  ) {
+    return { status: 400, message: 'Picture not found' };
+  }
+
+  const { refs, discard } = await keepUploads(authorId, pictures);
+  const next = arrangePictures(base, pictures, refs);
+  if (sameList(next, live)) {
+    return { changes: [], supersedes: waiting ? [waiting.id] : [] };
+  }
+  if (waiting && sameList(next, base)) return { changes: [] };
+  return {
+    changes: [{ ...target, field: 'images', newValue: next }],
+    discard,
+  };
+}
+
 /** `PUT /api/product` */
 export async function productEditRequest(
   productId: string,
   form: HelperForm,
   authorId: string,
 ): Promise<HelperRequest> {
-  const { fields, hasFiles } = form;
-  if (!only(fields, PRODUCT_FIELDS)) return NOT_COVERED;
+  const { fields } = form;
+  // `imagesBase`: the waiting pictures the edit screen showed.
+  if (!only(fields, [...PRODUCT_FIELDS, 'imagesBase'])) return NOT_COVERED;
   const thing = await thingOf(productId, 'product', authorId);
   if ('placeholder' in thing) return foldedProduct(thing, form);
-  if (hasFiles) return NOT_COVERED;
   const product =
     'id' in thing
       ? await dbClient.product.findFirst({
@@ -394,7 +463,6 @@ export async function productEditRequest(
   if (product == null) return { status: 404, message: PRODUCT_NOT_FOUND };
 
   const value = (key: string): string | undefined => fields[key]?.[0];
-  if (changesImages(product.imgUrls, fields)) return NOT_COVERED;
   const recommended = value('isRecommended');
   if (
     recommended != null &&
@@ -471,7 +539,10 @@ export async function productEditRequest(
   if (stock != null && (stock === 'true') !== (product.outOfStockAt != null)) {
     change(PRODUCT_STOCK, 'stock', stock === 'true');
   }
-  return { changes };
+  // Last: it saves the uploads, so nothing else may refuse after it.
+  const pictures = await productPictures(product, form, authorId);
+  if (!('changes' in pictures)) return pictures;
+  return { ...pictures, changes: [...changes, ...pictures.changes] };
 }
 
 const PRICE_KEYS = [

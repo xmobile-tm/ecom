@@ -48,7 +48,7 @@ It needs `Authorization: Bearer`, which an `<img src>` cannot send (the refresh 
 
 ### What a Helper's write answers
 
-A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`. For products: `POST` and `PUT` on `api/product` (images not yet).
+A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`. For products: `POST` and `PUT` on `api/product` (pictures on `PUT` of a live product only, see below).
 
 - A new thing has a placeholder id, `new-<uuid>`, until it is approved. Its author can use it in follow-up requests like a real id: as `predecessorId` or `newPredecessorId`, or to edit the waiting thing itself (`PUT api/category?categoryId=new-…`, `PUT api/brand`, `setParent`, `setPopular`). An edit of a waiting thing is folded into its creation, so `placeholderIds` carries the same id again. A placeholder stays usable after approval and then means the real id. Another Helper's placeholder is not found.
 - A new price (`POST api/prices`) takes `name`, `price`, `priceInTmt`, `displayPriceTmt`, `salePriceTmt`, `categoryId`, `productId` and `dollarRateId`; any other key is refused. `categoryId` and `productId` may be the author's own placeholders. Manat that only follows from the dollars at the chosen rate is worked out again at approval. A name equal to a live or waiting price's is refused.
@@ -60,6 +60,20 @@ A covered change is not made: the answer is `202` with `success: false`, `code: 
 - A new category can be reordered (`reorderSibling`) only after approval (400 until then).
 - An image on a new category is refused with the 403 `HELPER_NEEDS_APPROVAL` until images can be suggested.
 - A name already taken, live or by a waiting creation, is refused (`SUGGESTION_INVALID` or `SUGGESTION_HELD`).
+
+### Product pictures
+
+A Helper's `PUT api/product?productId=` takes the same multipart fields as an admin's: `deleteImageUrls` (JSON list), `imageUrls` (JSON list of pasted links), files `imageUrl<N>` (10 MB together) and `imageOrder` (JSON list of stored values and `file:<N>`). They become one `product.images` suggestion per product, holding the whole wanted list: stored paths, links and `waiting:` refs. It is stored together with the changes of the other fields, all or nothing.
+
+- The form is applied to the Helper's own waiting list if there is one, else to the live one.
+- A screen showing the **live** pictures sends nothing extra. A form that would not change the live list then leaves a waiting list alone, so saving text can't undo it.
+- A screen showing the **waiting** pictures must add `imagesBase=<id of that suggestion>`, so that reordering back or removing an added picture counts. If it is no longer the Helper's waiting suggestion for this product: `409` `SUGGESTION_BLOCKED`, nothing stored, reload. Admins' saves ignore the field.
+- Stored values are the `key` of each picture (below). Only `http(s)` links may be new; any other unknown value is refused (`SUGGESTION_INVALID`, "Picture not found"). Links are never fetched.
+- A list equal to the live one withdraws the waiting suggestion (listed in `replaced`; with nothing else to suggest the answer is `400` `SUGGESTION_NOTHING_CHANGED`).
+- To show the waiting pictures: `GET api/approvals/item?itemType=product&id=<productId>`, the card with `action: "product.images"`; its `id` is the `imagesBase` and `pictures.after` is the list, in order. Fetch `needsAuth` urls as a blob with the token.
+- Refusals keep nothing, uploads included: another Helper's waiting pictures (`SUGGESTION_HELD`, `data.holderName`), a bad file (`SUGGESTION_INVALID`), a full waiting area (`SUGGESTION_IMAGES_FULL`), the limit (`SUGGESTION_LIMIT`).
+- If an admin changes the live pictures, the suggestion is outdated and the next save starts from the live list.
+- Deleting a file directly (`DELETE api/localImage`) stays refused for a Helper.
 
 ### Reading and deciding
 

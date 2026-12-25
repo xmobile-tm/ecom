@@ -18,6 +18,7 @@ import {
   SUGGESTION_INVALID,
   SUGGESTION_LIMIT,
   SUGGESTION_NOTHING_CHANGED,
+  waitingImageRefusal,
 } from '@/lib/approvalCodes';
 import dbClient from '@/lib/dbClient';
 import {
@@ -27,35 +28,62 @@ import {
 } from '@/lib/suggestions/engine';
 import { CREATE_FIELD, isPlaceholder } from '@/lib/suggestions/placeholders';
 import type { HelperForm, HelperRequest } from '@/lib/suggestions/requests';
+import { WaitingImageError } from '@/lib/suggestions/waitingImages';
 import refuseHelperWrite from '@/pages/api/utils/refuseHelperWrite';
 import type { ResponseApi } from '@/pages/lib/types';
 import multiparty from 'multiparty';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
 /**
- * A Helper's multipart form. Uploads land in the temp directory, never among
- * the shop's media, and are removed at once: no covered action takes a file.
+ * A Helper's multipart form, for a request that takes pictures. Uploads land in
+ * the temp directory, never among the shop's media, and are removed once `use`
+ * is done with them: what it keeps, it must copy.
  */
-export function readHelperForm(req: NextApiRequest): Promise<HelperForm> {
+export async function readHelperPictureForm<T>(
+  req: NextApiRequest,
+  use: (form: HelperForm) => Promise<T>,
+): Promise<T> {
   const form = new multiparty.Form({
     uploadDir: os.tmpdir(),
     maxFilesSize: 1024 * 1024 * 10,
   });
-  return new Promise((resolve, reject) => {
-    form.parse(req, async (err, fields, files) => {
+  const { fields, uploads } = await new Promise<{
+    fields: HelperForm['fields'];
+    uploads: NonNullable<HelperForm['uploads']>;
+  }>((resolve, reject) => {
+    form.parse(req, (err, sent, files) => {
       if (err) {
-        reject(err);
+        // The parser removes what it had written.
+        reject(
+          (err as Error & { statusCode?: number }).statusCode === 413
+            ? new WaitingImageError('INVALID', 'The image is larger than 10 MB')
+            : err,
+        );
         return;
       }
-      const uploads = Object.values(
-        (files ?? {}) as Record<string, { path: string }[]>,
-      ).flat();
-      await Promise.all(
-        uploads.map(({ path }) => fs.unlink(path).catch(() => undefined)),
-      );
-      resolve({ fields: fields ?? {}, hasFiles: uploads.length > 0 });
+      resolve({
+        fields: sent ?? {},
+        uploads: Object.entries(
+          (files ?? {}) as Record<string, { path: string }[]>,
+        ).flatMap(([field, list]) => list.map(({ path }) => ({ field, path }))),
+      });
     });
   });
+  try {
+    return await use({ fields, hasFiles: uploads.length > 0, uploads });
+  } finally {
+    await Promise.all(
+      uploads.map(({ path }) => fs.unlink(path).catch(() => undefined)),
+    );
+  }
+}
+
+/** The same for a request that takes no file: any sent is removed at once. */
+export function readHelperForm(req: NextApiRequest): Promise<HelperForm> {
+  return readHelperPictureForm(req, async ({ fields, hasFiles }) => ({
+    fields,
+    hasFiles,
+  }));
 }
 
 function refuse(
@@ -104,6 +132,7 @@ export async function sendForApproval(
   userId: string | undefined,
   read: () => Promise<HelperRequest>,
 ): Promise<void> {
+  let discard: (() => Promise<unknown>) | undefined;
   try {
     const request = await read();
     if ('needsApproval' in request) {
@@ -111,9 +140,11 @@ export async function sendForApproval(
       return;
     }
     if ('status' in request) {
-      refuse(res, request.status, SUGGESTION_INVALID, request.message);
+      const code = request.code ?? SUGGESTION_INVALID;
+      refuse(res, request.status, code, request.message);
       return;
     }
+    if ('changes' in request) discard = request.discard;
 
     const user = await dbClient.user.findUniqueOrThrow({
       where: { id: userId },
@@ -140,6 +171,8 @@ export async function sendForApproval(
       answerRefusal(res, outcome);
       return;
     }
+    // Stored rows name what was saved for them.
+    if (outcome.suggestions.length > 0) discard = undefined;
     const superseded: string[] = [];
     // eslint-disable-next-line no-restricted-syntax
     for (const id of request.supersedes ?? []) {
@@ -172,9 +205,16 @@ export async function sendForApproval(
       data,
     });
   } catch (error) {
+    if (error instanceof WaitingImageError) {
+      const { status, resp } = waitingImageRefusal(error);
+      res.status(status).json(resp);
+      return;
+    }
     console.error('src/pages/api/utils/helperGate.ts', error);
     res
       .status(500)
       .json({ success: false, message: "Couldn't send for approval" });
+  } finally {
+    await discard?.();
   }
 }

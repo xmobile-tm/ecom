@@ -445,23 +445,6 @@ describe('Helper changes wait for approval (integration)', () => {
     const rename = { en: 'Gate Phone Pro' };
     const changed = { name: JSON.stringify(rename) };
     const requests: [string, () => ReturnType<typeof call>][] = [
-      ['upload', () => editProductForm(changed, 'imageUrl0')],
-      [
-        'image removed',
-        () =>
-          editProductForm({
-            ...changed,
-            deleteImageUrls: JSON.stringify(['https://example.test/a.jpg']),
-          }),
-      ],
-      [
-        'image pasted',
-        () =>
-          editProductForm({
-            ...changed,
-            imageUrls: JSON.stringify(['https://example.test/b.jpg']),
-          }),
-      ],
       [
         'recommended',
         () => editProductForm({ ...changed, isRecommended: 'true' }),
