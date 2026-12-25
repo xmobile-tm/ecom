@@ -22,6 +22,8 @@ export const PRODUCT_DESCRIPTION = 'product.description';
 export const PRODUCT_CATEGORY = 'product.category';
 /** Field "stock", true means out of stock. */
 export const PRODUCT_STOCK = 'product.stock';
+/** Field "images", the whole list of the product's images, in order. */
+export const PRODUCT_IMAGES = 'product.images';
 /**
  * `itemType` "price". Fields: "amount" (only the edited keys of
  * {price, priceInTmt, displayPriceTmt}), "name", "salePriceTmt" (string|null),
@@ -167,6 +169,10 @@ export const APPROVAL = {
   order: 'approvalFieldOrder',
   popularCleared: 'approvalWarningPopularCleared',
   noImage: 'approvalWarningNoImage',
+  imagesAdded: 'approvalImagesAdded',
+  imagesRemoved: 'approvalImagesRemoved',
+  imagesReordered: 'approvalImagesReordered',
+  imagesMain: 'approvalImagesMain',
 } as const;
 
 /** "type:id:field", the lock every suggestion holds. */

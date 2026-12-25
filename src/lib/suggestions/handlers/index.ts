@@ -5,11 +5,13 @@
 import { registerSuggestionHandler } from '../registry';
 import { brandHandlers } from './brand';
 import { categoryHandlers } from './category';
+import { imageHandlers } from './images';
 import { priceHandlers } from './price';
 import { productHandlers } from './product';
 
 [
   ...productHandlers,
+  ...imageHandlers,
   ...priceHandlers,
   ...categoryHandlers,
   ...brandHandlers,
