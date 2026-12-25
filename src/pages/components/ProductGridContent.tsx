@@ -18,7 +18,7 @@ import {
   ProductFeedRequest,
 } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
-import { PRODUCTS_PER_PAGE, SORT_OPTIONS } from '@/pages/lib/constants';
+import { SORT_OPTIONS } from '@/pages/lib/constants';
 import { useFilterOptions } from '@/pages/lib/hooks/useFilterOptions';
 import { useLoadMoreSentinel } from '@/pages/lib/hooks/useLoadMoreSentinel';
 import { useProductFilters } from '@/pages/lib/hooks/useProductFilters';
@@ -31,11 +31,6 @@ import {
   listKey,
   useListRestoration,
 } from '@/pages/lib/listRestoration';
-import {
-  buildPaginationItems,
-  getTotalPages,
-  PAGINATION_ELLIPSIS,
-} from '@/pages/lib/pagination';
 import { SearchBar } from '@/pages/components/Appbar';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { usePrevProductContext } from '@/pages/lib/PrevProductContext';
@@ -64,13 +59,7 @@ import {
   Snackbar,
   Typography,
 } from '@mui/material';
-import {
-  ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  SearchX,
-  Tag,
-} from 'lucide-react';
+import { ArrowLeft, SearchX, Tag } from 'lucide-react';
 import { Product, UserRole } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -149,8 +138,6 @@ export default function ProductGridContent({
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
-  // Web paginates (spec 1473); mobile keeps the infinite-scroll list.
-  const [webPage, setWebPage] = useState(restored?.page || 1);
   // Per-category breakdown of the current search, for the pills (spec 1707).
   const [categoryFacets, setCategoryFacets] = useState<CategoryFacet[] | null>(
     null,
@@ -190,34 +177,6 @@ export default function ProductGridContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Any filter/sort change invalidates the current page. Resetting in the same
-  // batch as setFilters keeps it to one refetch (a reset-on-change effect would
-  // fire twice: once for the stale page, once for page 1).
-  const applyFilters = useCallback(
-    (newFilters: Parameters<typeof setFilters>[0]) => {
-      setWebPage(1);
-      setFilters(newFilters);
-    },
-    // setFilters is re-created each render by useProductFilters; the closure
-    // only ever calls the latest one via this component's render scope.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  // Put the reader back at the top of the results after a page change. This
-  // has to run post-commit: scrolling inside the click handler gets undone
-  // when React re-renders the pagination row, because the browser scrolls the
-  // still-focused page button back into view.
-  const isFirstPageRun = useRef(true);
-  useEffect(() => {
-    if (isFirstPageRun.current) {
-      isFirstPageRun.current = false;
-      return;
-    }
-    if (platform !== 'web') return;
-    window.scrollTo(0, 0);
-  }, [webPage, platform]);
-
   // Debounce the editable search field into the URL (skip the mount run so we
   // don't clobber a keyword handed off from the home page).
   useEffect(() => {
@@ -229,7 +188,6 @@ export default function ProductGridContent({
       const next = localSearchKeyword.trim();
       if (next === searchKeyword) return;
       lastPushedKeywordRef.current = next;
-      setWebPage(1);
       replaceProductSearch(router, next);
     }, 500);
     return () => clearTimeout(handler);
@@ -415,6 +373,8 @@ export default function ProductGridContent({
   const requestGenerationRef = useRef(0);
   const loadMoreTriggerRef = useRef<HTMLDivElement>(null);
   const loadMorePausedRef = useRef(false);
+  // Whether a list has been on screen already, restored or loaded.
+  const hadListRef = useRef(restored != null);
 
   useEffect(() => {
     // Skip the page-1 reset while restoring a snapshot (incl. the filters-hydration
@@ -426,6 +386,10 @@ export default function ProductGridContent({
     if (!filtersReady) return;
     if (waitForStaff) return;
     loadMorePausedRef.current = false;
+    // New filters or a new term start a new list: show it from its top, not
+    // from as deep as the reader had scrolled the old one.
+    if (hadListRef.current) window.scrollTo(0, 0);
+    hadListRef.current = true;
     requestGenerationRef.current += 1;
     const generation = requestGenerationRef.current;
     const isCurrent = () => generation === requestGenerationRef.current;
@@ -435,14 +399,10 @@ export default function ProductGridContent({
     setIsLoading(true);
     setTotalCount(null);
 
-    // Web jumps straight to the requested page; mobile always restarts at 1
-    // and appends via loadMoreProducts.
-    const requestedPage = platform === 'web' ? webPage : 1;
-
     (async () => {
       try {
         const fetchProductsParams: any = {
-          page: requestedPage,
+          page: 1,
           categoryIds: effectiveCategoryIds,
           brandIds: filters.brandIds,
           colors: filters.colors,
@@ -492,7 +452,7 @@ export default function ProductGridContent({
           setPrevCategory(effectiveCategoryIds[0]);
         }
         setPrevSearchKeyword(searchKeyword || undefined);
-        setPage(requestedPage);
+        setPage(1);
 
         if (newProducts.length === 0) {
           setHasMore(false);
@@ -513,8 +473,6 @@ export default function ProductGridContent({
     filtersReady,
     searchKeyword,
     effectiveCategoryIds,
-    platform,
-    webPage,
     isStaffViewer,
     recommendedOnly,
     imagelessOnly,
@@ -593,22 +551,19 @@ export default function ProductGridContent({
     sentinelRef: loadMoreTriggerRef,
     pausedRef: loadMorePausedRef,
     loadMore: loadMoreProducts,
-    // Web uses numbered pagination instead of infinite scroll.
-    enabled: platform !== 'web',
+    // Not before the first page: until then there is no list to carry on.
+    enabled: hasAnswered,
+    // A computer shows a page of 20 in a few rows, so it asks a bit earlier.
+    rootMargin: platform === 'web' ? '600px' : undefined,
   });
 
   // --- Endless feed (issue #533) ---------------------------------------
-  // Mobile only: once the list has ended, "You might also like" carries on
-  // with the products around it. Like the marketplaces' feeds it ignores the
+  // Once the list has ended, "You might also like" carries on with the
+  // products around it. Like the marketplaces' feeds it ignores the
   // shopper's filters (they shaped the list above) and never repeats a card
   // the list showed. Staff work lists (without photos / price) end there.
   const listEnded =
-    platform === 'mobile' &&
-    hasAnswered &&
-    !hasMore &&
-    !isLoading &&
-    !imagelessOnly &&
-    !pricelessOnly;
+    hasAnswered && !hasMore && !isLoading && !imagelessOnly && !pricelessOnly;
   const filtersApplied =
     filters.brandIds.length > 0 ||
     filters.colors.length > 0 ||
@@ -723,19 +678,6 @@ export default function ProductGridContent({
     !filters.minPrice &&
     !filters.maxPrice;
 
-  // --- Pagination (spec 1473) ------------------------------------------
-  const totalPages =
-    totalCount != null ? getTotalPages(totalCount, PRODUCTS_PER_PAGE) : 0;
-  const paginationItems = buildPaginationItems(webPage, totalPages);
-
-  const goToPage = (next: number) => {
-    if (next < 1 || next > totalPages || next === webPage) return;
-    // Drop focus so the button can't drag the viewport back down once the
-    // pagination row re-renders; the effect above does the actual scrolling.
-    (document.activeElement as HTMLElement | null)?.blur();
-    setWebPage(next);
-  };
-
   return (
     <Layout handleHeaderBackButton={handleBackButton}>
       <Box>
@@ -768,7 +710,7 @@ export default function ProductGridContent({
           showSaleFilter={showSaleFilter}
           saleScope={saleOnly}
           filters={filters}
-          onApply={applyFilters}
+          onApply={setFilters}
           hideSections={hideSections}
           optionsScope={filterScope}
           showRecommendedSort
@@ -808,7 +750,7 @@ export default function ProductGridContent({
                 sale={filters.sale}
                 showSaleFilter={showSaleFilter}
                 saleScope={saleOnly}
-                onFilterChange={applyFilters}
+                onFilterChange={setFilters}
                 hideSections={hideSections}
                 options={filterOptions}
               />
@@ -819,14 +761,14 @@ export default function ProductGridContent({
                 <Box className={productIndexPageClasses.resultsBar.web}>
                   <ActiveFilterChips
                     filters={filters}
-                    onChange={applyFilters}
+                    onChange={setFilters}
                     showSale={!saleOnly}
                   />
                   <SortDropdown
                     showRecommended
                     showDiscount={saleOnly}
                     value={sortBy}
-                    onChange={(val) => applyFilters({ sortBy: val })}
+                    onChange={(val) => setFilters({ sortBy: val })}
                   />
                 </Box>
               )}
@@ -838,7 +780,7 @@ export default function ProductGridContent({
                   <Button
                     disableRipple
                     disableElevation
-                    onClick={() => applyFilters({ categoryIds: [] })}
+                    onClick={() => setFilters({ categoryIds: [] })}
                     className={`${fontClassName.className} ${
                       filters.categoryIds.length === 0
                         ? productIndexPageClasses.categoryFacets.pillActive
@@ -867,7 +809,7 @@ export default function ProductGridContent({
                         disableElevation
                         aria-pressed={isActive}
                         onClick={() =>
-                          applyFilters({
+                          setFilters({
                             categoryIds: isActive ? [] : [pill.id],
                           })
                         }
@@ -957,7 +899,7 @@ export default function ProductGridContent({
                       )}
                       <FilterEmptyState
                         options={filterOptionsCurrent ? filterOptions : null}
-                        onChange={applyFilters}
+                        onChange={setFilters}
                       />
                     </Box>
                   );
@@ -989,7 +931,7 @@ export default function ProductGridContent({
                   </Box>
                 );
               })()}
-              {platform === 'mobile' && <div ref={loadMoreTriggerRef}></div>}
+              <div ref={loadMoreTriggerRef} />
               {isLoading && products.length > 0 && (
                 <Box className="w-full flex justify-center py-4">
                   <CircularProgress />
@@ -1001,71 +943,13 @@ export default function ProductGridContent({
                   <EndlessFeed
                     request={feedRequest}
                     endOfResultsText={endOfResultsText}
+                    gridClassName={
+                      productIndexPageClasses.boxes.productsGrid[platform]
+                    }
                   />
                 ) : (
                   products.length > 0 && <FeedEndCard />
                 ))}
-
-              {/* Numbered pagination, spec 1473 — web only; mobile keeps the
-                  infinite-scroll list it already had. */}
-              {platform === 'web' && totalPages > 1 && (
-                <Box className={productIndexPageClasses.pagination.wrap}>
-                  <Button
-                    disableRipple
-                    disableElevation
-                    aria-label={t('previous')}
-                    onClick={() => goToPage(webPage - 1)}
-                    className={
-                      webPage <= 1
-                        ? productIndexPageClasses.pagination.arrowDisabled
-                        : productIndexPageClasses.pagination.arrow
-                    }
-                  >
-                    <ChevronLeft size={18} />
-                  </Button>
-
-                  {paginationItems.map((item, idx) =>
-                    item === PAGINATION_ELLIPSIS ? (
-                      <Box
-                        // eslint-disable-next-line react/no-array-index-key
-                        key={`gap-${idx}`}
-                        className={productIndexPageClasses.pagination.ellipsis}
-                      >
-                        …
-                      </Box>
-                    ) : (
-                      <Button
-                        key={item}
-                        disableRipple
-                        disableElevation
-                        aria-current={item === webPage ? 'page' : undefined}
-                        onClick={() => goToPage(item)}
-                        className={`${fontClassName.className} ${
-                          item === webPage
-                            ? productIndexPageClasses.pagination.pageActive
-                            : productIndexPageClasses.pagination.page
-                        }`}
-                      >
-                        {item}
-                      </Button>
-                    ),
-                  )}
-
-                  <Button
-                    disableRipple
-                    disableElevation
-                    aria-label={t('next')}
-                    onClick={() => goToPage(webPage + 1)}
-                    className={
-                      webPage >= totalPages
-                        ? productIndexPageClasses.pagination.arrowDisabled
-                        : productIndexPageClasses.pagination.arrow
-                    }
-                  >
-                    <ChevronRight size={18} />
-                  </Button>
-                </Box>
-              )}
             </Box>
           </Box>
         </Box>
