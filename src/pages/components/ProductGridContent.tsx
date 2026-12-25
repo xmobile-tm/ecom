@@ -416,6 +416,26 @@ export default function ProductGridContent({
   const loadMoreTriggerRef = useRef<HTMLDivElement>(null);
   const loadMorePausedRef = useRef(false);
 
+  // Web jumps straight to the requested page; mobile always restarts at 1 and
+  // appends via loadMoreProducts. The query depends on this rather than on the
+  // platform: every desktop load starts out mobile and switches right after
+  // hydration, and page 1 is the same request on both.
+  const requestedPage = platform === 'web' ? webPage : 1;
+
+  // A list that infinite scroll has grown (or is growing) past page 1 can't
+  // stand in for web's page 1, e.g. after a tablet is rotated: start it over.
+  // Any other web page changes requestedPage, which refetches by itself.
+  const [listRestarts, setListRestarts] = useState(0);
+  const prevPlatformRef = useRef(platform);
+  useEffect(() => {
+    if (prevPlatformRef.current === platform) return;
+    prevPlatformRef.current = platform;
+    const hasAppended = page > 1 || (page === 1 && isLoading);
+    if (platform === 'web' && webPage === 1 && hasAppended) {
+      setListRestarts((prev) => prev + 1);
+    }
+  }, [platform, webPage, page, isLoading]);
+
   useEffect(() => {
     // Skip the page-1 reset while restoring a snapshot (incl. the filters-hydration
     // rerun) so the restored list isn't wiped. loadMoreProducts is independent,
@@ -434,10 +454,6 @@ export default function ProductGridContent({
     setHasMore(true);
     setIsLoading(true);
     setTotalCount(null);
-
-    // Web jumps straight to the requested page; mobile always restarts at 1
-    // and appends via loadMoreProducts.
-    const requestedPage = platform === 'web' ? webPage : 1;
 
     (async () => {
       try {
@@ -513,8 +529,8 @@ export default function ProductGridContent({
     filtersReady,
     searchKeyword,
     effectiveCategoryIds,
-    platform,
-    webPage,
+    requestedPage,
+    listRestarts,
     isStaffViewer,
     recommendedOnly,
     imagelessOnly,
