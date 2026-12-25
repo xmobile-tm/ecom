@@ -1448,5 +1448,7 @@
   "requestNotAccepted": "Zapros alynmady. Stranisany tazalaň we kaýtadan barlap görüň.",
   "couldNotSendForApproval": "Podtwerždeniýe ugradyp bolmady. Kaýtadan barlap görüň.",
   "imageTooLarge": "Surat gaty uly. Kiçiräk surat saýlaň.",
-  "imageTooSmall": "Surat gaty kiçi. Ulyrak surat saýlaň."
+  "imageTooSmall": "Surat gaty kiçi. Ulyrak surat saýlaň.",
+  "waitingPicturesNote": "Bu suratlar tassyklanmaga karaşylotran. Klientlar hazyrlykça könelerini göredi.",
+  "waitingPicturesLoadError": "Karaşyp duran suratlaryňyzy zagruzit edip bolmady."
 }

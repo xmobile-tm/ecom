@@ -42,6 +42,7 @@ vi.mock('next/router', () => ({
 }));
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 vi.mock('@/pages/lib/fetch', () => ({
+  useFetchBlobWithCreds: vi.fn(),
   fetchWithoutCreds: vi.fn(),
   useFetchWithCreds: vi.fn(),
 }));
@@ -182,8 +183,15 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const form = await screen.findByRole('dialog');
-    // The form has its own note and one for the brands edited in it.
-    await shows('product all 0', 'product p1 -');
+    // The form asks for its own cards (for the note and the pictures) and for
+    // those of the brands edited in it.
+    await waitFor(() =>
+      expect(
+        fetchWithCreds.mock.calls.some(([{ path }]) =>
+          path.endsWith('itemType=product&id=p1'),
+        ),
+      ).toBe(true),
+    );
     await asksBrands();
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
     await shows('product all 1');

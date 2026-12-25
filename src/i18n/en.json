@@ -1446,5 +1446,7 @@
   "requestNotAccepted": "The request was not accepted. Reload the page and try again.",
   "couldNotSendForApproval": "Could not send for approval. Try again.",
   "imageTooLarge": "The picture is too large. Choose a smaller one.",
-  "imageTooSmall": "The picture is too small. Choose a larger one."
+  "imageTooSmall": "The picture is too small. Choose a larger one.",
+  "waitingPicturesNote": "These pictures are waiting for approval. Customers still see the old ones.",
+  "waitingPicturesLoadError": "Couldn't load your waiting pictures."
 }

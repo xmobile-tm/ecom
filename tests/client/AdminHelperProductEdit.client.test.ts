@@ -2,11 +2,12 @@
 
 /**
  * A HELPER on the product screens: a save is sent for approval, or refused and
- * nothing is lost; their waiting new things can be picked.
+ * nothing is lost; their waiting new things can be picked, and their waiting
+ * pictures are what the form shows.
  */
 import ProductsOverview from '@/pages/admin/products/edit.page';
 import { fetchBrands, fetchProducts } from '@/pages/lib/apis';
-import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { useFetchBlobWithCreds, useFetchWithCreds } from '@/pages/lib/fetch';
 import { subscribeHelperRefusal } from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -20,7 +21,10 @@ vi.mock('next/router', () => ({
   useRouter: () => ({ locale: 'en', query: {}, pathname: '/' }),
 }));
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
-vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
+vi.mock('@/pages/lib/fetch', () => ({
+  useFetchWithCreds: vi.fn(),
+  useFetchBlobWithCreds: vi.fn(),
+}));
 vi.mock('@/pages/lib/CategoryContext', () => {
   const categories = [{ id: 'c1', name: '{"en":"Phones"}' }];
   return { useCategoryContext: () => ({ categories }) };
@@ -339,5 +343,152 @@ describe('admin products as a Helper', { timeout: 20_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.getByText('Phones')).toBeTruthy());
     expect((writes()[0][1].body as FormData).get('categoryId')).toBe('new-cat');
+  });
+});
+
+const picture = (key: string, url: string, needsAuth: boolean) => ({
+  key,
+  url,
+  needsAuth,
+  change: 'kept',
+  main: false,
+});
+
+describe('waiting pictures of a Helper', { timeout: 20_000 }, () => {
+  const fetchBlob = vi.fn();
+  const revoke = vi.fn();
+  const privateUrl = '/api/approvals/image?ref=waiting:me_1.jpg&preview=1';
+  const card = {
+    ...waitingCard('product.images', 'p1', 'Phone', {}),
+    isMine: true,
+    actions: { withdraw: false },
+    lines: [] as never[],
+    pictures: {
+      before: [] as never[],
+      after: [
+        picture('waiting:me_1.jpg', privateUrl, true),
+        picture('old.jpg', '/media/old.jpg', false),
+      ],
+    },
+  };
+
+  beforeEach(() => {
+    vi.mocked(fetchProducts).mockResolvedValue([
+      {
+        id: 'p1',
+        name: '{"en":"Phone"}',
+        description: null,
+        imgUrls: ['https://example.com/live.jpg'],
+        price: null,
+        tags: [],
+        videoUrls: [],
+        brandId: 'b1',
+        categoryId: 'c1',
+      },
+    ] as never);
+    fetchBlob.mockReset();
+    fetchBlob.mockResolvedValue(new Blob(['x']));
+    vi.mocked(useFetchBlobWithCreds).mockReturnValue(fetchBlob);
+    revoke.mockReset();
+    URL.createObjectURL = vi.fn(() => 'blob:waiting');
+    URL.revokeObjectURL = revoke;
+  });
+
+  const waitingAnswer = (answerOf: () => unknown) => {
+    const rest = fetchWithCreds.getMockImplementation()!;
+    fetchWithCreds.mockImplementation(async (args) =>
+      args.path.startsWith('/api/approvals/item?itemType=product')
+        ? answerOf()
+        : rest(args),
+    );
+  };
+  const cards = (items: unknown[]) => () => ({
+    success: true,
+    data: { items, total: items.length },
+  });
+
+  const edit = async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    const form = within(dialog);
+    await form.findByText('Acme');
+    const sources = () =>
+      [...dialog.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    const submit = async () => {
+      await user.click(form.getByRole('button', { name: 'Submit' }));
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      return writes()[0][1].body as FormData;
+    };
+    return { user, form, sources, submit };
+  };
+
+  it('shows the waiting list and saves on top of it', async () => {
+    sent();
+    waitingAnswer(cards([card]));
+    const { user, form, sources, submit } = await edit();
+
+    await form.findByText(/pictures are waiting for approval/i);
+    await waitFor(() =>
+      expect(sources()).toEqual(['blob:waiting', '/media/old.jpg']),
+    );
+    expect(fetchBlob).toHaveBeenCalledWith({
+      accessToken: 'token',
+      path: privateUrl,
+    });
+    // Removing one is told by its stored value.
+    await user.click(form.getAllByRole('button', { name: 'Delete' })[1]);
+
+    const body = await submit();
+    expect(body.get('imagesBase')).toBe('s-p1');
+    expect(body.get('imageOrder')).toBe('["waiting:me_1.jpg"]');
+    expect(body.get('deleteImageUrls')).toBe('["old.jpg"]');
+    expect(body.has('imageUrls')).toBe(false);
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:waiting'));
+    expect(fetchMock.mock.calls.every(([, i]) => i?.method !== 'DELETE')).toBe(
+      true,
+    );
+  });
+
+  it('sends nothing extra from a screen with the live pictures', async () => {
+    sent();
+    const { form, sources, submit } = await edit();
+    await waitFor(() =>
+      expect(sources()).toEqual(['https://example.com/live.jpg']),
+    );
+    expect(form.queryByText(/pictures are waiting/i)).toBeNull();
+
+    const body = await submit();
+    expect(body.has('imagesBase')).toBe(false);
+    expect(body.get('imageOrder')).toBe('["https://example.com/live.jpg"]');
+  });
+
+  it('offers no picture change before the waiting list is known', async () => {
+    sent();
+    let fail = true;
+    waitingAnswer(() => (fail ? { success: false } : cards([card])()));
+    const { user, form } = await edit();
+
+    await form.findByText(/load your waiting pictures/i);
+    expect(form.queryByRole('button', { name: /upload/i })).toBeNull();
+
+    fail = false;
+    await user.click(form.getByRole('button', { name: 'Try again' }));
+    await form.findByText(/pictures are waiting for approval/i);
+  });
+
+  it('keeps the draft when the waiting list has changed meanwhile', async () => {
+    answer(409, {
+      code: 'SUGGESTION_BLOCKED',
+      message: 'The waiting pictures changed. Reload and try again.',
+    });
+    waitingAnswer(cards([card]));
+    const { form, submit } = await edit();
+    await form.findByText(/pictures are waiting for approval/i);
+    await submit();
+
+    await waitFor(() => expect(refused).toHaveBeenCalled());
+    expect(refused.mock.calls[0][0].key).toBe('waitingPicturesChanged');
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });

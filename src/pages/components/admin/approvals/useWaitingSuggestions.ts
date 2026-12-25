@@ -75,23 +75,31 @@ export default function useWaitingSuggestions({
   const latest = useRef({ path, key, accessToken, fetchWithCreds });
   latest.current = { path, key, accessToken, fetchWithCreds };
   const generation = useRef(0);
+  // The key whose last request did not come back with cards.
+  const [failedKey, setFailedKey] = useState<string>();
 
   const reload = useCallback(async () => {
     const asked = latest.current;
     if (!asked.path || !asked.key) return;
     generation.current += 1;
     const mine = generation.current;
+    setFailedKey(undefined);
     try {
       const res = await asked.fetchWithCreds<ApprovalItemList>({
         accessToken: asked.accessToken!,
         path: asked.path,
         method: 'GET',
       });
-      if (mine !== generation.current || !res.success || !res.data) return;
+      if (mine !== generation.current) return;
+      if (!res.success || !res.data) {
+        setFailedKey(asked.key);
+        return;
+      }
       const { items, total } = res.data;
       setState({ key: asked.key, cards: items, total });
     } catch {
       // What was shown before, if anything, stays.
+      if (mine === generation.current) setFailedKey(asked.key);
     }
   }, []);
 
@@ -132,6 +140,10 @@ export default function useWaitingSuggestions({
     cards: current?.cards ?? NO_CARDS,
     /** All waiting ones; `cards` holds at most 100 of them. */
     total: current?.total ?? 0,
+    /** True once the cards of these things have arrived. */
+    loaded: !!current,
+    /** The last request brought nothing; `reload` asks again. */
+    failed: !!key && failedKey === key,
     reload,
     removeCard,
   };

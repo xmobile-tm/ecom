@@ -1446,5 +1446,7 @@
   "requestNotAccepted": "İstek kabul edilmedi. Sayfayı yenileyip tekrar deneyin.",
   "couldNotSendForApproval": "Onaya gönderilemedi. Tekrar deneyin.",
   "imageTooLarge": "Resim çok büyük. Daha küçük bir resim seçin.",
-  "imageTooSmall": "Resim çok küçük. Daha büyük bir resim seçin."
+  "imageTooSmall": "Resim çok küçük. Daha büyük bir resim seçin.",
+  "waitingPicturesNote": "Bu resimler onay bekliyor. Müşteriler şimdilik eskilerini görüyor.",
+  "waitingPicturesLoadError": "Onay bekleyen resimleriniz yüklenemedi."
 }

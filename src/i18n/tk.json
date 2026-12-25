@@ -1448,5 +1448,7 @@
   "requestNotAccepted": "Haýyş kabul edilmedi. Sahypany täzeläň we gaýtadan synanyşyň.",
   "couldNotSendForApproval": "Tassyklamaga iberip bolmady. Gaýtadan synanyşyň.",
   "imageTooLarge": "Surat gaty uly. Has kiçisini saýlaň.",
-  "imageTooSmall": "Surat gaty kiçi. Has ulusyny saýlaň."
+  "imageTooSmall": "Surat gaty kiçi. Has ulusyny saýlaň.",
+  "waitingPicturesNote": "Bu suratlar tassyklanmagyna garaşýar. Müşderiler häzirlikçe könelerini görýär.",
+  "waitingPicturesLoadError": "Garaşýan suratlaryňyzy ýükläp bolmady."
 }

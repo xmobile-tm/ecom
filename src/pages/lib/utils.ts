@@ -461,6 +461,7 @@ export async function addEditProduct({
   productImageFiles,
   deleteImageUrls,
   imageOrder,
+  imagesBase,
   tags,
   videoUrls,
   selectedProductId,
@@ -478,6 +479,8 @@ export async function addEditProduct({
   deleteImageUrls: string[];
   // Final image order, see src/lib/productImageOrder.ts
   imageOrder?: string[];
+  /** A Helper's form that showed their waiting pictures: that suggestion. */
+  imagesBase?: string;
   setProducts: Dispatch<SetStateAction<Product[]>>;
   setPrevProducts: Dispatch<SetStateAction<Product[]>>;
   setPrevCategory: Dispatch<SetStateAction<string | undefined>>;
@@ -560,6 +563,7 @@ export async function addEditProduct({
   if (imageOrder != null) {
     newFormData.append('imageOrder', JSON.stringify(imageOrder));
   }
+  if (imagesBase) newFormData.append('imagesBase', imagesBase);
 
   newFormData.append('tags', JSON.stringify(tags));
 

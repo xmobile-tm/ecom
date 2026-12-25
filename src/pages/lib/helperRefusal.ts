@@ -47,7 +47,17 @@ const NOTICES: Record<string, HelperNotice> = {
   },
 };
 
-const KEYS = new Set(Object.values(NOTICES).map((notice) => notice.key));
+/** A save built on waiting pictures that are no longer the waiting ones. */
+const STALE_PICTURES: HelperNotice = {
+  key: 'waitingPicturesChanged',
+  severity: 'warning',
+};
+const STALE_PICTURES_MESSAGE =
+  'The waiting pictures changed. Reload and try again.';
+
+const KEYS = new Set(
+  [...Object.values(NOTICES), STALE_PICTURES].map((notice) => notice.key),
+);
 
 function noticeOf(response: unknown): HelperNotice | null {
   const { code, message, data } = (response ?? {}) as {
@@ -55,6 +65,9 @@ function noticeOf(response: unknown): HelperNotice | null {
     message?: unknown;
     data?: SuggestionHeldData;
   };
+  if (code === SUGGESTION_BLOCKED && message === STALE_PICTURES_MESSAGE) {
+    return STALE_PICTURES;
+  }
   if (typeof code === 'string' && Object.hasOwn(NOTICES, code)) {
     if (code !== SUGGESTION_HELD) return NOTICES[code];
     return data?.holderName

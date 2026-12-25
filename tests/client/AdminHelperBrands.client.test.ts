@@ -17,7 +17,10 @@ vi.mock('next/router', () => ({
   useRouter: () => ({ locale: 'en', query: {}, pathname: '/' }),
 }));
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
-vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
+vi.mock('@/pages/lib/fetch', () => ({
+  useFetchBlobWithCreds: vi.fn(),
+  useFetchWithCreds: vi.fn(),
+}));
 vi.mock('@/pages/lib/CategoryContext', () => {
   const categories = [{ id: 'c1', name: '{"en":"Phones"}' }];
   return { useCategoryContext: () => ({ categories }) };

@@ -36,10 +36,9 @@ import useWaitingNewThings, {
   mergeWaitingNewThings,
   WaitingNewThing,
 } from '@/pages/components/admin/approvals/useWaitingNewThings';
+import useWaitingPictures from '@/pages/components/admin/approvals/useWaitingPictures';
 import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
-import WaitingSuggestionsNote, {
-  WaitingSuggestionsView,
-} from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
+import { WaitingSuggestionsView } from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   addEditBrand,
@@ -61,8 +60,10 @@ import RadioButtonCheckedIcon from '@mui/icons-material/RadioButtonChecked';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { LoadingButton } from '@mui/lab';
 import {
+  Alert,
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogContent,
   FormControlLabel,
@@ -85,6 +86,16 @@ interface AddEditProductDialogProps {
   snackbarErrorHandler?: (message: string) => void;
   setProduct?: (product: Product) => void;
 }
+
+const liveImages = (urls: string[] | undefined): ProductImage[] =>
+  (urls ?? []).map((imageUrl, index) => ({
+    key: `existing-${index}`,
+    kind: 'existing',
+    stored: imageUrl,
+    src: isValidUrl(imageUrl)
+      ? imageUrl
+      : getProductMediaUrl('original', imageUrl) ?? imageUrl,
+  }));
 
 /** A Helper's waiting new price as the pickers' own rows are shaped. */
 function waitingPriceOption({ id, label, value }: WaitingNewThing) {
@@ -283,8 +294,22 @@ export default function AddEditProductDialog({
   const router = useRouter();
   const platform = usePlatform();
 
-  const [productImages, setProductImages] = useState<ProductImage[]>([]);
-  const [deletedImageUrls, setDeletedImageUrls] = useState<string[]>([]);
+  // `base` is the Helper's waiting suggestion the list started from, if it did:
+  // the list, what was dropped from it and the base always belong together.
+  const [pictures, setPictures] = useState<{
+    base?: string;
+    images: ProductImage[];
+    deleted: string[];
+  }>({ images: [], deleted: [] });
+  const productSuggestions = useWaitingSuggestions({
+    itemType: 'product',
+    ids: dialogType === 'edit' ? id : undefined,
+  });
+  const waitingPictures = useWaitingPictures({
+    data: productSuggestions,
+    action: 'product.images',
+    itemId: dialogType === 'edit' ? id : undefined,
+  });
   const [tags, setTags] = useState<string[]>([]);
   const parsedProductName = JSON.parse(name ?? '{}');
   const parsedProductDescription = JSON.parse(description ?? '{}');
@@ -554,17 +579,36 @@ export default function AddEditProductDialog({
 
   useEffect(() => {
     if (imageUrls == null || imageUrls.length === 0) return;
-    setProductImages(
-      imageUrls.map((imageUrl, index) => ({
-        key: `existing-${index}`,
-        kind: 'existing',
-        stored: imageUrl,
-        src: isValidUrl(imageUrl)
-          ? imageUrl
-          : getProductMediaUrl('original', imageUrl) ?? imageUrl,
-      })),
+    setPictures((prev) =>
+      prev.base ? prev : { ...prev, images: liveImages(imageUrls) },
     );
   }, [imageUrls]);
+
+  // A card that disappears by itself leaves the draft: the server then refuses
+  // the old base and asks to reload.
+  useEffect(() => {
+    const base = waitingPictures.suggestionId;
+    if (!base) return;
+    setPictures({
+      base,
+      images: waitingPictures.pictures.map(({ stored }, index) => ({
+        key: `waiting-${base}-${index}`,
+        kind: 'existing',
+        stored,
+        src: '',
+      })),
+      deleted: [],
+    });
+  }, [waitingPictures.suggestionId]);
+
+  // The waiting pictures' thumbnails arrive one by one.
+  const shownImages = pictures.images.map((image) => {
+    const waiting =
+      image.kind === 'existing' && pictures.base
+        ? waitingPictures.pictures.find((p) => p.stored === image.stored)
+        : undefined;
+    return waiting ? { ...image, ...waiting } : image;
+  });
 
   useEffect(() => {
     setTags(initTags ?? []);
@@ -628,7 +672,7 @@ export default function AddEditProductDialog({
               event.currentTarget as unknown as HTMLFormElement,
             );
 
-            const imagesPayload = productImagesPayload(productImages);
+            const imagesPayload = productImagesPayload(pictures.images);
             const updatedProduct = await addEditProduct({
               formJson: Object.fromEntries(formData.entries()),
               categoryId,
@@ -639,7 +683,8 @@ export default function AddEditProductDialog({
               productImageFiles: imagesPayload.files,
               productImageUrls: imagesPayload.pastedUrls,
               imageOrder: imagesPayload.order,
-              deleteImageUrls: deletedImageUrls,
+              deleteImageUrls: pictures.deleted,
+              imagesBase: pictures.base,
               type: dialogType,
               tags,
               videoUrls,
@@ -707,9 +752,12 @@ export default function AddEditProductDialog({
         </Box>
         <DialogContent sx={{ p: { xs: 1, md: 3 }, bgcolor: '#f4f5f7' }}>
           {/* The product's own waiting changes and those of its prices. */}
-          <WaitingSuggestionsNote
-            itemType="product"
-            ids={dialogType === 'edit' ? id : undefined}
+          <WaitingSuggestionsView
+            data={productSuggestions}
+            onWithdrawn={(card) => {
+              if (card.id !== pictures.base) return;
+              setPictures({ images: liveImages(imageUrls), deleted: [] });
+            }}
             sx={{ maxWidth: 1400, mx: 'auto', mb: 2 }}
           />
           <Box
@@ -776,13 +824,50 @@ export default function AddEditProductDialog({
               </FormCard>
 
               <FormCard>
-                <ProductImagesEditor
-                  images={productImages}
-                  onChange={setProductImages}
-                  onRemoveExisting={(stored) =>
-                    setDeletedImageUrls((prev) => [...prev, stored])
-                  }
-                />
+                {/* Not before it is known which list to show: a change made
+                to the live one meanwhile would be replaced. */}
+                {waitingPictures.status === 'loading' && (
+                  <Box display="flex" justifyContent="center" p={3}>
+                    <CircularProgress />
+                  </Box>
+                )}
+                {waitingPictures.status === 'failed' && (
+                  <Alert
+                    severity="error"
+                    action={
+                      <Button
+                        color="inherit"
+                        onClick={waitingPictures.retry}
+                        sx={{ minHeight: 44 }}
+                      >
+                        {t('tryAgain')}
+                      </Button>
+                    }
+                  >
+                    {t('waitingPicturesLoadError')}
+                  </Alert>
+                )}
+                {waitingPictures.status === 'ready' && (
+                  <>
+                    {pictures.base && (
+                      <Alert severity="warning">
+                        {t('waitingPicturesNote')}
+                      </Alert>
+                    )}
+                    <ProductImagesEditor
+                      images={shownImages}
+                      onChange={(images) =>
+                        setPictures((prev) => ({ ...prev, images }))
+                      }
+                      onRemoveExisting={(stored) =>
+                        setPictures((prev) => ({
+                          ...prev,
+                          deleted: [...prev.deleted, stored],
+                        }))
+                      }
+                    />
+                  </>
+                )}
               </FormCard>
 
               <FormCard title={t('productDescription')}>
