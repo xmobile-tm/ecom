@@ -9,6 +9,7 @@ import { createMocks } from 'node-mocks-http';
 import sharp from 'sharp';
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -18,6 +19,7 @@ import {
 } from 'vitest';
 
 import type * as Engine from '@/lib/suggestions/engine';
+import type * as View from '@/lib/suggestions/view';
 import type * as Files from '@/lib/suggestions/waitingImageFiles';
 
 import { resetPrismaGlobalSingleton } from './helpers/reset-prisma-global';
@@ -60,7 +62,11 @@ describe('Helper picture changes on the product routes (integration)', () => {
   let prisma: PrismaClient;
   let engine: typeof Engine;
   let files: typeof Files;
+  let view: typeof View;
   let handler: Handler;
+  let categoryHandler: Handler;
+  let priceHandler: Handler;
+  let categoriesDir: string;
   let ann: StaffPrincipal;
   let bob: StaffPrincipal;
   let admin: StaffPrincipal;
@@ -75,17 +81,19 @@ describe('Helper picture changes on the product routes (integration)', () => {
   let second: string;
   let n = 0;
 
-  const save = async (
-    fields: Record<string, string> = {},
-    {
-      uploads = [],
-      who = ann,
-    }: { uploads?: Upload[]; who?: StaffPrincipal } = {},
+  type Options = { uploads?: Upload[]; who?: StaffPrincipal };
+
+  const send = async (
+    route: Handler,
+    method: 'POST' | 'PUT',
+    query: Record<string, string>,
+    fields: Record<string, string>,
+    { uploads = [], who = ann }: Options = {},
   ) => {
     const { req: mock, res } = createMocks({
-      method: 'PUT',
+      method,
       url: '/api/product',
-      query: { productId },
+      query,
       cookies: {},
       headers: {
         authorization: `Bearer ${who.accessToken}`,
@@ -94,18 +102,21 @@ describe('Helper picture changes on the product routes (integration)', () => {
     });
     const req = Object.assign(Readable.from(multipart(fields, uploads)), {
       url: mock.url,
-      method: 'PUT',
+      method,
       headers: mock.headers,
       query: mock.query,
       cookies: {},
     });
-    await handler(
+    await route(
       req as unknown as NextApiRequest,
       res as unknown as NextApiResponse,
     );
     const raw = res._getData() as string;
     return { status: res._getStatusCode(), body: JSON.parse(raw) };
   };
+
+  const save = (fields: Record<string, string> = {}, options: Options = {}) =>
+    send(handler, 'PUT', { productId }, fields, options);
 
   const upload = (index = 0, bytes = jpeg) => ({
     field: `imageUrl${index}`,
@@ -146,10 +157,18 @@ describe('Helper picture changes on the product routes (integration)', () => {
     vi.stubEnv('PRODUCT_IMAGES_DIR', productsDir);
     vi.stubEnv('COMPRESSED_PRODUCT_IMAGES_DIR', path.join(root, 'compressed'));
     vi.stubEnv('WAITING_IMAGES_DIR', waitingDir);
+    categoriesDir = path.join(root, 'categories');
+    fs.mkdirSync(categoriesDir);
+    vi.stubEnv('CATEGORY_IMAGES_DIR', categoriesDir);
     prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
     engine = await import('@/lib/suggestions/engine');
     files = await import('@/lib/suggestions/waitingImageFiles');
+    view = await import('@/lib/suggestions/view');
     handler = (await import('@/pages/api/product/index.page'))
+      .default as Handler;
+    categoryHandler = (await import('@/pages/api/category.page'))
+      .default as Handler;
+    priceHandler = (await import('@/pages/api/prices/index.page'))
       .default as Handler;
     ann = await createStaffPrincipal(prisma, UserRole.HELPER);
     bob = await createStaffPrincipal(prisma, UserRole.HELPER);
@@ -449,5 +468,364 @@ describe('Helper picture changes on the product routes (integration)', () => {
       (await prisma.suggestion.findUniqueOrThrow({ where: { id: old.id } }))
         .status,
     ).toBe('OUTDATED');
+  });
+
+  describe('on a product that is not made yet', () => {
+    const name = () => `${RUN} New ${n}`;
+    const fields = (extra: Record<string, string> = {}) => ({
+      name: json({ en: name() }),
+      categoryId,
+      brandId,
+      description: '',
+      price: '',
+      tags: '[]',
+      isOutOfStock: 'false',
+      ...extra,
+    });
+    const create = (extra?: Record<string, string>, options?: Options) =>
+      send(handler, 'POST', {}, fields(extra), options);
+    const edit = (
+      placeholder: string,
+      extra: Record<string, string> = {},
+      options: Options = {},
+    ) => send(handler, 'PUT', { productId: placeholder }, extra, options);
+
+    const made = () =>
+      prisma.product.findFirst({ where: { name: { contains: name() } } });
+    const rowOf = (id: string) =>
+      prisma.suggestion.findUniqueOrThrow({
+        where: { id },
+        include: { parents: true },
+      });
+    const parentsOf = async (id: string) =>
+      (await rowOf(id)).parents.map((row) => row.action);
+    const decider = () => ({ id: admin.userId, name: 'Admin' });
+    const refreshed: string[] = [];
+    const revalidator = {
+      revalidate: async (page: string) => {
+        refreshed.push(page);
+      },
+    };
+    const bulk = (ids: string[]) =>
+      engine.approveSuggestions(ids, decider(), { revalidator });
+    const sweep = () =>
+      files.sweepWaitingImages({ graceMs: 0, now: new Date(Date.now() + 1) });
+    const cardsOf = async (placeholder: string) =>
+      (
+        await view.approvalItemList(
+          { userId: admin.userId, canDecide: true },
+          'product',
+          [placeholder],
+        )
+      ).items;
+    const warningsOf = async (placeholder: string) =>
+      (await cardsOf(placeholder)).find(
+        (item) => item.action === 'product.create',
+      )!.warnings;
+
+    const newOne = async (withImage = true) => {
+      const { status, body } = await create(
+        {},
+        { uploads: withImage ? [upload()] : [] },
+      );
+      expect([status, body.code]).toEqual([202, 'SENT_FOR_APPROVAL']);
+      const [parent, child] = body.data.suggestionIds as string[];
+      const placeholder = body.data.placeholderIds[0] as string;
+      return { parent, child, placeholder };
+    };
+
+    it.each(['one by one', 'in bulk'])(
+      'suggests the product and its pictures, approved %s',
+      async (how) => {
+        const onDisk = shopFiles();
+        const { body } = await create(
+          {
+            imageUrls: json([PASTED]),
+            imageOrder: json(['file:1', PASTED, 'file:0']),
+          },
+          { uploads: [upload(0), upload(1)] },
+        );
+        const [parent, child] = body.data.suggestionIds as string[];
+        const placeholder = body.data.placeholderIds[0] as string;
+
+        expect((await pictures()).list).toEqual([
+          expect.stringMatching(/^waiting:/),
+          PASTED,
+          expect.stringMatching(/^waiting:/),
+        ]);
+        expect(await rowOf(child)).toMatchObject({
+          itemId: placeholder,
+          groupId: (await rowOf(parent)).groupId,
+        });
+        expect(await made()).toBeNull();
+        expect(shopFiles()).toEqual(onDisk);
+        const cards = await cardsOf(placeholder);
+        const [made1, shown] = [parent, child].map(
+          (id) => cards.find((item) => item.id === id)!,
+        );
+        expect(made1.warnings).toEqual([]);
+        expect(shown).toMatchObject({
+          itemName: name(),
+          parentIds: [parent],
+          group: made1.group,
+          pictures: { before: [] },
+        });
+
+        expect(await approve(child)).toMatchObject({
+          ok: false,
+          code: 'PARENT_NOT_APPROVED',
+        });
+        if (how === 'in bulk') {
+          expect(await bulk([child, parent])).toMatchObject([
+            { outcome: { ok: true } },
+            { outcome: { ok: true } },
+          ]);
+        } else {
+          expect((await approve(parent)).ok).toBe(true);
+          expect((await approve(child)).ok).toBe(true);
+        }
+
+        const { imgUrls } = (await made())!;
+        expect(imgUrls[1]).toBe(PASTED);
+        [imgUrls[0], imgUrls[2]].forEach((file) => {
+          expect(path.dirname(file)).toBe(productsDir);
+          expect(fs.existsSync(file)).toBe(true);
+        });
+      },
+    );
+
+    it.each(['rejecting', 'withdrawing'])(
+      '%s the product closes its pictures and frees their files',
+      async (how) => {
+        const { parent, child } = await newOne();
+
+        if (how === 'rejecting') {
+          await engine.rejectSuggestion(parent, decider(), 'No');
+        } else {
+          await engine.withdrawSuggestion(parent, ann.userId);
+        }
+        await sweep();
+
+        expect(await waiting()).toEqual([]);
+        expect((await rowOf(child)).status).toBe(
+          how === 'rejecting' ? 'REJECTED' : 'WITHDRAWN',
+        );
+        expect(waitingFiles()).toEqual([]);
+        expect(await made()).toBeNull();
+      },
+    );
+
+    it('warns again once the waiting pictures are rejected', async () => {
+      const { child, placeholder } = await newOne();
+      expect(await warningsOf(placeholder)).toEqual([]);
+
+      await engine.rejectSuggestion(child, decider(), 'Blurry');
+
+      expect(await warningsOf(placeholder)).toEqual(['approvalWarningNoImage']);
+    });
+
+    it('adds, reorders, replaces and removes waiting pictures', async () => {
+      const onDisk = shopFiles();
+      const { placeholder } = await newOne(false);
+      expect(await warningsOf(placeholder)).toEqual(['approvalWarningNoImage']);
+
+      const added = await edit(
+        placeholder,
+        { name: json({ en: `${name()} renamed` }) },
+        { uploads: [upload()] },
+      );
+      expect(added.status).toBe(202);
+      expect(added.body.data.placeholderIds).toEqual([placeholder]);
+      const one = await pictures();
+      expect(await parentsOf(one.id)).toEqual(['product.create']);
+
+      // A text save alone keeps the pictures under the new creation.
+      await edit(placeholder, { name: json({ en: name() }) });
+      expect((await pictures()).id).toBe(one.id);
+      expect(await parentsOf(one.id)).toEqual(['product.create']);
+
+      await edit(placeholder, { imageUrls: json([PASTED]) });
+      const two = await pictures();
+      expect(two.list).toEqual([...one.list, PASTED]);
+
+      await edit(placeholder, {
+        imagesBase: two.id,
+        imageOrder: json([PASTED, ...one.list]),
+      });
+      const three = await pictures();
+      expect(three.list).toEqual([PASTED, ...one.list]);
+
+      await edit(
+        placeholder,
+        { imagesBase: three.id, deleteImageUrls: json(one.list) },
+        { uploads: [upload()] },
+      );
+      const four = await pictures();
+      expect(four.list).toEqual([PASTED, expect.stringMatching(/^waiting:/)]);
+      expect(four.list[1]).not.toBe(one.list[0]);
+
+      const stale = await edit(
+        placeholder,
+        { imagesBase: three.id },
+        { uploads: [upload()] },
+      );
+      expect(stale.body.code).toBe('SUGGESTION_BLOCKED');
+
+      // Removing the last one, along with a rename, withdraws the pictures.
+      const removed = await edit(placeholder, {
+        name: json({ en: `${name()} last` }),
+        imagesBase: four.id,
+        deleteImageUrls: json(four.list),
+      });
+      expect(removed.body.data.replaced).toContain(four.id);
+      await sweep();
+
+      expect(await waiting()).toMatchObject([{ action: 'product.create' }]);
+      expect(await warningsOf(placeholder)).toEqual(['approvalWarningNoImage']);
+      expect(waitingFiles()).toEqual([]);
+      expect(shopFiles()).toEqual(onDisk);
+      expect(await made()).toBeNull();
+    });
+
+    it('refuses another Helper and keeps nothing of theirs', async () => {
+      const { placeholder } = await newOne(false);
+
+      const { status } = await edit(
+        placeholder,
+        {},
+        { uploads: [upload()], who: bob },
+      );
+
+      expect(status).toBe(404);
+      expect(await waiting()).toHaveLength(1);
+      expect(waitingFiles()).toEqual([]);
+    });
+
+    it('keeps nothing of a refused create', async () => {
+      const bad = await create(
+        {},
+        { uploads: [upload(0), upload(1, Buffer.from('not a picture'))] },
+      );
+      const taken = await create(
+        { name: json({ en: `${RUN} Phone ${n}` }) },
+        { uploads: [upload()] },
+      );
+
+      expect([bad.status, taken.status]).toEqual([400, 400]);
+      expect(await waiting()).toEqual([]);
+      expect(waitingFiles()).toEqual([]);
+    });
+
+    /** A new category with a picture, then a price, then the product. */
+    const chain = async () => {
+      const category = await send(
+        categoryHandler,
+        'POST',
+        {},
+        { name: json({ en: `${RUN} Shelf ${n}` }) },
+        { uploads: [{ field: 'imageUrl', bytes: jpeg }] },
+      );
+      const [shelf, shelfPicture] = category.body.data.suggestionIds;
+      const shelfId = category.body.data.placeholderIds[0] as string;
+
+      const { req, res } = createMocks({
+        method: 'POST',
+        url: '/api/prices',
+        cookies: {},
+        headers: { authorization: `Bearer ${ann.accessToken}` },
+        body: {
+          name: `${RUN} Price ${n}`,
+          price: '10',
+          priceInTmt: '200',
+          categoryId: shelfId,
+        },
+      });
+      await priceHandler(
+        req as unknown as NextApiRequest,
+        res as unknown as NextApiResponse,
+      );
+      const price = JSON.parse(res._getData() as string);
+      const [priceRow] = price.data.suggestionIds;
+
+      const sentProduct = await create(
+        {
+          categoryId: shelfId,
+          price: `[${price.data.placeholderIds[0]}]`,
+        },
+        { uploads: [upload()] },
+      );
+      const [productRow, productPictures] = sentProduct.body.data.suggestionIds;
+      return {
+        ids: [shelf, shelfPicture, priceRow, productRow, productPictures],
+        placeholder: sentProduct.body.data.placeholderIds[0] as string,
+      };
+    };
+
+    const liveShop = async () => ({
+      categories: await prisma.category.findMany({ orderBy: { id: 'asc' } }),
+      prices: await prisma.prices.findMany({ orderBy: { id: 'asc' } }),
+      products: await prisma.product.findMany({ orderBy: { id: 'asc' } }),
+      categoryFiles: fs.readdirSync(categoriesDir),
+      productFiles: shopFiles(),
+    });
+
+    afterEach(async () => {
+      await prisma.product.deleteMany({
+        where: { name: { contains: name() } },
+      });
+      await prisma.prices.deleteMany({
+        where: { name: { startsWith: RUN } },
+      });
+      await prisma.category.deleteMany({
+        where: { name: { contains: `${RUN} Shelf` } },
+      });
+    });
+
+    it('approves a new category, price and product with pictures', async () => {
+      const { ids, placeholder } = await chain();
+      const [shelf, ...rest] = ids;
+      const cards = await cardsOf(placeholder);
+      const shelfKey = (await rowOf(shelf)).itemId;
+      cards.forEach((card) => expect(card.group.key).toContain(shelfKey));
+      refreshed.length = 0;
+
+      const results = await bulk([...rest].reverse().concat(shelf));
+      if (results === 'TOO_MANY_AT_ONCE') throw new Error(results);
+
+      expect(results.map((r) => r.outcome.ok)).toEqual(ids.map(() => true));
+      const sold = (await made())!;
+      const category = await prisma.category.findUniqueOrThrow({
+        where: { id: sold.categoryId! },
+      });
+      expect(fs.existsSync(category.imgUrl!)).toBe(true);
+      expect(sold.imgUrls).toHaveLength(1);
+      expect(fs.existsSync(sold.imgUrls[0])).toBe(true);
+      expect(
+        await prisma.prices.findFirstOrThrow({
+          where: { name: `${RUN} Price ${n}` },
+        }),
+      ).toMatchObject({ categoryId: category.id, productId: sold.id });
+      await vi.waitFor(() => {
+        const pages = refreshed.join(' ');
+        expect(pages).toContain(`/product/${sold.slug}`);
+        expect(pages).toContain(`/category/${category.slug}`);
+      });
+    });
+
+    it('changes nothing live when the new category is rejected', async () => {
+      const before = await liveShop();
+      const { ids } = await chain();
+      expect(waitingFiles().length).toBeGreaterThan(0);
+
+      await engine.rejectSuggestion(ids[0], decider(), 'No');
+      await sweep();
+
+      const statuses = await Promise.all(
+        ids.map(async (id) => (await rowOf(id)).status),
+      );
+      expect(statuses).toEqual(ids.map(() => 'REJECTED'));
+      expect(await liveShop()).toEqual(before);
+      expect(waitingFiles()).toEqual([]);
+    });
   });
 });

@@ -31,7 +31,6 @@ import {
 } from '@/pages/api/product/productWhere';
 import addCors from '@/pages/api/utils/addCors';
 import {
-  readHelperForm,
   readHelperPictureForm,
   sendForApproval,
 } from '@/pages/api/utils/helperGate';
@@ -488,8 +487,10 @@ export default async function handler(
     if (!actor) return undefined;
     // A HELPER's new product waits for approval.
     if (isHelperGrade(actor.grade)) {
-      return sendForApproval(res, actor.userId, async () =>
-        productCreateRequest(await readHelperForm(req)),
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          productCreateRequest(form, actor.userId!),
+        ),
       );
     }
     try {

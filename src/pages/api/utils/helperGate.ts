@@ -78,14 +78,6 @@ export async function readHelperPictureForm<T>(
   }
 }
 
-/** The same for a request that takes no file: any sent is removed at once. */
-export function readHelperForm(req: NextApiRequest): Promise<HelperForm> {
-  return readHelperPictureForm(req, async ({ fields, hasFiles }) => ({
-    fields,
-    hasFiles,
-  }));
-}
-
 function refuse(
   res: NextApiResponse<ResponseApi>,
   status: number,

@@ -49,6 +49,7 @@ import {
   PRODUCT_CREATE,
   PRODUCT_DESCRIPTION,
   PRODUCT_EDIT,
+  PRODUCT_IMAGES,
   PRODUCT_STOCK,
   ProductCreateValue,
   priceOwnerLock,
@@ -677,6 +678,20 @@ async function newProductError(
   return null;
 }
 
+/** It stays hidden unless its pictures wait to be added after it. */
+async function hiddenWarnings(row: Suggestion): Promise<string[]> {
+  if (row.status !== 'WAITING') return [];
+  const pictures = await dbClient.suggestion.count({
+    where: {
+      action: PRODUCT_IMAGES,
+      itemId: row.itemId,
+      status: 'WAITING',
+      expiresAt: { gt: new Date() },
+    },
+  });
+  return pictures > 0 ? [] : [APPROVAL.noImage];
+}
+
 /** What a new product will be, in names and values. */
 async function describeNewProduct(
   row: Suggestion,
@@ -717,7 +732,7 @@ async function describeNewProduct(
         : []),
       ...(value.isOutOfStock ? await line(APPROVAL.stock, 'stock', true) : []),
     ],
-    warnings: row.status === 'WAITING' ? [APPROVAL.noImage] : [],
+    warnings: await hiddenWarnings(row),
   };
 }
 

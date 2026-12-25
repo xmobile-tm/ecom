@@ -94,6 +94,11 @@ export type HelperRequest =
   | { needsApproval: true }
   | { status: number; message: string; code?: string };
 
+type ProductChanges = {
+  changes: ProposedChange[];
+  supersedes?: string[];
+};
+
 const NOT_COVERED: HelperRequest = { needsApproval: true };
 const BAD_REQUEST: HelperRequest = { status: 400, message: 'Invalid request' };
 
@@ -159,28 +164,141 @@ const PRODUCT_FIELDS = [
   'imageOrder',
 ];
 
+/**
+ * The author's own waiting pictures of a thing, which a form builds on. `shown`
+ * is the one the screen showed; a refusal when that is no longer it.
+ */
+async function waitingPictures(
+  target: { action: string; itemType: string; itemId: string },
+  authorId: string,
+  shown: string | undefined,
+): Promise<{ waiting: Suggestion | null } | HelperRequest> {
+  // One whose live pictures have moved on is outdated, not a base to build on.
+  await refreshSuggestions({ ...target, authorId });
+  const waiting = await dbClient.suggestion.findFirst({
+    where: { ...target, authorId, status: 'WAITING' },
+  });
+  if (shown && waiting?.id !== shown) {
+    return {
+      status: 409,
+      code: SUGGESTION_BLOCKED,
+      message: 'The waiting pictures changed. Reload and try again.',
+    };
+  }
+  return { waiting };
+}
+
+/**
+ * What a product form does with the pictures, as one `product.images` change
+ * holding the whole wanted list. It builds on the author's own waiting list, if
+ * any. A screen showing the live pictures posts them on every save, so a form
+ * that would not change the live list leaves a waiting one alone; one that
+ * showed the waiting list says so with `imagesBase`.
+ */
+async function productPictures(
+  product: { id: string; imgUrls: string[] },
+  { fields, hasFiles, uploads = [] }: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  // A file nobody can read is never dropped silently.
+  if (hasFiles && uploads.length === 0) return NOT_COVERED;
+  const pictures = readFormPictures(fields, uploads);
+  if (pictures === 'uncovered') return NOT_COVERED;
+  if (pictures === 'invalid') return BAD_REQUEST;
+
+  // Each picture once, as the arranged lists have them.
+  const live = [...new Set(product.imgUrls)];
+  const shown = fields.imagesBase?.[0];
+  if (
+    !shown &&
+    uploads.length === 0 &&
+    sameList(arrangePictures(live, pictures), live)
+  ) {
+    return { changes: [] };
+  }
+
+  const target = {
+    action: PRODUCT_IMAGES,
+    itemType: 'product',
+    itemId: product.id,
+  };
+  const found = await waitingPictures(target, authorId, shown);
+  if (!('waiting' in found)) return found;
+  const { waiting } = found;
+  const base = waiting ? (waiting.newValue as string[]) : live;
+  // Only links may be new: never a local path or someone else's upload.
+  if (
+    pictures.pasted.some(
+      (url) => !live.includes(url) && !base.includes(url) && !isPastedUrl(url),
+    )
+  ) {
+    return { status: 400, message: 'Picture not found' };
+  }
+
+  const { refs, discard } = await keepUploads(authorId, pictures);
+  // A live screen posting the default order reordered nothing: applying it
+  // would undo the order that is waiting.
+  const tokens = pictures.uploads.map(({ token }) => token);
+  const reordered =
+    shown != null ||
+    !sameList(
+      arrangePictures(live, pictures, tokens),
+      arrangePictures(live, { ...pictures, order: null }, tokens),
+    );
+  const next = arrangePictures(
+    base,
+    reordered ? pictures : { ...pictures, order: null },
+    refs,
+  );
+  if (sameList(next, live)) {
+    return { changes: [], supersedes: waiting ? [waiting.id] : [] };
+  }
+  if (waiting && sameList(next, base)) return { changes: [] };
+  return {
+    changes: [{ ...target, field: 'images', newValue: next }],
+    discard,
+  };
+}
+
+/** A product form's changes and its pictures'. Last: see `productPictures`. */
+async function withProductPictures(
+  product: { id: string; imgUrls: string[] },
+  { changes, supersedes = [] }: ProductChanges,
+  form: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  const pictures = await productPictures(product, form, authorId);
+  if (!('changes' in pictures)) return pictures;
+  return {
+    ...pictures,
+    changes: [...changes, ...pictures.changes],
+    supersedes: [...supersedes, ...(pictures.supersedes ?? [])],
+  };
+}
+
 /** A locale map as it is stored, so equal names compare equal. */
 const storedName = (name: string): string =>
   storedLocaleText(parseLocaleText(trimLocaleName(name)));
 
 /**
- * `POST /api/product`: a new product without images. One with images is
- * refused whole: nothing is ever dropped.
+ * `POST /api/product`: a new product. Its pictures are a change of their own,
+ * approved after the product.
  */
-export async function productCreateRequest({
-  fields,
-  hasFiles,
-}: HelperForm): Promise<HelperRequest> {
-  if (hasFiles || !only(fields, PRODUCT_FIELDS)) return NOT_COVERED;
+export async function productCreateRequest(
+  form: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  const { fields } = form;
+  if (!only(fields, PRODUCT_FIELDS)) return NOT_COVERED;
   const value = (key: string): string | undefined => fields[key]?.[0];
   const list = (key: string) => stringList(value(key) || '[]');
 
-  const pasted = list('imageUrls');
   const dropped = list('deleteImageUrls');
   const tags = list('tags');
   const videoUrls = list('videoUrls');
-  if (!pasted || !dropped || !tags || !videoUrls) return BAD_REQUEST;
-  if (pasted.length > 0 || dropped.length > 0) return NOT_COVERED;
+  if (!dropped || !tags || !videoUrls) return BAD_REQUEST;
+  // A new product has nothing to drop.
+  if (dropped.length > 0) return NOT_COVERED;
   // The recommended list is blocked for Helpers.
   if (value('isRecommended') === 'true') return NOT_COVERED;
 
@@ -198,17 +316,20 @@ export async function productCreateRequest({
     price: storedPrice(value('price') || null),
     isOutOfStock: value('isOutOfStock') === 'true',
   };
-  return {
-    changes: [
-      {
-        action: PRODUCT_CREATE,
-        itemType: 'product',
-        itemId: newPlaceholderId(),
-        field: CREATE_FIELD,
-        newValue,
-      },
-    ],
+  const id = newPlaceholderId();
+  const create: ProposedChange = {
+    action: PRODUCT_CREATE,
+    itemType: 'product',
+    itemId: id,
+    field: CREATE_FIELD,
+    newValue,
   };
+  return withProductPictures(
+    { id, imgUrls: [] },
+    { changes: [create] },
+    form,
+    authorId,
+  );
 }
 
 /** The author's own, still waiting: changes fold into its creation. */
@@ -258,17 +379,12 @@ const basePriceId = (stored: string | null) => basePriceIdOf(stored) ?? stored;
  */
 async function foldedProduct(
   thing: WaitingThing,
-  { fields, hasFiles }: HelperForm,
+  form: HelperForm,
+  authorId: string,
 ): Promise<HelperRequest> {
+  const { fields } = form;
   const value = (key: string): string | undefined => fields[key]?.[0];
-  const list = (key: string) => stringList(value(key) || '[]');
-  const pasted = list('imageUrls');
-  const dropped = list('deleteImageUrls');
-  if (!pasted || !dropped) return BAD_REQUEST;
-  if (hasFiles || pasted.length > 0 || dropped.length > 0) return NOT_COVERED;
   if (value('isRecommended') === 'true') return NOT_COVERED;
-  // Its pictures can't be suggested yet, so no screen can have shown any.
-  if (value('imagesBase')) return NOT_COVERED;
 
   const before = thing.wanted as ProductCreateValue;
   const next = { ...before };
@@ -375,103 +491,13 @@ async function foldedProduct(
       newValue: next,
     });
   }
-  return { changes, supersedes };
-}
-
-/**
- * The author's own waiting pictures of a thing, which a form builds on. `shown`
- * is the one the screen showed; a refusal when that is no longer it.
- */
-async function waitingPictures(
-  target: { action: string; itemType: string; itemId: string },
-  authorId: string,
-  shown: string | undefined,
-): Promise<{ waiting: Suggestion | null } | HelperRequest> {
-  // One whose live pictures have moved on is outdated, not a base to build on.
-  await refreshSuggestions({ ...target, authorId });
-  const waiting = await dbClient.suggestion.findFirst({
-    where: { ...target, authorId, status: 'WAITING' },
-  });
-  if (shown && waiting?.id !== shown) {
-    return {
-      status: 409,
-      code: SUGGESTION_BLOCKED,
-      message: 'The waiting pictures changed. Reload and try again.',
-    };
-  }
-  return { waiting };
-}
-
-/**
- * What a product form does with the pictures, as one `product.images` change
- * holding the whole wanted list. It builds on the author's own waiting list, if
- * any. A screen showing the live pictures posts them on every save, so a form
- * that would not change the live list leaves a waiting one alone; one that
- * showed the waiting list says so with `imagesBase`.
- */
-async function productPictures(
-  product: { id: string; imgUrls: string[] },
-  { fields, hasFiles, uploads = [] }: HelperForm,
-  authorId: string,
-): Promise<HelperRequest> {
-  // A file nobody can read is never dropped silently.
-  if (hasFiles && uploads.length === 0) return NOT_COVERED;
-  const pictures = readFormPictures(fields, uploads);
-  if (pictures === 'uncovered') return NOT_COVERED;
-  if (pictures === 'invalid') return BAD_REQUEST;
-
-  // Each picture once, as the arranged lists have them.
-  const live = [...new Set(product.imgUrls)];
-  const shown = fields.imagesBase?.[0];
-  if (
-    !shown &&
-    uploads.length === 0 &&
-    sameList(arrangePictures(live, pictures), live)
-  ) {
-    return { changes: [] };
-  }
-
-  const target = {
-    action: PRODUCT_IMAGES,
-    itemType: 'product',
-    itemId: product.id,
-  };
-  const found = await waitingPictures(target, authorId, shown);
-  if (!('waiting' in found)) return found;
-  const { waiting } = found;
-  const base = waiting ? (waiting.newValue as string[]) : live;
-  // Only links may be new: never a local path or someone else's upload.
-  if (
-    pictures.pasted.some(
-      (url) => !live.includes(url) && !base.includes(url) && !isPastedUrl(url),
-    )
-  ) {
-    return { status: 400, message: 'Picture not found' };
-  }
-
-  const { refs, discard } = await keepUploads(authorId, pictures);
-  // A live screen posting the default order reordered nothing: applying it
-  // would undo the order that is waiting.
-  const tokens = pictures.uploads.map(({ token }) => token);
-  const reordered =
-    shown != null ||
-    !sameList(
-      arrangePictures(live, pictures, tokens),
-      arrangePictures(live, { ...pictures, order: null }, tokens),
-    );
-  const next = arrangePictures(
-    base,
-    reordered ? pictures : { ...pictures, order: null },
-    refs,
+  // It has no live pictures: only its own waiting ones.
+  return withProductPictures(
+    { id: thing.placeholder, imgUrls: [] },
+    { changes, supersedes },
+    form,
+    authorId,
   );
-  if (sameList(next, live)) {
-    return { changes: [], supersedes: waiting ? [waiting.id] : [] };
-  }
-  if (waiting && sameList(next, base)) return { changes: [] };
-  return {
-    changes: [{ ...target, field: 'images', newValue: next }],
-    discard,
-  };
 }
 
 /** `PUT /api/product` */
@@ -484,7 +510,7 @@ export async function productEditRequest(
   // `imagesBase`: the waiting pictures the edit screen showed.
   if (!only(fields, [...PRODUCT_FIELDS, 'imagesBase'])) return NOT_COVERED;
   const thing = await thingOf(productId, 'product', authorId);
-  if ('placeholder' in thing) return foldedProduct(thing, form);
+  if ('placeholder' in thing) return foldedProduct(thing, form, authorId);
   const product =
     'id' in thing
       ? await dbClient.product.findFirst({
@@ -570,10 +596,7 @@ export async function productEditRequest(
   if (stock != null && (stock === 'true') !== (product.outOfStockAt != null)) {
     change(PRODUCT_STOCK, 'stock', stock === 'true');
   }
-  // Last: it saves the uploads, so nothing else may refuse after it.
-  const pictures = await productPictures(product, form, authorId);
-  if (!('changes' in pictures)) return pictures;
-  return { ...pictures, changes: [...changes, ...pictures.changes] };
+  return withProductPictures(product, { changes }, form, authorId);
 }
 
 const PRICE_KEYS = [

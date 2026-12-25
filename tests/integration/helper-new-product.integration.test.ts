@@ -405,18 +405,25 @@ describe('Helper new products (integration)', () => {
     expect(await products()).toHaveLength(1);
   });
 
-  it('refuses images and the recommended list whole', async () => {
+  it('refuses the recommended list and bad pictures whole', async () => {
     const refused = [
       await call('product', {
-        form: productForm('Pictured'),
-        file: 'imageUrl0',
+        form: productForm('Misnamed'),
+        file: 'cover',
       }),
-      await newProduct('Linked', { imageUrls: '["https://a.test/a.jpg"]' }),
+      await newProduct('Dropping', { deleteImageUrls: '["/a.jpg"]' }),
       await newProduct('Starred', { isRecommended: 'true' }),
     ];
     refused.forEach(({ status, body }) =>
       expect([status, body.code]).toEqual([403, 'HELPER_NEEDS_APPROVAL']),
     );
+    const broken = await call('product', {
+      form: productForm('Broken'),
+      file: 'imageUrl0',
+    });
+    expect(broken.body.code).toBe('SUGGESTION_INVALID');
+    const local = await newProduct('Local', { imageUrls: '["/etc/passwd"]' });
+    expect(local.body.message).toBe('Picture not found');
     const nameless = await newProduct('x', { name: '{}' });
     expect(nameless.body.message).toBe('englishNameRequired');
     const unpriced = await newProduct('Ghost', { price: '[missing]' });

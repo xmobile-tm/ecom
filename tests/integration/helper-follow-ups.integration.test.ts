@@ -348,7 +348,7 @@ describe('Helper follow-ups on waiting things (integration)', () => {
       form: productForm('Final'),
       file: 'imageUrl0',
     });
-    expect(image.body.code).toBe('HELPER_NEEDS_APPROVAL');
+    expect(image.body.code).toBe('SUGGESTION_INVALID');
     const foreign = await editProduct(
       product.placeholder,
       { isOutOfStock: 'false' },
