@@ -55,3 +55,32 @@ export function useFetchWithCreds() {
     [setAccessToken],
   );
 }
+
+/**
+ * A file only a signed-in user may see (an `<img src>` cannot send the token).
+ * Throws when the answer is not a success.
+ */
+export function useFetchBlobWithCreds() {
+  const { setAccessToken } = useUserContext();
+  return useCallback(
+    async ({
+      accessToken,
+      path,
+    }: {
+      accessToken: string;
+      path: string;
+    }): Promise<Blob> => {
+      const response = await fetch(`${BASE_URL}${path}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        credentials: 'include',
+      });
+      const newAccessToken = response.headers.get('Authorization');
+      if (newAccessToken) {
+        setAccessToken(newAccessToken.replace('Bearer ', ''));
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.blob();
+    },
+    [setAccessToken],
+  );
+}
