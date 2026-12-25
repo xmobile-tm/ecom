@@ -244,7 +244,6 @@ describe('Helper on the product, chat status and remaining routes (integration)'
     const writes: [Route, RequestMethod, Record<string, string>][] = [
       ['product', 'POST', {}],
       ['product', 'DELETE', { productId: shownId }],
-      ['category', 'POST', {}],
       ['category', 'DELETE', { categoryId }],
       ['pricesBulk', 'POST', {}],
       ['listingRank', 'PUT', {}],

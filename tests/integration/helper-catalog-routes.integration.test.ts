@@ -170,11 +170,14 @@ describe('Helper on the brand, color and price routes (integration)', () => {
   it('refuses every Helper write with the code and changes nothing', async () => {
     const before = await snapshot();
 
-    // Price edits and deletions and brand renames wait for approval instead:
-    // see helper-approval-gate.
-    const forApproval = ['PUT /api/brand', 'PUT /api/prices'].concat(
+    // Price edits and deletions, new brands and brand renames wait for approval
+    // instead: see helper-approval-gate and helper-new-things.
+    const forApproval = [
+      'POST /api/brand',
+      'PUT /api/brand',
+      'PUT /api/prices',
       'DELETE /api/prices',
-    );
+    ];
     for (const [method, url, options] of writes().filter(
       ([m, u]) => !forApproval.includes(`${m} ${u}`),
     )) {

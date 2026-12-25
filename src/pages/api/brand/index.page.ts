@@ -3,7 +3,10 @@ import { brandProductPaths, createBrand, renameBrand } from '@/lib/brandWrites';
 import dbClient from '@/lib/dbClient';
 import { revalidateInBackground } from '@/lib/revalidate';
 import { isHelperGrade } from '@/lib/roles';
-import { brandRenameRequest } from '@/lib/suggestions/requests';
+import {
+  brandCreateRequest,
+  brandRenameRequest,
+} from '@/lib/suggestions/requests';
 import { trimName } from '@/lib/trimName';
 import { hasUnbrandedClash, lockUnbrandedColors } from '@/lib/unbrandedColors';
 import addCors from '@/pages/api/utils/addCors';
@@ -35,7 +38,12 @@ async function handler(
       return res.status(200).json({ success: true, data: brands });
     }
 
-    // A HELPER's rename waits for approval.
+    // A HELPER's new brand or rename waits for approval.
+    if (isHelperGrade(grade) && method === 'POST') {
+      return await sendForApproval(res, req.userId, () =>
+        brandCreateRequest(body),
+      );
+    }
     if (isHelperGrade(grade) && method === 'PUT') {
       return await sendForApproval(res, req.userId, () =>
         brandRenameRequest(body, req.userId!),

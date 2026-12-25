@@ -122,27 +122,30 @@ describe('helper change sent for approval', () => {
     unsubscribe();
   });
 
-  it('does not let the category form treat a 202 as saved', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ success: false, code: 'SENT_FOR_APPROVAL' }),
-          { status: 202 },
-        ),
-    );
-    vi.stubGlobal('fetch', fetchMock);
+  it.each(['add', 'edit'] as const)(
+    'does not let the category %s form treat a 202 as saved',
+    async (type) => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ success: false, code: 'SENT_FOR_APPROVAL' }),
+            { status: 202 },
+          ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
 
-    await expect(
-      addEditCategory({
-        type: 'edit',
-        formJson: { categoryNameInEnglish: 'Phones' },
-        categoryImageUrl: undefined,
-        categoryImageFile: undefined,
-        selectedCategoryId: 'id',
-        accessToken: 'token',
-        setCategories: vi.fn(),
-      }),
-    ).rejects.toThrow('helperSentForApproval');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+      await expect(
+        addEditCategory({
+          type,
+          formJson: { categoryNameInEnglish: 'Phones' },
+          categoryImageUrl: undefined,
+          categoryImageFile: undefined,
+          selectedCategoryId: 'id',
+          accessToken: 'token',
+          setCategories: vi.fn(),
+        }),
+      ).rejects.toThrow('helperSentForApproval');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
 });

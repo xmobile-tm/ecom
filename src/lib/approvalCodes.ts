@@ -22,6 +22,11 @@ export type SentForApprovalData = {
   suggestionIds: string[];
   /** The author's earlier waiting changes these took the place of. */
   replaced: string[];
+  /**
+   * Ids of the new things these suggestions would create, usable in follow-up
+   * requests as if they existed. Absent when there are none.
+   */
+  placeholderIds?: string[];
 };
 
 export type SuggestionHeldData = { holderName?: string };

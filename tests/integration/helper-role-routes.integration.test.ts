@@ -75,10 +75,15 @@ const ADMIN_ROUTES: Record<string, Rules> = {
   'product/listing-rank': { GET: 'read', PUT: 'needsApproval' },
   'product/bulk': { GET: 'superuserOnly', POST: 'superuserOnly' },
   // Categories.
-  category: { ...STAFF_CRUD, PUT: 'forApproval' },
+  category: { ...STAFF_CRUD, POST: 'forApproval', PUT: 'forApproval' },
   'category/hierarchy': { POST: 'forApproval' },
   // Brands.
-  'brand/index': { ...STAFF_CRUD, PUT: 'forApproval', PATCH: 'needsApproval' },
+  'brand/index': {
+    ...STAFF_CRUD,
+    POST: 'forApproval',
+    PUT: 'forApproval',
+    PATCH: 'needsApproval',
+  },
   // Prices.
   'prices/index': {
     ...STAFF_CRUD,

@@ -25,6 +25,7 @@ import {
   suggestChanges,
   withdrawSuggestion,
 } from '@/lib/suggestions/engine';
+import { CREATE_FIELD, isPlaceholder } from '@/lib/suggestions/placeholders';
 import type { HelperForm, HelperRequest } from '@/lib/suggestions/requests';
 import refuseHelperWrite from '@/pages/api/utils/refuseHelperWrite';
 import type { ResponseApi } from '@/pages/lib/types';
@@ -136,9 +137,13 @@ export async function sendForApproval(
       });
       return;
     }
+    const placeholderIds = outcome.suggestions
+      .filter((row) => row.field === CREATE_FIELD && isPlaceholder(row.itemId))
+      .map((row) => row.itemId);
     const data: SentForApprovalData = {
       suggestionIds: outcome.suggestions.map((row) => row.id),
       replaced: outcome.replaced,
+      ...(placeholderIds.length > 0 && { placeholderIds }),
     };
     res.status(202).json({
       success: false,

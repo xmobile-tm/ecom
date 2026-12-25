@@ -38,6 +38,18 @@ Shared auth types: `AuthenticatedRequest` (req with `userId`, `grade`). Admin ch
 
 ## Approvals (Helper changes waiting)
 
+### What a Helper's write answers
+
+A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`.
+
+- A new thing has a placeholder id, `new-<uuid>`, until it is approved. Its author can use it in follow-up requests like a real id: as `predecessorId` or `newPredecessorId`, or to edit the waiting thing itself (`PUT api/category?categoryId=new-…`, `PUT api/brand`, `setParent`, `setPopular`). An edit of a waiting thing is folded into its creation, so `placeholderIds` carries the same id again. A placeholder stays usable after approval and then means the real id. Another Helper's placeholder is not found.
+- Dependencies are added on the server: a change naming a placeholder waits for that creation and can't be approved before it.
+- A new category can be reordered (`reorderSibling`) only after approval (400 until then).
+- An image on a new category is refused with the 403 `HELPER_NEEDS_APPROVAL` until images can be suggested.
+- A name already taken, live or by a waiting creation, is refused (`SUGGESTION_INVALID` or `SUGGESTION_HELD`).
+
+### Reading and deciding
+
 Reading: signed-in Helper, Admin or Superuser (by the grade in the database); everyone else gets 401. Admins see everything, a Helper only their own. Response types: `src/lib/suggestions/apiTypes.ts` (browser-safe; it also explains which strings are i18n keys).
 
 | Path                   | Query                                                                                                 | Answers                                                                                         |
@@ -53,9 +65,11 @@ Deciding (POST, Admin and Superuser only; a Helper gets 403 `HELPER_NEEDS_APPROV
 | Path                    | Body                                                                          | Does                                                                                             |
 | ----------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `api/approvals/approve` | `id`, `confirmed?`                                                            | Makes the change live. `CONFIRM_REQUIRED` (big price jump) until `confirmed: true`               |
-| `api/approvals/reject`  | `id`, `preset?`, `reason?`, `withChildren?`                                   | Rejects. `HAS_WAITING_CHILDREN` (with `data.waitingChildren`) until `withChildren: true`         |
+| `api/approvals/reject`  | `id`, `preset?`, `reason?`, `withChildren?`                                   | Rejects. `HAS_WAITING_CHILDREN` until `withChildren: true`, see below                            |
 | `api/approvals/dismiss` | `id`                                                                          | Clears an outdated or failed card                                                                |
 | `api/approvals/bulk`    | `ids` (1-20), `action=approve\|reject`, `preset?`, `reason?`, `withChildren?` | `ApprovalBulkData`: one result per id. Deletions and big price jumps stay waiting (`ONE_BY_ONE`) |
+
+A card (`ApprovalCard`) lists the cards it waits for in `parentIds`, and its `group` is the topmost new thing it needs, so a new category and what goes into it show together. Rejecting a card others depend on answers `HAS_WAITING_CHILDREN` with `data.waitingChildren` (how many, all levels) and `data.dependents` (those cards, parents first). `bulk` approves parents before their children whatever the order of `ids`, at most 20 at a time; a child whose parent is not approved gets `PARENT_NOT_APPROVED`.
 
 A refusal has a `code` (`ApprovalCode`); any answer about an existing card carries it as `data.card`. `FAILED` (500) means the change may be half done and is not retried.
 

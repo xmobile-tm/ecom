@@ -403,7 +403,8 @@ export const addEditCategory = async ({
       headers: authHeaders,
     });
 
-    if (!response.ok) {
+    // 202 is a Helper's new category sent for approval: not created.
+    if (!response.ok || response.status === 202) {
       const { message } = reportHelperRefusal(await response.json());
       throw new Error(message || 'Failed to add category');
     }
