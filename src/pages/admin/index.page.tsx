@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
+import ApprovalsBox from './overview/ApprovalsBox';
 import OverviewBlocks from './overview/OverviewBlocks';
 import RecentActivity from './overview/RecentActivity';
 
@@ -56,6 +57,7 @@ export default function AdminOverviewPage() {
   return (
     <AdminLayout titleKey="adminNavOverview">
       <Box className="flex flex-col gap-4 w-full">
+        <ApprovalsBox />
         {failed && (
           <Alert
             severity="error"

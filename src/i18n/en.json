@@ -1266,6 +1266,8 @@
   "adminOverviewColAmount": "Amount",
   "adminOverviewColStatus": "Status",
   "adminOverviewActivity": "Recent admin activity",
+  "adminOverviewApprovals": "{count, plural, one {# change waiting} other {# changes waiting}}",
+  "adminOverviewApprovalsHint": "Customers see them only after you approve",
   "adminOverviewActivityEmpty": "No recent activity",
   "adminOverviewChatsAttention": "Needs a reply",
   "adminOverviewStaleBySubcategory": "By subcategory",

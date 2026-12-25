@@ -1268,6 +1268,8 @@
   "adminOverviewColAmount": "Mukdary",
   "adminOverviewColStatus": "Ýagdaýy",
   "adminOverviewActivity": "Administratorlaryň soňky hereketleri",
+  "adminOverviewApprovals": "{count, plural, one {# üýtgeşme} other {# üýtgeşme}} tassyklanmagyna garaşýar",
+  "adminOverviewApprovalsHint": "Müşderiler olary diňe siz tassyklanyňyzdan soň görer",
   "adminOverviewActivityEmpty": "Soňky hereket ýok",
   "adminOverviewChatsAttention": "Jogap gerek",
   "adminOverviewStaleBySubcategory": "Kiçi kategoriýalar boýunça",

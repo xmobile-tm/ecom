@@ -1268,6 +1268,8 @@
   "adminOverviewColAmount": "Summa",
   "adminOverviewColStatus": "Status",
   "adminOverviewActivity": "Adminleriň soňky häräkätleri",
+  "adminOverviewApprovals": "{count, plural, one {# üýtgätme} other {# üýtgätme}} tassyklanmaga karaşylotran",
+  "adminOverviewApprovalsHint": "Klientler olary diňe siz tassyklanyňyzdan soň göredi",
   "adminOverviewActivityEmpty": "Häräkät ýok",
   "adminOverviewChatsAttention": "Jogap gäräk",
   "adminOverviewStaleBySubcategory": "Podkategoriýa boýunça",

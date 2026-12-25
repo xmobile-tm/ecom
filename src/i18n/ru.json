@@ -1268,6 +1268,8 @@
   "adminOverviewColAmount": "Сумма",
   "adminOverviewColStatus": "Статус",
   "adminOverviewActivity": "Последние действия админов",
+  "adminOverviewApprovals": "{count, plural, one {# изменение ждёт} few {# изменения ждут} many {# изменений ждут} other {# изменения ждут}} согласования",
+  "adminOverviewApprovalsHint": "Покупатели увидят их только после согласования",
   "adminOverviewActivityEmpty": "Недавних действий нет",
   "adminOverviewChatsAttention": "Нужен ответ",
   "adminOverviewStaleBySubcategory": "По подкатегориям",

@@ -1266,6 +1266,8 @@
   "adminOverviewColAmount": "Tutar",
   "adminOverviewColStatus": "Durum",
   "adminOverviewActivity": "Son yönetici etkinliği",
+  "adminOverviewApprovals": "{count, plural, one {# değişiklik} other {# değişiklik}} onay bekliyor",
+  "adminOverviewApprovalsHint": "Müşteriler bunları ancak siz onayladıktan sonra görür",
   "adminOverviewActivityEmpty": "Son etkinlik yok",
   "adminOverviewChatsAttention": "Yanıt bekliyor",
   "adminOverviewStaleBySubcategory": "Alt kategoriye göre",
