@@ -167,6 +167,42 @@ export async function getPrice(priceId: string): Promise<Prices | null> {
   console.warn(filepath, 'priceId is null');
   return null; // not to crash the website return null;
 }
+type NewPriceColumns = {
+  name: string;
+  price: string;
+  priceInTmt: string;
+  displayPriceTmt: string;
+  salePriceTmt: string | null;
+};
+
+/**
+ * The columns a new price would be stored with, or why it cannot be. Shared
+ * with a Helper's suggested price, so both are held to the same rules.
+ */
+export function newPriceColumns(
+  body: Partial<Prices>,
+): { ok: false; error: string } | { ok: true; columns: NewPriceColumns } {
+  const { name, price, priceInTmt, displayPriceTmt, salePriceTmt } = body;
+  if (name == null || price == null || priceInTmt == null) {
+    return { ok: false, error: 'Missing required fields' };
+  }
+  const cleanedName = trimName(String(name));
+  if (cleanedName === '') return { ok: false, error: 'emptyField' };
+  const columns = {
+    name: cleanedName,
+    price,
+    priceInTmt,
+    // Derived, not pinned to priceInTmt: that is the exact conversion,
+    // so a new price would reach the storefront unrounded.
+    displayPriceTmt:
+      displayPriceTmt ?? derivedDisplayFrom(priceInTmt) ?? priceInTmt,
+    salePriceTmt: requestedSalePrice(salePriceTmt),
+  };
+  return hasInvalidSale(columns)
+    ? { ok: false, error: SALE_PRICE_INVALID }
+    : { ok: true, columns };
+}
+
 export async function createPrice(
   userId: string | undefined,
   body: Partial<Prices> | null | undefined,
@@ -180,44 +216,16 @@ export async function createPrice(
     });
   }
 
-  const {
-    name,
-    price,
-    priceInTmt,
-    displayPriceTmt,
-    salePriceTmt,
-    categoryId,
-    productId,
-    dollarRateId,
-  } = body;
-  if (name == null || price == null || priceInTmt == null) {
-    return reply(400, {
-      success: false,
-      message: 'Missing required fields',
-    });
+  const checked = newPriceColumns(body);
+  if (checked.ok === false) {
+    return reply(400, { success: false, message: checked.error });
   }
-  const cleanedName = trimName(String(name));
-  if (cleanedName === '') {
-    return reply(400, { success: false, message: 'emptyField' });
-  }
-  const priceFields = {
-    priceInTmt,
-    // Derived, not pinned to priceInTmt: that is the exact conversion,
-    // so a new price would reach the storefront unrounded.
-    displayPriceTmt:
-      displayPriceTmt ?? derivedDisplayFrom(priceInTmt) ?? priceInTmt,
-    salePriceTmt: requestedSalePrice(salePriceTmt),
-  };
-  if (hasInvalidSale(priceFields)) {
-    return reply(400, { success: false, message: SALE_PRICE_INVALID });
-  }
+  const { categoryId, productId, dollarRateId } = body;
   // A brand-new price has no owner yet, so it can always take the requested
   // product; an invalid id is caught by the foreign key.
   const newPrice = await dbClient.prices.create({
     data: {
-      name: cleanedName,
-      price,
-      ...priceFields,
+      ...checked.columns,
       categoryId: categoryId ?? null,
       dollarRateId: dollarRateId ?? null,
       productId: productId ?? null,

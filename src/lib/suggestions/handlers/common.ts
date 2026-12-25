@@ -57,6 +57,23 @@ export const BRAND_RENAME = 'brand.rename';
 export const CATEGORY_CREATE = 'category.create';
 export const BRAND_CREATE = 'brand.create';
 
+/**
+ * A new price, as `PriceCreateValue`. A null `priceInTmt` is worked out from
+ * the dollars at the rate in force when it is approved.
+ */
+export const PRICE_CREATE = 'price.create';
+
+export type PriceCreateValue = {
+  name: string;
+  price: string;
+  priceInTmt: string | null;
+  displayPriceTmt: string | null;
+  salePriceTmt: string | null;
+  categoryId: string | null;
+  productId: string | null;
+  dollarRateId: number | null;
+};
+
 export type CategoryCreateValue = {
   name: string;
   predecessorId: string | null;
@@ -71,7 +88,7 @@ export type BrandCreateValue = { name: string };
  */
 export async function waitingThing(
   placeholderId: string,
-  itemType: 'category' | 'brand',
+  itemType: 'category' | 'brand' | 'product',
   alongside: ProposedChange[] = [],
 ): Promise<unknown> {
   const unsaved = alongside.find(

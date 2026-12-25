@@ -491,7 +491,6 @@ describe('Helper changes wait for approval (integration)', () => {
             },
           }),
       ],
-      ['price create', () => call('prices', 'POST', { body: { name: 'x' } })],
       [
         'product delete',
         () => call('product', 'DELETE', { query: { productId: ids.product } }),

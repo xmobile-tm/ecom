@@ -2,16 +2,25 @@ import { categoryLabel } from '@/lib/categoryActivity';
 import dbClient from '@/lib/dbClient';
 import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
 import {
+  createPrice,
   deletePrice,
+  newPriceColumns,
   priceAssignmentError,
   PriceEdit,
   SALE_PRICE_INVALID,
   updatePrices,
 } from '@/lib/priceWrites';
+import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
 import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
-import { regularPriceOf, salePriceOf } from '@/pages/lib/priceDisplay';
+import { trimName } from '@/lib/trimName';
+import {
+  derivedDisplayFrom,
+  regularPriceOf,
+  salePriceOf,
+} from '@/pages/lib/priceDisplay';
 import { Prices, Prisma, Suggestion } from '@prisma/client';
 
+import { isPlaceholder } from '../placeholders';
 import type {
   Json,
   ProposedChange,
@@ -22,16 +31,20 @@ import type {
 import {
   APPROVAL,
   categoryScopeKeys,
+  creationValues,
   fieldLock,
   isBigChange,
   isNearZero,
+  PRICE_CREATE,
   PRICE_DELETE,
   PRICE_EDIT,
+  PriceCreateValue,
   priceOwnerLock,
   priceStockLock,
   productScopeKeys,
   sameText,
   textOrNull,
+  waitingThing,
 } from './common';
 
 const PRICE_GONE = 'Price not found';
@@ -504,4 +517,248 @@ const priceDelete: SuggestionHandler = {
   describe: describePrice,
 };
 
-export const priceHandlers: SuggestionHandler[] = [priceEdit, priceDelete];
+/** Doubles as the i18n key the admin page shows. */
+const PRICE_EXISTS = 'priceExists';
+const INVALID_PRICE = 'invalidPrice';
+const NO_RATE = 'priceBulkErrorNoRate';
+
+const isFigure = (value: unknown): boolean =>
+  typeof value === 'string' &&
+  value.trim() !== '' &&
+  Number.isFinite(Number(value)) &&
+  Number(value) >= 0;
+
+const isText = (value: unknown): boolean => typeof value === 'string';
+
+const orNull =
+  (is: (value: unknown) => boolean) =>
+  (value: unknown): boolean =>
+    value === null || is(value);
+
+/** A correction sends raw JSON, so every key is checked. */
+const CREATE_SHAPE: Record<
+  keyof PriceCreateValue,
+  (value: unknown) => boolean
+> = {
+  name: isText,
+  price: isFigure,
+  priceInTmt: orNull(isFigure),
+  displayPriceTmt: orNull(isFigure),
+  salePriceTmt: orNull(isText),
+  categoryId: orNull(isText),
+  productId: orNull(isText),
+  dollarRateId: orNull(Number.isInteger),
+};
+
+const hasCreateShape = (value: unknown): value is PriceCreateValue =>
+  value != null &&
+  typeof value === 'object' &&
+  Object.keys(value).every((key) => key in CREATE_SHAPE) &&
+  Object.entries(CREATE_SHAPE).every(([key, is]) =>
+    is((value as Record<string, unknown>)[key]),
+  );
+
+/**
+ * What `createPrice` would be given today: manat left open is worked out at the
+ * rate in force now. Null when there is no rate to do it with.
+ */
+async function newPriceBody(value: PriceCreateValue) {
+  let { priceInTmt } = value;
+  if (priceInTmt == null) {
+    const rates = await dbClient.dollarRate.findMany({
+      where: { currency: 'TMT' },
+    });
+    const rate = rateForPrice(value, rates);
+    priceInTmt = rate
+      ? recomputedPriceFields(value.price, rate.rate)?.priceInTmt ?? null
+      : null;
+  }
+  return priceInTmt == null ? null : { ...value, priceInTmt };
+}
+
+/** The add-price dialog's rule: names equal once trimmed. */
+async function priceNameTaken(name: string): Promise<boolean> {
+  const wanted = trimName(name);
+  const rows = await dbClient.prices.findMany({
+    where: { name: { contains: wanted } },
+    select: { name: true },
+  });
+  return rows.some((row) => trimName(row.name) === wanted);
+}
+
+const findRate = (id: number) =>
+  dbClient.dollarRate.findUnique({ where: { id }, select: { id: true } });
+
+async function newPriceError(
+  value: PriceCreateValue,
+  stage: 'suggest' | 'approve',
+  alongside: ProposedChange[],
+): Promise<string | null> {
+  const body = await newPriceBody(value);
+  if (body == null) return NO_RATE;
+  const checked = newPriceColumns(body);
+  if (checked.ok === false) return checked.error;
+  if (await priceNameTaken(checked.columns.name)) return PRICE_EXISTS;
+
+  const { categoryId, productId, dollarRateId } = value;
+  // Live, or the author's own that still waits to be made.
+  if (categoryId != null) {
+    const found = isPlaceholder(categoryId)
+      ? await waitingThing(categoryId, 'category', alongside)
+      : await dbClient.category.findFirst({
+          where: { id: categoryId, deletedAt: null },
+          select: { id: true },
+        });
+    if (!found) return CATEGORY_NOT_FOUND;
+  }
+  if (productId != null) {
+    const found = isPlaceholder(productId)
+      ? await waitingThing(productId, 'product', alongside)
+      : await dbClient.product.findFirst({
+          where: { id: productId, deletedAt: null },
+          select: { id: true },
+        });
+    if (!found) return PRODUCT_NOT_FOUND;
+  }
+  // A rate deleted while the card waited leaves the default, as for live rows.
+  if (stage === 'suggest' && dollarRateId != null) {
+    if (!(await findRate(dollarRateId))) return 'Dollar rate not found';
+  }
+  return null;
+}
+
+/** A category's or product's name, live or still waiting. */
+async function thingName(
+  type: 'category' | 'product',
+  id: string,
+): Promise<string> {
+  if (isPlaceholder(id)) {
+    const value = (await creationValues([id])).get(id);
+    const { name } = (value ?? {}) as { name?: string };
+    return categoryLabel(name) || APPROVAL.gone;
+  }
+  if (type === 'product') return productName(id);
+  const category = await dbClient.category.findUnique({
+    where: { id },
+    select: { name: true },
+  });
+  return category ? categoryLabel(category.name) : APPROVAL.gone;
+}
+
+async function describeNewPrice(
+  suggestion: Suggestion,
+): Promise<SuggestionDescription> {
+  const value = suggestion.newValue as PriceCreateValue;
+  const { categoryId, productId, salePriceTmt: sale } = value;
+  // Only while waiting does today's rate say what it will come to.
+  const body =
+    suggestion.status === 'WAITING' ? await newPriceBody(value) : value;
+  const tmt = body?.priceInTmt ?? null;
+  const shown =
+    value.displayPriceTmt ?? (tmt == null ? null : derivedDisplayFrom(tmt));
+  const line = (label: string, to: string | null) =>
+    to == null ? [] : [{ label, from: null as string | null, to }];
+  const product =
+    productId == null || isPlaceholder(productId)
+      ? null
+      : await dbClient.product.findUnique({
+          where: { id: productId },
+          select: { imgUrls: true },
+        });
+  const regular = shown ?? tmt;
+  const warnings = [
+    ...(sale != null && regular != null && isBigChange(regular, sale)
+      ? [APPROVAL.bigChange]
+      : []),
+    ...([value.price, tmt, shown, sale].some(isNearZero)
+      ? [APPROVAL.nearZero]
+      : []),
+  ];
+  return {
+    itemName: value.name,
+    pictureUrl: product?.imgUrls[0] ?? null,
+    lines: [
+      ...line(APPROVAL.name, value.name),
+      ...line(APPROVAL.priceUsd, value.price),
+      ...line(APPROVAL.priceTmt, tmt),
+      ...line(APPROVAL.shownPrice, shown),
+      ...line(APPROVAL.salePrice, sale),
+      ...line(
+        APPROVAL.category,
+        categoryId == null ? null : await thingName('category', categoryId),
+      ),
+      ...line(
+        APPROVAL.product,
+        productId == null ? null : await thingName('product', productId),
+      ),
+    ],
+    warnings,
+  };
+}
+
+const priceCreate: SuggestionHandler = {
+  action: PRICE_CREATE,
+
+  // Never asked for a placeholder; nothing to compare with.
+  async readLive() {
+    return null;
+  },
+
+  async keys(target, newValue) {
+    const { name, categoryId, productId } = newValue as PriceCreateValue;
+    const nameKey = `price-name:${trimName(name)}`;
+    return {
+      lockKeys: [fieldLock(target), nameKey],
+      nameKeys: [nameKey],
+      scopeKeys: [
+        `price:${target.itemId}`,
+        ...(await productScopeKeys([productId])),
+        ...(await categoryScopeKeys([categoryId])),
+      ],
+    };
+  },
+
+  async validate(target, newValue, stage, alongside = []) {
+    if (target.itemType !== 'price') return 'Unknown field';
+    return hasCreateShape(newValue)
+      ? newPriceError(newValue, stage, alongside)
+      : INVALID_PRICE;
+  },
+
+  // A new price has no earlier figure to jump from; only its sale does.
+  async needsConfirm(_live, newValue) {
+    const body = await newPriceBody(newValue as PriceCreateValue);
+    const checked = body && newPriceColumns(body);
+    if (!checked || checked.ok === false) return false;
+    const { price, priceInTmt, salePriceTmt: sale } = checked.columns;
+    const regular = regularPriceOf(checked.columns);
+    return (
+      [price, priceInTmt, regular, sale].some(isNearZero) ||
+      (sale != null && isBigChange(regular, sale))
+    );
+  },
+
+  async apply(_target, newValue, context) {
+    const body = await newPriceBody(newValue as PriceCreateValue);
+    if (body == null) return { ok: false, reason: NO_RATE };
+    const rate =
+      body.dollarRateId == null ? null : await findRate(body.dollarRateId);
+    const result = await createPrice(
+      context.actor.id,
+      { ...body, dollarRateId: rate?.id ?? null },
+      context.revalidator,
+      context.activityMeta,
+    );
+    return result.status === 200
+      ? { ok: true, resultId: (result.body.data as Prices).id }
+      : { ok: false, reason: result.body.message ?? 'Failed to save' };
+  },
+
+  describe: describeNewPrice,
+};
+
+export const priceHandlers: SuggestionHandler[] = [
+  priceCreate,
+  priceEdit,
+  priceDelete,
+];

@@ -87,6 +87,7 @@ const ADMIN_ROUTES: Record<string, Rules> = {
   // Prices.
   'prices/index': {
     ...STAFF_CRUD,
+    POST: 'forApproval',
     PUT: 'forApproval',
     DELETE: 'forApproval',
   },

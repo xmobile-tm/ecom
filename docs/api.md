@@ -40,9 +40,10 @@ Shared auth types: `AuthenticatedRequest` (req with `userId`, `grade`). Admin ch
 
 ### What a Helper's write answers
 
-A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`.
+A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`.
 
 - A new thing has a placeholder id, `new-<uuid>`, until it is approved. Its author can use it in follow-up requests like a real id: as `predecessorId` or `newPredecessorId`, or to edit the waiting thing itself (`PUT api/category?categoryId=new-…`, `PUT api/brand`, `setParent`, `setPopular`). An edit of a waiting thing is folded into its creation, so `placeholderIds` carries the same id again. A placeholder stays usable after approval and then means the real id. Another Helper's placeholder is not found.
+- A new price (`POST api/prices`) takes `name`, `price`, `priceInTmt`, `displayPriceTmt`, `salePriceTmt`, `categoryId`, `productId` and `dollarRateId`; any other key is refused. `categoryId` and `productId` may be the author's own placeholders. Manat that only follows from the dollars at the chosen rate is worked out again at approval. A name equal to a live or waiting price's is refused. A waiting new price cannot be edited yet.
 - Dependencies are added on the server: a change naming a placeholder waits for that creation and can't be approved before it.
 - A new category can be reordered (`reorderSibling`) only after approval (400 until then).
 - An image on a new category is refused with the 403 `HELPER_NEEDS_APPROVAL` until images can be suggested.

@@ -19,7 +19,12 @@ import {
 } from '@/lib/mcp/catalogKit';
 import { BRAND_NAME_REQUIRED, BRAND_NOT_FOUND } from '@/lib/brandWrites';
 import { rateForPrice } from '@/lib/dollarRates';
-import { pricesFromUsd, storedPrice } from '@/pages/lib/priceDisplay';
+import {
+  derivedDisplayFrom,
+  pricesFromUsd,
+  storedPrice,
+  tmtFromUsd,
+} from '@/pages/lib/priceDisplay';
 import { basePriceIdOf } from '@/pages/lib/saleVariant';
 import type { Prices } from '@prisma/client';
 
@@ -33,8 +38,10 @@ import {
   CATEGORY_POPULAR,
   CATEGORY_RENAME,
   CATEGORY_REORDER,
+  PRICE_CREATE,
   PRICE_DELETE,
   PRICE_EDIT,
+  PriceCreateValue,
   PRODUCT_CATEGORY,
   PRODUCT_DESCRIPTION,
   PRODUCT_EDIT,
@@ -366,6 +373,91 @@ export async function priceEditRequest(body: unknown): Promise<HelperRequest> {
     changes.push(...own);
   }
   return { changes };
+}
+
+const NEW_PRICE_KEYS = [
+  'name',
+  'price',
+  'priceInTmt',
+  'displayPriceTmt',
+  'salePriceTmt',
+  'categoryId',
+  'productId',
+  'dollarRateId',
+];
+
+/**
+ * The manat the Helper typed for a new price, null for what only follows from
+ * the dollars at the chosen rate: that is worked out again at approval.
+ */
+async function typedNewManat(
+  usd: number,
+  dollarRateId: number | null,
+  priceInTmt: string,
+  displayPriceTmt: string | null,
+) {
+  const rates = await dbClient.dollarRate.findMany({
+    where: { currency: 'TMT' },
+  });
+  const rate = rateForPrice({ dollarRateId }, rates)?.rate;
+  // The dialog keeps two decimals; a recompute rounds up to whole manat.
+  const fromRate =
+    rate != null &&
+    [(usd * rate).toFixed(2), tmtFromUsd(usd, rate)].some((figure) =>
+      sameNumber(priceInTmt, figure),
+    );
+  const derived =
+    displayPriceTmt == null ||
+    sameNumber(displayPriceTmt, derivedDisplayFrom(priceInTmt));
+  return {
+    priceInTmt: fromRate && derived ? null : priceInTmt,
+    displayPriceTmt: derived ? null : displayPriceTmt,
+  };
+}
+
+/** `POST /api/prices`: what `createPrice` takes, and nothing else. */
+export async function priceCreateRequest(
+  body: unknown,
+): Promise<HelperRequest> {
+  if (body == null || typeof body !== 'object') {
+    return { status: 400, message: 'No data provided' };
+  }
+  if (!only(body, NEW_PRICE_KEYS)) return NOT_COVERED;
+  const sent = body as Partial<Record<string, unknown>>;
+  const { name, price, priceInTmt } = sent;
+  if (name == null || price == null || priceInTmt == null) {
+    return { status: 400, message: 'Missing required fields' };
+  }
+  if (typeof name !== 'string') return BAD_REQUEST;
+  const dollarRateId = (sent.dollarRateId ?? null) as number | null;
+  if (dollarRateId != null && !Number.isInteger(dollarRateId)) {
+    return BAD_REQUEST;
+  }
+  const value: PriceCreateValue = {
+    name: trimName(name),
+    price: String(price),
+    ...(await typedNewManat(
+      Number(price),
+      dollarRateId,
+      String(priceInTmt),
+      sent.displayPriceTmt == null ? null : String(sent.displayPriceTmt),
+    )),
+    salePriceTmt: String(sent.salePriceTmt ?? '').trim() || null,
+    categoryId: (sent.categoryId || null) as string | null,
+    productId: (sent.productId || null) as string | null,
+    dollarRateId,
+  };
+  return {
+    changes: [
+      {
+        action: PRICE_CREATE,
+        itemType: 'price',
+        itemId: newPlaceholderId(),
+        field: CREATE_FIELD,
+        newValue: value,
+      },
+    ],
+  };
 }
 
 /** `DELETE /api/prices?id=` */

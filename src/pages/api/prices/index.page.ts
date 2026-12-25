@@ -11,6 +11,7 @@ import {
 } from '@/lib/priceWrites';
 import { isHelperGrade } from '@/lib/roles';
 import {
+  priceCreateRequest,
   priceDeleteRequest,
   priceEditRequest,
 } from '@/lib/suggestions/requests';
@@ -54,7 +55,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
   const { method, userId, grade } = req as AuthenticatedRequest;
 
-  // A HELPER's edits and deletions wait for approval.
+  // A HELPER's new prices, edits and deletions wait for approval.
+  if (isHelperGrade(grade) && method === 'POST') {
+    return sendForApproval(res, userId, () => priceCreateRequest(req.body));
+  }
   if (isHelperGrade(grade) && method === 'PUT') {
     return sendForApproval(res, userId, () => priceEditRequest(req.body));
   }
