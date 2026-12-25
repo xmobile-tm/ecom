@@ -60,10 +60,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
     return sendForApproval(res, userId, () => priceCreateRequest(req.body));
   }
   if (isHelperGrade(grade) && method === 'PUT') {
-    return sendForApproval(res, userId, () => priceEditRequest(req.body));
+    return sendForApproval(res, userId, () =>
+      priceEditRequest(req.body, userId!),
+    );
   }
   if (isHelperGrade(grade) && method === 'DELETE') {
-    return sendForApproval(res, userId, () => priceDeleteRequest(req.query.id));
+    return sendForApproval(res, userId, () =>
+      priceDeleteRequest(req.query.id, userId!),
+    );
   }
 
   if (

@@ -4,6 +4,9 @@
  * becomes a change. A request with anything not covered here is refused as a
  * whole: nothing is ever dropped silently. Nothing here writes.
  *
+ * A follow-up on the author's own thing that still waits to be made goes into
+ * its creation; see `foldedProduct` for the one case that cannot.
+ *
  * To cover one more action: give it a handler, then return its change here.
  */
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
@@ -11,6 +14,8 @@ import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
 import { applyImageOrder, parseImageOrder } from '@/lib/productImageOrder';
 import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
+import { referencedPriceIds } from '@/lib/outOfStock';
+import { ownedPriceIds } from '@/lib/productPriceLinks';
 import { trimLocaleName, trimName } from '@/lib/trimName';
 import {
   LOCALES,
@@ -26,7 +31,7 @@ import {
   tmtFromUsd,
 } from '@/pages/lib/priceDisplay';
 import { basePriceIdOf } from '@/pages/lib/saleVariant';
-import type { Prices } from '@prisma/client';
+import type { Prices, Suggestion } from '@prisma/client';
 
 import {
   BRAND_CREATE,
@@ -52,6 +57,8 @@ import {
   textOrNull,
 } from './handlers/common';
 import { categoryOrderStep } from './handlers/category';
+import { newPriceBody } from './handlers/price';
+import { waitingDependents } from './lifecycle';
 import { CREATE_FIELD, isPlaceholder, newPlaceholderId } from './placeholders';
 import type { ProposedChange } from './types';
 
@@ -60,7 +67,10 @@ export type HelperRequest =
    * `withdraw`: a waiting suggestion to take back when nothing is left to
    * change (reorder steps that add up to the live order again).
    */
-  | { changes: ProposedChange[]; withdraw?: string }
+  /** `supersedes`: waiting suggestions these changes make pointless. */
+  | { changes: ProposedChange[]; withdraw?: string; supersedes?: string[] }
+  /** The author takes back their own waiting suggestion, nothing else. */
+  | { withdrawOnly: string }
   /** Not covered: the plain "needs approval" refusal. */
   | { needsApproval: true }
   | { status: number; message: string };
@@ -199,15 +209,188 @@ export async function productCreateRequest({
   };
 }
 
+/** The author's own, still waiting: changes fold into its creation. */
+type WaitingThing = {
+  placeholder: string;
+  wanted: unknown;
+  /** The suggestion that creates it. */
+  rowId: Suggestion['id'];
+};
+
+type Thing =
+  /** A live one, which may have started as a placeholder. */
+  { id: string } | WaitingThing | { gone: true };
+
+async function thingOf(
+  id: string,
+  itemType: 'category' | 'brand' | 'product' | 'price',
+  authorId: string,
+): Promise<Thing> {
+  if (!isPlaceholder(id)) return { id };
+  const where = { itemType, itemId: id, field: CREATE_FIELD };
+  const made = await dbClient.suggestion.findFirst({
+    where: { ...where, status: 'APPROVED', resultId: { not: null } },
+  });
+  if (made) return { id: made.resultId! };
+  // One being approved right now is left to the engine to refuse.
+  const waiting = await dbClient.suggestion.findFirst({
+    where: {
+      ...where,
+      authorId,
+      status: { in: ['WAITING', 'APPLYING'] },
+      expiresAt: { gt: new Date() },
+    },
+  });
+  return waiting
+    ? { placeholder: id, wanted: waiting.newValue, rowId: waiting.id }
+    : { gone: true };
+}
+
+const basePriceId = (stored: string | null) => basePriceIdOf(stored) ?? stored;
+
+/**
+ * A follow-up on the author's own new product goes into its creation. A base
+ * price or variants naming a price that itself waits for this product cannot:
+ * each would need the other first. Those become a change of the new product,
+ * approved after both.
+ */
+async function foldedProduct(
+  thing: WaitingThing,
+  { fields, hasFiles }: HelperForm,
+): Promise<HelperRequest> {
+  const value = (key: string): string | undefined => fields[key]?.[0];
+  const list = (key: string) => stringList(value(key) || '[]');
+  const pasted = list('imageUrls');
+  const dropped = list('deleteImageUrls');
+  if (!pasted || !dropped) return BAD_REQUEST;
+  if (hasFiles || pasted.length > 0 || dropped.length > 0) return NOT_COVERED;
+  if (value('isRecommended') === 'true') return NOT_COVERED;
+
+  const before = thing.wanted as ProductCreateValue;
+  const next = { ...before };
+  const name = value('name');
+  if (name != null) next.name = storedName(name);
+  // As the direct edit: an empty category or brand means "leave it".
+  if (value('categoryId')) next.categoryId = value('categoryId')!;
+  if (value('brandId')) next.brandId = value('brandId')!;
+  if (value('description') != null) {
+    const text = parseLocaleText(value('description'));
+    const same = LOCALES.every((locale) =>
+      sameText(
+        lines(parseLocaleText(before.description)[locale]),
+        lines(text[locale]),
+      ),
+    );
+    if (!same) {
+      next.description =
+        Object.keys(text).length > 0 ? storedLocaleText(text) : null;
+    }
+  }
+  if (value('videoUrls') != null) {
+    const urls = stringList(value('videoUrls')!)?.filter(Boolean);
+    if (urls == null) return BAD_REQUEST;
+    next.videoUrls = urls;
+  }
+  if (value('isOutOfStock') != null) {
+    next.isOutOfStock = value('isOutOfStock') === 'true';
+  }
+
+  // Prices and price moves that wait for this product to exist.
+  const below = await waitingDependents(thing.rowId);
+  const dependent = new Set(
+    below
+      .filter(
+        (row) =>
+          row.itemType === 'price' &&
+          (row.field === CREATE_FIELD || row.field === 'productId'),
+      )
+      .map((row) => row.itemId),
+  );
+  const changes: ProposedChange[] = [];
+  const supersedes: string[] = [];
+  /** Where one of the two price fields goes. */
+  const place = (
+    field: 'price' | 'tags',
+    wanted: string | string[] | null,
+    created: string | string[] | null,
+    references: string[],
+    fold: () => void,
+  ) => {
+    const stored = below.find(
+      (row) =>
+        row.itemId === thing.placeholder &&
+        row.action === PRODUCT_EDIT &&
+        row.field === field,
+    );
+    const now = stored ? stored.newValue : created;
+    if (JSON.stringify(wanted) === JSON.stringify(now)) return;
+    if (references.some((id) => dependent.has(id))) {
+      changes.push({
+        action: PRODUCT_EDIT,
+        itemType: 'product',
+        itemId: thing.placeholder,
+        field,
+        newValue: wanted,
+      });
+      return;
+    }
+    fold();
+    if (stored) supersedes.push(stored.id);
+  };
+  if (value('price') != null) {
+    const stored = storedPrice(value('price') || null);
+    const id = basePriceId(stored);
+    place(
+      'price',
+      id,
+      basePriceId(before.price),
+      id == null ? [] : [id],
+      () => {
+        next.price = stored;
+      },
+    );
+  }
+  if (value('tags') != null) {
+    const tags = stringList(value('tags')!);
+    if (tags == null) return BAD_REQUEST;
+    place('tags', tags, before.tags, referencedPriceIds(null, tags), () => {
+      next.tags = tags;
+    });
+  }
+
+  const same = (Object.keys(next) as (keyof ProductCreateValue)[]).every(
+    (key) => JSON.stringify(next[key]) === JSON.stringify(before[key]),
+  );
+  if (!same) {
+    // First, so the changes below depend on the new creation.
+    changes.unshift({
+      action: PRODUCT_CREATE,
+      itemType: 'product',
+      itemId: thing.placeholder,
+      field: CREATE_FIELD,
+      newValue: next,
+    });
+  }
+  return { changes, supersedes };
+}
+
 /** `PUT /api/product` */
 export async function productEditRequest(
   productId: string,
-  { fields, hasFiles }: HelperForm,
+  form: HelperForm,
+  authorId: string,
 ): Promise<HelperRequest> {
-  if (hasFiles || !only(fields, PRODUCT_FIELDS)) return NOT_COVERED;
-  const product = await dbClient.product.findFirst({
-    where: { id: productId, deletedAt: null },
-  });
+  const { fields, hasFiles } = form;
+  if (!only(fields, PRODUCT_FIELDS)) return NOT_COVERED;
+  const thing = await thingOf(productId, 'product', authorId);
+  if ('placeholder' in thing) return foldedProduct(thing, form);
+  if (hasFiles) return NOT_COVERED;
+  const product =
+    'id' in thing
+      ? await dbClient.product.findFirst({
+          where: { id: thing.id, deletedAt: null },
+        })
+      : null;
   if (product == null) return { status: 404, message: PRODUCT_NOT_FOUND };
 
   const value = (key: string): string | undefined => fields[key]?.[0];
@@ -264,9 +447,10 @@ export async function productEditRequest(
   }
   const price = value('price');
   if (price != null) {
-    const idOf = (stored: string | null) => basePriceIdOf(stored) ?? stored;
-    const next = idOf(storedPrice(price));
-    if (next !== idOf(product.price)) change(PRODUCT_EDIT, 'price', next);
+    const next = basePriceId(storedPrice(price));
+    if (next !== basePriceId(product.price)) {
+      change(PRODUCT_EDIT, 'price', next);
+    }
   }
   const tags = value('tags');
   if (tags != null) {
@@ -350,10 +534,57 @@ async function typedAmount(row: Prices, pair: PricePair) {
   );
 }
 
+/**
+ * The manat the Helper typed for a new price, null for what only follows from
+ * the dollars at the chosen rate: that is worked out again at approval.
+ */
+async function typedNewManat(
+  usd: number,
+  dollarRateId: number | null,
+  priceInTmt: string,
+  displayPriceTmt: string | null,
+) {
+  const rates = await dbClient.dollarRate.findMany({
+    where: { currency: 'TMT' },
+  });
+  const rate = rateForPrice({ dollarRateId }, rates)?.rate;
+  // The dialog keeps two decimals; a recompute rounds up to whole manat.
+  const fromRate =
+    rate != null &&
+    [(usd * rate).toFixed(2), tmtFromUsd(usd, rate)].some((figure) =>
+      sameNumber(priceInTmt, figure),
+    );
+  const derived =
+    displayPriceTmt == null ||
+    sameNumber(displayPriceTmt, derivedDisplayFrom(priceInTmt));
+  return {
+    priceInTmt: fromRate && derived ? null : priceInTmt,
+    displayPriceTmt: derived ? null : displayPriceTmt,
+  };
+}
+
+/**
+ * What the author's waiting new product does with a price: "owns" it (approving
+ * the product connects the two), only "uses" it, or neither.
+ */
+async function claimOn(
+  productId: unknown,
+  priceId: string,
+  authorId: string,
+): Promise<'owns' | 'uses' | null> {
+  if (!isPlaceholder(productId)) return null;
+  const thing = await thingOf(productId, 'product', authorId);
+  if (!('placeholder' in thing)) return null;
+  const { price, tags } = thing.wanted as ProductCreateValue;
+  if (ownedPriceIds(price, tags).includes(priceId)) return 'owns';
+  return referencedPriceIds(price, tags).includes(priceId) ? 'uses' : null;
+}
+
 /** The changes of one row of `pricePairs`; null when it is not covered. */
 async function pairChanges(
   row: Prices,
   pair: PricePair,
+  authorId: string,
 ): Promise<ProposedChange[] | null> {
   if (pair.markChecked) return null;
   if ('categoryId' in pair && (pair.categoryId ?? null) !== row.categoryId) {
@@ -393,13 +624,119 @@ async function pairChanges(
   }
   if ('productId' in pair) {
     const productId = (pair.productId ?? null) as string | null;
-    if (productId !== row.productId) change('productId', productId);
+    if (
+      productId !== row.productId &&
+      (await claimOn(productId, row.id, authorId)) !== 'owns'
+    ) {
+      change('productId', productId);
+    }
   }
   return changes;
 }
 
+/** One row of `pricePairs` for the author's own new price. */
+async function foldedPrice(
+  thing: WaitingThing,
+  pair: PricePair,
+  authorId: string,
+): Promise<ProposedChange[] | HelperRequest> {
+  if (pair.markChecked) return NOT_COVERED;
+  if (pair.isOutOfStock === true) {
+    return {
+      status: 400,
+      message: 'A new price can be marked out of stock after approval',
+    };
+  }
+  const before = thing.wanted as PriceCreateValue;
+  const next = { ...before };
+  if (typeof pair.name === 'string') next.name = trimName(pair.name);
+  if ('salePriceTmt' in pair) {
+    const sale = String(pair.salePriceTmt ?? '').trim() || null;
+    if (!sameNumber(sale, before.salePriceTmt)) next.salePriceTmt = sale;
+  }
+  if ('categoryId' in pair) {
+    next.categoryId = (pair.categoryId || null) as string | null;
+  }
+  if ('dollarRateId' in pair) {
+    const rate = (pair.dollarRateId ?? null) as number | null;
+    if (rate != null && !Number.isInteger(rate)) return BAD_REQUEST;
+    next.dollarRateId = rate;
+  }
+  if ('productId' in pair) {
+    const productId = (pair.productId || null) as string | null;
+    if (productId !== before.productId) {
+      const claim = await claimOn(productId, thing.placeholder, authorId);
+      if (claim === 'uses') {
+        return {
+          status: 400,
+          message:
+            'That new product already uses this price; connect them after approval',
+        };
+      }
+      // Owned: approving the product connects them anyway.
+      if (claim == null) next.productId = productId;
+    }
+  }
+
+  // The figures as the screen shows them today.
+  const tmt = (await newPriceBody(before))?.priceInTmt ?? null;
+  const shown = {
+    priceInTmt: tmt,
+    displayPriceTmt:
+      before.displayPriceTmt ?? (tmt == null ? null : derivedDisplayFrom(tmt)),
+  };
+  const rateMoved = next.dollarRateId !== before.dollarRateId;
+  const moved =
+    rateMoved ||
+    (pair.price != null && !sameNumber(pair.price, before.price)) ||
+    (pair.priceInTmt != null &&
+      !sameNumber(pair.priceInTmt, shown.priceInTmt)) ||
+    ('displayPriceTmt' in pair &&
+      !sameNumber(pair.displayPriceTmt, shown.displayPriceTmt));
+  if (moved) {
+    if (pair.price != null) next.price = String(pair.price);
+    // As the direct save: a new rate reprices what was not typed with it.
+    let priceInTmt = rateMoved ? null : before.priceInTmt;
+    if (pair.priceInTmt != null) priceInTmt = String(pair.priceInTmt);
+    let display = rateMoved ? null : before.displayPriceTmt;
+    if ('displayPriceTmt' in pair) {
+      display =
+        pair.displayPriceTmt == null ? null : String(pair.displayPriceTmt);
+    }
+    Object.assign(
+      next,
+      priceInTmt == null
+        ? { priceInTmt, displayPriceTmt: display }
+        : await typedNewManat(
+            Number(next.price),
+            next.dollarRateId,
+            priceInTmt,
+            display,
+          ),
+    );
+  }
+
+  const same = (Object.keys(next) as (keyof PriceCreateValue)[]).every(
+    (key) => next[key] === before[key],
+  );
+  return same
+    ? []
+    : [
+        {
+          action: PRICE_CREATE,
+          itemType: 'price',
+          itemId: thing.placeholder,
+          field: CREATE_FIELD,
+          newValue: next,
+        },
+      ];
+}
+
 /** `PUT /api/prices`: every row of the multi-price save, or none. */
-export async function priceEditRequest(body: unknown): Promise<HelperRequest> {
+export async function priceEditRequest(
+  body: unknown,
+  authorId: string,
+): Promise<HelperRequest> {
   const { pricePairs } = (body ?? {}) as { pricePairs?: unknown };
   if (!Array.isArray(pricePairs) || pricePairs.length === 0) {
     return { status: 400, message: 'No data provided' };
@@ -412,19 +749,33 @@ export async function priceEditRequest(body: unknown): Promise<HelperRequest> {
   }
   if (pairs.some((pair) => !only(pair, PRICE_KEYS))) return NOT_COVERED;
 
+  // A new price goes by its real id once it has been approved.
+  const things = await Promise.all(
+    pairs.map((pair) => thingOf(pair.id as string, 'price', authorId)),
+  );
   const rows = await dbClient.prices.findMany({
-    where: { id: { in: pairs.map((pair) => pair.id as string) } },
+    where: {
+      id: { in: things.flatMap((thing) => ('id' in thing ? [thing.id] : [])) },
+    },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
   const changes: ProposedChange[] = [];
   // eslint-disable-next-line no-restricted-syntax
-  for (const pair of pairs) {
-    const row = byId.get(pair.id as string);
-    if (row == null) return { status: 404, message: 'Price not found' };
-    // eslint-disable-next-line no-await-in-loop
-    const own = await pairChanges(row, pair);
-    if (own == null) return NOT_COVERED;
-    changes.push(...own);
+  for (const [index, pair] of pairs.entries()) {
+    const thing = things[index];
+    if ('placeholder' in thing) {
+      // eslint-disable-next-line no-await-in-loop
+      const folded = await foldedPrice(thing, pair, authorId);
+      if (!Array.isArray(folded)) return folded;
+      changes.push(...folded);
+    } else {
+      const row = 'id' in thing ? byId.get(thing.id) : undefined;
+      if (row == null) return { status: 404, message: 'Price not found' };
+      // eslint-disable-next-line no-await-in-loop
+      const own = await pairChanges(row, pair, authorId);
+      if (own == null) return NOT_COVERED;
+      changes.push(...own);
+    }
   }
   return { changes };
 }
@@ -439,35 +790,6 @@ const NEW_PRICE_KEYS = [
   'productId',
   'dollarRateId',
 ];
-
-/**
- * The manat the Helper typed for a new price, null for what only follows from
- * the dollars at the chosen rate: that is worked out again at approval.
- */
-async function typedNewManat(
-  usd: number,
-  dollarRateId: number | null,
-  priceInTmt: string,
-  displayPriceTmt: string | null,
-) {
-  const rates = await dbClient.dollarRate.findMany({
-    where: { currency: 'TMT' },
-  });
-  const rate = rateForPrice({ dollarRateId }, rates)?.rate;
-  // The dialog keeps two decimals; a recompute rounds up to whole manat.
-  const fromRate =
-    rate != null &&
-    [(usd * rate).toFixed(2), tmtFromUsd(usd, rate)].some((figure) =>
-      sameNumber(priceInTmt, figure),
-    );
-  const derived =
-    displayPriceTmt == null ||
-    sameNumber(displayPriceTmt, derivedDisplayFrom(priceInTmt));
-  return {
-    priceInTmt: fromRate && derived ? null : priceInTmt,
-    displayPriceTmt: derived ? null : displayPriceTmt,
-  };
-}
 
 /** `POST /api/prices`: what `createPrice` takes, and nothing else. */
 export async function priceCreateRequest(
@@ -515,11 +837,27 @@ export async function priceCreateRequest(
 }
 
 /** `DELETE /api/prices?id=` */
-export async function priceDeleteRequest(id: unknown): Promise<HelperRequest> {
+export async function priceDeleteRequest(
+  id: unknown,
+  authorId: string,
+): Promise<HelperRequest> {
+  const thing =
+    typeof id === 'string' ? await thingOf(id, 'price', authorId) : null;
+  if (thing && 'placeholder' in thing) {
+    // Nothing was made yet: the suggestion is taken back. Not while others
+    // use it, since those would go with it.
+    return (await waitingDependents(thing.rowId)).length > 0
+      ? {
+          status: 409,
+          message:
+            'Other waiting changes use this new price. Withdraw them first.',
+        }
+      : { withdrawOnly: thing.rowId };
+  }
   const row =
-    typeof id === 'string'
+    thing && 'id' in thing
       ? await dbClient.prices.findUnique({
-          where: { id },
+          where: { id: thing.id },
           select: { id: true },
         })
       : null;
@@ -555,38 +893,6 @@ const createChange = (
   field: CREATE_FIELD,
   newValue,
 });
-
-type Thing =
-  /** A live one, which may have started as a placeholder. */
-  | { id: string }
-  /** The author's own, still waiting: changes fold into its creation. */
-  | { placeholder: string; wanted: unknown }
-  | { gone: true };
-
-async function thingOf(
-  id: string,
-  itemType: 'category' | 'brand',
-  authorId: string,
-): Promise<Thing> {
-  if (!isPlaceholder(id)) return { id };
-  const where = { itemType, itemId: id, field: CREATE_FIELD };
-  const made = await dbClient.suggestion.findFirst({
-    where: { ...where, status: 'APPROVED', resultId: { not: null } },
-  });
-  if (made) return { id: made.resultId! };
-  // One being approved right now is left to the engine to refuse.
-  const waiting = await dbClient.suggestion.findFirst({
-    where: {
-      ...where,
-      authorId,
-      status: { in: ['WAITING', 'APPLYING'] },
-      expiresAt: { gt: new Date() },
-    },
-  });
-  return waiting
-    ? { placeholder: id, wanted: waiting.newValue }
-    : { gone: true };
-}
 
 /** The waiting category as it should now be; no change when it already is. */
 function foldedCategory(

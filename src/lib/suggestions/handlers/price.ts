@@ -11,6 +11,7 @@ import {
   updatePrices,
 } from '@/lib/priceWrites';
 import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
+import { PRICE_TAKEN_MESSAGE } from '@/lib/productPriceLinks';
 import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
 import { trimName } from '@/lib/trimName';
 import {
@@ -183,12 +184,15 @@ async function editError(
       if (value === null) return null;
       // Corrections send raw JSON: String(['id']) would pass as an id.
       if (typeof value !== 'string') return PRODUCT_NOT_FOUND;
-      const product = await dbClient.product.findFirst({
-        where: { id: value, deletedAt: null },
-        select: { id: true },
-      });
+      // Live, or the author's own that still waits to be made.
+      const product = isPlaceholder(value)
+        ? await waitingThing(value, 'product')
+        : await dbClient.product.findFirst({
+            where: { id: value, deletedAt: null },
+            select: { id: true },
+          });
       if (!product) return PRODUCT_NOT_FOUND;
-      return priceAssignmentError(row, product.id);
+      return priceAssignmentError(row, value);
     }
     default:
       // categoryId, dollarRateId and markChecked are view only for Helpers.
@@ -204,6 +208,24 @@ const productName = async (id: string | null | undefined) => {
   });
   return product ? categoryLabel(product.name) : APPROVAL.gone;
 };
+
+/** A category's or product's name, live or still waiting. */
+async function thingName(
+  type: 'category' | 'product',
+  id: string,
+): Promise<string> {
+  if (isPlaceholder(id)) {
+    const value = (await creationValues([id])).get(id);
+    const { name } = (value ?? {}) as { name?: string };
+    return categoryLabel(name) || APPROVAL.gone;
+  }
+  if (type === 'product') return productName(id);
+  const category = await dbClient.category.findUnique({
+    where: { id },
+    select: { name: true },
+  });
+  return category ? categoryLabel(category.name) : APPROVAL.gone;
+}
 
 /**
  * Whether the shop's price jumps or ends up near zero. The edited figures
@@ -327,7 +349,11 @@ async function describePrice(
   }
 
   const format = async (value: Json) => {
-    if (field === 'productId') return productName(value as string | null);
+    if (field === 'productId') {
+      return value == null
+        ? APPROVAL.none
+        : thingName('product', value as string);
+    }
     if (field === 'isOutOfStock') {
       return value ? APPROVAL.outOfStock : APPROVAL.inStock;
     }
@@ -562,7 +588,7 @@ const hasCreateShape = (value: unknown): value is PriceCreateValue =>
  * What `createPrice` would be given today: manat left open is worked out at the
  * rate in force now. Null when there is no rate to do it with.
  */
-async function newPriceBody(value: PriceCreateValue) {
+export async function newPriceBody(value: PriceCreateValue) {
   let { priceInTmt } = value;
   if (priceInTmt == null) {
     const rates = await dbClient.dollarRate.findMany({
@@ -589,7 +615,23 @@ async function priceNameTaken(name: string): Promise<boolean> {
 const findRate = (id: number) =>
   dbClient.dollarRate.findUnique({ where: { id }, select: { id: true } });
 
+/**
+ * Whether another waiting change already gives this new price to a product
+ * other than `productId`.
+ */
+async function claimedElsewhere(
+  priceId: string,
+  productId: string,
+): Promise<boolean> {
+  const lock = await dbClient.suggestionLock.findUnique({
+    where: { key: priceOwnerLock(priceId) },
+    select: { suggestion: { select: { itemId: true } } },
+  });
+  return lock != null && lock.suggestion.itemId !== productId;
+}
+
 async function newPriceError(
+  priceId: string,
   value: PriceCreateValue,
   stage: 'suggest' | 'approve',
   alongside: ProposedChange[],
@@ -619,30 +661,13 @@ async function newPriceError(
           select: { id: true },
         });
     if (!found) return PRODUCT_NOT_FOUND;
+    if (await claimedElsewhere(priceId, productId)) return PRICE_TAKEN_MESSAGE;
   }
   // A rate deleted while the card waited leaves the default, as for live rows.
   if (stage === 'suggest' && dollarRateId != null) {
     if (!(await findRate(dollarRateId))) return 'Dollar rate not found';
   }
   return null;
-}
-
-/** A category's or product's name, live or still waiting. */
-async function thingName(
-  type: 'category' | 'product',
-  id: string,
-): Promise<string> {
-  if (isPlaceholder(id)) {
-    const value = (await creationValues([id])).get(id);
-    const { name } = (value ?? {}) as { name?: string };
-    return categoryLabel(name) || APPROVAL.gone;
-  }
-  if (type === 'product') return productName(id);
-  const category = await dbClient.category.findUnique({
-    where: { id },
-    select: { name: true },
-  });
-  return category ? categoryLabel(category.name) : APPROVAL.gone;
 }
 
 async function describeNewPrice(
@@ -721,7 +746,7 @@ const priceCreate: SuggestionHandler = {
   async validate(target, newValue, stage, alongside = []) {
     if (target.itemType !== 'price') return 'Unknown field';
     return hasCreateShape(newValue)
-      ? newPriceError(newValue, stage, alongside)
+      ? newPriceError(target.itemId, newValue, stage, alongside)
       : INVALID_PRICE;
   },
 

@@ -442,6 +442,7 @@ describe('Suggested new categories and brands (integration)', () => {
       await requests.productEditRequest(
         product.id,
         form({ categoryId: category.itemId, brandId: brand.itemId }),
+        ann.id,
       ),
     );
     if (outcome.ok === false) throw new Error(outcome.code);

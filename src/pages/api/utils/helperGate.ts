@@ -96,7 +96,8 @@ function answerRefusal(
 
 /**
  * Answers a Helper's request: 202 SENT_FOR_APPROVAL, or why nothing was
- * stored. All of the request's changes are stored, or none.
+ * stored. All of the request's changes are stored, or none. Taking back a new
+ * thing that still waits answers 200.
  */
 export async function sendForApproval(
   res: NextApiResponse<ResponseApi>,
@@ -118,6 +119,19 @@ export async function sendForApproval(
       where: { id: userId },
       select: { id: true, name: true },
     });
+    if ('withdrawOnly' in request) {
+      const { ok } = await withdrawSuggestion(request.withdrawOnly, user.id);
+      if (!ok) {
+        refuse(res, 409, SUGGESTION_BLOCKED, 'Another change is waiting');
+        return;
+      }
+      res.status(200).json({
+        success: true,
+        message: 'Withdrawn',
+        data: { replaced: [request.withdrawOnly] },
+      });
+      return;
+    }
     const author = { id: user.id, name: user.name };
     const outcome = await suggestChanges(
       request.changes.map((change) => ({ ...change, author })),
@@ -126,8 +140,14 @@ export async function sendForApproval(
       answerRefusal(res, outcome);
       return;
     }
+    const superseded: string[] = [];
+    // eslint-disable-next-line no-restricted-syntax
+    for (const id of request.supersedes ?? []) {
+      // eslint-disable-next-line no-await-in-loop
+      if ((await withdrawSuggestion(id, author.id)).ok) superseded.push(id);
+    }
     if (outcome.suggestions.length === 0) {
-      const replaced: string[] = [];
+      const replaced: string[] = [...superseded];
       if (request.withdraw != null) {
         const withdrawn = await withdrawSuggestion(request.withdraw, author.id);
         if (withdrawn.ok) replaced.push(request.withdraw);
@@ -142,7 +162,7 @@ export async function sendForApproval(
       .map((row) => row.itemId);
     const data: SentForApprovalData = {
       suggestionIds: outcome.suggestions.map((row) => row.id),
-      replaced: outcome.replaced,
+      replaced: [...outcome.replaced, ...superseded],
       ...(placeholderIds.length > 0 && { placeholderIds }),
     };
     res.status(202).json({

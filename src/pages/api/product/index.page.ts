@@ -570,7 +570,11 @@ export default async function handler(
     // A HELPER's edit waits for approval.
     if (isHelperGrade(actor.grade)) {
       return sendForApproval(res, actor.userId, async () =>
-        productEditRequest(productId as string, await readHelperForm(req)),
+        productEditRequest(
+          productId as string,
+          await readHelperForm(req),
+          actor.userId!,
+        ),
       );
     }
 

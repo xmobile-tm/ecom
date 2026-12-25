@@ -73,6 +73,26 @@ function textField(field: string): TextField | null {
 const activeProduct = (id: string) =>
   dbClient.product.findFirst({ where: { id, deletedAt: null } });
 
+/** The fields of a product the checks below read. */
+type ProductState = Pick<Product, 'id' | 'price' | 'tags' | 'categoryId'>;
+
+/**
+ * The product, or the author's own new one as it is to be made: only its base
+ * price and variants are ever changed before it exists.
+ */
+async function productState(
+  id: string,
+  alongside?: ProposedChange[],
+): Promise<ProductState | null> {
+  if (!isPlaceholder(id)) return activeProduct(id);
+  const wanted = (await waitingThing(
+    id,
+    'product',
+    alongside,
+  )) as ProductCreateValue | null;
+  return wanted && { ...wanted, id };
+}
+
 /** The base price's id; a legacy hand-typed amount is served as it is. */
 const basePriceOf = (product: Product): string | null =>
   basePriceIdOf(product.price) ?? product.price ?? null;
@@ -112,15 +132,41 @@ const FIELDS: Record<string, (field: string) => boolean> = {
 };
 
 /** The price ids the product would own with this one field changed. */
-function ownedAfter(product: Product, field: string, value: Json): string[] {
+function ownedAfter(
+  product: ProductState,
+  field: string,
+  value: Json,
+): string[] {
   return ownedPriceIds(
     field === 'price' ? storedBasePrice(value) : product.price,
     field === 'tags' ? (value as string[]) : product.tags,
   );
 }
 
+/**
+ * Those of the prices that the author's waiting price change already gives to
+ * this product: it holds their lock, and must not be replaced for it.
+ */
+async function alreadyGiven(
+  priceIds: string[],
+  productId: string,
+): Promise<Set<string>> {
+  const rows = await dbClient.suggestion.findMany({
+    where: {
+      itemType: 'price',
+      itemId: { in: priceIds },
+      field: 'productId',
+      status: 'WAITING',
+    },
+    select: { itemId: true, newValue: true },
+  });
+  return new Set(
+    rows.filter((row) => row.newValue === productId).map((row) => row.itemId),
+  );
+}
+
 async function keys(target: SuggestionTarget, value: Json) {
-  const product = (await activeProduct(target.itemId))!;
+  const product = (await productState(target.itemId))!;
   const { field } = target;
   const lockKeys = [fieldLock(target)];
   const scopeKeys = [
@@ -135,10 +181,14 @@ async function keys(target: SuggestionTarget, value: Json) {
   if (field === 'price' || field === 'tags') {
     const before = ownedPriceIds(product.price, product.tags);
     const after = ownedAfter(product, field, value);
-    [
+    const moved = [
       ...before.filter((id) => !after.includes(id)),
       ...after.filter((id) => !before.includes(id)),
-    ].forEach((id) => lockKeys.push(priceOwnerLock(id)));
+    ];
+    const given = await alreadyGiven(moved, product.id);
+    moved
+      .filter((id) => !given.has(id))
+      .forEach((id) => lockKeys.push(priceOwnerLock(id)));
     // Every price the field named or names: none may be deleted meanwhile.
     const referenced =
       field === 'price'
@@ -198,8 +248,36 @@ async function validate(
   }
   const invalid = shapeError(field, value);
   if (invalid != null) return invalid;
-  const product = await activeProduct(target.itemId);
+  const product =
+    field === 'price' || field === 'tags'
+      ? await productState(target.itemId, alongside)
+      : await activeProduct(target.itemId);
   if (product == null) return PRODUCT_NOT_FOUND;
+
+  if (field === 'price' || field === 'tags') {
+    const wanted =
+      field === 'price'
+        ? [value].filter(isPlaceholder)
+        : referencedPriceIds(null, value as string[]).filter(isPlaceholder);
+    const owned = ownedAfter(product, field, value);
+    // eslint-disable-next-line no-restricted-syntax
+    for (const id of wanted) {
+      // eslint-disable-next-line no-await-in-loop
+      const price = (await waitingThing(
+        id,
+        'price',
+        alongside,
+      )) as PriceCreateValue | null;
+      if (price == null) return 'Price not found';
+      if (
+        price.productId != null &&
+        price.productId !== product.id &&
+        owned.includes(id)
+      ) {
+        return PRICE_TAKEN_MESSAGE;
+      }
+    }
+  }
 
   if (field === 'brandId') {
     const brand = isPlaceholder(value)
@@ -219,7 +297,7 @@ async function validate(
         });
     if (!category) return CATEGORY_NOT_FOUND;
   }
-  if (field === 'price' && value !== null) {
+  if (field === 'price' && value !== null && !isPlaceholder(value)) {
     const price = await dbClient.prices.findUnique({
       where: { id: String(value) },
       select: { id: true },
@@ -430,10 +508,16 @@ const LABELS: Record<string, string> = {
 };
 
 async function describe(row: Suggestion): Promise<SuggestionDescription> {
-  const product = await dbClient.product.findUnique({
-    where: { id: row.itemId },
-    select: { name: true, imgUrls: true },
-  });
+  // A change of a new product that is not made yet goes by its wanted name.
+  const product = isPlaceholder(row.itemId)
+    ? await creationValues([row.itemId]).then((values) => {
+        const wanted = values.get(row.itemId) as ProductCreateValue | undefined;
+        return wanted && { name: wanted.name, imgUrls: [] as string[] };
+      })
+    : await dbClient.product.findUnique({
+        where: { id: row.itemId },
+        select: { name: true, imgUrls: true },
+      });
   const text = textField(row.field);
   const format = await formatter(row.field, [row.oldValue, row.newValue]);
   // Only while waiting: later the prices no longer show what they did.
