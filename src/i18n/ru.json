@@ -1320,5 +1320,13 @@
   "approvalImagesAdded": "Изображения добавлены",
   "approvalImagesRemoved": "Изображения удалены",
   "approvalImagesReordered": "Порядок изображений изменён",
-  "approvalImagesMain": "Главное изображение изменено"
+  "approvalImagesMain": "Главное изображение изменено",
+  "approvalFieldSubcategories": "Подкатегории",
+  "approvalFieldProducts": "Товары",
+  "approvalFieldCartLines": "Убрано из корзин покупателей (позиций)",
+  "approvalFieldState": "Состояние",
+  "approvalRestored": "Восстановлено",
+  "approvalWarningDeleteProduct": "Этот товар будет удалён и убран из корзин покупателей.",
+  "approvalWarningDeleteCategory": "Эта категория и всё внутри неё будут удалены, в том числе из корзин покупателей.",
+  "productNotDeleted": "Этот товар не удалён. Обновите страницу."
 }

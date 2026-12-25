@@ -1318,5 +1318,13 @@
   "approvalImagesAdded": "Resimler eklendi",
   "approvalImagesRemoved": "Resimler kaldırıldı",
   "approvalImagesReordered": "Resimlerin sırası değişti",
-  "approvalImagesMain": "Ana resim değişti"
+  "approvalImagesMain": "Ana resim değişti",
+  "approvalFieldSubcategories": "Alt kategoriler",
+  "approvalFieldProducts": "Ürünler",
+  "approvalFieldCartLines": "Müşterilerin sepetlerinden kaldırılan (satır)",
+  "approvalFieldState": "Durum",
+  "approvalRestored": "Geri yüklendi",
+  "approvalWarningDeleteProduct": "Bu ürün silinecek ve müşterilerin sepetlerinden kaldırılacak.",
+  "approvalWarningDeleteCategory": "Bu kategori ve içindeki her şey silinecek, müşterilerin sepetlerinden de kaldırılacak.",
+  "productNotDeleted": "Bu ürün silinmemiş. Sayfayı yenileyin."
 }

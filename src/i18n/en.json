@@ -1318,5 +1318,13 @@
   "approvalImagesAdded": "Images added",
   "approvalImagesRemoved": "Images removed",
   "approvalImagesReordered": "Images reordered",
-  "approvalImagesMain": "Main image changed"
+  "approvalImagesMain": "Main image changed",
+  "approvalFieldSubcategories": "Subcategories",
+  "approvalFieldProducts": "Products",
+  "approvalFieldCartLines": "Removed from customers' carts (lines)",
+  "approvalFieldState": "Status",
+  "approvalRestored": "Restored",
+  "approvalWarningDeleteProduct": "This product will be deleted and removed from customers' carts.",
+  "approvalWarningDeleteCategory": "This category and everything inside it will be deleted, also from customers' carts.",
+  "productNotDeleted": "This product is not deleted. Refresh the page."
 }

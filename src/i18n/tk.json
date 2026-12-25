@@ -1320,5 +1320,13 @@
   "approvalImagesAdded": "Suratlar goşuldy",
   "approvalImagesRemoved": "Suratlar aýryldy",
   "approvalImagesReordered": "Suratlaryň tertibi üýtgedi",
-  "approvalImagesMain": "Esasy surat üýtgedi"
+  "approvalImagesMain": "Esasy surat üýtgedi",
+  "approvalFieldSubcategories": "Kiçi kategoriýalar",
+  "approvalFieldProducts": "Harytlar",
+  "approvalFieldCartLines": "Müşderileriň sebetlerinden aýrylýar (setir)",
+  "approvalFieldState": "Ýagdaý",
+  "approvalRestored": "Dikeldildi",
+  "approvalWarningDeleteProduct": "Bu haryt pozular we müşderileriň sebetlerinden aýrylar.",
+  "approvalWarningDeleteCategory": "Bu kategoriýa we onuň içindäki hemme zat pozular, müşderileriň sebetlerinden hem aýrylar.",
+  "productNotDeleted": "Bu haryt pozulmandyr. Sahypany täzeläň."
 }

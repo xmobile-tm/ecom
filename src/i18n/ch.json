@@ -1320,5 +1320,13 @@
   "approvalImagesAdded": "Suratlar koşuldy",
   "approvalImagesRemoved": "Suratlar öçürüldi",
   "approvalImagesReordered": "Suratlaryň tertibi üýtgädi",
-  "approvalImagesMain": "Osnownoý surat üýtgädi"
+  "approvalImagesMain": "Osnownoý surat üýtgädi",
+  "approvalFieldSubcategories": "Pod kategoriýala",
+  "approvalFieldProducts": "Towarlar",
+  "approvalFieldCartLines": "Klientlärin korzinalaryndan aýrylady (pozisiýa)",
+  "approvalFieldState": "Status",
+  "approvalRestored": "Wostanawit edildi",
+  "approvalWarningDeleteProduct": "Bu towar öçürilädi we klientlärin korzinalaryndan aýrylady.",
+  "approvalWarningDeleteCategory": "Bu kategoriýa we içindäki hämmä zat öçürilädi, klientlärin korzinalaryndan häm aýrylady.",
+  "productNotDeleted": "Bu towar öçürilmändir. Stranisany tazalaň."
 }
