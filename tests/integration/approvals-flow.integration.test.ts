@@ -354,6 +354,16 @@ describe('Approvals flow through the HTTP handlers (integration)', () => {
     expect(await livePrice(priceIds[2])).toBe(10);
     expect(await livePrice(loose)).toBe(1);
 
+    // Once decided, a deletion says so instead of asking for a separate go.
+    await call('reject', admin, { body: { id: deletion } });
+    const later = await call('bulk', admin, {
+      body: { action: 'approve', ids: [deletion] },
+    });
+    expect(resultsById(later)[deletion]).toMatchObject({
+      code: 'NOT_WAITING',
+      card: { status: 'REJECTED' },
+    });
+
     const pages = [`product/${slugs[0]}`, `product/${slugs[1]}`].flatMap(
       (route) => LOCALES.map((locale) => `/${locale}/${route}`),
     );

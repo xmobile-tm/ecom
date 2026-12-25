@@ -789,7 +789,7 @@ export async function approveSuggestions(
     let outcome: SuggestionOutcome;
     try {
       outcome =
-        row && row.deletesKeys.length > 0
+        row?.status === 'WAITING' && row.deletesKeys.length > 0
           ? no('ONE_BY_ONE', { suggestion: row })
           : await approveSuggestion(id, decider, { revalidator });
     } catch (error) {
