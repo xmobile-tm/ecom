@@ -491,4 +491,26 @@ describe('waiting pictures of a Helper', { timeout: 20_000 }, () => {
     expect(refused.mock.calls[0][0].key).toBe('waitingPicturesChanged');
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
+
+  it('goes back to the live list once a save withdrew the waiting one', async () => {
+    let items: unknown[] = [card];
+    waitingAnswer(() => cards(items)());
+    answer(400, {
+      code: 'SUGGESTION_NOTHING_CHANGED',
+      data: { replaced: ['s-p1'] },
+    });
+    const { user, form, sources, submit } = await edit();
+    await form.findByText(/pictures are waiting for approval/i);
+
+    items = [];
+    await submit();
+    await waitFor(() =>
+      expect(sources()).toEqual(['https://example.com/live.jpg']),
+    );
+    expect(form.queryByText(/pictures are waiting/i)).toBeNull();
+
+    await user.click(form.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect((writes()[1][1].body as FormData).has('imagesBase')).toBe(false);
+  });
 });

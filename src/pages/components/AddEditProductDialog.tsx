@@ -78,7 +78,7 @@ import {
 import type { Color, Product } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 interface AddEditProductDialogProps {
   handleClose: () => void;
@@ -601,6 +601,17 @@ export default function AddEditProductDialog({
     });
   }, [waitingPictures.suggestionId]);
 
+  // Set when a save was answered "nothing changed", which can mean that it
+  // withdrew the suggestion this list is built on.
+  const nothingChanged = useRef(false);
+  useEffect(() => {
+    if (!nothingChanged.current) return;
+    nothingChanged.current = false;
+    if (pictures.base && !waitingPictures.suggestionId) {
+      setPictures({ images: liveImages(imageUrls), deleted: [] });
+    }
+  }, [productSuggestions.cards]);
+
   // The waiting pictures' thumbnails arrive one by one.
   const shownImages = pictures.images.map((image) => {
     const waiting =
@@ -711,7 +722,12 @@ export default function AddEditProductDialog({
               return;
             }
             // Any other answer to a Helper is told too, and the draft stays.
-            if (isHelperRefusal(error)) return;
+            if (isHelperRefusal(error)) {
+              if (error.message === 'helperNothingChanged') {
+                nothingChanged.current = true;
+              }
+              return;
+            }
             const fallback =
               dialogType === 'add' ? 'createProductError' : 'editProductError';
             snackbarErrorHandler?.(
