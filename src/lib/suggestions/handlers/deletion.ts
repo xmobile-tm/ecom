@@ -157,7 +157,7 @@ async function cartLines(
   const count = await dbClient.cartItem.count({
     where: { productId: { in: productIds } },
   });
-  return [gone(APPROVAL.cartLines, count > 0 ? String(count) : APPROVAL.none)];
+  return [gone(APPROVAL.cartLines, String(count))];
 }
 
 const productDelete: SuggestionHandler = {

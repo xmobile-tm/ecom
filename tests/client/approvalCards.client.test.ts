@@ -9,6 +9,7 @@ import ApprovalGroup, {
   groupCards,
 } from '@/pages/components/admin/approvals/ApprovalGroup';
 import ApprovalPictures from '@/pages/components/admin/approvals/ApprovalPictures';
+import CardSummary from '@/pages/components/admin/approvals/CardSummary';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -88,6 +89,24 @@ beforeEach(() => signIn('token'));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe('CardSummary', () => {
+  it('says a deletion removes, without arrows', () => {
+    const { container } = renderWithProviders(
+      createElement(CardSummary, {
+        card: card({
+          isDeletion: true,
+          field: 'delete',
+          lines: [{ label: 'approvalFieldName', from: 'Old case', to: null }],
+        }),
+      }),
+      { locale: 'en' },
+    );
+    expect(screen.getByText('Deletion. This will disappear:')).toBeTruthy();
+    expect(screen.getByRole('listitem').textContent).toBe('Name: Old case');
+    expect(container.textContent).not.toContain('→');
+  });
 });
 
 describe('ApprovalCard', () => {
