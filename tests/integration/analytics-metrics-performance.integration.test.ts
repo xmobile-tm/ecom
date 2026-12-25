@@ -642,6 +642,7 @@ describe('load times (integration)', () => {
       // Every sample is in the total, once in the buckets and once in each
       // breakdown (app starts have none).
       expect(stored).toHaveLength(metric === 'load_app_start' ? 2 : 6);
+      // eslint-disable-next-line no-underscore-dangle
       stored.forEach((r) => expect(r._sum.value, r.dimension).toBe(raw.n));
 
       // eslint-disable-next-line no-await-in-loop

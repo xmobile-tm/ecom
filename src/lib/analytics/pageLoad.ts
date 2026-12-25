@@ -171,11 +171,18 @@ export interface PageLoad {
 }
 
 /**
+ * A load reported later than this is dropped. The server doesn't believe older
+ * times (CLIENT_TS_MAX_AGE_MS in server/ingest.ts) and would move the load
+ * forward, maybe into a day the visitor wasn't here.
+ */
+const MAX_REPORT_DELAY_MS = 60 * 60 * 1000;
+
+/**
  * Collects the timings of one full page load and calls `onDone` at most once,
  * with the event and when its first content was reported (epoch ms): that's
  * at the paint, or once the app has started if it painted earlier. A load
- * without a first content time (opened in a background tab, or left before)
- * is dropped.
+ * without a first content time (opened in a background tab, or left before),
+ * or left untouched for over an hour, is dropped.
  */
 export function createPageLoad(
   context: Pick<EventProps<'page_load'>, 'page' | 'site' | 'device'> & {
@@ -192,7 +199,7 @@ export function createPageLoad(
   const end = () => {
     if (ended) return;
     ended = true;
-    if (fcp == null) return;
+    if (fcp == null || Date.now() - loadedAt > MAX_REPORT_DELAY_MS) return;
     const props: EventProps<'page_load'> = { ...page, fcp };
     const ttfb = readTtfb();
     const appStart = appStartMs(appStartedAt, fcp);

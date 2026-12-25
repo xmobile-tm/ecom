@@ -25,16 +25,26 @@ async function sent(beacons: Beacons, name: string): Promise<WireEvent[]> {
     .filter((event) => event.name === name);
 }
 
-/** The product page is on screen and its first paint has been recorded. */
+/** The first paint of a full load has been recorded and reported. */
+async function painted(page: Page) {
+  // The router exists once the app has started, which is when the tracker is
+  // listening too.
+  await page.waitForFunction(
+    () =>
+      (window as any).next?.router != null &&
+      performance.getEntriesByName('first-contentful-paint').length > 0,
+    undefined,
+    { timeout: 60_000 },
+  );
+  // web-vitals hears of the paint one task later.
+  await page.waitForTimeout(500);
+}
+
 async function productPainted(page: Page) {
   await expect(
     page.getByText(E2E_CATALOG.productName, { exact: false }).first(),
   ).toBeVisible({ timeout: 60_000 });
-  await page.waitForFunction(
-    () => performance.getEntriesByName('first-contentful-paint').length > 0,
-  );
-  // web-vitals hears of the paint one task later.
-  await page.waitForTimeout(500);
+  await painted(page);
 }
 
 test.describe('Page load analytics', () => {
@@ -79,7 +89,7 @@ test.describe('Page load analytics', () => {
   }) => {
     const beacons = await watchBeacons(page);
     await page.goto('/', { waitUntil: 'load' });
-    await page.waitForTimeout(500);
+    await painted(page);
     await routerPush(page, PRODUCT_PATH);
     await productPainted(page);
     await hidePage(page);
@@ -113,6 +123,7 @@ test.describe('Page load analytics', () => {
     await context.addInitScript((startedAt) => {
       const w = window as any;
       w.ReactNativeWebView = { postMessage: (): void => undefined };
+      // eslint-disable-next-line no-underscore-dangle
       w.__XMOBILE_APP_STARTED_AT__ = startedAt;
     }, Date.now() - 2_000);
     try {
@@ -185,7 +196,10 @@ test.describe('Page load analytics', () => {
       await page.goto('/admin/analytics', { waitUntil: 'load' });
       const byPage = page.getByTestId('widget-load_by_page');
       await expect(byPage).toBeVisible({ timeout: 120_000 });
-      await expect(byPage).not.toContainText('NaN');
+      const productRow = byPage
+        .getByTestId('timing-row')
+        .filter({ hasText: 'Товар' });
+      await expect(productRow.getByTestId('timing-fcp')).toContainText(/\d с/);
       await expect(page.getByTestId('widget-load_times')).toBeVisible();
       await expect(page.getByTestId('widget-load_by_site')).toBeVisible();
 

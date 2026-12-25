@@ -45,11 +45,11 @@ API handlers (orders, cart, search) ──trackServer()────────�
 
 **Load times: `src/lib/analytics/pageLoad.ts`**
 
-- One `page_load` event per full page load, with the times from the web-vitals library bundled with Next: `ttfb` (server response), `fcp` (first content on screen), `lcp` (main content). It carries the page's type (`product`, `category`… from the Next route, never a path), the site (`main`, or `relay` for the VPN address) and the device, all as they were when the page loaded.
+- One `page_load` event per full page load, with `ttfb` (server response, read from the browser's navigation entry) and, from the web-vitals library bundled with Next, `fcp` (first content on screen) and `lcp` (main content). It carries the page's type (`product`, `category`… from the Next route, never a path), the site (`main`, or `relay` for the VPN address) and the device, all as they were when the page loaded.
 - The main content time is only final at the visitor's first tap or when the page is hidden, so the event ends at the first of those or at the first in-app navigation. It usually shares the beacon of the page view. At most one extra request per full load, when a visitor stays over 30 seconds without a tap.
 - In-app navigations are not loads. They add `navMs`, from the start of the navigation until the new page rendered, to the `page_view` that is sent anyway. A redirect on the way counts as part of the wait.
 - `appStart` is set on the first load after a cold start of the mobile app: from the start of the app's process to first content. The app injects `window.__XMOBILE_APP_STARTED_AT__` (`mobile/src/lib/appStart.ts`) and leaves it out when the time would be misleading: onboarding was shown, a push started the process, or the first load failed. Older app versions don't set it, so the number only covers newer ones.
-- What the numbers miss: a visitor who leaves before our JavaScript runs, and pages loaded in a background tab. Older iPhones don't report the main content time.
+- What the numbers miss: a visitor who leaves before our JavaScript runs, pages loaded in a background tab, pages hidden before their first content, and pages left open and untouched for over an hour. Safari and Chrome before 115 can't tell us that a page was hidden before our JavaScript ran, so there the time away can count as load time. Older iPhones don't report the main content time.
 
 **Server: `trackServer()`**
 
@@ -163,7 +163,7 @@ Example `AnalyticsDaily` rows:
 
 `revenue_tmt` is stored in hundredths of a manat (the example is 84 500 TMT), because `value` is an integer. `revenue_tmt` and `orders_completed` rows exist only for days with a completed order (no row means 0). `visitors_week` and `visitors_month` rows are only written once their period is over, so a stored row is always final.
 
-**Load times are stored as counts, not percentiles.** The dashboard shows the 75th percentile ("75% of loads were at least this fast"), and percentiles of single days can't be combined into one for a month. So each day stores how many loads fell into each range of `LOAD_BUCKETS` (`src/lib/analytics/loadTimes.ts`): (`load_fcp`, `bucket`, `1200`, 87) means that 87 loads had their first content after 1000 to 1200 ms. Those counts add up over any period, and the percentile is interpolated from the sum (on average within 2% of the exact one). The same counts are kept per page type, platform, device and site (`page_bucket`, `product|1200`). Don't move or remove a bucket bound: it would break the stored history.
+**Load times are stored as counts, not percentiles.** The dashboard shows the 75th percentile ("75% of loads were at least this fast"), and percentiles of single days can't be combined into one for a month. So each day stores how many loads fell into each range of `LOAD_BUCKETS` (`src/lib/analytics/loadTimes.ts`): (`load_fcp`, `bucket`, `1200`, 87) means that 87 loads had their first content after 1000 to 1200 ms. Those counts add up over any period, and the percentile is interpolated from the sum (on average within 2% of the exact one). The same counts are kept per page type, platform, device and site (`page_bucket`, `product|1200`), except for app starts, which only have the overall ones. Don't move or remove a bucket bound: it would break the stored history.
 
 The full list of stored metrics and their dimensions is in the header of `src/lib/analytics/rollup.ts`. Stored metric names aren't widget ids: one stored series can feed several widgets.
 
@@ -228,7 +228,7 @@ The rollup jobs loop over the rollups (`DAILY_ROLLUPS`); the API and dashboard l
   - "Today" follows the Ashgabat clock even if the page stays open past midnight.
   - The browser cache key includes the user and role, and signing out or deleting the account clears it, so a superuser's revenue can't be shown to the next person on a shared device.
   - Each chart has a screen-reader summary; failed widgets are announced once.
-  - "Page speed" is its own section at the end: a card per time, the trend, and tables per page type, platform, device and site. These read only the rollups, so today's part is up to 10 minutes behind. Nothing measured shows as "—" or a gap in the line, never as 0 seconds.
+  - "Page speed" is its own section at the end: a card per time, the trend, and tables per page type, platform, device and site. These read only the rollups, so today's part is up to 10 minutes behind, and nothing shows until the batch runner is deployed. Deploy it within `CATCH_UP_DAYS` (7) days of the web app: load times aren't backfilled further than that. Nothing measured shows as "—" or a gap in the line, never as 0 seconds.
 - **Charts:** `@mui/x-charts` (matches MUI, bundled, no CDN), loaded with `next/dynamic` on admin pages only so it never ships to shoppers.
 
 ## 8. Starter metrics, in priority order

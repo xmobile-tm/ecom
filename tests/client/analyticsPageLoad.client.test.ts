@@ -380,6 +380,16 @@ describe('page_load', () => {
     expect(document.cookie).not.toContain(SESSION_COOKIE);
   });
 
+  it('is not sent when the page was left open for over an hour', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    openPage('/product/a', '/product/[slug]');
+    firstContent(800);
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    hide();
+    expect(await pageLoads()).toEqual([]);
+    expect(await sentEvents('page_view')).toHaveLength(1);
+  });
+
   describe('when the page is left', () => {
     // LCP is only finalized by these events, so web-vitals must hear them
     // before the tracker sends its last beacon.
