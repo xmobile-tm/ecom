@@ -68,6 +68,9 @@ const move = <T,>(list: T[], from: number, to: number): T[] => {
 };
 
 const tileButtonSx = {
+  // Big enough for a thumb; the grid's tiles are wide enough for three.
+  width: 44,
+  height: 44,
   bgcolor: 'background.paper',
   boxShadow: 1,
   '&:hover': { bgcolor: 'background.paper' },
@@ -228,8 +231,7 @@ export default function ProductImagesEditor({
         sx={{
           display: 'grid',
           gridTemplateColumns: {
-            xs: 'repeat(auto-fill, minmax(104px, 1fr))',
-            sm: 'repeat(auto-fill, minmax(132px, 1fr))',
+            xs: 'repeat(auto-fill, minmax(140px, 1fr))',
           },
           gap: 1.5,
           minHeight: 104,

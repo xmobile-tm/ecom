@@ -661,6 +661,13 @@ export default function AddEditProductDialog({
       <Dialog
         open
         fullScreen
+        // Every button of the form is big enough for a thumb.
+        sx={{
+          '& .MuiButton-root, & .MuiIconButton-root': {
+            minWidth: 44,
+            minHeight: 44,
+          },
+        }}
         onClose={handleClose}
         component="form"
         onSubmit={async (event) => {
@@ -746,6 +753,8 @@ export default function AddEditProductDialog({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            // On a phone the buttons go under a long title, not off screen.
+            flexWrap: 'wrap',
             gap: 1,
             px: { xs: 1.5, md: 3 },
             py: 1.5,
@@ -757,7 +766,7 @@ export default function AddEditProductDialog({
           <Typography variant="h6" component="h2">
             {dialogType === 'add' ? t('addNewProduct') : t('editProduct')}
           </Typography>
-          <Box sx={{ display: 'flex', gap: 1 }}>
+          <Box sx={{ display: 'flex', gap: 1, ml: 'auto' }}>
             <Button variant="outlined" color="error" onClick={handleClose}>
               {t('cancel')}
             </Button>
@@ -1332,7 +1341,6 @@ export default function AddEditProductDialog({
                           </Box>
                           <Box>
                             <IconButton
-                              size="small"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setEditingBrandId(brand.id);
@@ -1343,7 +1351,6 @@ export default function AddEditProductDialog({
                             </IconButton>
                             {!isHelper && (
                               <IconButton
-                                size="small"
                                 aria-label={t('delete')}
                                 onClick={(e) => {
                                   e.stopPropagation();
