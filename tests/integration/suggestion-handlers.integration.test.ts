@@ -305,6 +305,65 @@ describe('Product and price suggestion handlers (integration)', () => {
     expect((await priceRow()).price).toBe('105');
   });
 
+  it('is outdated by an admin typing another manat figure', async () => {
+    const card = await made(ann, 'price.edit', priceId, 'amount', {
+      price: '110',
+    });
+    await prisma.prices.update({
+      where: { id: priceId },
+      data: { priceInTmt: '2500' },
+    });
+    expect(await approve(card.id)).toMatchObject({ code: 'OUTDATED' });
+    expect(await priceRow()).toMatchObject({
+      price: '100',
+      priceInTmt: '2500',
+    });
+
+    const words = await registry
+      .getSuggestionHandler('price.edit')!
+      .describe(
+        await prisma.suggestion.findUniqueOrThrow({ where: { id: card.id } }),
+      );
+    expect(words.lines).toContainEqual({
+      label: 'approvalFieldPriceTmt',
+      from: '2000',
+      to: '2200',
+    });
+  });
+
+  it('is outdated by an admin pinning another shown price', async () => {
+    const card = await made(ann, 'price.edit', priceId, 'amount', {
+      price: '110',
+    });
+    await prisma.prices.update({
+      where: { id: priceId },
+      data: { displayPriceTmt: '2999' },
+    });
+    expect(await approve(card.id)).toMatchObject({ code: 'OUTDATED' });
+    expect((await priceRow()).displayPriceTmt).toBe('2999');
+  });
+
+  it('is not outdated when a rate change recalculates hand-set figures', async () => {
+    await prisma.prices.update({
+      where: { id: priceId },
+      data: { priceInTmt: '2500', displayPriceTmt: '2600' },
+    });
+    const card = await made(ann, 'price.edit', priceId, 'amount', {
+      price: '110',
+    });
+    // As the rate change writes them.
+    await prisma.dollarRate.update({
+      where: { id: rateId },
+      data: { rate: 21 },
+    });
+    await prisma.prices.update({
+      where: { id: priceId },
+      data: { priceInTmt: '2100', displayPriceTmt: '2100' },
+    });
+    expect(await approve(card.id, true)).toMatchObject({ ok: true });
+    expect((await priceRow()).priceInTmt).toBe('2310');
+  });
+
   it('checks sale prices and names, and saves them', async () => {
     expect(
       await suggest(ann, 'price.edit', priceId, 'salePriceTmt', '2500'),

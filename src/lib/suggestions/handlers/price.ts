@@ -53,6 +53,12 @@ const PRICE_GONE = 'Price not found';
 const AMOUNT_KEYS = ['price', 'priceInTmt', 'displayPriceTmt'] as const;
 type AmountKey = (typeof AMOUNT_KEYS)[number];
 type Amount = Partial<Record<AmountKey, string | null>>;
+/** A figure the suggestion leaves alone, watched for a hand edit. */
+type Untouched = Partial<
+  Record<AmountKey, { value: string | null; followsRate: boolean }>
+>;
+/** An amount's live value as a waiting card remembers it. */
+type LiveAmount = Amount & { untouched?: Untouched };
 
 const AMOUNT_LABELS: Record<AmountKey, string> = {
   price: APPROVAL.priceUsd,
@@ -75,6 +81,56 @@ async function manatFor(row: Prices, usd: string) {
   const rate = rateForPrice(row, rates);
   return rate ? recomputedPriceFields(usd, rate.rate) : null;
 }
+
+/**
+ * The amounts `asked` does not name. A manat figure that is just what the
+ * dollars give at today's rate was not typed by anyone: a rate change writes
+ * exactly that.
+ */
+async function untouchedAmounts(
+  row: Prices,
+  asked: string[],
+): Promise<Untouched> {
+  const rates = await dbClient.dollarRate.findMany({
+    where: { currency: 'TMT' },
+  });
+  const rate = rateForPrice(row, rates)?.rate;
+  const usd = Number(row.price);
+  const fromRate = rate ? recomputedPriceFields(row.price, rate) : null;
+  const follows: Record<AmountKey, boolean> = {
+    price: false,
+    // The dialog keeps two decimals; a recompute rounds up to whole manat.
+    priceInTmt:
+      fromRate != null &&
+      [fromRate.priceInTmt, (usd * rate!).toFixed(2)].some((figure) =>
+        sameAmount(row.priceInTmt, figure),
+      ),
+    displayPriceTmt:
+      row.displayPriceTmt == null ||
+      [derivedDisplayFrom(row.priceInTmt), fromRate?.displayPriceTmt].some(
+        (figure) => sameAmount(row.displayPriceTmt, figure),
+      ),
+  };
+  return Object.fromEntries(
+    AMOUNT_KEYS.filter((key) => !asked.includes(key)).map((key) => [
+      key,
+      { value: row[key] ?? null, followsRate: follows[key] },
+    ]),
+  );
+}
+
+/** Whether one of them was typed anew since `before` was read. */
+const handEdited = (live?: Untouched, before?: Untouched): boolean =>
+  AMOUNT_KEYS.some((key) => {
+    const now = live?.[key];
+    const then = before?.[key];
+    return (
+      now != null &&
+      then != null &&
+      !now.followsRate &&
+      !sameAmount(now.value, then.value)
+    );
+  });
 
 /** What a delete would take away. Manat figures move with the rate alone. */
 const contentsOf = (row: Prices) => ({
@@ -283,6 +339,24 @@ async function amountLines(
     big ||= shown.big;
     nearZero ||= shown.nearZero;
   }
+  if (row && suggestion.status === 'OUTDATED') {
+    // Otherwise a hand-edited manat reads as "was 10, now 10" in dollars.
+    // Read from the live value alone, so both passes of the card agree.
+    const now = (suggestion.liveValue as LiveAmount | null)?.untouched ?? {};
+    const then = (suggestion.oldValue as LiveAmount).untouched ?? {};
+    const wanted: Amount | null =
+      after.price != null ? await manatFor(row, after.price) : null;
+    AMOUNT_KEYS.filter((key) => now[key]?.followsRate === false).forEach(
+      (key) => {
+        const from = then[key]?.value ?? APPROVAL.none;
+        lines.push({
+          label: AMOUNT_LABELS[key],
+          from,
+          to: wanted?.[key] ?? from,
+        });
+      },
+    );
+  }
   const warnings = [
     ...(big ? [APPROVAL.bigChange] : []),
     ...(nearZero ? [APPROVAL.nearZero] : []),
@@ -387,14 +461,17 @@ const priceEdit: SuggestionHandler = {
     const row = await findPrice(target.itemId);
     if (!row) return undefined;
     switch (target.field) {
-      case 'amount':
+      case 'amount': {
         // Only the edited figures, so a rate change alone never outdates it.
-        return Object.fromEntries(
-          Object.keys((newValue ?? {}) as Amount).map((key) => [
-            key,
-            row[key as AmountKey] ?? null,
-          ]),
-        );
+        const asked = Object.keys((newValue ?? {}) as Amount);
+        return {
+          ...Object.fromEntries(
+            asked.map((key) => [key, row[key as AmountKey] ?? null]),
+          ),
+          // Looked at by `equals` only: the others, for a hand edit.
+          untouched: await untouchedAmounts(row, asked),
+        };
+      }
       case 'name':
         return row.name;
       case 'salePriceTmt':
@@ -436,8 +513,10 @@ const priceEdit: SuggestionHandler = {
       value !== null && typeof value === 'object';
     if (isObject(a) || isObject(b)) {
       if (!isObject(a) || !isObject(b)) return false;
-      const left = a as Amount;
-      const right = b as Amount;
+      const left = a as LiveAmount;
+      const right = b as LiveAmount;
+      // `a` is the live side; a suggested value carries none to compare.
+      if (handEdited(left.untouched, right.untouched)) return false;
       return AMOUNT_KEYS.every(
         (key) =>
           key in left === key in right && sameAmount(left[key], right[key]),
