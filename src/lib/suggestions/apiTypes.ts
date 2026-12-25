@@ -78,12 +78,19 @@ export type ApprovalCard = {
   field: string;
   /** Changes saved together share it. */
   groupId: string;
-  /** The card this one depends on. */
-  parentId: string | null;
+  /**
+   * The cards this one depends on (suggestion ids), oldest first. A parent may
+   * be decided already, or be outside the list it came in.
+   */
+  parentIds: string[];
   itemName: string;
   /** Ready to use as an image address. */
   pictureUrl: string | null;
-  /** The product or category to show the card under; `key` is stable. */
+  /**
+   * What to show the card under; `key` is stable and `name` is shown like
+   * `itemName`. A card depending on a new thing, directly or not, is under the
+   * topmost new thing it needs.
+   */
   group: { key: string; name: string; pictureUrl: string | null };
   lines: ApprovalLine[];
   warnings: string[];
@@ -91,7 +98,10 @@ export type ApprovalCard = {
   needsConfirm: boolean;
   /** Red card, approved one by one. */
   isDeletion: boolean;
-  /** Waiting cards that rejecting this one would reject too. */
+  /**
+   * Waiting cards that rejecting this one would reject too, all levels, each
+   * counted once.
+   */
   waitingChildren: number;
   author: ApprovalAuthor;
   isMine: boolean;
@@ -172,7 +182,10 @@ export type ApprovalCode =
   | 'APPLY_REFUSED'
   /** Broke while applying: may be half done, and is not retried. */
   | 'FAILED'
-  /** Rejecting takes `data.waitingChildren` more; send `withChildren: true`. */
+  /**
+   * Rejecting takes `data.waitingChildren` more (`data.dependents`); send
+   * `withChildren: true`.
+   */
   | 'HAS_WAITING_CHILDREN'
   | 'ONE_BY_ONE'
   /** The server broke; reload to see what happened. */
@@ -215,6 +228,8 @@ export type ApprovalAnswerData = {
   /** Who holds the field (HELD_BY_OTHER and the like). */
   heldBy?: string;
   waitingChildren?: number;
+  /** HAS_WAITING_CHILDREN: the cards that would go too, parents first. */
+  dependents?: ApprovalCard[];
   /** A correction: the cards the new one took the place of. */
   replaced?: string[];
   /** A correction that asked for what was already waiting. */

@@ -28,6 +28,7 @@ import type {
 } from './apiTypes';
 import { refreshSuggestions } from './engine';
 import { APPROVAL, CATEGORY_ROOT } from './handlers/common';
+import { CREATE_FIELD, isPlaceholder } from './placeholders';
 import { getSuggestionHandler } from './registry';
 import type { SuggestionDescription } from './types';
 
@@ -221,17 +222,68 @@ async function waitingChildrenCounter(): Promise<(id: string) => number> {
   };
 }
 
-/** The first parent of each card that has one. */
-async function parentIds(rows: Suggestion[]): Promise<Map<string, string>> {
-  const linked = await dbClient.suggestion.findMany({
-    where: { id: { in: rows.map((row) => row.id) }, parents: { some: {} } },
-    select: {
-      id: true,
-      parents: { select: { id: true }, orderBy: { createdAt: 'asc' } },
-    },
-  });
-  return new Map(linked.map((row) => [row.id, row.parents[0].id]));
+/** The parents of each card and of everything above it, oldest first. */
+async function ancestryOf(
+  rows: Suggestion[],
+): Promise<Map<string, Suggestion[]>> {
+  const parents = new Map<string, Suggestion[]>();
+  let level = rows.map((row) => row.id);
+  while (level.length > 0) {
+    const found = await dbClient.suggestion.findMany({
+      where: { id: { in: level }, parents: { some: {} } },
+      select: {
+        id: true,
+        parents: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+      },
+    });
+    found.forEach((row) => parents.set(row.id, row.parents));
+    level = [
+      ...new Set(
+        found.flatMap((row) => row.parents.map((parent) => parent.id)),
+      ),
+    ].filter((id) => !parents.has(id));
+  }
+  return parents;
 }
+
+const createsThing = (row: Suggestion): boolean =>
+  row.field === CREATE_FIELD && isPlaceholder(row.itemId);
+
+/**
+ * The new thing a card is shown under: the topmost creation above it. With
+ * several (one card may depend on a new category and a new brand) a category
+ * comes first, then the oldest, so that siblings agree.
+ */
+function rootCreationOf(
+  id: string,
+  parents: Map<string, Suggestion[]>,
+): Suggestion | undefined {
+  const above = (from: string) => {
+    const found = new Map<string, Suggestion>();
+    const walk = (child: string) => {
+      (parents.get(child) ?? []).forEach((parent) => {
+        if (found.has(parent.id)) return;
+        found.set(parent.id, parent);
+        walk(parent.id);
+      });
+    };
+    walk(from);
+    return [...found.values()];
+  };
+  const rank = (row: Suggestion) => (row.itemType === 'category' ? 0 : 1);
+  return above(id)
+    .filter((row) => createsThing(row) && !above(row.id).some(createsThing))
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        a.createdAt.getTime() - b.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    )[0];
+}
+
+/** A new thing's group; once made it shares the group of the real one. */
+const creationKey = (row: Suggestion): string =>
+  `${row.itemType}:${row.resultId ?? row.itemId}`;
 
 /** The product or category each card belongs under. */
 async function groupsOf(rows: Suggestion[]) {
@@ -269,9 +321,11 @@ async function groupsOf(rows: Suggestion[]) {
       };
     }
     return {
-      key: `${row.itemType}:${
-        row.itemId === CATEGORY_ROOT ? CATEGORY_ROOT : row.itemId
-      }`,
+      key: createsThing(row)
+        ? creationKey(row)
+        : `${row.itemType}:${
+            row.itemId === CATEGORY_ROOT ? CATEGORY_ROOT : row.itemId
+          }`,
       name: card.name,
       pictureUrl: card.picture,
     };
@@ -296,7 +350,21 @@ export async function approvalCards(
   const groupOf = await groupsOf(rows);
   const recorded = await withLiveValue(rows);
   const waitingChildren = await waitingChildrenCounter();
-  const parentOf = await parentIds(rows);
+  const parents = await ancestryOf(rows);
+  const rootGroups = new Map<string, ApprovalCard['group']>();
+  const rootGroup = async (root: Suggestion) => {
+    let group = rootGroups.get(root.id);
+    if (!group) {
+      const description = await describe(root);
+      group = {
+        key: creationKey(root),
+        name: description.itemName,
+        pictureUrl: pictureOf(root, description.pictureUrl),
+      };
+      rootGroups.set(root.id, group);
+    }
+    return group;
+  };
 
   const cards: ApprovalCard[] = [];
   for (const row of rows) {
@@ -306,6 +374,7 @@ export async function approvalCards(
       ? (await describe({ ...row, oldValue: row.liveValue })).lines
       : null;
     const picture = pictureOf(row, description.pictureUrl);
+    const root = rootCreationOf(row.id, parents);
     const waiting = row.status === 'WAITING';
     const isMine = row.authorId === viewer.userId;
     const isDeletion = row.deletesKeys.length > 0;
@@ -329,10 +398,12 @@ export async function approvalCards(
       itemId: row.itemId,
       field: row.field,
       groupId: row.groupId,
-      parentId: parentOf.get(row.id) ?? null,
+      parentIds: (parents.get(row.id) ?? []).map((parent) => parent.id),
       itemName: description.itemName,
       pictureUrl: picture,
-      group: groupOf(row, { name: description.itemName, picture }),
+      group: root
+        ? await rootGroup(root)
+        : groupOf(row, { name: description.itemName, picture }),
       lines: description.lines.map((line, index) =>
         live ? { ...line, live: live[index]?.from ?? null } : line,
       ),

@@ -373,10 +373,21 @@ describe('Approvals decisions API (integration)', () => {
     expect(warned.status).toBe(409);
     expect(warned.body).toMatchObject({
       code: 'HAS_WAITING_CHILDREN',
-      data: { waitingChildren: 1, card: { status: 'WAITING' } },
+      data: {
+        waitingChildren: 1,
+        card: { status: 'WAITING' },
+        dependents: [{ id: child.id, parentIds: [parent.id] }],
+      },
     });
     expect((await stored(parent.id)).status).toBe('WAITING');
     expect((await stored(child.id)).status).toBe('WAITING');
+
+    const grandchild = await suggestRename(2, child.id);
+    const deeper = await call('reject', admin, { id: parent.id });
+    expect(deeper.body.data.waitingChildren).toBe(2);
+    expect(
+      deeper.body.data.dependents.map((card: { id: string }) => card.id),
+    ).toEqual([child.id, grandchild.id]);
 
     const done = await call('reject', admin, {
       id: parent.id,

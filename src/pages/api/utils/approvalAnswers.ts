@@ -69,6 +69,7 @@ export function refusalAnswer(
 export function outcomeAnswer(
   outcome: SuggestionOutcome,
   card?: ApprovalCard,
+  dependents?: ApprovalCard[],
 ): ApprovalAnswer {
   if (outcome.ok === true) {
     const { replaced, unchanged } = outcome;
@@ -84,20 +85,31 @@ export function outcomeAnswer(
     reason: raw ? undefined : outcome.reason,
     heldBy: outcome.heldBy,
     waitingChildren: outcome.waitingChildren,
+    dependents,
   });
 }
+
+const dependentsOf = (outcome: SuggestionOutcome) =>
+  outcome.ok === false ? outcome.dependents : undefined;
 
 /** One answer per outcome, in order; the cards are read in one go. */
 export async function approvalAnswers(
   viewer: ApprovalViewer,
   outcomes: SuggestionOutcome[],
 ): Promise<ApprovalAnswer[]> {
-  let cards: ApprovalCard[] = [];
+  // Each row once: in bulk, outcomes may share dependents.
+  const rows = new Map(
+    outcomes
+      .flatMap((outcome) => [
+        ...(dependentsOf(outcome) ?? []),
+        ...(outcome.suggestion ? [outcome.suggestion] : []),
+      ])
+      .map((row) => [row.id, row]),
+  );
+  let cards = new Map<string, ApprovalCard>();
   try {
-    cards = await approvalCards(
-      viewer,
-      outcomes.flatMap((outcome) => outcome.suggestion ?? []),
-    );
+    const built = await approvalCards(viewer, [...rows.values()]);
+    cards = new Map(built.map((card) => [card.id, card]));
   } catch (error) {
     // The decision is made already: answer it, without the cards.
     console.warn('[approvals] could not build the cards', error);
@@ -105,7 +117,8 @@ export async function approvalAnswers(
   return outcomes.map((outcome) =>
     outcomeAnswer(
       outcome,
-      cards.find((card) => card.id === outcome.suggestion?.id),
+      cards.get(outcome.suggestion?.id ?? ''),
+      dependentsOf(outcome)?.flatMap((row) => cards.get(row.id) ?? []),
     ),
   );
 }

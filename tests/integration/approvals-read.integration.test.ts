@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { PrismaClient, UserRole } from '@prisma/client';
 import { createMocks, RequestMethod } from 'node-mocks-http';
@@ -440,6 +441,122 @@ describe('Approvals read API (integration)', () => {
       data: { grade: 'HELPER', deletedAt: new Date() },
     });
     expect(await state()).toMatchObject({ name: 'Ayna', state: 'deleted' });
+  });
+
+  it('shows new things by name, grouped under the topmost one', async () => {
+    const newCategory = async (
+      name: string,
+      predecessorId: string | null,
+    ): Promise<[string, string]> => {
+      const itemId = `new-${randomUUID()}`;
+      const row = await suggest(
+        helper,
+        'category.create',
+        'category',
+        itemId,
+        'create',
+        { name: JSON.stringify({ en: name }), predecessorId, popular: false },
+      );
+      return [row.id, itemId];
+    };
+    const [top, topId] = await newCategory('Read New', null);
+    const [sub, subId] = await newCategory('Read Sub', topId);
+    const brandId = `new-${randomUUID()}`;
+    const brand = await suggest(
+      helper,
+      'brand.create',
+      'brand',
+      brandId,
+      'create',
+      { name: 'Read New Brand' },
+    );
+    const move = await suggest(
+      helper,
+      'product.category',
+      'product',
+      ids.product,
+      'categoryId',
+      subId,
+    );
+    const rebrand = await suggest(
+      helper,
+      'product.edit',
+      'product',
+      ids.product,
+      'brandId',
+      brandId,
+    );
+
+    /** Everything of a card that a screen shows. */
+    const shown = (card: ApprovalCard) =>
+      JSON.stringify([
+        card.itemName,
+        card.group.name,
+        card.lines,
+        card.warnings,
+      ]);
+    const { items } = await list(helper);
+    items.forEach((card) => expect(shown(card)).not.toContain('new-'));
+    const underTop = { key: `category:${topId}`, name: 'Read New' };
+    expect(cardOf(items, top)).toMatchObject({
+      parentIds: [],
+      group: underTop,
+      pictureUrl: null,
+      needsConfirm: false,
+      waitingChildren: 2,
+      actions: { correct: true },
+      wantedValue: { predecessorId: null, popular: false },
+    });
+    expect(cardOf(items, sub)).toMatchObject({
+      parentIds: [top],
+      group: underTop,
+      itemName: 'Read Sub',
+      waitingChildren: 1,
+    });
+    expect(cardOf(items, move.id)).toMatchObject({
+      parentIds: [sub],
+      group: underTop,
+      needsConfirm: false,
+      lines: [{ from: 'Read Category', to: 'Read New > Read Sub' }],
+    });
+    expect(cardOf(items, brand.id)).toMatchObject({
+      itemName: 'Read New Brand',
+      group: { key: `brand:${brandId}`, name: 'Read New Brand' },
+      wantedValue: { name: 'Read New Brand' },
+    });
+    expect(cardOf(items, rebrand.id)).toMatchObject({
+      parentIds: [brand.id],
+      group: { key: `brand:${brandId}`, name: 'Read New Brand' },
+      lines: [{ from: 'Read Brand 0', to: 'Read New Brand' }],
+    });
+    expect((await item(admin, { itemType: 'brand' })).items).toHaveLength(1);
+    expect((await item(admin, { itemType: 'category' })).total).toBe(2);
+
+    const approved = await engine.approveSuggestion(
+      top,
+      { id: admin.userId, name: 'Boss' },
+      { revalidator: { revalidate: async () => {} } },
+    );
+    expect(approved.ok).toBe(true);
+    const made = (
+      await prisma.suggestion.findUniqueOrThrow({ where: { id: top } })
+    ).resultId!;
+
+    const after = (await list(admin)).items;
+    const [history] = (await list(admin, { tab: 'history' })).items;
+    const real = { key: `category:${made}`, name: 'Read New' };
+    expect(history).toMatchObject({ id: top, group: real });
+    expect(cardOf(after, sub)).toMatchObject({
+      parentIds: [top],
+      group: real,
+      lines: [
+        { to: 'Read Sub' },
+        { label: 'approvalFieldParentCategory', to: 'Read New' },
+      ],
+    });
+    expect(cardOf(after, move.id).group).toEqual(cardOf(after, sub).group);
+    after.forEach((card) => expect(shown(card)).not.toContain('new-'));
+    await prisma.category.delete({ where: { id: made } });
   });
 
   it('pages 20 at a time without gaps or repeats', async () => {
