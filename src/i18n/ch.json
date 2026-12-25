@@ -1423,5 +1423,9 @@
   "approvalWithdrawChildren": "Şoňa bagly üýtgäşmälär hem otozwat edilädi: {count}",
   "approvalConfirmWithdraw": "Owwa, otozwat et",
   "approvalDoneWithdrawn": "Otozwat edildi.",
-  "approvalWithdrawTooLate": "Reşeniýe uže kabul edildi, şonuň üçin otozwat edip bolmady."
+  "approvalWithdrawTooLate": "Reşeniýe uže kabul edildi, şonuň üçin otozwat edip bolmady.",
+  "waitingSuggestionsNote": "{count, plural, one {# üýtgätme} other {# üýtgätme}} tassyklanmaga karaşylotran.",
+  "waitingSuggestionsView": "Görmäk",
+  "waitingSuggestionsMine": "{count, plural, one {Siziň # üýtgätmäňiz} other {Siziň # üýtgätmäňiz}} tassyklanmaga karaşylotran. Häzir magazinde görünänok.",
+  "waitingSuggestionsAll": "Hämmäsini «Meniň predloženiýalarym» bölüminde görmäk"
 }

@@ -1421,5 +1421,9 @@
   "approvalWithdrawChildren": "Changes that depend on it will be withdrawn too: {count}",
   "approvalConfirmWithdraw": "Yes, withdraw",
   "approvalDoneWithdrawn": "Withdrawn.",
-  "approvalWithdrawTooLate": "It was already decided, so it was not withdrawn."
+  "approvalWithdrawTooLate": "It was already decided, so it was not withdrawn.",
+  "waitingSuggestionsNote": "{count, plural, one {# change is waiting for approval.} other {# changes are waiting for approval.}}",
+  "waitingSuggestionsView": "View",
+  "waitingSuggestionsMine": "{count, plural, one {Your # change is waiting for approval. Not live yet.} other {Your # changes are waiting for approval. Not live yet.}}",
+  "waitingSuggestionsAll": "See all in My suggestions"
 }

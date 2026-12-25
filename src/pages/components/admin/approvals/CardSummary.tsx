@@ -9,9 +9,9 @@ export default function CardSummary({ card }: { card: ApprovalCard }) {
     <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
       {card.lines.map((line) => (
         <li key={`${line.label}-${line.locale}-${line.from}-${line.to}`}>
-          {`${text.word(line.label)}: ${text.value(line.from)} → ${text.value(
-            line.to,
-          )}`}
+          {`${text.word(line.label)}${
+            line.locale ? ` (${text.language(line.locale)})` : ''
+          }: ${text.value(line.from)} → ${text.value(line.to)}`}
         </li>
       ))}
     </Box>

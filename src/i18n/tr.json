@@ -1421,5 +1421,9 @@
   "approvalWithdrawChildren": "Buna bağlı değişiklikler de geri çekilecek: {count}",
   "approvalConfirmWithdraw": "Evet, geri çek",
   "approvalDoneWithdrawn": "Geri çekildi.",
-  "approvalWithdrawTooLate": "Karar çoktan verilmiş, geri çekilemedi."
+  "approvalWithdrawTooLate": "Karar çoktan verilmiş, geri çekilemedi.",
+  "waitingSuggestionsNote": "{count, plural, one {# değişiklik} other {# değişiklik}} onay bekliyor.",
+  "waitingSuggestionsView": "Görüntüle",
+  "waitingSuggestionsMine": "{count, plural, one {# değişikliğiniz} other {# değişikliğiniz}} onay bekliyor. Henüz yayında değil.",
+  "waitingSuggestionsAll": "Tümünü Önerilerim bölümünde gör"
 }

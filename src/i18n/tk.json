@@ -1423,5 +1423,9 @@
   "approvalWithdrawChildren": "Oňa bagly üýtgeşmeler hem yzyna alnar: {count}",
   "approvalConfirmWithdraw": "Hawa, yzyna al",
   "approvalDoneWithdrawn": "Yzyna alyndy.",
-  "approvalWithdrawTooLate": "Karar eýýäm kabul edildi, şonuň üçin yzyna alynmady."
+  "approvalWithdrawTooLate": "Karar eýýäm kabul edildi, şonuň üçin yzyna alynmady.",
+  "waitingSuggestionsNote": "{count, plural, one {# üýtgeşme} other {# üýtgeşme}} tassyklanmagyna garaşýar.",
+  "waitingSuggestionsView": "Görmek",
+  "waitingSuggestionsMine": "{count, plural, one {Siziň # üýtgeşmäňiz} other {Siziň # üýtgeşmäňiz}} tassyklanmagyna garaşýar. Entek dükanda görünmeýär.",
+  "waitingSuggestionsAll": "Hemmesini «Meniň tekliplerim» bölüminde görmek"
 }
