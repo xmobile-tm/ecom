@@ -10,6 +10,9 @@ import WaitingSuggestionsNote, {
   WaitingSuggestionsView,
 } from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
+import DeleteConfirmPanel, {
+  deleteOutcome,
+} from '@/pages/components/admin/DeleteConfirmPanel';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
 import {
@@ -32,7 +35,7 @@ import {
   SnackbarProps,
 } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { addEditBrand, parseName } from '@/pages/lib/utils';
+import { addEditBrand, deleteProduct, parseName } from '@/pages/lib/utils';
 import SelectCell from '@/pages/product/components/SelectCell';
 import {
   categoryMenuItems,
@@ -48,6 +51,7 @@ import {
   sortOverviewProducts,
 } from '@/pages/admin/productsLib';
 import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import EditIcon from '@mui/icons-material/Edit';
 import {
   Alert,
@@ -110,6 +114,11 @@ export default function ProductsOverview() {
     Record<string, ProductEdit>
   >({});
   const [savingEdits, setSavingEdits] = useState(false);
+  const [productToDelete, setProductToDelete] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   // Counted up when the waiting suggestions may have changed.
   const [waitingKey, setWaitingKey] = useState(0);
   // A Helper's waiting brands; an Admin is not shown them here.
@@ -394,6 +403,39 @@ export default function ProductsOverview() {
     }
   };
 
+  const confirmDelete = async () => {
+    if (productToDelete == null) return;
+    const { id } = productToDelete;
+    setDeleting(true);
+    try {
+      const outcome = deleteOutcome(
+        await deleteProduct(id, accessToken),
+        'deleteProductSuccess',
+        'deleteProductError',
+      );
+      if (outcome.message) notify(outcome.message, outcome.severity);
+      if (outcome.gone) {
+        setProducts((prev) => prev.filter((product) => product.id !== id));
+        setUpdatedProducts((prev) => {
+          const remaining = { ...prev };
+          delete remaining[id];
+          return remaining;
+        });
+        // Its waiting suggestions may be outdated now.
+        setWaitingKey((key) => key + 1);
+      } else if (outcome.message === 'productNotFound') {
+        // Deleted by someone else meanwhile.
+        loadProducts();
+      }
+    } catch (error) {
+      console.error(error);
+      notify('deleteProductError', 'error');
+    } finally {
+      setDeleting(false);
+      setProductToDelete(null);
+    }
+  };
+
   // The list payload is deliberately thin, so opening the edit form needs the
   // full record — raw multi-locale names included, which is why it skips the
   // `locale` parameter.
@@ -582,7 +624,39 @@ export default function ProductsOverview() {
               )}
             </Box>
 
-            <Table size="small">
+            <Table
+              size="small"
+              sx={{
+                // Phones: each product is a block of labelled lines, so
+                // nothing has to be scrolled sideways.
+                [theme.breakpoints.down('sm')]: {
+                  display: 'block',
+                  '& thead': { display: 'none' },
+                  '& tbody, & tr': { display: 'block' },
+                  '& tr': {
+                    py: 1,
+                    borderBottom: 1,
+                    borderColor: 'divider',
+                  },
+                  '& td': {
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 1,
+                    minWidth: 0,
+                    border: 0,
+                    px: 0,
+                    py: 0.25,
+                    overflowWrap: 'anywhere',
+                  },
+                  '& td[data-label]::before': {
+                    content: 'attr(data-label)',
+                    color: 'text.secondary',
+                    flexShrink: 0,
+                  },
+                },
+              }}
+            >
               <TableHead>
                 <TableRow>
                   <TableCell>{t('productName')}</TableCell>
@@ -625,7 +699,7 @@ export default function ProductsOverview() {
                         </Tooltip>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('category')}>
                       <SelectCell
                         id={product.id}
                         value={product.categoryId}
@@ -638,7 +712,7 @@ export default function ProductsOverview() {
                         onChange={handleCategoryChange}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('brand')}>
                       {/* A new brand can be created by typing its name rather
                           than opening the product form just to add one. */}
                       <SelectCell
@@ -654,7 +728,7 @@ export default function ProductsOverview() {
                         createPlaceholder={t('brandName')}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('price')}>
                       {/* A dead reference is called out rather than shown as a
                           blank: it renders as a permanent spinner on the
                           storefront, so it needs fixing, not just filling in. */}
@@ -673,7 +747,7 @@ export default function ProductsOverview() {
                         />
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('outOfStock')}>
                       <Checkbox
                         size="small"
                         checked={product.isOutOfStock}
@@ -689,7 +763,7 @@ export default function ProductsOverview() {
                         }
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('recommended')}>
                       {/* Ticking adds to the end of the home row; the order
                           itself is set on the recommended screen. */}
                       <Checkbox
@@ -707,7 +781,7 @@ export default function ProductsOverview() {
                         }
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('lastEdited')}>
                       {/* ISO, not a locale format: the table spans five locales
                           and an admin scanning for stale rows needs one shape
                           they can compare at a glance. Same call the price
@@ -716,15 +790,34 @@ export default function ProductsOverview() {
                         {product.updatedAt.slice(0, 10)}
                       </Typography>
                     </TableCell>
-                    <TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
                       {/* Connecting prices lives in the edit form, so this row
                           only opens that one dialog. */}
                       <IconButton
-                        size="small"
                         title={t('edit')}
                         onClick={() => openEditDialog(product.id)}
+                        sx={{ width: 44, height: 44 }}
                       >
                         <EditIcon color="primary" fontSize="small" />
+                      </IconButton>
+                      <IconButton
+                        title={t('delete')}
+                        aria-label={`${t('delete')}: ${parseName(
+                          product.name,
+                          router.locale ?? 'tk',
+                        )}`}
+                        onClick={() =>
+                          setProductToDelete({
+                            id: product.id,
+                            name: parseName(
+                              product.name,
+                              router.locale ?? 'tk',
+                            ),
+                          })
+                        }
+                        sx={{ width: 44, height: 44 }}
+                      >
+                        <DeleteOutlinedIcon color="error" fontSize="small" />
                       </IconButton>
                     </TableCell>
                   </TableRow>
@@ -750,6 +843,18 @@ export default function ProductsOverview() {
             }}
           />
         )}
+
+        <DeleteConfirmPanel
+          open={productToDelete != null}
+          title={t('deleteProduct')}
+          question={`${productToDelete?.name ?? ''} \u2014 ${t(
+            'confirmDeleteProduct',
+          )}`}
+          isHelper={isHelper}
+          busy={deleting}
+          onCancel={() => setProductToDelete(null)}
+          onConfirm={confirmDelete}
+        />
 
         <Snackbar
           open={snackbarOpen}

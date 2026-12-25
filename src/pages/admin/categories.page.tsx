@@ -1,6 +1,9 @@
-import { canViewAdminPanel } from '@/lib/roles';
+import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import DeleteConfirmPanel, {
+  deleteOutcome,
+} from '@/pages/components/admin/DeleteConfirmPanel';
 import {
   mergeWaitingNewThings,
   useNewThingsOf,
@@ -21,13 +24,14 @@ import {
   ExtendedCategory,
   ResponseApi,
 } from '@/pages/lib/types';
-import { parseName } from '@/pages/lib/utils';
+import { deleteCategory, parseName } from '@/pages/lib/utils';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { categoryIdClasses } from '@/styles/classMaps/category/id';
 import { colors, fontClassName } from '@/styles/theme';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import AddIcon from '@mui/icons-material/Add';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
+import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
@@ -113,6 +117,7 @@ interface CategoryTreeRowProps {
   onEdit: (category: ExtendedCategory) => void;
   onAddChild: (category: ExtendedCategory) => void;
   onTogglePopular: (categoryId: string, popular: boolean) => void;
+  onDelete: (category: ExtendedCategory) => void;
   canSetPopular: boolean;
 }
 
@@ -128,6 +133,7 @@ function CategoryTreeRow({
   onEdit,
   onAddChild,
   onTogglePopular,
+  onDelete,
   canSetPopular,
 }: CategoryTreeRowProps) {
   const t = useTranslations();
@@ -142,8 +148,10 @@ function CategoryTreeRow({
       <Box
         sx={{
           display: 'flex',
+          // On a phone the buttons move under the name.
+          flexWrap: 'wrap',
           alignItems: 'center',
-          gap: 0.5,
+          columnGap: 0.5,
           pl: 1.5 + depth * 2,
           py: 0.75,
           pr: 0.5,
@@ -153,99 +161,127 @@ function CategoryTreeRow({
       >
         <Typography
           className={fontClassName.className}
-          sx={{ flex: 1, minWidth: 0, fontWeight: depth === 0 ? 600 : 400 }}
+          sx={{
+            flex: '1 1 140px',
+            minWidth: 0,
+            overflowWrap: 'anywhere',
+            fontWeight: depth === 0 ? 600 : 400,
+          }}
           fontSize={15}
         >
           {title}
         </Typography>
-        {depth === 0 && (
-          <Tooltip
-            title={
-              canSetPopular
-                ? t('categoryPopular')
-                : t('categoryPopularLimitTooltip')
-            }
-          >
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'flex-end',
+            ml: 'auto',
+            '& .MuiIconButton-root': { width: 44, height: 44 },
+          }}
+        >
+          {depth === 0 && (
+            <Tooltip
+              title={
+                canSetPopular
+                  ? t('categoryPopular')
+                  : t('categoryPopularLimitTooltip')
+              }
+            >
+              <span>
+                <IconButton
+                  size="small"
+                  disabled={busy || !canSetPopular}
+                  onClick={() => onTogglePopular(category.id, !isPopular)}
+                  aria-label={t('categoryPopular')}
+                  aria-pressed={isPopular}
+                  sx={{
+                    color: isPopular ? colors.main : 'text.secondary',
+                  }}
+                >
+                  {isPopular ? (
+                    <StarIcon fontSize="small" />
+                  ) : (
+                    <StarBorderIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </span>
+            </Tooltip>
+          )}
+          <Tooltip title={t('moveCategoryUp')}>
             <span>
               <IconButton
                 size="small"
-                disabled={busy || !canSetPopular}
-                onClick={() => onTogglePopular(category.id, !isPopular)}
-                aria-label={t('categoryPopular')}
-                aria-pressed={isPopular}
-                sx={{
-                  color: isPopular ? colors.main : 'text.secondary',
-                }}
+                disabled={busy || !canUp}
+                onClick={() => onMove(category.id, 'up')}
+                aria-label={t('moveCategoryUp')}
               >
-                {isPopular ? (
-                  <StarIcon fontSize="small" />
-                ) : (
-                  <StarBorderIcon fontSize="small" />
-                )}
+                <KeyboardArrowUpIcon fontSize="small" />
               </IconButton>
             </span>
           </Tooltip>
-        )}
-        <Tooltip title={t('moveCategoryUp')}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={busy || !canUp}
-              onClick={() => onMove(category.id, 'up')}
-              aria-label={t('moveCategoryUp')}
-            >
-              <KeyboardArrowUpIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title={t('moveCategoryDown')}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={busy || !canDown}
-              onClick={() => onMove(category.id, 'down')}
-              aria-label={t('moveCategoryDown')}
-            >
-              <KeyboardArrowDownIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title={t('changeCategoryParent')}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={busy}
-              onClick={() => onOpenParentDialog(category)}
-              aria-label={t('changeCategoryParent')}
-            >
-              <DriveFileMoveIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title={t('addSubcategory')}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={busy}
-              onClick={() => onAddChild(category)}
-              aria-label={t('addSubcategory')}
-            >
-              <CreateNewFolderOutlinedIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title={t('editCategory')}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={busy}
-              onClick={() => onEdit(category)}
-              aria-label={t('editCategory')}
-            >
-              <EditOutlinedIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
+          <Tooltip title={t('moveCategoryDown')}>
+            <span>
+              <IconButton
+                size="small"
+                disabled={busy || !canDown}
+                onClick={() => onMove(category.id, 'down')}
+                aria-label={t('moveCategoryDown')}
+              >
+                <KeyboardArrowDownIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={t('changeCategoryParent')}>
+            <span>
+              <IconButton
+                size="small"
+                disabled={busy}
+                onClick={() => onOpenParentDialog(category)}
+                aria-label={t('changeCategoryParent')}
+              >
+                <DriveFileMoveIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={t('addSubcategory')}>
+            <span>
+              <IconButton
+                size="small"
+                disabled={busy}
+                onClick={() => onAddChild(category)}
+                aria-label={t('addSubcategory')}
+              >
+                <CreateNewFolderOutlinedIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={t('editCategory')}>
+            <span>
+              <IconButton
+                size="small"
+                disabled={busy}
+                onClick={() => onEdit(category)}
+                aria-label={t('editCategory')}
+              >
+                <EditOutlinedIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={t('delete')}>
+            <span>
+              <IconButton
+                size="small"
+                color="error"
+                disabled={busy}
+                onClick={() => onDelete(category)}
+                aria-label={`${t('delete')}: ${title}`}
+              >
+                <DeleteOutlinedIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </Box>
       </Box>
       {subs.map((child, i, arr) => (
         <CategoryTreeRow
@@ -261,6 +297,7 @@ function CategoryTreeRow({
           onEdit={onEdit}
           onAddChild={onAddChild}
           onTogglePopular={onTogglePopular}
+          onDelete={onDelete}
           canSetPopular={depth === 0 ? canSetPopular : true}
         />
       ))}
@@ -291,6 +328,9 @@ export default function CategoryHierarchyPage() {
     refreshKey: waitingKey,
   });
   const newCategories = useNewThingsOf(waiting.cards, 'category');
+
+  const [categoryToDelete, setCategoryToDelete] =
+    useState<ExtendedCategory | null>(null);
 
   const [parentDialogCat, setParentDialogCat] =
     useState<ExtendedCategory | null>(null);
@@ -528,6 +568,31 @@ export default function CategoryHierarchyPage() {
     closeParentDialog,
   ]);
 
+  const confirmDelete = async () => {
+    if (categoryToDelete == null) return;
+    setBusy(true);
+    try {
+      const outcome = deleteOutcome(
+        await deleteCategory(categoryToDelete.id, accessToken),
+        'categoryDeleted',
+        'deleteCategoryError',
+      );
+      if (outcome.message) {
+        showSnackbar(t(outcome.message), outcome.severity);
+      }
+      if (outcome.gone || outcome.message === 'categoryNotFound') {
+        setWaitingKey((key) => key + 1);
+        await loadCategories();
+      }
+    } catch (error) {
+      console.error(error);
+      showSnackbar(t('deleteCategoryError'), 'error');
+    } finally {
+      setBusy(false);
+      setCategoryToDelete(null);
+    }
+  };
+
   if (isLoading) {
     return (
       <AdminLayout titleKey="categories">
@@ -598,6 +663,7 @@ export default function CategoryHierarchyPage() {
               onEdit={openEditDialog}
               onAddChild={openAddChildDialog}
               onTogglePopular={handleTogglePopular}
+              onDelete={setCategoryToDelete}
               canSetPopular={
                 popularRootCount < POPULAR_CATEGORIES_SECTION_MAX ||
                 cat.popular === true
@@ -737,6 +803,22 @@ export default function CategoryHierarchyPage() {
           onSuccess={handleCategoryDialogResult}
         />
       )}
+
+      <DeleteConfirmPanel
+        open={categoryToDelete != null}
+        title={t('deleteCategory')}
+        question={t('confirmDeleteOneCategory', {
+          name: categoryToDelete
+            ? parseName(categoryToDelete.name, locale)
+            : '',
+        })}
+        isHelper={isHelperGrade(user.grade)}
+        busy={busy}
+        onCancel={() => setCategoryToDelete(null)}
+        onConfirm={() => {
+          confirmDelete().catch(() => {});
+        }}
+      />
 
       <Snackbar
         open={snackbarOpen}

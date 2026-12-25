@@ -103,6 +103,24 @@ export async function deleteCategory(
   return reportHelperRefusal(await response.json());
 }
 
+/** Soft-delete a product via API. */
+export async function deleteProduct(
+  productId: string,
+  accessToken: string | undefined,
+): Promise<ResponseApi> {
+  const response = await fetch(
+    `${BASE_URL}/api/product?productId=${productId}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: accessToken
+        ? { Authorization: `Bearer ${accessToken}` }
+        : undefined,
+    },
+  );
+  return reportHelperRefusal(await response.json());
+}
+
 export interface BannerImageInput {
   /** 'default' or a locale code (en/ru/tk/ch/tr). */
   key: string;
