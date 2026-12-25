@@ -20,6 +20,10 @@ import {
 
 const CHART_HEIGHT = 240;
 
+// The chart library decides which labels fit by measuring them in the page's
+// font but draws them in its own wider one, so they ran into each other.
+const TICK_LABEL_STYLE = { fontSize: 12, fontFamily: 'inherit' } as const;
+
 // The chart library only ever loads on this admin page, in the browser.
 const LineChart = dynamic(() => import('./PartialLineChart'), {
   ssr: false,
@@ -199,6 +203,7 @@ export default function TimeseriesChart({
           slotProps={{ legend: { hidden: true } }}
           xAxis={[
             {
+              tickLabelStyle: TICK_LABEL_STYLE,
               scaleType: 'point',
               data: periods,
               valueFormatter: (period: string, context) =>
@@ -216,6 +221,7 @@ export default function TimeseriesChart({
           ]}
           yAxis={[
             {
+              tickLabelStyle: TICK_LABEL_STYLE,
               // Times start at 0, or a small change would look dramatic.
               min: isTime ? 0 : undefined,
               valueFormatter: (value: number) =>

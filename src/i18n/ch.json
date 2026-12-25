@@ -1186,7 +1186,7 @@
   "analyticsLoadNavHint": "Saýtyň ýa-da priloženiýanyň içinde indiki stranisa açylýança geçedron wagt. Geçişleriň 75%-i şu wagtdan uzak bolmady.",
   "analyticsAppStartHint": "Ýapyk priloženiýa açylandan birinji kontent görünýänçä geçedron wagt. Açylyşlaryň 75%-i şu wagtdan uzak bolmady. Diňe priloženiýanyň taza wersiýalarynda ölçeledi.",
   "analyticsLoadTimesHint": "Wagtlaryň period içinde üýtgäýşi. Zagruzkalaryň 75%-i şu wagtdan uzak bolmady. Liniýanyň üzülen ýerinde hiç zat ölçelmedi.",
-  "analyticsLoadBreakdownHint": "Her gruppada zagruzka wagty, birinji kontenti iň medlenny ýokarda. Zagruzkalaryň 75%-i şu wagtdan uzak bolmady. Zagruzka näçä az bolsa, sanlara şonça az ynanyp bolady.",
+  "analyticsLoadBreakdownHint": "Her gruppada zagruzka wagty. Birinji kontenti iň medlenny görünedron gruppa ýokarda. Zagruzkalaryň 75%-i şu wagtdan uzak bolmady. Zagruzka näçä az bolsa, sanlara şonça az ynanyp bolady.",
   "analyticsLoadBySiteHint": "Osnownoý adresimizden we VPN adres arkaly (VPN açyk gelenler üçin) açylan stranisalar. Zagruzkalaryň 75%-i şu wagtdan uzak bolmady. Zagruzka näçä az bolsa, sanlara şonça az ynanyp bolady.",
   "mcpConnectTitle": "{client} xmobile bilän birikdirilsinmi?",
   "mcpConnectBody": "{client} siziň adyňyzdan häräkät ededi. Towarlary, praýslary we kategoriýalary hemişe ahtaryp biledi. Saýtda nämäni üýtgädip biljegini belläň:",

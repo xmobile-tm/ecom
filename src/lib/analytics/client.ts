@@ -157,7 +157,8 @@ let prerenderQueue: Array<() => void> = [];
 // Bumped on every routeChangeStart, so an entity view is recorded once per
 // navigation even if its effect runs twice (strict mode) within it.
 let navigationToken = 0;
-// The in-app navigation in progress; `startedAt` is on performance.now().
+// The in-app navigation in progress. `startedAt` is on performance.now(), or
+// NaN when the page was hidden meanwhile, so it can't be timed.
 let navigation: { url: string; startedAt: number } | null = null;
 let pageLoadStarted = false;
 // The full page load being timed, and the `pageViewKey` of its page.
@@ -581,7 +582,7 @@ export function flush(): void {
 // browsers that run `pagehide` listeners in the order they were added.
 function onLeave() {
   // The time away isn't time spent waiting for the page.
-  navigation = null;
+  if (navigation) navigation.startedAt = NaN;
   pageLoad?.end();
   flush();
 }
@@ -598,6 +599,7 @@ function onVisibilityChange() {
 function onPageShow(event: PageTransitionEvent) {
   try {
     if (!event.persisted) return;
+    navigation = null;
     lastPageViewKey = null;
     // eslint-disable-next-line no-use-before-define
     trackPageView(window.location.pathname);
@@ -707,11 +709,20 @@ function pageKeyOfUrl(url: string): string {
 function onRouteChangeStart(url: string, options?: { shallow?: boolean }) {
   try {
     navigationToken += 1;
-    navigation = null;
-    if (options?.shallow) return;
-    if (document.visibilityState !== 'hidden') {
-      navigation = { url, startedAt: performance.now() };
+    if (options?.shallow) {
+      navigation = null;
+      return;
     }
+    // Still set when the page's data answered with a redirect: Next starts the
+    // target's route change without ending this one, and the visitor has been
+    // waiting since the first. A cancelled navigation ends with an error
+    // before the next one starts. (One replaced in the instant it renders
+    // doesn't, and then counts too.)
+    const startedAt = navigation?.startedAt ?? performance.now();
+    navigation = {
+      url,
+      startedAt: document.visibilityState === 'hidden' ? NaN : startedAt,
+    };
     // A query-only change (filters, search) stays on the page that loaded.
     if (pageLoad && pageKeyOfUrl(url) !== pageLoadKey) pageLoad.end();
   } catch {
@@ -728,10 +739,17 @@ function onRouteChangeComplete(url: string) {
   trackPageView(url, elapsed);
 }
 
-// The URL is compared because a cancelled navigation can still fail after the
-// one that replaced it has started.
+// The page is compared because a replaced navigation can still fail after the
+// next one has started. By path: Next leaves the locale out of some of these
+// URLs.
 function onRouteChangeError(_error: unknown, url: string) {
-  if (navigation?.url === url) navigation = null;
+  try {
+    if (navigation && normalizePath(navigation.url) === normalizePath(url)) {
+      navigation = null;
+    }
+  } catch {
+    // Never throw from analytics.
+  }
 }
 
 /**

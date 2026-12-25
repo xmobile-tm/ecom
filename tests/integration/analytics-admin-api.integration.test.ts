@@ -133,7 +133,6 @@ describe('GET /api/admin/analytics (integration)', () => {
           dimensionValue: 'en',
           value: 1,
         },
-        // Fewer visitors in ru than in tk, despite more page views.
         // 1000–1200 ms, on phones.
         ...['bucket/1200', 'device_bucket/mobile|1200'].map((row) => ({
           metric: 'load_fcp',
@@ -141,6 +140,7 @@ describe('GET /api/admin/analytics (integration)', () => {
           dimensionValue: row.split('/')[1],
           value: 4,
         })),
+        // Fewer visitors in ru than in tk, despite more page views.
         ...(['pageview_visitors', 'pageview_sessions'] as const).flatMap(
           (metric) =>
             (

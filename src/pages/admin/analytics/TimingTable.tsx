@@ -20,9 +20,15 @@ const TIMES = [
 ] as const satisfies readonly { key: keyof TimingRow; labelKey: string }[];
 
 /**
+ * Fewer loads than this are too few to call a value the slowest: one visitor
+ * on a bad connection would outrank thousands of ordinary loads.
+ */
+const MIN_LOADS_TO_COMPARE = 20;
+
+/**
  * Load times per page type, platform, device or site, one row per value: how
  * many loads were measured (few loads, shaky times), a bar for the first
- * content against the slowest row, and the four times. Stacked like
+ * content against the slowest one, and the four times. Stacked like
  * BreakdownTable, since four times with their names don't fit side by side
  * in a 320px card; a wide card puts them on one line.
  */
@@ -32,11 +38,17 @@ export default function TimingTable({ widgetId, data, locale }: Props) {
   const { rows } = data;
   if (rows.length === 0) return <WidgetMessage kind="empty" />;
 
-  const measured = rows.flatMap((row) => (row.fcp == null ? [] : [row.fcp]));
-  const slowest = Math.max(...measured, 0);
-  // Nothing to compare a single row with.
+  const measured = rows.filter((row) => row.fcp != null);
+  const reliable = measured.filter((row) => row.loads >= MIN_LOADS_TO_COMPARE);
+  // With few loads everywhere the bars still compare; no row is singled out.
+  const slowest = Math.max(
+    ...(reliable.length > 0 ? reliable : measured).map((row) => row.fcp ?? 0),
+    0,
+  );
   const slowestKey =
-    measured.length > 1 ? rows.find((row) => row.fcp === slowest)?.key : null;
+    reliable.length > 1
+      ? reliable.find((row) => row.fcp === slowest)?.key
+      : null;
   const rowLabel = (row: TimingRow): string => {
     const key = BREAKDOWN_LABEL_KEYS[widgetId]?.[row.key];
     return key ? label(key, row.key) : row.key || label('analyticsUnknown');
@@ -49,7 +61,7 @@ export default function TimingTable({ widgetId, data, locale }: Props) {
     >
       {rows.map((row) => {
         const isSlowest = row.key === slowestKey;
-        const share = slowest > 0 ? (row.fcp ?? 0) / slowest : 0;
+        const share = slowest > 0 ? Math.min((row.fcp ?? 0) / slowest, 1) : 0;
         return (
           <Box
             component="li"

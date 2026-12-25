@@ -1184,7 +1184,7 @@
   "analyticsLoadNavHint": "How long the next page takes to open when moving around inside the site or app. 75% of these moves were at least this fast.",
   "analyticsAppStartHint": "How long from opening the closed app until the first content appears. 75% of starts were at least this fast. Measured only in newer app versions.",
   "analyticsLoadTimesHint": "How the times changed over the period. 75% of loads were at least this fast. A gap in a line means nothing was measured then.",
-  "analyticsLoadBreakdownHint": "Load times in each group, slowest first content on top. 75% of loads were at least this fast. The fewer the loads, the less reliable the times.",
+  "analyticsLoadBreakdownHint": "Load times in each group. The group whose first content takes longest is on top. 75% of loads were at least this fast. The fewer the loads, the less reliable the times.",
   "analyticsLoadBySiteHint": "Pages opened at our main address and through the VPN address, the one for visitors with a VPN on. 75% of loads were at least this fast. The fewer the loads, the less reliable the times.",
   "mcpConnectTitle": "Connect {client} to xmobile?",
   "mcpConnectBody": "{client} will act as you. It can always search products, prices and categories. Tick what it may change on the live site:",

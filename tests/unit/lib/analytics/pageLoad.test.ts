@@ -319,6 +319,64 @@ describe('createPageLoad', () => {
     expect('ttfb' in onDone.mock.calls[0][0]).toBe(expected !== undefined);
   });
 
+  describe('hidden before the app started', () => {
+    const run = (
+      visibility: Array<{ name: string; startTime: number }>,
+      navigation: Record<string, number> = { responseStart: 320 },
+    ) => {
+      stubPerformance({
+        getEntriesByType: (type: string) =>
+          type === 'visibility-state' ? visibility : [navigation],
+      });
+      const onDone = vi.fn();
+      const load = createPageLoad(context, onDone);
+      load.report({ name: 'FCP', value: 60_000 });
+      load.report({ name: 'LCP', value: 90_000 });
+      load.end();
+      return onDone.mock.calls.map(([props]) => props);
+    };
+    const complete = { ...context, fcp: 60_000, ttfb: 320, lcp: 90_000 };
+
+    it('drops a load that was hidden before first content', () => {
+      expect(
+        run([
+          { name: 'visible', startTime: 0 },
+          { name: 'hidden', startTime: 900 },
+          { name: 'visible', startTime: 59_900 },
+        ]),
+      ).toEqual([]);
+    });
+
+    it('drops only LCP when hidden between first and largest content', () => {
+      const { lcp, ...withoutLcp } = complete;
+      expect(lcp).toBe(90_000);
+      expect(
+        run([
+          { name: 'visible', startTime: 0 },
+          { name: 'hidden', startTime: 61_000 },
+          { name: 'visible', startTime: 89_000 },
+        ]),
+      ).toEqual([withoutLcp]);
+    });
+
+    it.each([
+      ['hidden only afterwards', [{ name: 'hidden', startTime: 90_001 }]],
+      ['never hidden', [{ name: 'visible', startTime: 0 }]],
+      ['a browser without the entries', []],
+    ])('keeps a load that was %s', (_label, visibility) => {
+      expect(run(visibility)).toEqual([complete]);
+    });
+
+    it('keeps a prerendered load, hidden until it was opened', () => {
+      expect(
+        run([{ name: 'hidden', startTime: 0 }], {
+          responseStart: 5_320,
+          activationStart: 5_000,
+        }),
+      ).toEqual([complete]);
+    });
+  });
+
   it('adds the app start', () => {
     const onDone = vi.fn();
     const load = createPageLoad(

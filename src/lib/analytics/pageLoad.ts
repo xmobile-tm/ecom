@@ -84,6 +84,28 @@ function readTtfb(): number | undefined {
   }
 }
 
+/**
+ * Whether the page was hidden before `time` (ms into the load). web-vitals
+ * leaves such paints out, but only knows of hiding since it started: when the
+ * visitor leaves while the page is still blank and returns minutes later, it
+ * reports the time away as load time. Browsers that don't keep these entries
+ * (Safari, Chrome before 115) can't tell.
+ */
+function wasHiddenBefore(time: number): boolean {
+  try {
+    const [load] = performance.getEntriesByType('navigation') as Array<
+      PerformanceEntry & { activationStart?: number }
+    >;
+    // A prerendered page is hidden until it's opened, and timed from then.
+    if ((load?.activationStart ?? 0) > 0) return false;
+    return performance
+      .getEntriesByType('visibility-state')
+      .some((entry) => entry.name === 'hidden' && entry.startTime < time);
+  } catch {
+    return false;
+  }
+}
+
 /** sessionStorage key holding the last app start used for a page load. */
 export const APP_START_STORAGE_KEY = 'xa_app_start';
 
@@ -150,8 +172,10 @@ export interface PageLoad {
 
 /**
  * Collects the timings of one full page load and calls `onDone` at most once,
- * with the event and when its content appeared (epoch ms). A load without a
- * first content time (opened in a background tab, or left before) is dropped.
+ * with the event and when its first content was reported (epoch ms): that's
+ * at the paint, or once the app has started if it painted earlier. A load
+ * without a first content time (opened in a background tab, or left before)
+ * is dropped.
  */
 export function createPageLoad(
   context: Pick<EventProps<'page_load'>, 'page' | 'site' | 'device'> & {
@@ -185,7 +209,7 @@ export function createPageLoad(
       // isn't a load.
       if (ended || navigationType === 'back-forward-cache') return;
       const ms = toLoadMs(value);
-      if (ms == null) return;
+      if (ms == null || wasHiddenBefore(value)) return;
       if (name === 'FCP') {
         fcp = ms;
         loadedAt = Date.now();

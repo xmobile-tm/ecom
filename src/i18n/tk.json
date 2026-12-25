@@ -1186,7 +1186,7 @@
   "analyticsLoadNavHint": "Saýtyň ýa-da programmanyň içinde indiki sahypa açylýança geçýän wagt. Geçişleriň 75%-i şu wagtdan haýal bolmady.",
   "analyticsAppStartHint": "Ýapyk programma açylandan ilkinji mazmun görünýänçä geçýän wagt. Açylyşlaryň 75%-i şu wagtdan haýal bolmady. Diňe programmanyň täze wersiýalarynda ölçenýär.",
   "analyticsLoadTimesHint": "Wagtlaryň döwür içinde üýtgeýşi. Açylyşlaryň 75%-i şu wagtdan haýal bolmady. Çyzygyň üzülen ýerinde hiç zat ölçelmedi.",
-  "analyticsLoadBreakdownHint": "Her toparda açylyş wagty, ilkinji mazmuny iň haýaly ýokarda. Açylyşlaryň 75%-i şu wagtdan haýal bolmady. Açylyş näçe az bolsa, sanlar şonça ygtybarsyz.",
+  "analyticsLoadBreakdownHint": "Her toparda açylyş wagty. Ilkinji mazmuny iň haýal görünýän topar ýokarda. Açylyşlaryň 75%-i şu wagtdan haýal bolmady. Açylyş näçe az bolsa, sanlar şonça ygtybarsyz.",
   "analyticsLoadBySiteHint": "Esasy salgymyzdan we VPN salgysy arkaly (VPN açyk gelýänler üçin) açylan sahypalar. Açylyşlaryň 75%-i şu wagtdan haýal bolmady. Açylyş näçe az bolsa, sanlar şonça ygtybarsyz.",
   "mcpConnectTitle": "{client} xmobile bilen birikdirilsinmi?",
   "mcpConnectBody": "{client} siziň adyňyzdan hereket eder. Harytlary, bahalary we kategoriýalary hemişe gözläp biler. Saýtda nämäni üýtgedip biljekdigini belläň:",

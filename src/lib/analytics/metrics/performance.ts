@@ -66,6 +66,11 @@ const BREAKDOWN_DIMENSIONS: readonly BreakdownDimension[] = [
   DIM.siteBucket,
 ];
 
+/** The metrics stored per dimension: all but app starts. */
+const BREAKDOWN_METRICS = LOAD_METRICS.filter(
+  (metric) => metric !== STORED.loadAppStart,
+);
+
 /** Between the value and the bucket in a breakdown's `dimensionValue`. */
 const SEPARATOR = '|';
 
@@ -93,6 +98,7 @@ const knownProp = (prop: string, values: readonly string[]): Prisma.Sql =>
  * - Each grouping set but the first has one dimension column; the others are
  *   NULL there, and concat_ws skips them. A sample without a (known) value
  *   for the dimension counts in the totals only.
+ * - App starts get no breakdown rows: no widget reads them.
  */
 function loadTimesInsert(day: string): Prisma.Sql {
   const bounds = Prisma.sql`ARRAY[${Prisma.join([...LOAD_BUCKETS])}]::int[]`;
@@ -148,7 +154,8 @@ function loadTimesInsert(day: string): Prisma.Sql {
       (metric, bucket, site)
     )
     HAVING GROUPING(page, platform, device, site) = 15
-        OR num_nonnulls(page, platform, device, site) = 1
+        OR (metric <> ${STORED.loadAppStart}
+            AND num_nonnulls(page, platform, device, site) = 1)
     ON CONFLICT ("metric", "day", "dimension", "dimensionValue")
     DO UPDATE SET "value" = EXCLUDED."value"`;
 }
@@ -286,6 +293,7 @@ function loadBreakdowns({
   ctx,
 }: WidgetQueryParams): Promise<Map<BreakdownDimension, ValueCounts>> {
   return memoize(ctx, ['loadBreakdowns', from, to], async () => {
+    // Days as an array: with BETWEEN, a long range is planned as a disk sort.
     const rows = await dbClient.$queryRaw<
       {
         metric: LoadMetric;
@@ -297,8 +305,8 @@ function loadBreakdowns({
       SELECT "metric" AS metric, "dimension" AS dimension,
              "dimensionValue" AS value, sum("value")::bigint AS total
       FROM "AnalyticsDaily"
-      WHERE "metric" IN (${Prisma.join([...LOAD_METRICS])})
-        AND "day" BETWEEN ${sqlDate(from)} AND ${sqlDate(to)}
+      WHERE "metric" IN (${Prisma.join([...BREAKDOWN_METRICS])})
+        AND "day" = ANY(ARRAY(SELECT generate_series(${sqlDate(from)}::timestamp, ${sqlDate(to)}::timestamp, interval '1 day')))
         AND "dimension" IN (${Prisma.join([...BREAKDOWN_DIMENSIONS])})
       GROUP BY 1, 2, 3`;
 

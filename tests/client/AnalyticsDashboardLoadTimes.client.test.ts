@@ -167,6 +167,49 @@ describe('TimingTable', () => {
     expect(screen.queryByTestId('timing-slowest')).toBeNull();
   });
 
+  it("doesn't let a handful of loads be the slowest or set the scale", () => {
+    renderTable([
+      row('chat', { loads: 1, fcp: 9500 }),
+      row('product', { loads: 5000, fcp: 2000 }),
+      row('home', { loads: 20, fcp: 1000 }),
+      row('sale', { loads: 19, fcp: 1500 }),
+    ]);
+    const rows = rowsOnScreen();
+    // Still in the order it came in.
+    expect(within(rows[0]).getByText('Chat')).toBeTruthy();
+    expect(screen.getAllByTestId('timing-slowest')).toHaveLength(1);
+    expect(within(rows[1]).getByTestId('timing-slowest')).toBeTruthy();
+    const bars = rows.map((r) => within(r).getByTestId('timing-bar'));
+    expect(bars.map((bar) => bar.style.width)).toEqual([
+      '100%',
+      '100%',
+      '50%',
+      '75%',
+    ]);
+    expect(
+      bars.map((bar) => getComputedStyle(bar).backgroundColor === rgb(red)),
+    ).toEqual([false, true, false, false]);
+  });
+
+  it('calls nothing the slowest unless two values have enough loads', () => {
+    const { unmount } = renderTable([
+      row('chat', { loads: 19, fcp: 4000 }),
+      row('product', { loads: 5000, fcp: 2000 }),
+    ]);
+    expect(screen.queryByTestId('timing-slowest')).toBeNull();
+    unmount();
+
+    // Too few everywhere: the bars still compare.
+    renderTable([
+      row('product', { loads: 3, fcp: 4000 }),
+      row('home', { loads: 2, fcp: 1000 }),
+    ]);
+    expect(screen.queryByTestId('timing-slowest')).toBeNull();
+    expect(
+      screen.getAllByTestId('timing-bar').map((bar) => bar.style.width),
+    ).toEqual(['100%', '25%']);
+  });
+
   it('shows a dash for a time nobody measured', () => {
     // Only opened from inside the site: no full load.
     renderTable([row('cart', { loads: 0, fcp: null, lcp: null, ttfb: null })]);

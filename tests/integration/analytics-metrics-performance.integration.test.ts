@@ -281,12 +281,9 @@ describe('load times (integration)', () => {
       'load_nav|device_bucket|tablet|500': 1,
       'load_nav|site_bucket|relay|500': 1,
 
+      // Not broken down.
       'load_app_start||': 1,
       'load_app_start|bucket|3000': 1,
-      'load_app_start|page_bucket|home|3000': 1,
-      'load_app_start|platform_bucket|APP|3000': 1,
-      'load_app_start|device_bucket|mobile|3000': 1,
-      'load_app_start|site_bucket|relay|3000': 1,
     };
 
     const EMPTY_ROWS = Object.fromEntries(METRICS.map((m) => [`${m}||`, 0]));
@@ -642,8 +639,9 @@ describe('load times (integration)', () => {
         where: { metric },
         _sum: { value: true },
       });
-      // Every sample is in the total and once in each breakdown.
-      expect(stored).toHaveLength(6);
+      // Every sample is in the total, once in the buckets and once in each
+      // breakdown (app starts have none).
+      expect(stored).toHaveLength(metric === 'load_app_start' ? 2 : 6);
       stored.forEach((r) => expect(r._sum.value, r.dimension).toBe(raw.n));
 
       // eslint-disable-next-line no-await-in-loop

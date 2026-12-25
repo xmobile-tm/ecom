@@ -67,6 +67,7 @@ let beacon: ReturnType<typeof vi.fn>;
 let clock = 0;
 let activationStart = 0;
 let paints: Entry[] = [];
+let visibilityStates: Entry[] = [];
 let listeners: Array<() => void> = [];
 
 /** The browser paints: `deliver: false` leaves the entry waiting. */
@@ -234,6 +235,7 @@ beforeEach(async () => {
   clock = 0;
   activationStart = 0;
   paints = [];
+  visibilityStates = [];
   FakeObserver.supportedEntryTypes = ['paint', 'largest-contentful-paint'];
   setVisibility('visible');
   setPrerendering(false);
@@ -253,10 +255,14 @@ beforeEach(async () => {
     timeOrigin: TIME_ORIGIN,
     now: () => clock,
     getEntriesByName: (name: string) => paints.filter((p) => p.name === name),
-    getEntriesByType: (type: string) =>
-      type === 'navigation'
+    // Next's router marks route changes.
+    mark: (): void => {},
+    getEntriesByType: (type: string) => {
+      if (type === 'visibility-state') return visibilityStates;
+      return type === 'navigation'
         ? [{ type: 'navigate', responseStart: 210.3, activationStart }]
-        : [],
+        : [];
+    },
   });
   trackListeners(window);
   trackListeners(document);
@@ -335,6 +341,19 @@ describe('page_load', () => {
     hide();
     pageHide();
     expect(await sentEvents('page_load')).toEqual([]);
+    expect(await sentEvents('page_view')).toHaveLength(1);
+  });
+
+  it('is not sent when the visitor was away before the app started', async () => {
+    paints = [{ name: 'first-contentful-paint', startTime: 120_000 }];
+    visibilityStates = [
+      { name: 'visible', startTime: 0 },
+      { name: 'hidden', startTime: 900 },
+      { name: 'visible', startTime: 119_900 },
+    ];
+    openPage('/product/a', '/product/[slug]');
+    hide();
+    expect(await pageLoads()).toEqual([]);
     expect(await sentEvents('page_view')).toHaveLength(1);
   });
 
@@ -748,6 +767,180 @@ describe('in-app navigation times', () => {
       { path: '/', ...untimed },
       { path: '/cart', navMs: 100, page: 'cart', site: 'main' },
     ]);
+  });
+
+  describe("with Next's own router", () => {
+    /** Next's Router; page data takes `tookMs` of the fake clock to arrive. */
+    function createNextRouter(
+      data: Record<string, { tookMs: number; redirect?: string }>,
+    ) {
+      const fetched = new Set<string>();
+      vi.stubEnv('__NEXT_I18N_SUPPORT', 'true');
+      vi.stubGlobal('scrollTo', (): void => {});
+      vi.stubGlobal('__NEXT_DATA__', { props: {}, buildId: 'x' });
+      vi.stubGlobal('__MIDDLEWARE_MATCHERS', []);
+      vi.stubGlobal('fetch', async (href: string) => {
+        const path = new URL(href).pathname;
+        const { tookMs, redirect } = data[path];
+        // Next fetches static pages again in the background; nobody waits.
+        if (!fetched.has(path)) clock += tookMs;
+        fetched.add(path);
+        const pageProps = redirect
+          ? { __N_REDIRECT: redirect, __N_REDIRECT_STATUS: 307 }
+          : {};
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: async () => JSON.stringify({ pageProps, __N_SSG: true }),
+        };
+      });
+      const { default: Router } = nodeRequire(
+        'next/dist/shared/lib/router/router',
+      );
+      const pages = [
+        '/',
+        '/cart',
+        '/category/[slug]',
+        '/product-category/[categorySlug]',
+      ];
+      vi.stubGlobal('__BUILD_MANIFEST', {
+        __rewrites: { beforeFiles: [], afterFiles: [], fallback: [] },
+        sortedPages: pages,
+      });
+      const Page = (): null => null;
+      const router = new Router('/', {}, '/', {
+        initialProps: {},
+        App: Page,
+        wrapApp: Page,
+        Component: Page,
+        isFallback: false,
+        subscription: async (): Promise<void> => {},
+        locale: 'ru',
+        locales: ['ru', 'tk'],
+        defaultLocale: 'ru',
+        domainLocales: [],
+        isPreview: false,
+        pageLoader: {
+          getPageList: async () => pages,
+          getMiddleware: async (): Promise<unknown[]> => [],
+          loadPage: async () => ({
+            page: Page,
+            mod: { __N_SSG: true },
+            styleSheets: [] as unknown[],
+          }),
+          getDataHref: ({ asPath }: { asPath: string }) =>
+            `http://localhost:3000${asPath}`,
+          _isSsg: async () => true,
+        },
+      });
+      const events: string[] = [];
+      ['routeChangeStart', 'routeChangeError', 'routeChangeComplete'].forEach(
+        (name) => Router.events.on(name, () => events.push(name)),
+      );
+      const stop = analytics.initAnalytics({
+        get locale() {
+          return router.locale;
+        },
+        get pathname() {
+          return router.pathname;
+        },
+        events: Router.events,
+      });
+      return { router, events, stop };
+    }
+
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('counts the wait for a redirect too', async () => {
+      const { router, events, stop } = createNextRouter({
+        '/category/phones': {
+          tookMs: 600,
+          redirect: '/product-category/phones',
+        },
+        '/product-category/phones': { tookMs: 300 },
+      });
+      await router.push('/category/phones');
+      stop();
+      expect(events).toEqual([
+        'routeChangeStart',
+        'routeChangeStart',
+        'routeChangeComplete',
+      ]);
+      expect((await pageViews()).slice(1)).toEqual([
+        {
+          path: '/product-category/phones',
+          navMs: 900,
+          page: 'category',
+          site: 'main',
+        },
+      ]);
+    });
+
+    it('starts over when a navigation is cancelled by another', async () => {
+      const { router, events, stop } = createNextRouter({
+        '/category/phones': { tookMs: 0 },
+        '/cart': { tookMs: 80 },
+      });
+      // Its data never arrives.
+      const answer = globalThis.fetch;
+      vi.stubGlobal('fetch', (href: string) =>
+        href.endsWith('/category/phones')
+          ? new Promise(() => {})
+          : answer(href),
+      );
+      router.push('/category/phones');
+      await vi.waitFor(() => expect(events).toEqual(['routeChangeStart']));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+      clock += 5_000;
+      await router.push('/cart');
+      stop();
+      expect(events).toEqual([
+        'routeChangeStart',
+        'routeChangeError',
+        'routeChangeStart',
+        'routeChangeComplete',
+      ]);
+      expect((await pageViews()).slice(1)).toEqual([
+        { path: '/cart', navMs: 80, page: 'cart', site: 'main' },
+      ]);
+    });
+  });
+
+  it('starts over after a failure reported without the locale prefix', async () => {
+    const router = openPage('/tk', '/');
+    router.start('/tk/product/a');
+    clock += 5_000;
+    router.emit('routeChangeError', new Error('render'), '/product/a', {});
+    router.navigate('/tk/cart', '/cart', 80);
+    expect((await pageViews())[1]).toMatchObject({ path: '/cart', navMs: 80 });
+  });
+
+  it('does not time a redirect whose first part was spent away', async () => {
+    const router = openPage('/', '/');
+    router.start('/category/phones');
+    hide();
+    setVisibility('visible');
+    router.navigate('/product-category/phones', '/product', 80);
+    router.navigate('/cart', '/cart', 50);
+    expect((await pageViews()).slice(1)).toMatchObject([
+      { path: '/product-category/phones', ...untimed },
+      { path: '/cart', navMs: 50 },
+    ]);
+  });
+
+  it('times the first navigation after a restore', async () => {
+    const router = openPage('/', '/');
+    router.start('/product/a');
+    pageHide();
+    restoreFromCache();
+    router.navigate('/cart', '/cart', 50);
+    expect((await pageViews()).pop()).toMatchObject({
+      path: '/cart',
+      navMs: 50,
+    });
   });
 
   it('forgets a failed navigation', async () => {

@@ -39,13 +39,14 @@
  * | load_ttfb, load_fcp, | '' ; bucket → bound ;             | page_load events that have a ttfb, fcp, |
  * | load_lcp,            | page_bucket → page|bound ;        | lcp or appStart; for load_nav,          |
  * | load_app_start,      | platform_bucket → WEB/APP|bound ; | page_view events that have a navMs      |
- * | load_nav (each)      | device_bucket → device|bound ;    |                                         |
+ * | load_nav             | device_bucket → device|bound ;    |                                         |
  * |                      | site_bucket → main/relay|bound    |                                         |
  *
  * The load_* metrics count events per range of load time, named by its upper
  * bound (LOAD_BUCKETS): 'bucket' = '1200' counts times over 1000 ms and up to
  * 1200 ms, 'page_bucket' = 'product|1200' those of product pages. An event
  * without a page, device or site only counts outside that breakdown.
+ * load_app_start has only its '' and bucket rows.
  * Percentiles are read from the summed counts (metrics/performance.ts).
  *
  * Normalised search query: trimmed, inner whitespace collapsed, lower-cased.

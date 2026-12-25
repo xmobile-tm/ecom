@@ -69,6 +69,10 @@ function Tile({
   );
 }
 
+/** A KPI's number; null when it failed to load or nothing was measured. */
+const kpiValue = (data: AnalyticsWidgetResult['data']): number | null =>
+  data?.kind === 'kpi' ? data.value : null;
+
 const valueSx = {
   fontWeight: 700,
   fontSize: 20,
@@ -143,9 +147,11 @@ export default function OverviewStats({
   const dash = '—';
   const balance = loaded?.today?.telekomBalance ?? loaded?.week?.telekomBalance;
   const userCount = loaded?.today?.userCount ?? loaded?.week?.userCount;
-  const visitors = widgetOf(loaded?.today ?? null, 'kpi_visitors');
-  const revenue = widgetOf(loaded?.week ?? null, 'kpi_revenue');
-  const completed = widgetOf(loaded?.week ?? null, 'kpi_orders_completed');
+  const visitors = kpiValue(widgetOf(loaded?.today ?? null, 'kpi_visitors'));
+  const revenue = kpiValue(widgetOf(loaded?.week ?? null, 'kpi_revenue'));
+  const completed = kpiValue(
+    widgetOf(loaded?.week ?? null, 'kpi_orders_completed'),
+  );
   const topData = widgetOf(loaded?.today ?? null, 'top_products');
   const top = topData?.kind === 'topN' ? topData.rows[0] : undefined;
 
@@ -170,9 +176,7 @@ export default function OverviewStats({
         testId="overview-stat-visitors"
       >
         <Typography className={fontClassName.className} sx={valueSx}>
-          {visitors?.kind === 'kpi'
-            ? formatNumber(visitors.value, locale)
-            : dash}
+          {visitors == null ? dash : formatNumber(visitors, locale)}
         </Typography>
       </Tile>
       {superuser ? (
@@ -181,9 +185,7 @@ export default function OverviewStats({
           testId="overview-stat-revenue"
         >
           <Typography className={fontClassName.className} sx={valueSx}>
-            {revenue?.kind === 'kpi'
-              ? formatTmtExact(revenue.value, locale)
-              : dash}
+            {revenue == null ? dash : formatTmtExact(revenue, locale)}
           </Typography>
         </Tile>
       ) : (
@@ -242,9 +244,7 @@ export default function OverviewStats({
           testId="overview-stat-completed"
         >
           <Typography className={fontClassName.className} sx={valueSx}>
-            {completed?.kind === 'kpi'
-              ? formatNumber(completed.value, locale)
-              : dash}
+            {completed == null ? dash : formatNumber(completed, locale)}
           </Typography>
         </Tile>
       )}
