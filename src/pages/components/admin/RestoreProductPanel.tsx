@@ -1,9 +1,6 @@
 import { isHelperGrade } from '@/lib/roles';
 import type { DeletedProductItem } from '@/pages/api/product/deleted.page';
 import { ConfirmPanel } from '@/pages/components/admin/approvals/DecisionPanels';
-import useWaitingNewThings, {
-  mergeWaitingNewThings,
-} from '@/pages/components/admin/approvals/useWaitingNewThings';
 import { fetchBrands } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -55,30 +52,11 @@ export default function RestoreProductPanel({
     fetchBrands().then(setBrands).catch(console.error);
   }, [needsBrand]);
 
+  // Live ones only: the server restores into nothing that still waits.
   const { categories } = useCategoryContext();
-  // A Helper may pick their own new ones that still wait.
-  const waitingCategories = useWaitingNewThings('category');
-  const waitingBrands = useWaitingNewThings('brand');
   const categoryOptions = useMemo(
-    () =>
-      mergeWaitingNewThings(
-        flattenCategories(categories, locale).map((option) => ({
-          ...option,
-          level: option.depth,
-        })),
-        waitingCategories,
-        ({ id, label }, level) => ({ id, name: label, depth: level, level }),
-      ),
-    [categories, locale, waitingCategories],
-  );
-  const brandOptions = useMemo(
-    () =>
-      mergeWaitingNewThings<{ id: string; name: string }>(
-        brands,
-        waitingBrands,
-        ({ id, label }) => ({ id, name: label }),
-      ),
-    [brands, waitingBrands],
+    () => flattenCategories(categories, locale),
+    [categories, locale],
   );
 
   const confirm = () => {
@@ -131,7 +109,7 @@ export default function RestoreProductPanel({
           error={tried && !brandId}
           helperText={tried && !brandId ? t('brandRequired') : undefined}
         >
-          {brandOptions.map(({ id, name }) => (
+          {brands.map(({ id, name }) => (
             <MenuItem key={id} value={id}>
               {name}
             </MenuItem>

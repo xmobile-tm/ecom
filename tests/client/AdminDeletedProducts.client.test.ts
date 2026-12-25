@@ -3,7 +3,6 @@
 /** The deleted products page and restoring from it. */
 import DeletedProductsPage from '@/pages/admin/products/deleted.page';
 import type { DeletedProductItem } from '@/pages/api/product/deleted.page';
-import useWaitingNewThings from '@/pages/components/admin/approvals/useWaitingNewThings';
 import { fetchBrands } from '@/pages/lib/apis';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -29,13 +28,6 @@ vi.mock('@/pages/lib/CategoryContext', () => {
   return { useCategoryContext: () => value };
 });
 vi.mock('@/pages/lib/apis', () => ({ fetchBrands: vi.fn() }));
-vi.mock(
-  '@/pages/components/admin/approvals/useWaitingNewThings',
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    default: vi.fn(),
-  }),
-);
 vi.mock('@/pages/components/admin/AdminLayout', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
@@ -79,7 +71,6 @@ beforeEach(() => {
   vi.mocked(fetchBrands).mockResolvedValue([
     { id: 'b2', name: 'Globex' },
   ] as never);
-  vi.mocked(useWaitingNewThings).mockReturnValue([]);
   vi.mocked(useFetchWithCreds).mockReturnValue(fetchWithCreds as never);
   fetchWithCreds.mockReset();
   fetchWithCreds.mockImplementation(async ({ path }: { path: string }) => {
@@ -207,31 +198,6 @@ describe('deleted products page', { timeout: 20_000 }, () => {
         brandId: 'b2',
       }),
     );
-  });
-
-  it('offers a Helper their waiting new brand', async () => {
-    signIn('HELPER');
-    products = [item({ brand: null })];
-    vi.mocked(useWaitingNewThings).mockImplementation((kind) =>
-      kind === 'brand'
-        ? [
-            {
-              id: 'new-1',
-              name: 'Initech',
-              label: 'Initech (waiting)',
-              parentId: null,
-              value: undefined,
-            },
-          ]
-        : [],
-    );
-    const { user, panel } = await askRestore();
-
-    await user.click(panel.getByRole('combobox', { name: /Choose a brand/ }));
-
-    expect(
-      screen.getByRole('option', { name: 'Initech (waiting)' }),
-    ).toBeTruthy();
   });
 
   it.each([
