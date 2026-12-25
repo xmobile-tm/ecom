@@ -29,6 +29,7 @@ import {
   ExtendedCategory,
   PriceWithOwner,
 } from '@/pages/lib/types';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   addEditBrand,
@@ -619,6 +620,12 @@ export default function AddEditProductDialog({
           </Box>
         </Box>
         <DialogContent sx={{ p: { xs: 1, md: 3 }, bgcolor: '#f4f5f7' }}>
+          {/* The product's own waiting changes and those of its prices. */}
+          <WaitingSuggestionsNote
+            itemType="product"
+            ids={dialogType === 'edit' ? id : undefined}
+            sx={{ maxWidth: 1400, mx: 'auto', mb: 2 }}
+          />
           <Box
             sx={{
               display: 'grid',

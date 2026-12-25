@@ -1,6 +1,7 @@
 import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
@@ -100,6 +101,8 @@ export default function ProductsOverview() {
     Record<string, ProductEdit>
   >({});
   const [savingEdits, setSavingEdits] = useState(false);
+  // Counted up when the waiting suggestions may have changed.
+  const [waitingKey, setWaitingKey] = useState(0);
   const [addEditProductDialog, setAddEditProductDialog] =
     useState<AddEditProductProps>({ open: false, imageUrls: [] });
   const [snackbarOpen, setSnackbarOpen] = useState(false);
@@ -288,6 +291,8 @@ export default function ProductsOverview() {
       );
 
       const succeeded = results.filter((result) => result.success);
+      // An Admin's own change can make a suggestion outdated.
+      if (succeeded.length > 0) setWaitingKey((key) => key + 1);
       setProducts((prev) =>
         prev.map((product) => {
           const result = succeeded.find((r) => r.productId === product.id);
@@ -394,6 +399,12 @@ export default function ProductsOverview() {
                 {t('addNewProduct')}
               </Button>
             </Box>
+
+            <WaitingSuggestionsNote
+              itemType="product"
+              ids="all"
+              refreshKey={waitingKey}
+            />
 
             <Box className="flex flex-row flex-wrap gap-2">
               <TextField
@@ -660,6 +671,8 @@ export default function ProductsOverview() {
               // and the form can add, rename and delete brands.
               loadProducts();
               fetchBrands().then(setBrands);
+              // Saved, or a suggestion withdrawn in the form.
+              setWaitingKey((key) => key + 1);
             }}
           />
         )}

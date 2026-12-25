@@ -1,3 +1,4 @@
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { isHelperRefusal } from '@/pages/lib/helperRefusal';
 import {
   getCategoryMediaUrl,
@@ -211,6 +212,11 @@ export default function AddEditCategoriesDialog({
         {dialogType === 'add' ? t('addNewCategory') : t('editCategory')}
       </DialogTitle>
       <DialogContent sx={{ padding: 0 }}>
+        <WaitingSuggestionsNote
+          itemType="category"
+          ids={dialogType === 'edit' ? editCategoryId : undefined}
+          sx={{ mx: 2, mt: 1 }}
+        />
         <Box className={addEditCategoriesDialogClasses.box.flex.gapP}>
           <Box className={addEditCategoriesDialogClasses.box.flex.gap}>
             <Typography>

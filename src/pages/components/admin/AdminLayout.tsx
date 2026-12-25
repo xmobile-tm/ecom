@@ -411,7 +411,8 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
         }}
       >
         <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1400 }}>
-          {isHelper && (
+          {/* Their suggestions page is where they do act: not said there. */}
+          {isHelper && router.pathname !== '/admin/approvals' && (
             // Sits partly in the top padding: full-height screens have no room.
             <Box
               data-testid="helper-view-only-hint"

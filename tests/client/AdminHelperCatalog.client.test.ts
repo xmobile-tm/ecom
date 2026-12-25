@@ -109,7 +109,12 @@ describe('categories as a Helper', { timeout: 20_000 }, () => {
     await user.click(star);
     await user.click(screen.getAllByRole('button', { name: /move.*down/i })[0]);
 
-    await waitFor(() => expect(fetchWithCreds).toHaveBeenCalledTimes(2));
+    // Both changes were sent; the other request reads the waiting suggestions.
+    await waitFor(() =>
+      expect(
+        fetchWithCreds.mock.calls.filter(([call]) => call.method === 'POST'),
+      ).toHaveLength(2),
+    );
     expect(star.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('alert')).toBeNull();
   });

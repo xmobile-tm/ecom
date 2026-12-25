@@ -139,6 +139,11 @@ describe('AdminLayout', () => {
     expect(screen.queryByTestId('helper-view-only-hint')).toBeNull();
   });
 
+  it('does not call My suggestions view only', () => {
+    renderAs('HELPER', '/admin/approvals');
+    expect(screen.queryByTestId('helper-view-only-hint')).toBeNull();
+  });
+
   it('warns when the server refuses a change, over an open dialog too', () => {
     renderAs('HELPER');
     expect(screen.queryByRole('alert')).toBeNull();

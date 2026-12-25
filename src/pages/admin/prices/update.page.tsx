@@ -97,6 +97,7 @@ import {
   categoryMenuItems,
   flattenCategories,
 } from '@/pages/product/components/categoryOptions';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import SaleFeedback from '@/pages/product/components/SaleFeedback';
 import SelectCell from '@/pages/product/components/SelectCell';
 import {
@@ -156,6 +157,8 @@ export default function UpdatePrices() {
   const updatedPricesRef = useRef<Record<string, PriceEdit>>({});
   const [discardCount, setDiscardCount] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
+  // Counted up when an Admin's own change may have outdated suggestions.
+  const [waitingKey, setWaitingKey] = useState(0);
   const [showDleteDialog, setShowDeleteDialog] = useState(false);
   const [selectedPrice, setSelectedPrice] = useState<string>();
   const [showCreatePriceDialog, setShowCreatePriceDialog] = useState(false);
@@ -855,6 +858,7 @@ export default function UpdatePrices() {
         updatedPricesRef.current = {};
         // Saved or refreshed prices may clear warnings on the product cards.
         refreshStalePrices();
+        setWaitingKey((key) => key + 1);
         setSnackbarOpen(true);
         setSnackbarMessage({ message: 'pricesUpdated', severity: 'success' });
         saved = true;
@@ -888,6 +892,12 @@ export default function UpdatePrices() {
           className="flex flex-col gap-8 w-full h-full"
         >
           <Box className="flex flex-col w-full gap-3">
+            <WaitingSuggestionsNote
+              itemType="price"
+              ids="all"
+              refreshKey={waitingKey}
+            />
+
             {/* Rates: picking one both filters the table to it and chooses the
                 rate the editor below changes, since they were always the same
                 thing. "All" shows every price. */}
@@ -1619,6 +1629,7 @@ export default function UpdatePrices() {
                   });
                   if (isHelperRefusal(response)) return;
                   if (response.success) {
+                    setWaitingKey((key) => key + 1);
                     // Forget its unsaved edit too, or the next save would
                     // send a price that no longer exists.
                     setUpdatedPrices((prev) => {

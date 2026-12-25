@@ -1,6 +1,7 @@
 import { canViewAdminPanel } from '@/lib/roles';
 import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { fetchWithoutCreds, useFetchWithCreds } from '@/pages/lib/fetch';
 import { isHelperRefusal } from '@/pages/lib/helperRefusal';
@@ -274,6 +275,8 @@ export default function CategoryHierarchyPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [busy, setBusy] = useState(false);
+  // Counted up when the waiting suggestions may have changed.
+  const [waitingKey, setWaitingKey] = useState(0);
 
   const [parentDialogCat, setParentDialogCat] =
     useState<ExtendedCategory | null>(null);
@@ -412,6 +415,8 @@ export default function CategoryHierarchyPage() {
           body,
         });
         if (res.success) {
+          // An Admin's own change can make a suggestion outdated.
+          setWaitingKey((key) => key + 1);
           const next = await loadCategories();
           const action =
             body && typeof body === 'object' && 'action' in body
@@ -605,6 +610,12 @@ export default function CategoryHierarchyPage() {
           {t('categoryHierarchySubtitle')}
         </Typography>
 
+        <WaitingSuggestionsNote
+          itemType="category"
+          ids="all"
+          refreshKey={waitingKey}
+        />
+
         <Box className="flex justify-end">
           <Button
             variant="contained"
@@ -688,7 +699,11 @@ export default function CategoryHierarchyPage() {
       {categoryDialog.open && (
         <AddEditCategoriesDialog
           editCategoriesModal={categoryDialog}
-          handleClose={() => setCategoryDialog({ open: false })}
+          handleClose={() => {
+            setCategoryDialog({ open: false });
+            // Saved, or a suggestion withdrawn in the form.
+            setWaitingKey((key) => key + 1);
+          }}
           onSuccess={handleCategoryDialogResult}
         />
       )}

@@ -1,5 +1,6 @@
 import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { FILTER_COLLAPSED_ROWS } from '@/pages/lib/constants';
 import { fetchWithoutCreds, useFetchWithCreds } from '@/pages/lib/fetch';
@@ -234,6 +235,8 @@ export default function BrandOrderPage() {
             {t('brandOrderSubtitle', { count: FILTER_COLLAPSED_ROWS })}
           </Typography>
         )}
+
+        <WaitingSuggestionsNote itemType="brand" ids="all" />
 
         {list}
       </Box>
