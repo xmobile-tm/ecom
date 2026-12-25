@@ -1316,5 +1316,9 @@
   "approvalWarningNoPrice": "Товар останется без цены.",
   "approvalCheckFailed": "Не удалось проверить. Ничего не изменено, попробуйте ещё раз.",
   "approvalFailedHalfDone": "Ошибка при применении. Изменение могло примениться частично: проверьте вручную.",
-  "approvalWarningNoImage": "Будет оставаться скрытым, пока не появится изображение"
+  "approvalWarningNoImage": "Будет оставаться скрытым, пока не появится изображение",
+  "approvalImagesAdded": "Изображения добавлены",
+  "approvalImagesRemoved": "Изображения удалены",
+  "approvalImagesReordered": "Порядок изображений изменён",
+  "approvalImagesMain": "Главное изображение изменено"
 }

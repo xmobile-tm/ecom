@@ -84,6 +84,11 @@ export type SuggestionDescription = {
     to: string | null;
   }[];
   warnings?: string[];
+  /**
+   * For a change of pictures: the stored values before and wanted, in order,
+   * and those the thing still has (only their files are sure to exist).
+   */
+  pictures?: { before: string[]; after: string[]; owned: string[] };
 };
 
 export type ValidateStage = 'suggest' | 'approve';

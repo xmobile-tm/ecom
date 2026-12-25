@@ -247,11 +247,13 @@ function changeLines(
 
 async function describe(row: Suggestion): Promise<SuggestionDescription> {
   const found = await OWNERS[row.itemType]?.label(row.itemId);
+  const before = (row.oldValue ?? []) as string[];
   const wanted = (row.newValue ?? []) as string[];
   return {
     itemName: found?.name ?? APPROVAL.gone,
     pictureUrl: found?.images[0] ?? null,
-    lines: changeLines((row.oldValue ?? []) as string[], wanted),
+    lines: changeLines(before, wanted),
+    pictures: { before, after: wanted, owned: found?.images ?? [] },
     warnings:
       row.status === 'WAITING' && wanted.length === 0 ? [APPROVAL.noImage] : [],
   };

@@ -58,6 +58,39 @@ export type ApprovalLine = {
   live?: string | null;
 };
 
+export type ApprovalPicture = {
+  /**
+   * The stored value (a path, a pasted link or a `waiting:` ref), to send back
+   * as it is. Never show it.
+   */
+  key: string;
+  /**
+   * A small copy to show; null when the file may be gone (decided cards,
+   * removed pictures).
+   */
+  url: string | null;
+  /** `url` needs the Bearer token: fetch it as a blob. */
+  needsAuth: boolean;
+  /**
+   * `removed` only in `before`, `added` only in the other lists. `moved`: its
+   * place among the pictures both lists have is different.
+   */
+  change: 'kept' | 'added' | 'removed' | 'moved';
+  /** The first of its list: the one the shop shows. */
+  main: boolean;
+};
+
+/** Every list is in picture order. */
+export type ApprovalPictures = {
+  before: ApprovalPicture[];
+  after: ApprovalPicture[];
+  /**
+   * Outdated cards with a recorded live value: what is live instead, compared
+   * with `before`.
+   */
+  live?: ApprovalPicture[];
+};
+
 /** What this viewer may do with the card now. */
 export type ApprovalActions = {
   approve: boolean;
@@ -93,6 +126,8 @@ export type ApprovalCard = {
    */
   group: { key: string; name: string; pictureUrl: string | null };
   lines: ApprovalLine[];
+  /** Only for a change of pictures; `lines` then only counts them. */
+  pictures?: ApprovalPictures;
   warnings: string[];
   /** Approving asks "Are you sure?"; also left out of bulk approval. */
   needsConfirm: boolean;

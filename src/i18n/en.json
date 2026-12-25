@@ -1314,5 +1314,9 @@
   "approvalWarningNoPrice": "The product will be left without a price.",
   "approvalCheckFailed": "Could not be checked. Nothing changed, try again.",
   "approvalFailedHalfDone": "Failed while applying. It may be half done: check the item.",
-  "approvalWarningNoImage": "Will stay hidden until it has an image"
+  "approvalWarningNoImage": "Will stay hidden until it has an image",
+  "approvalImagesAdded": "Images added",
+  "approvalImagesRemoved": "Images removed",
+  "approvalImagesReordered": "Images reordered",
+  "approvalImagesMain": "Main image changed"
 }

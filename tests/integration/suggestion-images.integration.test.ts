@@ -17,6 +17,7 @@ import type * as Writes from '@/lib/productWrites';
 import type * as Engine from '@/lib/suggestions/engine';
 import type * as Registry from '@/lib/suggestions/registry';
 import type * as Files from '@/lib/suggestions/waitingImageFiles';
+import type * as View from '@/lib/suggestions/view';
 import type * as Store from '@/lib/suggestions/waitingImages';
 
 import {
@@ -38,6 +39,7 @@ describe('Product images suggestion handler (integration)', () => {
   let store: typeof Store;
   let files: typeof Files;
   let writes: typeof Writes;
+  let view: typeof View;
 
   let ann: { id: string; name: string };
   let bob: { id: string; name: string };
@@ -107,6 +109,7 @@ describe('Product images suggestion handler (integration)', () => {
     store = await import('@/lib/suggestions/waitingImages');
     files = await import('@/lib/suggestions/waitingImageFiles');
     writes = await import('@/lib/productWrites');
+    view = await import('@/lib/suggestions/view');
 
     const staff = async (name: string, grade: 'ADMIN' | 'FREE') => {
       const user = await prisma.user.create({
@@ -171,6 +174,105 @@ describe('Product images suggestion handler (integration)', () => {
     teardownIntegrationWorker();
   });
 
+  const cardOf = async (id: string) => {
+    const [card] = await view.approvalCards(
+      { userId: boss.id, canDecide: true },
+      [await prisma.suggestion.findUniqueOrThrow({ where: { id } })],
+    );
+    return card;
+  };
+  const media = (file: string) => `/media/product/bad/${path.basename(file)}`;
+  const waitingUrl = (ref: string) =>
+    `/api/approvals/image?ref=${encodeURIComponent(ref)}&preview=1`;
+  const picture = (
+    key: string,
+    url: string | null,
+    change: string,
+    main = false,
+  ) => ({
+    key,
+    url,
+    needsAuth: url?.startsWith('/api/') ?? false,
+    change,
+    main,
+  });
+
+  it('gives the cards the old and new pictures while waiting', async () => {
+    const ref = await upload();
+    const card = await cardOf((await made([second, PASTED, ref])).id);
+
+    expect(card.pictures).toEqual({
+      before: [
+        picture(first, media(first), 'removed', true),
+        picture(second, media(second), 'kept'),
+      ],
+      after: [
+        picture(second, media(second), 'kept', true),
+        picture(PASTED, PASTED, 'added'),
+        picture(ref, waitingUrl(ref), 'added'),
+      ],
+    });
+
+    const swapped = await cardOf((await made([second, first])).id);
+    expect(swapped.pictures?.after.map((p) => p.change)).toEqual([
+      'moved',
+      'moved',
+    ]);
+  });
+
+  it('gives an outdated card the live pictures too', async () => {
+    const ref = await upload();
+    const { id } = await made([first, second, ref]);
+    fs.rmSync(first);
+    await setImages([second]);
+    await approve(id);
+
+    const card = await cardOf(id);
+    expect(card.status).toBe('OUTDATED');
+    expect(card.pictures).toEqual({
+      before: [
+        picture(first, null, 'kept', true),
+        picture(second, media(second), 'kept'),
+      ],
+      after: [
+        picture(first, null, 'kept', true),
+        picture(second, media(second), 'kept'),
+        picture(ref, waitingUrl(ref), 'added'),
+      ],
+      live: [picture(second, media(second), 'kept', true)],
+    });
+    card.lines.forEach((line) => expect(line).not.toHaveProperty('live'));
+
+    await engine.dismissSuggestion(id);
+    expect((await cardOf(id)).pictures?.after[2].url).toBeNull();
+  });
+
+  it('offers no dead picture on a rejected or approved card', async () => {
+    const refs = [await upload(), await upload()];
+    const rejected = await made([refs[0], first]);
+    await engine.rejectSuggestion(rejected.id, boss);
+    expect((await cardOf(rejected.id)).pictures?.after).toEqual([
+      picture(refs[0], null, 'added', true),
+      picture(first, media(first), 'kept'),
+    ]);
+
+    const approved = await made([refs[1], PASTED, second]);
+    await approve(approved.id);
+    const card = await cardOf(approved.id);
+    expect(card.status).toBe('APPROVED');
+    expect(card.pictures).toEqual({
+      before: [
+        picture(first, null, 'removed', true),
+        picture(second, media(second), 'kept'),
+      ],
+      after: [
+        picture(refs[1], null, 'added', true),
+        picture(PASTED, PASTED, 'added'),
+        picture(second, media(second), 'kept'),
+      ],
+    });
+  });
+
   it('holds one change per product and says what it does', async () => {
     const ref = await upload();
     const card = await made([second, ref]);
@@ -192,6 +294,11 @@ describe('Product images suggestion handler (integration)', () => {
         { label: 'approvalImagesRemoved', from: null, to: '1' },
         { label: 'approvalImagesMain', from: null, to: null },
       ],
+      pictures: {
+        before: [first, second],
+        after: [second, ref],
+        owned: [first, second],
+      },
       warnings: [],
     });
 

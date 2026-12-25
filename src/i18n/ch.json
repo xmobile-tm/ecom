@@ -1316,5 +1316,9 @@
   "approvalWarningNoPrice": "Towar praýssyz galady.",
   "approvalCheckFailed": "Barlap bolmady. Hiç zat üýtgämedi, tazadan barlap görüň.",
   "approvalFailedHalfDone": "Ulanylanda oşibka boldy. Ýarty edilen bolmagy mümkin: barlap görüň.",
-  "approvalWarningNoImage": "Surat koşulýança gizlin durady"
+  "approvalWarningNoImage": "Surat koşulýança gizlin durady",
+  "approvalImagesAdded": "Suratlar koşuldy",
+  "approvalImagesRemoved": "Suratlar öçürüldi",
+  "approvalImagesReordered": "Suratlaryň tertibi üýtgädi",
+  "approvalImagesMain": "Osnownoý surat üýtgädi"
 }

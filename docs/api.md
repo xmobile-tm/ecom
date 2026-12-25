@@ -84,6 +84,8 @@ Deciding (POST, Admin and Superuser only; a Helper gets 403 `HELPER_NEEDS_APPROV
 
 A card (`ApprovalCard`) lists the cards it waits for in `parentIds`, and its `group` is the topmost new thing it needs, so a new category and what goes into it show together. Rejecting a card others depend on answers `HAS_WAITING_CHILDREN` with `data.waitingChildren` (how many, all levels) and `data.dependents` (those cards, parents first). `bulk` approves parents before their children whatever the order of `ids`, at most 20 at a time; a child whose parent is not approved gets `PARENT_NOT_APPROVED`.
 
+A card about pictures also has `pictures`: `before`, `after` and, when outdated, `live`, each in picture order (`ApprovalPicture`: `key`, `url`, `needsAuth`, `change` = `kept`/`added`/`removed`/`moved`, `main`). `key` is the stored value, to send back in requests. `url` is null when the file may be gone (a decided card's waiting pictures, removed pictures); with `needsAuth` it is the `api/approvals/image` preview, fetched with the token as a blob.
+
 A refusal has a `code` (`ApprovalCode`); any answer about an existing card carries it as `data.card`. `FAILED` (500) means the change may be half done and is not retried.
 
 `POST api/approvals/own` (`id`, `action=withdraw|correct`, `newValue?`) is the one approvals write a Helper may make: the author's own waiting card only, anyone else's is `NOT_FOUND`. `correct` needs `newValue`, shaped like the card's `wantedValue`; deletions and category order cannot be corrected.

@@ -11,6 +11,7 @@ import { referencedPriceIds } from '@/lib/outOfStock';
 import { isStaffGrade } from '@/lib/roles';
 import {
   getCategoryMediaUrl,
+  isRemoteImageUrl,
   productThumbnailUrl,
 } from '@/pages/lib/mediaUrls';
 import { Prisma, Suggestion, SuggestionStatus, UserRole } from '@prisma/client';
@@ -23,6 +24,8 @@ import type {
   ApprovalItemList,
   ApprovalKind,
   ApprovalList,
+  ApprovalPicture,
+  ApprovalPictures,
   ApprovalTab,
   ApprovalValue,
 } from './apiTypes';
@@ -31,6 +34,7 @@ import { APPROVAL, CATEGORY_ROOT } from './handlers/common';
 import { CREATE_FIELD, isPlaceholder } from './placeholders';
 import { getSuggestionHandler } from './registry';
 import type { SuggestionDescription } from './types';
+import { isWaitingRef, waitingImageExists } from './waitingImageFiles';
 
 export const APPROVAL_PAGE_SIZE = 20;
 const ITEM_LIMIT = 100;
@@ -353,6 +357,65 @@ function pictureOf(row: Suggestion, stored: string | null | undefined) {
   );
 }
 
+/** As long as the clean-up keeps a card's waiting pictures. */
+const keepsPictures = (row: Suggestion): boolean =>
+  row.status === 'WAITING' ||
+  row.status === 'APPLYING' ||
+  (CLOSED.includes(row.status) && row.dismissedAt == null);
+
+/** `list` as pictures, each compared with `other`. */
+function picturesIn(
+  row: Suggestion,
+  owned: string[],
+  list: string[],
+  other: string[],
+  onlyHere: 'added' | 'removed',
+): Promise<ApprovalPicture[]> {
+  const common = list.filter((key) => other.includes(key));
+  const otherCommon = other.filter((key) => list.includes(key));
+  return Promise.all(
+    list.map(async (key, index): Promise<ApprovalPicture> => {
+      const waiting = isWaitingRef(key);
+      let url: string | null = null;
+      if (waiting) {
+        if (keepsPictures(row) && (await waitingImageExists(key))) {
+          url = `/api/approvals/image?ref=${encodeURIComponent(key)}&preview=1`;
+        }
+      } else if (isRemoteImageUrl(key)) {
+        url = key;
+      } else if (owned.includes(key)) {
+        url = pictureOf(row, key);
+      }
+      let change: ApprovalPicture['change'] = onlyHere;
+      if (common.includes(key)) {
+        change =
+          common.indexOf(key) === otherCommon.indexOf(key) ? 'kept' : 'moved';
+      }
+      return {
+        key,
+        url,
+        needsAuth: waiting && url != null,
+        change,
+        main: index === 0,
+      };
+    }),
+  );
+}
+
+async function cardPictures(
+  row: Suggestion,
+  { before, after, owned }: NonNullable<SuggestionDescription['pictures']>,
+  live: string[] | null,
+): Promise<ApprovalPictures> {
+  return {
+    before: await picturesIn(row, owned, before, after, 'removed'),
+    after: await picturesIn(row, owned, after, before, 'added'),
+    ...(live
+      ? { live: await picturesIn(row, owned, live, before, 'added') }
+      : {}),
+  };
+}
+
 export async function approvalCards(
   viewer: ApprovalViewer,
   rows: Suggestion[],
@@ -382,9 +445,11 @@ export async function approvalCards(
   for (const row of rows) {
     const description = await describe(row);
     // The same words for the live value: described as the value before.
-    const live = recorded.has(row.id)
-      ? (await describe({ ...row, oldValue: row.liveValue })).lines
-      : null;
+    // Pictures show theirs as a list of its own instead.
+    const live =
+      recorded.has(row.id) && !description.pictures
+        ? (await describe({ ...row, oldValue: row.liveValue })).lines
+        : null;
     const picture = pictureOf(row, description.pictureUrl);
     const root = rootCreationOf(row.id, parents);
     const waiting = row.status === 'WAITING';
@@ -419,6 +484,15 @@ export async function approvalCards(
       lines: description.lines.map((line, index) =>
         live ? { ...line, live: live[index]?.from ?? null } : line,
       ),
+      ...(description.pictures
+        ? {
+            pictures: await cardPictures(
+              row,
+              description.pictures,
+              recorded.has(row.id) ? (row.liveValue as string[]) : null,
+            ),
+          }
+        : {}),
       warnings: description.warnings ?? [],
       needsConfirm: waiting && (await needsConfirm(row)),
       isDeletion,

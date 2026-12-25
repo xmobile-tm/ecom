@@ -1314,5 +1314,9 @@
   "approvalWarningNoPrice": "Ürün fiyatsız kalacak.",
   "approvalCheckFailed": "Kontrol edilemedi. Hiçbir şey değişmedi, tekrar deneyin.",
   "approvalFailedHalfDone": "Uygulanırken hata oluştu. Yarım kalmış olabilir: kontrol edin.",
-  "approvalWarningNoImage": "Bir resmi olana kadar gizli kalacak"
+  "approvalWarningNoImage": "Bir resmi olana kadar gizli kalacak",
+  "approvalImagesAdded": "Resimler eklendi",
+  "approvalImagesRemoved": "Resimler kaldırıldı",
+  "approvalImagesReordered": "Resimlerin sırası değişti",
+  "approvalImagesMain": "Ana resim değişti"
 }
