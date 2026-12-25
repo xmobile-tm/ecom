@@ -16,6 +16,8 @@ The workflow **Build and Deploy** (`.github/workflows/build-and-deploy.yml`) bui
 
 **Rollback:** Run the workflow with an older commit hash. If that commit's tar is still on the VM, the build is skipped and only deploy runs.
 
+**One at a time:** The workflow has a `build-and-deploy` concurrency group, so a run started during another one waits for it to finish, rollbacks included. GitHub keeps only one run waiting: starting a third cancels the one that was waiting. For an urgent rollback, check what the current run is doing first. Cancelling it is safe until its **Deploy on VM** step starts.
+
 ## Required repository secrets
 
 Configure these in **Settings → Secrets and variables → Actions** (only users with write/admin access can view or edit them):
