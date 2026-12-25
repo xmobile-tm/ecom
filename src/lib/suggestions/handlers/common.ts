@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import { BIG_CHANGE_RATIO } from '@/lib/priceSheetPlan';
 
 import type { SuggestionTarget } from '../types';
 
@@ -68,6 +69,8 @@ export const APPROVAL = {
   gone: 'approvalItemGone',
   bigChange: 'approvalWarningBigChange',
   nearZero: 'approvalWarningNearZero',
+  noPrice: 'approvalWarningNoPrice',
+  halfDone: 'approvalFailedHalfDone',
   saleStops: 'approvalWarningSaleStops',
   deletes: 'approvalWarningDelete',
   parentCategory: 'approvalFieldParentCategory',
@@ -135,3 +138,22 @@ export const sameText = (a: unknown, b: unknown): boolean =>
 
 export const isStringList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+/** Below one dollar or manat is taken for a typing mistake. */
+const NEAR_ZERO = 1;
+
+export const isBigChange = (from: unknown, to: unknown): boolean => {
+  const before = Number(textOrNull(from));
+  const after = Number(textOrNull(to));
+  if (!(before > 0) || textOrNull(to) == null || !Number.isFinite(after)) {
+    return false;
+  }
+  // toFixed absorbs float noise, so exactly 30% counts.
+  return (
+    parseFloat((Math.abs(after - before) / before).toFixed(6)) >=
+    BIG_CHANGE_RATIO
+  );
+};
+
+export const isNearZero = (value: unknown): boolean =>
+  textOrNull(value) != null && Number(value) < NEAR_ZERO;

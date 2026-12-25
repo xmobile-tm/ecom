@@ -387,7 +387,8 @@ describe('Approvals read API (integration)', () => {
     const [card] = (await list(admin, { tab: 'outdated' })).items;
     expect(card).toMatchObject({
       status: 'FAILED',
-      failureReason: 'Approval was interrupted',
+      // Never the stored error text.
+      failureReason: 'approvalFailedHalfDone',
       actions: { dismiss: true },
     });
     expect((await list(admin, { tab: 'history' })).items).toEqual([]);

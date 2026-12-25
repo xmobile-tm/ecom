@@ -1,7 +1,6 @@
 import { categoryLabel } from '@/lib/categoryActivity';
 import dbClient from '@/lib/dbClient';
 import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
-import { BIG_CHANGE_RATIO } from '@/lib/priceSheetPlan';
 import {
   deletePrice,
   priceAssignmentError,
@@ -23,6 +22,8 @@ import {
   APPROVAL,
   categoryScopeKeys,
   fieldLock,
+  isBigChange,
+  isNearZero,
   PRICE_DELETE,
   PRICE_EDIT,
   priceOwnerLock,
@@ -33,8 +34,6 @@ import {
 } from './common';
 
 const PRICE_GONE = 'Price not found';
-/** Below one dollar or manat is taken for a typing mistake. */
-const NEAR_ZERO = 1;
 
 const AMOUNT_KEYS = ['price', 'priceInTmt', 'displayPriceTmt'] as const;
 type AmountKey = (typeof AMOUNT_KEYS)[number];
@@ -52,22 +51,6 @@ const findPrice = (id: string) => dbClient.prices.findUnique({ where: { id } });
 const sameAmount = (a: unknown, b: unknown): boolean =>
   sameText(a, b) ||
   (textOrNull(a) != null && textOrNull(b) != null && Number(a) === Number(b));
-
-const isBigChange = (from: unknown, to: unknown): boolean => {
-  const before = Number(textOrNull(from));
-  const after = Number(textOrNull(to));
-  if (!(before > 0) || textOrNull(to) == null || !Number.isFinite(after)) {
-    return false;
-  }
-  // toFixed absorbs float noise, so exactly 30% counts.
-  return (
-    parseFloat((Math.abs(after - before) / before).toFixed(6)) >=
-    BIG_CHANGE_RATIO
-  );
-};
-
-const isNearZero = (value: unknown): boolean =>
-  textOrNull(value) != null && Number(value) < NEAR_ZERO;
 
 /** What the dollar amount comes to at the price's current rate, as MCP does. */
 async function manatFor(row: Prices, usd: string) {

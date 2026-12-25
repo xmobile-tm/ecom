@@ -1309,5 +1309,8 @@
   "approvalReasonWrongProduct": "Yanlış ürün",
   "approvalReasonBadTranslation": "Kötü çeviri",
   "approvalReasonBadPicture": "Kötü resim",
-  "approvalReasonNotNeeded": "Gerek yok"
+  "approvalReasonNotNeeded": "Gerek yok",
+  "approvalWarningNoPrice": "Ürün fiyatsız kalacak.",
+  "approvalCheckFailed": "Kontrol edilemedi. Hiçbir şey değişmedi, tekrar deneyin.",
+  "approvalFailedHalfDone": "Uygulanırken hata oluştu. Yarım kalmış olabilir: kontrol edin."
 }

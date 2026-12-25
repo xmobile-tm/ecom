@@ -20,6 +20,7 @@ import {
   ProductEdit,
 } from '@/lib/productWrites';
 import { referencedPriceIds } from '@/lib/outOfStock';
+import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { basePriceIdOf } from '@/pages/lib/saleVariant';
 import { parseVariantTag } from '@/pages/product/utils';
 import type { Product, Suggestion } from '@prisma/client';
@@ -34,6 +35,8 @@ import {
   APPROVAL,
   categoryScopeKeys,
   fieldLock,
+  isBigChange,
+  isNearZero,
   isStringList,
   PRODUCT_CATEGORY,
   PRODUCT_DESCRIPTION,
@@ -264,6 +267,67 @@ async function priceNames(ids: string[]) {
   );
 }
 
+/**
+ * Which price a changed variant had and gets. A variant is known by its text and
+ * colour; one renamed in the same save is matched by its place.
+ */
+function variantSwaps(before: string[], after: string[]) {
+  const old = before.map(parseVariantTag);
+  const next = after.map(parseVariantTag);
+  const keyOf = (tag: (typeof old)[number]) =>
+    JSON.stringify([tag.specText, tag.colorId]);
+  const kept = new Set(next.map(keyOf));
+  return next.map((tag, index) => {
+    const inPlace =
+      old[index] && !kept.has(keyOf(old[index])) ? old[index] : undefined;
+    const was = old.find((one) => keyOf(one) === keyOf(tag)) ?? inPlace;
+    return [was?.priceId ?? null, tag.priceId ?? null] as const;
+  });
+}
+
+/**
+ * Picking another price for the product or a variant moves what the shop shows
+ * just as editing a price does, so it is checked the same way.
+ */
+async function priceSwapWarnings(
+  field: string,
+  from: Json,
+  to: Json,
+): Promise<string[]> {
+  let swaps: (readonly [string | null, string | null])[] = [];
+  if (field === 'price') {
+    swaps = [[from as string | null, to as string | null]];
+  } else if (field === 'tags') {
+    swaps = variantSwaps((from ?? []) as string[], to as string[]);
+  }
+  swaps = swaps.filter(([was, next]) => was !== next);
+  if (swaps.length === 0) return [];
+
+  const rows = await dbClient.prices.findMany({
+    where: {
+      id: { in: swaps.flat().filter((id): id is string => id != null) },
+    },
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  // A legacy hand-typed amount names no row: it is the price itself.
+  const shown = (value: string | null) => {
+    if (value == null) return null;
+    const row = byId.get(value);
+    if (row) return displayPriceOf(row);
+    return Number.isFinite(Number(value)) ? value : null;
+  };
+  const found = new Set<string>();
+  swaps.forEach(([was, next]) => {
+    if (isBigChange(shown(was), shown(next))) found.add(APPROVAL.bigChange);
+    if (isNearZero(shown(next))) found.add(APPROVAL.nearZero);
+    // A variant without its own price still shows the product's.
+    if (field === 'price' && next == null && shown(was) != null) {
+      found.add(APPROVAL.noPrice);
+    }
+  });
+  return [...found];
+}
+
 /** Turns a stored value into words: names instead of ids. */
 async function formatter(
   field: string,
@@ -339,6 +403,11 @@ async function describe(row: Suggestion): Promise<SuggestionDescription> {
   });
   const text = textField(row.field);
   const format = await formatter(row.field, [row.oldValue, row.newValue]);
+  // Only while waiting: later the prices no longer show what they did.
+  const warnings =
+    row.status === 'WAITING'
+      ? await priceSwapWarnings(row.field, row.oldValue, row.newValue)
+      : [];
   return {
     itemName: product ? categoryLabel(product.name) : APPROVAL.gone,
     pictureUrl: product?.imgUrls[0] ?? null,
@@ -350,6 +419,7 @@ async function describe(row: Suggestion): Promise<SuggestionDescription> {
         to: format(row.newValue),
       },
     ],
+    warnings,
   };
 }
 
@@ -368,6 +438,10 @@ function productHandler(action: string): SuggestionHandler {
       typeof a === 'string' || typeof b === 'string'
         ? sameText(a, b)
         : JSON.stringify(a) === JSON.stringify(b),
+    async needsConfirm(live, value, target) {
+      const found = await priceSwapWarnings(target!.field, live, value);
+      return found.length > 0;
+    },
     async apply(target, value, context) {
       const product = await activeProduct(target.itemId);
       if (!product) return { ok: false, reason: PRODUCT_NOT_FOUND };

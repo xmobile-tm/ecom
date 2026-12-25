@@ -527,7 +527,9 @@ describe('Product and price suggestion handlers (integration)', () => {
     expect(words.lines[0].to).toContain(`128GB, ${RUN} Spare ${n}`);
     expect(words.lines[0].to).not.toContain(freePriceId);
 
-    expect(await approve(base.id)).toMatchObject({ ok: true });
+    // Half the price of the old base: asked about first.
+    expect(await approve(base.id)).toMatchObject({ code: 'CONFIRM_REQUIRED' });
+    expect(await approve(base.id, true)).toMatchObject({ ok: true });
     expect(await approve(tags.id)).toMatchObject({ ok: true });
     expect((await priceRow(freePriceId)).productId).toBe(productId);
     expect((await priceRow()).productId).toBeNull();
@@ -568,6 +570,60 @@ describe('Product and price suggestion handlers (integration)', () => {
       .getSuggestionHandler('price.edit')!
       .describe(card);
     expect(words.warnings).toEqual(['approvalWarningBigChange']);
+    expect(await approve(card.id)).toMatchObject({ code: 'CONFIRM_REQUIRED' });
+  });
+
+  it('asks "Are you sure?" when swapping the price moves what the shop shows', async () => {
+    const handler = registry.getSuggestionHandler('product.edit')!;
+    const swap = await made(
+      ann,
+      'product.edit',
+      productId,
+      'price',
+      freePriceId,
+    );
+    expect((await handler.describe(swap)).warnings).toEqual([
+      'approvalWarningBigChange',
+    ]);
+    expect(await approve(swap.id)).toMatchObject({ code: 'CONFIRM_REQUIRED' });
+    expect((await productRow()).price).toBe(`[${priceId}]`);
+
+    // Close enough to the old price, so nothing to ask.
+    await prisma.prices.update({
+      where: { id: freePriceId },
+      data: { priceInTmt: '1800', displayPriceTmt: '1800' },
+    });
+    expect((await handler.describe(swap)).warnings).toEqual([]);
+    expect(await approve(swap.id)).toMatchObject({ ok: true });
+
+    const removed = await made(ann, 'product.edit', productId, 'price', null);
+    expect((await handler.describe(removed)).warnings).toEqual([
+      'approvalWarningNoPrice',
+    ]);
+    expect(await approve(removed.id)).toMatchObject({
+      code: 'CONFIRM_REQUIRED',
+    });
+  });
+
+  it('asks the same when a variant gets another price', async () => {
+    await prisma.product.update({
+      where: { id: productId },
+      data: { tags: [`128GB [${priceId}]`] },
+    });
+    await prisma.prices.update({
+      where: { id: freePriceId },
+      data: { priceInTmt: '0', displayPriceTmt: null },
+    });
+    const card = await made(ann, 'product.edit', productId, 'tags', [
+      `128 GB [${freePriceId}]`,
+    ]);
+    const words = await registry
+      .getSuggestionHandler('product.edit')!
+      .describe(card);
+    expect(words.warnings).toEqual([
+      'approvalWarningBigChange',
+      'approvalWarningNearZero',
+    ]);
     expect(await approve(card.id)).toMatchObject({ code: 'CONFIRM_REQUIRED' });
   });
 

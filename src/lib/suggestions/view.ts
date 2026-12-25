@@ -326,7 +326,9 @@ export async function approvalCards(
       deciderName: row.deciderName,
       decidedAt: row.decidedAt?.toISOString() ?? null,
       reason: row.reason,
-      failureReason: row.failureReason,
+      // A failed row holds raw error text, kept for whoever debugs it.
+      failureReason:
+        row.status === 'FAILED' ? APPROVAL.halfDone : row.failureReason,
       dismissed: row.dismissedAt != null,
       actions,
       ...(actions.correct

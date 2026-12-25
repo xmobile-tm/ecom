@@ -103,8 +103,8 @@ export type ApprovalCard = {
   reason: string | null;
   /**
    * Why applying was refused or failed (a waiting card can carry one). A code,
-   * an i18n key or an English sentence. On a FAILED card it is raw error text:
-   * show your own words instead.
+   * an i18n key or an English sentence, never raw error text; on a FAILED card
+   * always the key "approvalFailedHalfDone".
    */
   failureReason: string | null;
   dismissed: boolean;

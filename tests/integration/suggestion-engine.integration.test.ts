@@ -1,5 +1,13 @@
 import { PrismaClient } from '@prisma/client';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import type * as Engine from '@/lib/suggestions/engine';
 import type { SuggestionHandler } from '@/lib/suggestions/types';
@@ -287,6 +295,22 @@ describe('Suggestion engine (integration)', () => {
     expect(await approve(id)).toMatchObject({ code: 'CONFIRM_REQUIRED' });
     expect((await row(id)).status).toBe('WAITING');
     expect(await approve(id, boss, true)).toMatchObject({ ok: true });
+  });
+
+  it('keeps the error of a failed check off the card', async () => {
+    set('p1');
+    const { id } = await created(ann, 'p1');
+    const spy = vi
+      .spyOn(fake, 'readLive')
+      .mockRejectedValueOnce(new Error('connection lost at 10.0.0.1'));
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+
+    expect(await approve(id)).toMatchObject({
+      code: 'APPLY_REFUSED',
+      reason: 'approvalCheckFailed',
+    });
+    expect((await row(id)).failureReason).toBe('approvalCheckFailed');
+    spy.mockRestore();
   });
 
   it('keeps a refused apply waiting with the reason', async () => {

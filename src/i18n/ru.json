@@ -1311,5 +1311,8 @@
   "approvalReasonWrongProduct": "Не тот товар",
   "approvalReasonBadTranslation": "Плохой перевод",
   "approvalReasonBadPicture": "Плохая картинка",
-  "approvalReasonNotNeeded": "Не нужно"
+  "approvalReasonNotNeeded": "Не нужно",
+  "approvalWarningNoPrice": "Товар останется без цены.",
+  "approvalCheckFailed": "Не удалось проверить. Ничего не изменено, попробуйте ещё раз.",
+  "approvalFailedHalfDone": "Ошибка при применении. Изменение могло примениться частично: проверьте вручную."
 }

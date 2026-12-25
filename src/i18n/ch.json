@@ -1311,5 +1311,8 @@
   "approvalReasonWrongProduct": "Towar ýalňyş",
   "approvalReasonBadTranslation": "Perewod erbet",
   "approvalReasonBadPicture": "Surat erbet",
-  "approvalReasonNotNeeded": "Gäräk ämäz"
+  "approvalReasonNotNeeded": "Gäräk ämäz",
+  "approvalWarningNoPrice": "Towar praýssyz galady.",
+  "approvalCheckFailed": "Barlap bolmady. Hiç zat üýtgämedi, tazadan barlap görüň.",
+  "approvalFailedHalfDone": "Ulanylanda oşibka boldy. Ýarty edilen bolmagy mümkin: barlap görüň."
 }

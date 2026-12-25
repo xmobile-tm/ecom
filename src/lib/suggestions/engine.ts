@@ -37,6 +37,7 @@ import type {
 export const SUGGESTION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 export const MAX_WAITING_PER_AUTHOR = 300;
 export const MAX_BULK = 20;
+const CHECK_FAILED = 'approvalCheckFailed';
 
 export { expireSuggestions, failStuckSuggestions };
 export { STUCK_APPLY_MS } from './lifecycle';
@@ -629,7 +630,8 @@ export async function approveSuggestion(
     }
   } catch (error) {
     console.error('[suggestions] could not check before applying:', error);
-    return release('APPLY_REFUSED', message(error));
+    // A key for the card; the error itself is only for the log above.
+    return release('APPLY_REFUSED', CHECK_FAILED);
   }
 
   try {
