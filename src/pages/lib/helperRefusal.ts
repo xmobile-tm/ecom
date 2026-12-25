@@ -71,6 +71,13 @@ function noticeOf(response: unknown): HelperNotice | null {
 export const isHelperRefusal = (response: unknown): boolean =>
   noticeOf(response) != null;
 
+/**
+ * The change now waits for approval: true for the 202 response, and for the
+ * Error a write helper threw from one.
+ */
+export const isSentForApproval = (response: unknown): boolean =>
+  noticeOf(response)?.key === NOTICES[SENT_FOR_APPROVAL].key;
+
 const listeners = new Set<(notice: HelperNotice) => void>();
 
 /** Returns the function that unsubscribes. */

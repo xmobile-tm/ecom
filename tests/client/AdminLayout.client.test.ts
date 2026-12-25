@@ -132,7 +132,7 @@ describe('AdminLayout', () => {
   it('tells only a Helper that the panel is view only', () => {
     const { unmount } = renderAs('HELPER');
     expect(screen.getByTestId('helper-view-only-hint').textContent).toBe(
-      'Helper: view only for now',
+      'Helper: products, prices, categories and brands need approval. The rest is view only.',
     );
     unmount();
     renderAs('ADMIN');
