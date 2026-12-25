@@ -32,6 +32,10 @@ import {
   PriceWithOwner,
 } from '@/pages/lib/types';
 import useBrandOptions from '@/pages/components/admin/approvals/useBrandOptions';
+import useWaitingNewThings, {
+  mergeWaitingNewThings,
+  WaitingNewThing,
+} from '@/pages/components/admin/approvals/useWaitingNewThings';
 import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
 import WaitingSuggestionsNote, {
   WaitingSuggestionsView,
@@ -82,6 +86,23 @@ interface AddEditProductDialogProps {
   setProduct?: (product: Product) => void;
 }
 
+/** A Helper's waiting new price as the pickers' own rows are shaped. */
+function waitingPriceOption({ id, label, value }: WaitingNewThing) {
+  const fields = (value ?? {}) as Record<string, string | null | undefined>;
+  return {
+    id,
+    name: label,
+    price: fields.price ?? '',
+    // Left open, the manat figure is worked out at approval.
+    priceInTmt: fields.priceInTmt ?? '',
+    displayPriceTmt: fields.displayPriceTmt ?? null,
+    salePriceTmt: fields.salePriceTmt ?? null,
+    outOfStockAt: null,
+    categoryId: fields.categoryId ?? null,
+    productId: fields.productId ?? null,
+  } as PriceWithOwner;
+}
+
 // Searchable price dropdown: a Select with a filter box pinned to the top of
 // the menu. Used for both the base price and per-variant prices.
 //
@@ -125,6 +146,12 @@ function PriceSelect({
       ? parseName(price.product.name, locale)
       : null;
 
+  // A waiting price may have no manat figure yet; its dollars are shown then.
+  const amountOf = (price: PriceWithOwner) => {
+    const tmt = displayPriceOf(price);
+    return tmt ? `${tmt} ${t('manat')}` : `$${price.price}`;
+  };
+
   return (
     <Select
       size="small"
@@ -152,11 +179,7 @@ function PriceSelect({
       }}
       renderValue={(selected) => {
         const p = priceOptions.find((o) => o.id === selected);
-        return p ? (
-          `${p.name} — ${displayPriceOf(p)} ${t('manat')}`
-        ) : (
-          <em>{t('price')}</em>
-        );
+        return p ? `${p.name} — ${amountOf(p)}` : <em>{t('price')}</em>;
       }}
     >
       <ListSubheader sx={{ p: 1 }}>
@@ -185,7 +208,7 @@ function PriceSelect({
             key={priceOpt.id}
             disabled={owner != null}
           >
-            {priceOpt.name} — {displayPriceOf(priceOpt)} {t('manat')}
+            {priceOpt.name} — {amountOf(priceOpt)}
             {owner != null && ` (${t('takenBy')} ${owner})`}
           </MenuItem>
         );
@@ -268,8 +291,24 @@ export default function AddEditProductDialog({
   const [videoUrls, setVideoUrls] = useState<string[]>(initVideoUrls);
   const [categoryId, setCategoryId] = useState(initCategoryId || '');
   const [flattenedCats, setFlattenedCats] = useState<
-    { id: string; name: string }[]
+    { id: string; name: string; level: number }[]
   >([]);
+  // A Helper's own new categories and prices can be picked before approval.
+  const waitingCategories = useWaitingNewThings('category');
+  const waitingPrices = useWaitingNewThings('price');
+  const categoryOptions = useMemo(
+    () =>
+      mergeWaitingNewThings(
+        flattenedCats,
+        waitingCategories,
+        ({ id: waitingId, label }, level) => ({
+          id: waitingId,
+          name: label,
+          level,
+        }),
+      ),
+    [flattenedCats, waitingCategories],
+  );
 
   const [isOutOfStock, setIsOutOfStock] = useState(initIsOutOfStock ?? false);
   const [isRecommended, setIsRecommended] = useState(
@@ -352,8 +391,20 @@ export default function AddEditProductDialog({
     // Connected wins on collision: it carries this product as the owner, which
     // is what keeps the row selectable rather than greyed out as "taken".
     connectedPrices.forEach((option) => merged.set(option.id, option));
+    waitingPrices
+      .map(waitingPriceOption)
+      // For this category or none, and not meant for another product.
+      .filter(
+        (option) =>
+          !!categoryId &&
+          (option.categoryId == null || option.categoryId === categoryId) &&
+          (option.productId == null || option.productId === id),
+      )
+      .forEach((option) => {
+        if (!merged.has(option.id)) merged.set(option.id, option);
+      });
     return [...merged.values()];
-  }, [categoryPrices, connectedPrices]);
+  }, [categoryPrices, connectedPrices, waitingPrices, categoryId, id]);
 
   // Picking a price only stages it. Ownership is written by the product save,
   // which links the prices the saved tags carry (or the base price, when no
@@ -527,18 +578,19 @@ export default function AddEditProductDialog({
 
   useEffect(() => {
     if (categories == null || categories.length === 0) return;
-    const queue: ExtendedCategory[] = [];
-    const flatCats: { id: string; name: string }[] = [];
+    const queue: { category: ExtendedCategory; level: number }[] = [];
+    const flatCats: { id: string; name: string; level: number }[] = [];
     categories.forEach((category) => {
-      queue.push(category);
+      queue.push({ category, level: 0 });
       while (queue.length > 0) {
-        const currCat = queue.pop();
+        const { category: currCat, level } = queue.pop()!;
         flatCats.push({
           id: currCat.id,
           name: parseName(currCat.name, router.locale),
+          level,
         });
         currCat.successorCategories?.forEach((succCat) => {
-          queue.push(succCat);
+          queue.push({ category: succCat, level: level + 1 });
         });
       }
     });
@@ -607,14 +659,20 @@ export default function AddEditProductDialog({
             }
           } catch (error: any) {
             setLoading(false);
-            if (snackbarErrorHandler) {
-              snackbarErrorHandler(
-                error.message ||
-                  (dialogType === 'add'
-                    ? 'createProductError'
-                    : 'editProductError'),
-              );
+            // A Helper's change now waits: the form is done with, and the admin
+            // layout says it is not live yet.
+            if (isSentForApproval(error)) {
+              handleClose();
+              return;
             }
+            // Any other answer to a Helper is told too, and the draft stays.
+            if (isHelperRefusal(error)) return;
+            const fallback =
+              dialogType === 'add' ? 'createProductError' : 'editProductError';
+            snackbarErrorHandler?.(
+              serverMessageKey(error.message) ??
+                ((!isHelper && error.message) || fallback),
+            );
             return;
           }
 
@@ -976,9 +1034,9 @@ export default function AddEditProductDialog({
                   <MenuItem value="" disabled>
                     {t('selectCategory')}
                   </MenuItem>
-                  {flattenedCats.map((cat) => (
+                  {categoryOptions.map((cat) => (
                     <MenuItem value={cat.id} key={cat.id}>
-                      {parseName(cat.name, router.locale)}
+                      {cat.name}
                     </MenuItem>
                   ))}
                 </Select>

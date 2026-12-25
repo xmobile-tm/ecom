@@ -2,6 +2,9 @@ import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import useBrandOptions from '@/pages/components/admin/approvals/useBrandOptions';
+import useWaitingNewThings, {
+  mergeWaitingNewThings,
+} from '@/pages/components/admin/approvals/useWaitingNewThings';
 import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
 import WaitingSuggestionsNote, {
   WaitingSuggestionsView,
@@ -138,6 +141,17 @@ export default function ProductsOverview() {
   const flattenedCats = useMemo(
     () => flattenCategories(categories, router.locale ?? 'tk'),
     [categories, router.locale],
+  );
+  // What a row can be moved to: for a Helper also their waiting new categories.
+  const waitingCategories = useWaitingNewThings('category');
+  const categoryCellOptions = useMemo(
+    () =>
+      mergeWaitingNewThings(
+        flattenedCats.map((option) => ({ ...option, level: option.depth })),
+        waitingCategories,
+        ({ id, label }, level) => ({ id, name: label, depth: level, level }),
+      ),
+    [flattenedCats, waitingCategories],
   );
 
   const loadProducts = async () => {
@@ -332,6 +346,8 @@ export default function ProductsOverview() {
       );
 
       const succeeded = results.filter((result) => result.success);
+      // A Helper's rows now wait for approval: nothing left to save in them.
+      const done = [...succeeded, ...results.filter(isSentForApproval)];
       // An Admin's own change can make a suggestion outdated.
       if (succeeded.length > 0) setWaitingKey((key) => key + 1);
       setProducts((prev) =>
@@ -353,7 +369,7 @@ export default function ProductsOverview() {
       );
       setUpdatedProducts((prev) => {
         const remaining = { ...prev };
-        succeeded.forEach(({ productId }) => delete remaining[productId]);
+        done.forEach(({ productId }) => delete remaining[productId]);
         return remaining;
       });
 
@@ -362,7 +378,11 @@ export default function ProductsOverview() {
       if (results.some((r) => r.message === RECOMMENDED_FULL_MESSAGE)) {
         notify(RECOMMENDED_FULL_MESSAGE, 'error');
       } else if (results.some((r) => !r.success && !isHelperRefusal(r))) {
-        notify('updateProductsError', 'error');
+        const failed = results.find((r) => !r.success && !isHelperRefusal(r));
+        notify(
+          serverMessageKey(failed?.message) ?? 'updateProductsError',
+          'error',
+        );
       } else if (succeeded.length === results.length) {
         notify('productsUpdated', 'success');
       }
@@ -609,7 +629,7 @@ export default function ProductsOverview() {
                       <SelectCell
                         id={product.id}
                         value={product.categoryId}
-                        options={flattenedCats}
+                        options={categoryCellOptions}
                         emptyLabel={t('noCategory')}
                         allowEmpty={false}
                         dirty={
