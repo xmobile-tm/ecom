@@ -14,6 +14,7 @@ import { Prices, Prisma, Suggestion } from '@prisma/client';
 
 import type {
   Json,
+  ProposedChange,
   SuggestionDescription,
   SuggestionHandler,
   SuggestionTarget,
@@ -108,10 +109,45 @@ async function amountError(row: Prices, value: Json): Promise<string | null> {
   return null;
 }
 
+/** The pair `updatePrices` gets for one approved field. */
+async function editFor(
+  row: Prices,
+  field: string,
+  value: Json,
+): Promise<PriceEdit> {
+  if (field !== 'amount') return { id: row.id, [field]: value };
+  const amount = value as Amount;
+  const manat =
+    amount.price != null ? await manatFor(row, amount.price) : undefined;
+  // Figures the Helper typed outrank the ones the rate gives.
+  return { id: row.id, ...manat, ...amount } as PriceEdit;
+}
+
+/**
+ * The row as an amount sent in the same Save will leave it: a sale typed with a
+ * new price is checked against that price, as a direct save does.
+ */
+async function rowAfter(
+  row: Prices,
+  alongside: ProposedChange[],
+): Promise<Prices> {
+  const amount = alongside.find(
+    (change) =>
+      change.action === PRICE_EDIT &&
+      change.itemId === row.id &&
+      change.field === 'amount',
+  )?.newValue as Json | undefined;
+  if (amount === undefined || (await amountError(row, amount)) != null) {
+    return row;
+  }
+  return { ...row, ...(await editFor(row, 'amount', amount)) } as Prices;
+}
+
 async function editError(
   field: string,
   row: Prices,
   value: Json,
+  alongside: ProposedChange[],
 ): Promise<string | null> {
   switch (field) {
     case 'amount':
@@ -121,7 +157,10 @@ async function editError(
     case 'salePriceTmt': {
       if (value === null) return null;
       return typeof value === 'string' &&
-        salePriceOf({ ...row, salePriceTmt: value }) != null
+        salePriceOf({
+          ...(await rowAfter(row, alongside)),
+          salePriceTmt: value,
+        }) != null
         ? null
         : SALE_PRICE_INVALID;
     }
@@ -142,20 +181,6 @@ async function editError(
       // categoryId, dollarRateId and markChecked are view only for Helpers.
       return 'Unknown field';
   }
-}
-
-/** The pair `updatePrices` gets for one approved field. */
-async function editFor(
-  row: Prices,
-  field: string,
-  value: Json,
-): Promise<PriceEdit> {
-  if (field !== 'amount') return { id: row.id, [field]: value };
-  const amount = value as Amount;
-  const manat =
-    amount.price != null ? await manatFor(row, amount.price) : undefined;
-  // Figures the Helper typed outrank the ones the rate gives.
-  return { id: row.id, ...manat, ...amount } as PriceEdit;
 }
 
 const productName = async (id: string | null | undefined) => {
@@ -359,10 +384,10 @@ const priceEdit: SuggestionHandler = {
     };
   },
 
-  async validate(target, newValue) {
+  async validate(target, newValue, _stage, alongside = []) {
     if (target.itemType !== 'price') return 'Unknown field';
     const row = await findPrice(target.itemId);
-    return row ? editError(target.field, row, newValue) : PRICE_GONE;
+    return row ? editError(target.field, row, newValue, alongside) : PRICE_GONE;
   },
 
   equals(a, b) {

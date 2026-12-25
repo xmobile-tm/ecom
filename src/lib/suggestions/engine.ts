@@ -674,7 +674,8 @@ export async function approveSuggestion(
 export type BulkResult = { id: string; outcome: SuggestionOutcome };
 
 /**
- * Up to 20 at once, parents before their children. Deletions and changes that
+ * Up to 20 at once, parents before their children and sale prices after the
+ * other fields: a sale may only fit under the new price. Deletions and changes that
  * need a second "Are you sure?" are left waiting, to be approved one by one.
  */
 export async function approveSuggestions(
@@ -695,6 +696,8 @@ export async function approveSuggestions(
   const ordered = [...unique].sort(
     (a, b) =>
       depth(a) - depth(b) ||
+      Number(byId.get(a)?.field === 'salePriceTmt') -
+        Number(byId.get(b)?.field === 'salePriceTmt') ||
       (byId.get(a)?.createdAt.getTime() ?? 0) -
         (byId.get(b)?.createdAt.getTime() ?? 0),
   );

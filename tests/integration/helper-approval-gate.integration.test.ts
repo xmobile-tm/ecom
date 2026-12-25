@@ -543,6 +543,42 @@ describe('Helper changes wait for approval (integration)', () => {
     ]);
   });
 
+  it('checks a sale against the new price sent with it', async () => {
+    // 210 manat is above the live price (200) and below the new one (240).
+    const sale = { ...dollars(ids.price2, 12), salePriceTmt: '210' };
+    const tooHigh = await pricePut([{ ...sale, salePriceTmt: '240' }]);
+    expect([tooHigh.status, tooHigh.body.message]).toEqual([
+      400,
+      'salePriceInvalid',
+    ]);
+    const { status, body } = await pricePut([sale]);
+    expect(status).toBe(202);
+    const { approveSuggestions } = await import('@/lib/suggestions/engine');
+
+    // Sale listed first: bulk approval still applies the amount before it.
+    const results = await approveSuggestions(
+      [...body.data.suggestionIds].reverse(),
+      { id: admin.userId, name: 'Admin' },
+      { revalidator: { revalidate: async () => undefined } },
+    );
+
+    expect(
+      results !== 'TOO_MANY_AT_ONCE' && results.map((r) => r.outcome.ok),
+    ).toEqual([true, true]);
+    expect(
+      await prisma.prices.findUniqueOrThrow({ where: { id: ids.price2 } }),
+    ).toMatchObject({ price: '12', salePriceTmt: '210' });
+    await prisma.prices.update({
+      where: { id: ids.price2 },
+      data: {
+        price: '10',
+        priceInTmt: '200',
+        displayPriceTmt: '200',
+        salePriceTmt: null,
+      },
+    });
+  });
+
   it('replaces the same Helper’s waiting change and says which', async () => {
     const first = await pricePut([dollars(ids.price, 12)]);
     const second = await pricePut([dollars(ids.price, 13)]);
