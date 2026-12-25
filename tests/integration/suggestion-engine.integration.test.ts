@@ -55,6 +55,8 @@ describe('Suggestion engine (integration)', () => {
       });
       if (refuseAtApply) return { ok: false, reason: refuseAtApply };
       if (throwAtApply) throw new Error('disk full');
+      // Postgres cannot store a NUL, so recording this failure throws too.
+      if (target.itemId === 'poison') throw new Error('bad\u0000byte');
       applied.push({
         key: keyOf(target),
         value,
@@ -498,6 +500,100 @@ describe('Suggestion engine (integration)', () => {
     expect(await row(jump.id)).toMatchObject({
       status: 'REJECTED',
       reason: null,
+    });
+  });
+
+  it('keeps the other bulk results when one approval blows up', async () => {
+    set('poison');
+    set('p2');
+    const bad = await created(ann, 'poison');
+    const good = await created(ann, 'p2');
+
+    const results = await engine.approveSuggestions([bad.id, good.id], boss, {
+      revalidator,
+    });
+
+    expect(results).toMatchObject([
+      { id: bad.id, outcome: { ok: false, code: 'ERROR' } },
+      { id: good.id, outcome: { ok: true } },
+    ]);
+    expect(applied).toHaveLength(1);
+    // Left claimed, for the stuck check: never applied a second time.
+    expect((await row(bad.id)).status).toBe('APPLYING');
+  });
+
+  const family = async () => {
+    set('p1');
+    set('p2');
+    set('p3');
+    const parent = await created(ann, 'p1');
+    const child = await created(ann, 'p2', 650, { parentId: parent.id });
+    const grandchild = await created(ann, 'p3', 650, { parentId: child.id });
+    return { parent, child, grandchild };
+  };
+
+  it('asks before bulk rejecting a parent with waiting children', async () => {
+    const { parent, child, grandchild } = await family();
+
+    // A selected grandchild does not cover the child between them.
+    expect(
+      await engine.rejectSuggestions([parent.id, grandchild.id], boss),
+    ).toMatchObject([
+      { id: grandchild.id, outcome: { ok: true } },
+      {
+        id: parent.id,
+        outcome: { code: 'HAS_WAITING_CHILDREN', waitingChildren: 1 },
+      },
+    ]);
+    expect((await row(parent.id)).status).toBe('WAITING');
+
+    expect(
+      await engine.rejectSuggestions([parent.id], boss, undefined, {
+        withChildren: true,
+      }),
+    ).toMatchObject([{ outcome: { ok: true } }]);
+    expect((await row(child.id)).status).toBe('REJECTED');
+  });
+
+  it('bulk rejects a whole selected family without being asked', async () => {
+    const { parent, child, grandchild } = await family();
+
+    const results = await engine.rejectSuggestions(
+      [parent.id, child.id, grandchild.id],
+      boss,
+    );
+
+    expect(results).toMatchObject([
+      { id: grandchild.id, outcome: { ok: true } },
+      { id: child.id, outcome: { ok: true } },
+      { id: parent.id, outcome: { ok: true } },
+    ]);
+  });
+
+  it('does not reject a row that has expired or got stuck', async () => {
+    set('p1');
+    set('p2');
+    const old = await created(ann, 'p1');
+    const stuck = await created(ann, 'p2');
+    await prisma.suggestion.update({
+      where: { id: old.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await prisma.suggestion.update({
+      where: { id: stuck.id },
+      data: {
+        status: 'APPLYING',
+        applyingSince: new Date(Date.now() - engine.STUCK_APPLY_MS - 1000),
+      },
+    });
+
+    expect(await engine.rejectSuggestion(old.id, boss)).toMatchObject({
+      code: 'NOT_WAITING',
+      suggestion: { status: 'EXPIRED' },
+    });
+    expect(await engine.rejectSuggestion(stuck.id, boss)).toMatchObject({
+      code: 'NOT_WAITING',
+      suggestion: { status: 'FAILED' },
     });
   });
 

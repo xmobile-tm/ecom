@@ -63,6 +63,8 @@ export type SuggestionCode =
   | 'CONFIRM_REQUIRED'
   | 'APPLY_REFUSED'
   | 'FAILED'
+  | 'HAS_WAITING_CHILDREN'
+  | 'ERROR'
   | 'ONE_BY_ONE'
   | 'TOO_MANY_AT_ONCE';
 
@@ -81,6 +83,8 @@ export type SuggestionOutcome =
       reason?: string;
       /** Who holds the field, for HELD_BY_OTHER. */
       heldBy?: string;
+      /** How many go with it, for HAS_WAITING_CHILDREN. */
+      waitingChildren?: number;
       suggestion?: Suggestion;
     };
 
@@ -88,7 +92,7 @@ type Refused = Extract<SuggestionOutcome, { ok: false }>;
 
 const no = (
   code: SuggestionCode,
-  extra: { reason?: string; heldBy?: string; suggestion?: Suggestion } = {},
+  extra: Omit<Refused, 'ok' | 'code'> = {},
 ): Refused => ({ ok: false, code, ...extra });
 
 /** Thrown inside a transaction to roll it back with an answer. */
@@ -576,6 +580,9 @@ export async function rejectSuggestion(
   decider: Person,
   reason?: string,
 ): Promise<SuggestionOutcome> {
+  // A row that is already over must not be turned into a rejected one.
+  await failStuckSuggestions();
+  await expireSuggestions();
   const moved = await move(id, ['WAITING'], {
     status: 'REJECTED',
     deciderId: decider.id,
@@ -779,10 +786,17 @@ export async function approveSuggestions(
   const results: BulkResult[] = [];
   for (const id of ordered) {
     const row = byId.get(id);
-    let outcome: SuggestionOutcome =
-      row && row.deletesKeys.length > 0
-        ? no('ONE_BY_ONE', { suggestion: row })
-        : await approveSuggestion(id, decider, { revalidator });
+    let outcome: SuggestionOutcome;
+    try {
+      outcome =
+        row && row.deletesKeys.length > 0
+          ? no('ONE_BY_ONE', { suggestion: row })
+          : await approveSuggestion(id, decider, { revalidator });
+    } catch (error) {
+      // The others' results must still reach the admin. Never retried.
+      console.error('[suggestions] bulk approval failed for', id, error);
+      outcome = no('ERROR', { reason: message(error) });
+    }
     if (outcome.ok === false && outcome.code === 'CONFIRM_REQUIRED') {
       outcome = no('ONE_BY_ONE', { suggestion: outcome.suggestion });
     }
@@ -791,16 +805,41 @@ export async function approveSuggestions(
   return results;
 }
 
+/** How many selected-or-not ancestors are above a row. */
+async function ancestorCount(id: string): Promise<number> {
+  const parentId = (await find(id))?.parentId;
+  return parentId != null ? 1 + (await ancestorCount(parentId)) : 0;
+}
+
+/**
+ * The deepest go first, so a parent selected with all its children needs no
+ * `withChildren`, and every selected row gets its own result.
+ */
 export async function rejectSuggestions(
   ids: string[],
   decider: Person,
   reason?: string,
+  { withChildren = false }: { withChildren?: boolean } = {},
 ): Promise<BulkResult[] | 'TOO_MANY_AT_ONCE'> {
   const unique = [...new Set(ids)];
   if (unique.length > MAX_BULK) return 'TOO_MANY_AT_ONCE';
   const results: BulkResult[] = [];
-  for (const id of unique) {
-    results.push({ id, outcome: await rejectSuggestion(id, decider, reason) });
+  const depths = new Map<string, number>();
+  for (const id of unique) depths.set(id, await ancestorCount(id));
+  const ordered = [...unique].sort((a, b) => depths.get(b)! - depths.get(a)!);
+  // So that an expired child does not count as waiting.
+  await failStuckSuggestions();
+  await expireSuggestions();
+  for (const id of ordered) {
+    const waitingChildren = withChildren ? 0 : await countWaitingChildren(id);
+    const row = waitingChildren > 0 ? await find(id) : null;
+    results.push({
+      id,
+      outcome:
+        row?.status === 'WAITING'
+          ? no('HAS_WAITING_CHILDREN', { waitingChildren, suggestion: row })
+          : await rejectSuggestion(id, decider, reason),
+    });
   }
   return results;
 }

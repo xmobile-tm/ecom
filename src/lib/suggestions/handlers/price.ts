@@ -146,8 +146,10 @@ async function editError(
       return typeof value === 'boolean' ? null : 'emptyField';
     case 'productId': {
       if (value === null) return null;
+      // Corrections send raw JSON: String(['id']) would pass as an id.
+      if (typeof value !== 'string') return PRODUCT_NOT_FOUND;
       const product = await dbClient.product.findFirst({
-        where: { id: String(value), deletedAt: null },
+        where: { id: value, deletedAt: null },
         select: { id: true },
       });
       if (!product) return PRODUCT_NOT_FOUND;
@@ -382,7 +384,11 @@ const priceEdit: SuggestionHandler = {
 
   equals(a, b) {
     if (typeof a === 'boolean' || typeof b === 'boolean') return a === b;
-    if (a != null && b != null && typeof a === 'object') {
+    // A correction can send any JSON, so the two sides may differ in kind.
+    const isObject = (value: Json) =>
+      value !== null && typeof value === 'object';
+    if (isObject(a) || isObject(b)) {
+      if (!isObject(a) || !isObject(b)) return false;
       const left = a as Amount;
       const right = b as Amount;
       return AMOUNT_KEYS.every(

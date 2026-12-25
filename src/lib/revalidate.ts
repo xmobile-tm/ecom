@@ -108,6 +108,59 @@ export async function revalidatePaths(
   );
 }
 
+type RevalidateOptions = Parameters<Revalidatable['revalidate']>[1];
+
+/**
+ * A revalidator for bulk work: it only notes paths, and renders them once
+ * `start()` is called, deduped, through one pool. Otherwise every approval
+ * would run its own batch and re-render the shared pages over and over.
+ */
+export function queuedRevalidator(
+  res: Revalidatable,
+): Revalidatable & { start(): void } {
+  const pending = new Map<string, RevalidateOptions>();
+  const rendering = new Set<string>();
+  let started = false;
+
+  const pump = () => {
+    if (!started) return;
+    // eslint-disable-next-line no-restricted-syntax -- stops early, deletes as it goes
+    for (const [path, options] of pending) {
+      if (rendering.size >= CONCURRENCY) return;
+      // Next would hand a second call the render already under way, which may
+      // have read older data, so this one waits for it to finish.
+      if (!rendering.has(path)) {
+        pending.delete(path);
+        rendering.add(path);
+        Promise.resolve()
+          .then(() => res.revalidate(path, options))
+          .catch((error) => {
+            console.warn(
+              `queuedRevalidator: ${path} failed to revalidate:`,
+              error instanceof Error ? error.message : error,
+            );
+          })
+          .finally(() => {
+            rendering.delete(path);
+            pump();
+          });
+      }
+    }
+  };
+
+  return {
+    revalidate(path, options) {
+      pending.set(path, options);
+      pump();
+      return Promise.resolve();
+    },
+    start() {
+      started = true;
+      pump();
+    },
+  };
+}
+
 /**
  * Fire-and-forget wrapper for API handlers: returns immediately so the admin's
  * save is never held up by — or failed by — a regeneration.

@@ -334,6 +334,33 @@ describe('Product and price suggestion handlers (integration)', () => {
     });
   });
 
+  it('refuses corrections of the wrong kind instead of throwing', async () => {
+    const amount = await made(ann, 'price.edit', priceId, 'amount', {
+      price: '105',
+    });
+    const owner = await made(
+      ann,
+      'price.edit',
+      freePriceId,
+      'productId',
+      productId,
+    );
+
+    for (const wrong of ['105', 105, '']) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(
+        await engine.correctSuggestion(amount.id, ann, wrong),
+      ).toMatchObject({ code: 'REFUSED', reason: 'invalidPrice' });
+    }
+    expect(
+      await engine.correctSuggestion(owner.id, ann, [productId]),
+    ).toMatchObject({ code: 'REFUSED' });
+    const name = await made(ann, 'price.edit', priceId, 'name', `${RUN} a`);
+    expect(
+      await engine.correctSuggestion(name.id, ann, { en: 'a' }),
+    ).toMatchObject({ code: 'REFUSED', reason: 'emptyField' });
+  });
+
   it('refuses a delete while an edit waits, and an edit while a delete waits', async () => {
     const edit = await made(ann, 'price.edit', priceId, 'name', `${RUN} x`);
     expect(

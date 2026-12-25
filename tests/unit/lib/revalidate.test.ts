@@ -6,6 +6,7 @@ import {
   localePaths,
   productCategoryPaths,
   productPaths,
+  queuedRevalidator,
   revalidateInBackground,
   revalidatePaths,
 } from '@/lib/revalidate';
@@ -210,5 +211,97 @@ describe('revalidateInBackground', () => {
     revalidateInBackground(res, thunk);
 
     expect(thunk).not.toHaveBeenCalled();
+  });
+});
+
+describe('queuedRevalidator', () => {
+  const tick = () =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+  /** A `res` whose renders finish only when told to. */
+  const held = () => {
+    const calls: { path: string; done: () => void }[] = [];
+    const res = {
+      revalidate: vi.fn((path: string) => {
+        return new Promise<void>((resolve) => {
+          calls.push({ path, done: resolve });
+        });
+      }),
+    };
+    return { res, calls };
+  };
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('renders nothing before start, then each path once with its options', async () => {
+    const { res, calls } = held();
+    const queue = queuedRevalidator(res);
+    const only = { unstable_onlyGenerated: true };
+
+    await queue.revalidate('/a', only);
+    await queue.revalidate('/a', only);
+    await tick();
+    expect(res.revalidate).not.toHaveBeenCalled();
+
+    queue.start();
+    await tick();
+    expect(calls.map((call) => call.path)).toEqual(['/a']);
+    expect(res.revalidate).toHaveBeenCalledWith('/a', only);
+    expect(res.revalidate.mock.contexts[0]).toBe(res);
+  });
+
+  it('shares one pool of 4, takes late paths and has no batch cap', async () => {
+    const { res, calls } = held();
+    const queue = queuedRevalidator(res);
+    queue.start();
+    const total = MAX_PATHS_PER_BATCH + 10;
+    for (let i = 0; i < total; i += 1) queue.revalidate(`/p${i}`);
+    await tick();
+    expect(calls).toHaveLength(4);
+
+    for (let i = 0; i < total; i += 1) {
+      calls[i].done();
+      // eslint-disable-next-line no-await-in-loop
+      await tick();
+      expect(calls.length).toBeLessThanOrEqual(i + 5);
+    }
+    expect(calls).toHaveLength(total);
+
+    queue.revalidate('/late');
+    await tick();
+    expect(calls[total].path).toBe('/late');
+  });
+
+  it('renders a path added again during its render once more, afterwards', async () => {
+    const { res, calls } = held();
+    const queue = queuedRevalidator(res);
+    queue.start();
+    queue.revalidate('/a');
+    await tick();
+    queue.revalidate('/a');
+    await tick();
+    expect(calls).toHaveLength(1);
+
+    calls[0].done();
+    await tick();
+    expect(calls).toHaveLength(2);
+  });
+
+  it('only warns about a failure, thrown or rejected', async () => {
+    const res = makeRes((path) => {
+      if (path === '/throws') throw new Error('sync');
+      return Promise.reject(new Error('boom'));
+    });
+    const queue = queuedRevalidator(res);
+    queue.start();
+
+    await expect(queue.revalidate('/throws')).resolves.toBeUndefined();
+    await expect(queue.revalidate('/rejects')).resolves.toBeUndefined();
+    await tick();
+    expect(console.warn).toHaveBeenCalledTimes(2);
   });
 });
