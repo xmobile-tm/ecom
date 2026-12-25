@@ -494,6 +494,25 @@ export async function categoryOrderStep(
 const categorySlugOf = (name: string): string =>
   slugify(parseLocaleText(trimLocaleName(name)).en ?? '');
 
+/**
+ * A JSON map of texts, as `createCategory` reads a name. A correction sends the
+ * wanted value as the author wrote it, so anything else is refused here.
+ */
+function isNameMap(name: unknown): name is string {
+  if (typeof name !== 'string') return false;
+  try {
+    const map: unknown = JSON.parse(name);
+    return (
+      map != null &&
+      typeof map === 'object' &&
+      !Array.isArray(map) &&
+      Object.values(map).every((text) => typeof text === 'string')
+    );
+  } catch {
+    return false;
+  }
+}
+
 const create: SuggestionHandler = {
   action: CATEGORY_CREATE,
 
@@ -519,18 +538,15 @@ const create: SuggestionHandler = {
     const value = newValue as CategoryCreateValue | null;
     if (
       target.itemType !== 'category' ||
-      typeof value?.name !== 'string' ||
-      typeof value.popular !== 'boolean' ||
+      !isNameMap(value?.name) ||
+      typeof value?.popular !== 'boolean' ||
       (value.predecessorId !== null && textOrNull(value.predecessorId) == null)
     ) {
       return 'Unknown field';
     }
     const parentId = value.predecessorId;
     const parentWaiting = parentId != null && isPlaceholder(parentId);
-    const checked = await checkNewCategory(
-      { ...value, name: JSON.stringify(parseLocaleText(value.name)) },
-      { parentWaiting },
-    );
+    const checked = await checkNewCategory(value, { parentWaiting });
     if (checked.ok === false) return checked.refusal.message!;
     if (parentId == null) return null;
     if (parentWaiting) {
@@ -553,9 +569,15 @@ const create: SuggestionHandler = {
   },
 
   async apply(_target, newValue, context) {
+    // Only these: a corrected value may carry more, such as an `image`.
+    const {
+      name,
+      predecessorId,
+      popular: isTop,
+    } = newValue as CategoryCreateValue;
     const result = await createCategory(
       { userId: context.actor.id, activityMeta: context.activityMeta },
-      newValue as CategoryCreateValue,
+      { name, predecessorId, popular: isTop },
       context.revalidator,
     );
     if (result.success) return { ok: true, resultId: result.data!.id };

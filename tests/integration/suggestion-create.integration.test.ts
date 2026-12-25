@@ -269,6 +269,28 @@ describe('Suggested new categories and brands (integration)', () => {
     ).toMatchObject({ name: unique('Acme') });
   });
 
+  it('refuses a corrected value it could not apply', async () => {
+    const row = await newCategory(ann, unique('Fix'));
+    const value = row.newValue as Record<string, unknown>;
+    for (const name of ['Plain', '["a"]', '{"en":5}']) {
+      expect(
+        await engine.correctSuggestion(row.id, ann, { ...value, name }),
+      ).toMatchObject({ ok: false, code: 'REFUSED' });
+    }
+
+    // Anything beyond the three fields is not passed on.
+    const outcome = await engine.correctSuggestion(row.id, ann, {
+      ...value,
+      name: names(unique('Fixed')),
+      image: 'x',
+    });
+    if (outcome.ok === false) throw new Error(outcome.code);
+    const madeId = await approved(outcome.suggestion.id);
+    expect(
+      await prisma.category.findUniqueOrThrow({ where: { id: madeId } }),
+    ).toMatchObject({ name: names(unique('Fixed')), imgUrl: null });
+  });
+
   it('folds the author’s edits into the waiting creation', async () => {
     const parent = await newCategory(ann, unique('Top'));
     const child = await newCategory(ann, unique('Kid'), {
