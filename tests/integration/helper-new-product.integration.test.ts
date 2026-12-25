@@ -3,7 +3,15 @@ import { Readable } from 'node:stream';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { PrismaClient, UserRole } from '@prisma/client';
 import { createMocks, RequestMethod } from 'node-mocks-http';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { resetPrismaGlobalSingleton } from './helpers/reset-prisma-global';
 import { createStaffPrincipal, StaffPrincipal } from './shared/staff-token';
@@ -21,6 +29,8 @@ const ROUTES = {
   'approvals/approve': () => import('@/pages/api/approvals/approve.page'),
   'approvals/reject': () => import('@/pages/api/approvals/reject.page'),
   'approvals/item': () => import('@/pages/api/approvals/item.page'),
+  'approvals/bulk': () => import('@/pages/api/approvals/bulk.page'),
+  brand: () => import('@/pages/api/brand/index.page'),
 };
 type Route = keyof typeof ROUTES;
 
@@ -34,6 +44,8 @@ describe('Helper new products (integration)', () => {
   let admin: StaffPrincipal;
   let categoryId: string;
   let brandId: string;
+  /** Shop pages asked to render again. */
+  const refreshed: string[] = [];
 
   const call = async (
     route: Route,
@@ -68,7 +80,11 @@ describe('Helper new products (integration)', () => {
           : {}),
       },
     });
-    Object.assign(res, { revalidate: async () => {} });
+    Object.assign(res, {
+      revalidate: async (path: string) => {
+        refreshed.push(path);
+      },
+    });
     const payload = [
       ...Object.entries(form ?? {}).map(
         ([name, value]) =>
@@ -178,6 +194,9 @@ describe('Helper new products (integration)', () => {
     });
     await prisma.category.deleteMany({
       where: { name: { contains: `${PREFIX} Category` } },
+    });
+    await prisma.brand.deleteMany({
+      where: { name: `${PREFIX} New Brand` },
     });
   };
 
@@ -404,5 +423,109 @@ describe('Helper new products (integration)', () => {
     expect(unpriced.body.message).toBe('Price not found');
     expect(await prisma.suggestion.count()).toBe(0);
     expect(await products()).toEqual([]);
+  });
+
+  /** Everything a new-thing request could have written to the shop. */
+  const liveShop = async () => ({
+    categories: await prisma.category.findMany({ orderBy: { id: 'asc' } }),
+    brands: await prisma.brand.findMany({ orderBy: { id: 'asc' } }),
+    prices: await prisma.prices.findMany({ orderBy: { id: 'asc' } }),
+    products: await prisma.product.findMany({ orderBy: { id: 'asc' } }),
+  });
+
+  /**
+   * The requests in the order the admin screens make them: the categories
+   * page, "add price" on update prices, then the product dialog, whose brand
+   * box creates the brand first.
+   */
+  const suggestChain = async () => {
+    const before = await liveShop();
+    const unchanged = async () => expect(await liveShop()).toEqual(before);
+
+    const category = await newCategory();
+    await unchanged();
+    const price = sent(
+      await newPrice('Screen', {
+        categoryId: category.placeholder,
+        dollarRateId: null,
+      }),
+    );
+    await unchanged();
+    const brand = sent(
+      await call('brand', { body: { name: `${PREFIX} New Brand` } }),
+    );
+    await unchanged();
+    const product = sent(
+      await newProduct('Screen', {
+        categoryId: category.placeholder,
+        brandId: brand.placeholder,
+        price: `[${price.placeholder}]`,
+        tags: JSON.stringify([`64 GB [${price.placeholder}]`]),
+        videoUrls: '[]',
+      }),
+    );
+    await unchanged();
+    return { category, price, brand, product, unchanged };
+  };
+
+  it('approves a whole new chain at once and refreshes its pages', async () => {
+    const { category, price, brand, product } = await suggestChain();
+    refreshed.length = 0;
+
+    const { status, body } = await call('approvals/bulk', {
+      who: admin,
+      body: {
+        ids: [product.id, price.id, brand.id, category.id],
+        action: 'approve',
+      },
+    });
+
+    expect(status).toBe(200);
+    expect(body.data.results.map((r: { ok: boolean }) => r.ok)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    const [made] = await products();
+    const row = await prisma.prices.findFirstOrThrow({
+      where: { name: `${PREFIX} Screen` },
+    });
+    const shelf = await prisma.category.findFirstOrThrow({
+      where: { name: { contains: `${PREFIX} Category` } },
+    });
+    expect(made).toMatchObject({
+      categoryId: shelf.id,
+      price: `[${row.id}]`,
+      tags: [`64 GB [${row.id}]`],
+      imgUrls: [],
+    });
+    expect(row).toMatchObject({ categoryId: shelf.id, productId: made.id });
+    await vi.waitFor(() => {
+      const paths = refreshed.join(' ');
+      expect(paths).toContain(`/product/${made.slug}`);
+      expect(paths).toContain(`/category/${shelf.slug}`);
+      expect(paths).toContain(`/product-category/${shelf.slug}`);
+    });
+  });
+
+  it('leaves nothing behind when the new category is rejected', async () => {
+    const { category, price, product, unchanged } = await suggestChain();
+
+    const warned = await call('approvals/reject', {
+      who: admin,
+      body: { id: category.id },
+    });
+    expect(warned.body.code).toBe('HAS_WAITING_CHILDREN');
+    expect(warned.body.data.waitingChildren).toBe(2);
+
+    const rejected = await call('approvals/reject', {
+      who: admin,
+      body: { id: category.id, withChildren: true },
+    });
+    expect(rejected.status).toBe(200);
+    expect(await statusOf(price.id)).toBe('REJECTED');
+    expect(await statusOf(product.id)).toBe('REJECTED');
+    await unchanged();
   });
 });
