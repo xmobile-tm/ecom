@@ -594,15 +594,26 @@ describe('Helper picture changes on the product routes (integration)', () => {
       },
     );
 
-    it.each(['rejecting', 'withdrawing'])(
+    it.each(['rejecting', 'withdrawing', 'deleting'])(
       '%s the product closes its pictures and frees their files',
       async (how) => {
-        const { parent, child } = await newOne();
+        const { parent, child, placeholder } = await newOne();
 
         if (how === 'rejecting') {
           await engine.rejectSuggestion(parent, decider(), 'No');
-        } else {
+        } else if (how === 'withdrawing') {
           await engine.withdrawSuggestion(parent, ann.userId);
+        } else {
+          const { req, res } = createMocks({
+            method: 'DELETE',
+            query: { productId: placeholder },
+            headers: { authorization: `Bearer ${ann.accessToken}` },
+          });
+          await handler(
+            req as unknown as NextApiRequest,
+            res as unknown as NextApiResponse,
+          );
+          expect(res._getStatusCode()).toBe(200);
         }
         await sweep();
 
