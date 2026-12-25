@@ -1,4 +1,8 @@
-import { initAnalytics, setStaffOptOut } from '@/lib/analytics/client';
+import {
+  initAnalytics,
+  setStaffOptOut,
+  usePageLoadTiming,
+} from '@/lib/analytics/client';
 import { recordNavigation } from '@/pages/lib/inAppHistory';
 import ChatPopup from '@/pages/components/chat/ChatPopup';
 import Loader from '@/pages/components/Loader';
@@ -58,6 +62,12 @@ function AnalyticsStaffOptOut(): null {
   useEffect(() => {
     if (!isLoading) setStaffOptOut(staff);
   }, [isLoading, staff]);
+  return null;
+}
+
+/** A component of its own because its effects must run before any page's. */
+function AnalyticsPageLoad(): null {
+  usePageLoadTiming();
   return null;
 }
 
@@ -210,6 +220,7 @@ export default function App({ Component, pageProps }: AppProps) {
 
   return (
     <ThemeProvider theme={theme}>
+      <AnalyticsPageLoad />
       <Head>
         <meta
           name="viewport"

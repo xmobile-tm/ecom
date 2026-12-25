@@ -8,6 +8,7 @@ import en from '@/i18n/en.json';
 import ru from '@/i18n/ru.json';
 import tk from '@/i18n/tk.json';
 import tr from '@/i18n/tr.json';
+import { LOAD_SITES, PAGE_TYPES } from '@/lib/analytics/loadTimes';
 import {
   SERIES_LABEL_KEYS,
   WIDGET_HINT_KEYS,
@@ -99,4 +100,79 @@ describe('analytics dashboard translations', () => {
       });
     },
   );
+
+  describe('page speed', () => {
+    const speedWidgets = WIDGETS.filter((widget) => widget.unit === 'ms');
+    const hintKeys = [
+      ...new Set(speedWidgets.map((widget) => WIDGET_HINT_KEYS[widget.id]!)),
+    ];
+    const speedKeys = [
+      ...new Set([
+        ...speedWidgets.map((widget) => widget.labelKey),
+        ...hintKeys,
+        ...Object.values(BREAKDOWN_LABEL_KEYS.load_by_page),
+        ...Object.values(BREAKDOWN_LABEL_KEYS.load_by_site),
+        'analyticsPageSpeed',
+        'analyticsPageSpeedNote',
+        'analyticsTimingLoads',
+        'analyticsTimingSlowest',
+        'analyticsNoValue',
+        'analyticsPartialPointsTimeNote',
+      ]),
+    ];
+
+    it('names every page type and site', () => {
+      expect(Object.keys(BREAKDOWN_LABEL_KEYS.load_by_page)).toEqual([
+        ...PAGE_TYPES,
+      ]);
+      expect(Object.keys(BREAKDOWN_LABEL_KEYS.load_by_site)).toEqual([
+        ...LOAD_SITES,
+      ]);
+    });
+
+    it.each(Object.keys(locales))(
+      '%s explains the 75% in every hint, without jargon',
+      (locale) => {
+        const file = locales[locale];
+        expect(hintKeys.length).toBeGreaterThan(5);
+        [...hintKeys, 'analyticsPageSpeedNote'].forEach((key) => {
+          expect(file[key], `${locale}.${key}`).toMatch(/75%|%75/);
+        });
+        speedKeys.forEach((key) => {
+          expect(file[key], `${locale}.${key}`).not.toMatch(
+            /\b(TTFB|LCP|FCP|p75|percentile)\b/i,
+          );
+        });
+        expect(file.analyticsLoadLcpHint).toContain('iPhone');
+        expect(file.analyticsLoadBySiteHint).toContain('VPN');
+      },
+    );
+
+    it.each(Object.keys(locales))(
+      '%s gives each number and table its own name',
+      (locale) => {
+        // Cards are found by name: "Devices" and "Speed by device" must differ.
+        const names = WIDGETS.map((widget) => locales[locale][widget.labelKey]);
+        expect(new Set(names).size).toBe(names.length);
+      },
+    );
+
+    it('has real Chärjew, not a copy of the standard Turkmen', () => {
+      const file = locales.ch;
+      // The same word in both.
+      const shared = new Set(['analyticsPageCategory', 'analyticsPageChat']);
+      expect(
+        speedKeys.filter(
+          (key) => !shared.has(key) && file[key] === tk[key as keyof typeof tk],
+        ),
+      ).toEqual([]);
+      speedKeys.forEach((key) => {
+        expect(file[key], key).not.toMatch(/[\u0400-\u04FF]/);
+        // Standard Turkmen words that have a dialect form.
+        expect(file[key], key).not.toMatch(
+          /haryt|sargyt|sebet|sahypa|programma|salgy|enjam|maglumat|täze|köne(?!lt)|\bdäl\b/i,
+        );
+      });
+    });
+  });
 });

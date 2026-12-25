@@ -237,18 +237,23 @@ export function clipPeriod(
 }
 
 /**
- * One zero-filled point per period overlapping `from`..`to`. A week or month
- * the range cuts short (at either end) says how many of its days it covers,
- * so the chart can show it isn't comparable with the full periods.
+ * One point per period overlapping `from`..`to`; a period without a value gets
+ * `empty` (0 for counts, null for "nothing was measured"). A week or month the
+ * range cuts short (at either end) says how many of its days it covers, so the
+ * chart can show it isn't comparable with the full periods.
  */
 export function toPoints(
   values: Map<string, number>,
   from: string,
   to: string,
   granularity: Granularity,
+  empty: number | null = 0,
 ): TimeseriesPoint[] {
   return periodStarts(from, to, granularity).map((period) => {
-    const point: TimeseriesPoint = { period, value: values.get(period) ?? 0 };
+    const point: TimeseriesPoint = {
+      period,
+      value: values.get(period) ?? empty,
+    };
     const clip = clipPeriod(period, granularity, from, to);
     const days = daysInRange(clip.from, clip.to);
     const of = daysInRange(period, periodEnd(period, granularity));

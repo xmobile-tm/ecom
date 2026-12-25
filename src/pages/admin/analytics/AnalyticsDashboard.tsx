@@ -17,7 +17,7 @@ import type {
 } from '@/lib/analytics/metrics/types';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { fontClassName } from '@/styles/theme';
+import { fontClassName, muted } from '@/styles/theme';
 import {
   Alert,
   Box,
@@ -38,6 +38,7 @@ import BreakdownTable from './BreakdownTable';
 import FunnelWidget from './FunnelWidget';
 import KpiCard, { StatCard } from './KpiCard';
 import TimeseriesChart from './TimeseriesChart';
+import TimingTable from './TimingTable';
 import TopNList from './TopNList';
 import WidgetCard, {
   useAnalyticsLabel,
@@ -62,6 +63,12 @@ const WIDE_GRID = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 460px), 1fr))',
   gap: 1.5,
+} as const;
+
+/** The table by page type is about as tall as the other three together. */
+const TIMING_GRID = {
+  ...WIDE_GRID,
+  '& > :first-of-type': { gridRow: 'span 3' },
 } as const;
 
 const LIST_GRID = {
@@ -118,6 +125,17 @@ const INTERVAL_LABEL_KEYS: Record<Granularity, string> = {
   month: 'analyticsGranularityMonth',
 };
 
+/** Widgets by the block they go in: number cards, wide charts, lists. */
+const byBlock = (widgets: AnalyticsWidgetResult[]) => ({
+  kpis: widgets.filter(({ kind }) => kind === 'kpi'),
+  charts: widgets.filter(
+    ({ kind }) => kind === 'timeseries' || kind === 'funnel',
+  ),
+  lists: widgets.filter(
+    ({ kind }) => kind === 'topN' || kind === 'breakdown' || kind === 'timing',
+  ),
+});
+
 type ChartCardProps = {
   /** The chart as the dashboard's request returned it, at `defaultInterval`. */
   widget: AnalyticsWidgetResult;
@@ -135,6 +153,7 @@ type ChartCardProps = {
   chartHeight?: number;
   /** Roomier title row (Overview only). */
   roomy?: boolean;
+  heading?: 'h2' | 'h3';
   /** User and role the cache belongs to; null while signed out. */
   owner: string | null;
   fetcher: Fetcher;
@@ -161,6 +180,7 @@ function ChartCard({
   fetcher,
   chartHeight,
   roomy,
+  heading,
 }: ChartCardProps) {
   const t = useTranslations();
   const ownRequest = interval !== defaultInterval;
@@ -215,6 +235,7 @@ function ChartCard({
       widgetId={widget.id}
       testId={`widget-${widget.id}`}
       roomy={roomy}
+      heading={heading}
       action={
         <ToggleButtonGroup
           exclusive
@@ -336,14 +357,17 @@ export default function AnalyticsDashboard({
     (widget) =>
       !overview || (OVERVIEW_WIDGETS as readonly string[]).includes(widget.id),
   );
-  const kpis = shown.filter((widget) => widget.kind === 'kpi');
-  const charts = shown.filter(
-    (widget) => widget.kind === 'timeseries' || widget.kind === 'funnel',
+  const { kpis, charts, lists } = byBlock(
+    shown.filter((widget) => widget.unit !== 'ms'),
   );
-  const lists = shown.filter(
-    (widget) => widget.kind === 'topN' || widget.kind === 'breakdown',
-  );
+  // Every time is a load time, and they have a section of their own.
+  const speedWidgets = shown.filter((widget) => widget.unit === 'ms');
+  const speed = byBlock(speedWidgets);
   const failedCount = shown.filter((widget) => widget.data == null).length;
+
+  // Cards in the page speed section sit under its h2.
+  const headingOf = (widget: AnalyticsWidgetResult) =>
+    widget.unit === 'ms' ? 'h3' : 'h2';
 
   const renderWide = (widget: AnalyticsWidgetResult) => {
     const title = label(widget.labelKey, widget.id);
@@ -360,6 +384,7 @@ export default function AnalyticsDashboard({
           onInterval={(interval) => pickInterval(widget.id, interval)}
           chartHeight={overview ? OVERVIEW_CHART_HEIGHT : undefined}
           roomy={overview}
+          heading={headingOf(widget)}
           range={range}
           locale={locale}
           today={today}
@@ -380,6 +405,7 @@ export default function AnalyticsDashboard({
         widgetId={widget.id}
         testId={`widget-${widget.id}`}
         roomy={overview}
+        heading={headingOf(widget)}
       >
         {body}
       </WidgetCard>
@@ -394,6 +420,7 @@ export default function AnalyticsDashboard({
       widgetId={widget.id}
       testId={`widget-${widget.id}`}
       roomy={overview}
+      heading={headingOf(widget)}
     >
       {widget.data?.kind === 'topN' && (
         <TopNList
@@ -410,10 +437,24 @@ export default function AnalyticsDashboard({
           locale={locale}
         />
       )}
-      {widget.data?.kind !== 'topN' && widget.data?.kind !== 'breakdown' && (
-        <WidgetMessage kind="error" />
+      {widget.data?.kind === 'timing' && (
+        <TimingTable widgetId={widget.id} data={widget.data} locale={locale} />
       )}
+      {widget.data?.kind !== 'topN' &&
+        widget.data?.kind !== 'breakdown' &&
+        widget.data?.kind !== 'timing' && <WidgetMessage kind="error" />}
     </WidgetCard>
+  );
+
+  const renderKpi = (widget: AnalyticsWidgetResult) => (
+    <KpiCard
+      key={widget.id}
+      title={label(widget.labelKey, widget.id)}
+      hint={hintFor(widget.id)}
+      unit={widget.unit}
+      data={widget.data?.kind === 'kpi' ? widget.data : null}
+      locale={locale}
+    />
   );
 
   return (
@@ -485,16 +526,7 @@ export default function AnalyticsDashboard({
       {data && !overview && (
         <>
           <Box sx={KPI_GRID} data-testid="analytics-kpis">
-            {kpis.map((widget) => (
-              <KpiCard
-                key={widget.id}
-                title={label(widget.labelKey, widget.id)}
-                hint={hintFor(widget.id)}
-                unit={widget.unit}
-                data={widget.data?.kind === 'kpi' ? widget.data : null}
-                locale={locale}
-              />
-            ))}
+            {kpis.map(renderKpi)}
             <StatCard
               title={t('totalUserCount')}
               value={
@@ -519,6 +551,43 @@ export default function AnalyticsDashboard({
 
           {lists.length > 0 && (
             <Box sx={LIST_GRID}>{lists.map(renderList)}</Box>
+          )}
+
+          {speedWidgets.length > 0 && (
+            <Box
+              component="section"
+              aria-labelledby="analytics-page-speed"
+              data-testid="analytics-page-speed"
+              className="flex flex-col gap-4"
+              sx={{ mt: 2 }}
+            >
+              <Box>
+                <Typography
+                  id="analytics-page-speed"
+                  component="h2"
+                  fontWeight={700}
+                  fontSize={18}
+                  className={fontClassName.className}
+                >
+                  {t('analyticsPageSpeed')}
+                </Typography>
+                <Typography
+                  fontSize={13}
+                  color={muted}
+                  className={fontClassName.className}
+                  sx={{ mt: 0.5 }}
+                >
+                  {t('analyticsPageSpeedNote')}
+                </Typography>
+              </Box>
+              {speed.kpis.length > 0 && (
+                <Box sx={KPI_GRID}>{speed.kpis.map(renderKpi)}</Box>
+              )}
+              {speed.charts.map(renderWide)}
+              {speed.lists.length > 0 && (
+                <Box sx={TIMING_GRID}>{speed.lists.map(renderList)}</Box>
+              )}
+            </Box>
           )}
         </>
       )}

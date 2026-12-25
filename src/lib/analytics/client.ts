@@ -18,6 +18,20 @@
  *   it, so a discarded prerender never shows up as a page view.
  * - A page restored from the back/forward cache (`pageshow` with `persisted`)
  *   records a page view again: the visitor came back to it.
+ * - `usePageLoadTiming()` (mounted once, first, from `_app`) records one
+ *   `page_load` per full page load, with the timings web-vitals reports. It
+ *   describes the page that loaded and is finished by the first of: LCP
+ *   (final on the first tap or key press, or when the page is hidden), the
+ *   first route change to another page, or the page being hidden. A later
+ *   LCP is ignored: after a route change without a tap it would be the next
+ *   page's. No first content, no event. Loads whose page view isn't recorded
+ *   (staff, staff pages, technical reloads) aren't timed, and neither are
+ *   back/forward-cache restores.
+ * - In-app navigations add `navMs` (`routeChangeStart` to
+ *   `routeChangeComplete`), page type and site to their `page_view`. That
+ *   includes switching the language: the visitor waits for the page's data
+ *   and re-render the same way. Shallow changes, and navigations during which
+ *   the page was hidden, keep their page view but aren't timed.
  *
  * Identity lives in first-party cookies that ride along with the beacon:
  * `xa_vid` (visitor, 1 year) and `xa_sid` (session, 30 min sliding idle).
@@ -38,9 +52,19 @@ import {
   VISITOR_COOKIE_MAX_AGE_S,
 } from '@/lib/analytics/constants';
 import type { ClientEventName, EventProps } from '@/lib/analytics/events';
+import {
+  createPageLoad,
+  type LoadMetric,
+  type PageLoad,
+  pageTypeOf,
+  siteOf,
+  takeAppStartedAt,
+  toLoadMs,
+} from '@/lib/analytics/pageLoad';
 import { X_MOBILE_DOMAIN, X_MOBILE_RELAY_DOMAIN } from '@/pages/lib/constants';
 import cookie from 'cookie';
 import Router from 'next/router';
+import { useReportWebVitals } from 'next/web-vitals';
 import { useEffect } from 'react';
 
 export const EVENTS_ENDPOINT = '/api/events';
@@ -102,6 +126,8 @@ type EntityViewName = 'product_view' | 'category_view';
 /** The slice of the Next router the tracker uses. */
 export interface AnalyticsRouter {
   locale?: string;
+  /** Route pattern of the current page, such as '/product/[slug]'. */
+  pathname?: string;
   events: {
     on(event: string, handler: (...args: any[]) => void): void;
     off(event: string, handler: (...args: any[]) => void): void;
@@ -131,6 +157,13 @@ let prerenderQueue: Array<() => void> = [];
 // Bumped on every routeChangeStart, so an entity view is recorded once per
 // navigation even if its effect runs twice (strict mode) within it.
 let navigationToken = 0;
+// The in-app navigation in progress. `startedAt` is on performance.now(), or
+// NaN when the page was hidden meanwhile, so it can't be timed.
+let navigation: { url: string; startedAt: number } | null = null;
+let pageLoadStarted = false;
+// The full page load being timed, and the `pageViewKey` of its page.
+let pageLoad: PageLoad | null = null;
+let pageLoadKey = '';
 const lastEntityView: Partial<
   Record<EntityViewName, { id: string; token: number }>
 > = {};
@@ -256,6 +289,16 @@ function getLocale(): string {
     localeFromPathname(window.location.pathname) ||
     DEFAULT_ANALYTICS_LOCALE
   );
+}
+
+/** Route pattern of the page on screen. */
+function getRoute(): string | undefined {
+  try {
+    return (activeRouter ?? Router).pathname;
+  } catch {
+    // The Next singleton throws until the app has mounted.
+    return undefined;
+  }
 }
 
 /** Classifies the device from the user agent, falling back to the viewport. */
@@ -447,6 +490,7 @@ export function setStaffOptOut(staff: boolean): void {
     if (staff) {
       queue = [];
       prerenderQueue = [];
+      pageLoad = null;
       if (flushTimer != null) {
         clearTimeout(flushTimer);
         flushTimer = null;
@@ -533,8 +577,18 @@ export function flush(): void {
   }
 }
 
+// web-vitals has reported LCP by now: it listens to both events on `window` in
+// the capture phase, and is registered before this (see usePageLoadTiming) for
+// browsers that run `pagehide` listeners in the order they were added.
+function onLeave() {
+  // The time away isn't time spent waiting for the page.
+  if (navigation) navigation.startedAt = NaN;
+  pageLoad?.end();
+  flush();
+}
+
 function onVisibilityChange() {
-  if (document.visibilityState === 'hidden') flush();
+  if (document.visibilityState === 'hidden') onLeave();
 }
 
 /**
@@ -545,6 +599,7 @@ function onVisibilityChange() {
 function onPageShow(event: PageTransitionEvent) {
   try {
     if (!event.persisted) return;
+    navigation = null;
     lastPageViewKey = null;
     // eslint-disable-next-line no-use-before-define
     trackPageView(window.location.pathname);
@@ -557,7 +612,7 @@ function attachPageListeners() {
   if (listenersAttached) return;
   listenersAttached = true;
   document.addEventListener('visibilitychange', onVisibilityChange);
-  window.addEventListener('pagehide', flush);
+  window.addEventListener('pagehide', onLeave);
   window.addEventListener('pageshow', onPageShow);
 }
 
@@ -565,10 +620,15 @@ function attachPageListeners() {
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Queues a client event. No-op on the server; never throws. */
-export function track<N extends ClientEventName>(
+/**
+ * `loadedAt` is only for `page_load`, which is sent long after it happened:
+ * it's dated by the load, and leaves the identity cookies alone. Otherwise
+ * hiding a page left idle would start a session with nothing else in it.
+ */
+function enqueue<N extends ClientEventName>(
   name: N,
   props: EventProps<N>,
+  loadedAt?: number,
 ): void {
   try {
     if (!isBrowser() || isStaffOptedOut()) return;
@@ -577,15 +637,15 @@ export function track<N extends ClientEventName>(
       if (prerenderQueue.length === 0) {
         document.addEventListener('prerenderingchange', onPrerenderingChange);
       }
-      prerenderQueue.push(() => track(name, props));
+      prerenderQueue.push(() => enqueue(name, props, loadedAt));
       return;
     }
     attachPageListeners();
-    touchIdentity();
+    if (loadedAt == null) touchIdentity();
     queue.push({
       name,
       props: { ...(props as Record<string, unknown>) },
-      ts: Date.now(),
+      ts: loadedAt ?? Date.now(),
       locale: getLocale(),
     });
     if (queue.length >= CLIENT_FLUSH_AT_EVENTS) {
@@ -598,12 +658,21 @@ export function track<N extends ClientEventName>(
   }
 }
 
+/** Queues a client event. No-op on the server; never throws. */
+export function track<N extends ClientEventName>(
+  name: N,
+  props: EventProps<N>,
+): void {
+  enqueue(name, props);
+}
+
 /**
  * Records a `page_view` for `url` unless it's a staff page, the same
  * locale + path as the previous page view (query-only and shallow changes),
  * or the initial view of a page load that just reloads the previous view.
+ * `navigationTime` is how long an in-app navigation to it took, in ms.
  */
-export function trackPageView(url: string): void {
+export function trackPageView(url: string, navigationTime?: number): void {
   try {
     if (!isBrowser()) return;
     const path = normalizePath(url);
@@ -619,7 +688,65 @@ export function trackPageView(url: string): void {
     const props: EventProps<'page_view'> = { path, device: getDevice() };
     const referrer = isFirst ? externalReferrer() : undefined;
     if (referrer) props.referrer = referrer;
+    const navMs = toLoadMs(navigationTime);
+    if (navMs != null) {
+      props.navMs = navMs;
+      props.page = pageTypeOf(getRoute());
+      props.site = siteOf(window.location.hostname);
+    }
     track('page_view', props);
+  } catch {
+    // Never throw from analytics.
+  }
+}
+
+/** `pageViewKey` of a route change's target, whose locale is in the URL. */
+function pageKeyOfUrl(url: string): string {
+  const locale = localeFromPathname(url.split(/[?#]/)[0]);
+  return `${locale ?? DEFAULT_ANALYTICS_LOCALE}|${normalizePath(url)}`;
+}
+
+function onRouteChangeStart(url: string, options?: { shallow?: boolean }) {
+  try {
+    navigationToken += 1;
+    if (options?.shallow) {
+      navigation = null;
+      return;
+    }
+    // Still set when the page's data answered with a redirect: Next starts the
+    // target's route change without ending this one, and the visitor has been
+    // waiting since the first. A cancelled navigation ends with an error
+    // before the next one starts. (One replaced in the instant it renders
+    // doesn't, and then counts too.)
+    const startedAt = navigation?.startedAt ?? performance.now();
+    navigation = {
+      url,
+      startedAt: document.visibilityState === 'hidden' ? NaN : startedAt,
+    };
+    // A query-only change (filters, search) stays on the page that loaded.
+    if (pageLoad && pageKeyOfUrl(url) !== pageLoadKey) pageLoad.end();
+  } catch {
+    // Never throw from analytics.
+  }
+}
+
+function onRouteChangeComplete(url: string) {
+  const elapsed =
+    navigation?.url === url
+      ? performance.now() - navigation.startedAt
+      : undefined;
+  navigation = null;
+  trackPageView(url, elapsed);
+}
+
+// The page is compared because a replaced navigation can still fail after the
+// next one has started. By path: Next leaves the locale out of some of these
+// URLs.
+function onRouteChangeError(_error: unknown, url: string) {
+  try {
+    if (navigation && normalizePath(navigation.url) === normalizePath(url)) {
+      navigation = null;
+    }
   } catch {
     // Never throw from analytics.
   }
@@ -638,12 +765,9 @@ export function initAnalytics(
     attachPageListeners();
     activeRouter = router;
 
-    const onStart = () => {
-      navigationToken += 1;
-    };
-    const onComplete = (url: string) => trackPageView(url);
-    router.events.on('routeChangeStart', onStart);
-    router.events.on('routeChangeComplete', onComplete);
+    router.events.on('routeChangeStart', onRouteChangeStart);
+    router.events.on('routeChangeComplete', onRouteChangeComplete);
+    router.events.on('routeChangeError', onRouteChangeError);
 
     if (!initialPageViewDone) {
       initialPageViewDone = true;
@@ -652,8 +776,9 @@ export function initAnalytics(
 
     return () => {
       try {
-        router.events.off('routeChangeStart', onStart);
-        router.events.off('routeChangeComplete', onComplete);
+        router.events.off('routeChangeStart', onRouteChangeStart);
+        router.events.off('routeChangeComplete', onRouteChangeComplete);
+        router.events.off('routeChangeError', onRouteChangeError);
         if (activeRouter === router) activeRouter = null;
       } catch {
         // Never throw from analytics.
@@ -662,6 +787,61 @@ export function initAnalytics(
   } catch {
     return () => {};
   }
+}
+
+// ---------------------------------------------------------------------------
+// Page loads
+// ---------------------------------------------------------------------------
+
+function startPageLoad() {
+  try {
+    if (pageLoadStarted) return;
+    pageLoadStarted = true;
+    // Taken even when this load isn't timed: it's still the one that started
+    // the app, and the next one isn't.
+    const appStartedAt = takeAppStartedAt();
+    const { pathname, hostname } = window.location;
+    if (
+      isStaffOptedOut() ||
+      isExcludedPath(normalizePath(pathname)) ||
+      isReloadDuplicate()
+    ) {
+      return;
+    }
+    pageLoadKey = pageViewKey(normalizePath(pathname));
+    pageLoad = createPageLoad(
+      {
+        page: pageTypeOf(getRoute()),
+        site: siteOf(hostname),
+        device: getDevice(),
+        appStartedAt,
+      },
+      (props, loadedAt) => enqueue('page_load', props, loadedAt),
+    );
+  } catch {
+    // Never throw from analytics.
+  }
+}
+
+// Module-level, so useReportWebVitals sees one callback and subscribes once.
+function onLoadMetric(metric: LoadMetric) {
+  try {
+    pageLoad?.report(metric);
+  } catch {
+    // Never throw from analytics.
+  }
+}
+
+/**
+ * Times this full page load. Use it in the first component `_app` renders:
+ * effects run in render order, children before parents, so web-vitals then
+ * registers its page-hide listeners before any page's first event registers
+ * the tracker's, which must run after them (see onLeave).
+ */
+export function usePageLoadTiming(): void {
+  // Before useReportWebVitals: it can report first content straight away.
+  useEffect(startPageLoad, []);
+  useReportWebVitals(onLoadMetric);
 }
 
 // ---------------------------------------------------------------------------
