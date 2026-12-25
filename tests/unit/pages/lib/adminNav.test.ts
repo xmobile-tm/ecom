@@ -88,6 +88,7 @@ describe('adminNav', () => {
     expect(products?.children?.map((c) => c.href)).toEqual([
       '/admin/products/edit',
       '/admin/products/hidden',
+      '/admin/products/deleted',
       '/admin/bulk-edit',
     ]);
   });

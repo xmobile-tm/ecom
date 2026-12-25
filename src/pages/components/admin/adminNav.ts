@@ -122,6 +122,7 @@ export const adminNav: AdminNavGroup[] = [
             labelKey: 'adminNavHiddenProducts',
             href: '/admin/products/hidden',
           },
+          { labelKey: 'deletedProducts', href: '/admin/products/deleted' },
           {
             labelKey: 'adminNavBulkEdit',
             href: '/admin/bulk-edit',
