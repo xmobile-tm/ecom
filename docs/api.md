@@ -38,7 +38,7 @@ Shared auth types: `AuthenticatedRequest` (req with `userId`, `grade`). Admin ch
 
 ## Approvals (Helper changes waiting)
 
-GET only so far. Signed-in Helper, Admin or Superuser (by the grade in the database); everyone else gets 401. Admins see everything, a Helper only their own. Response types: `src/lib/suggestions/apiTypes.ts` (browser-safe; it also explains which strings are i18n keys).
+Reading: signed-in Helper, Admin or Superuser (by the grade in the database); everyone else gets 401. Admins see everything, a Helper only their own. Response types: `src/lib/suggestions/apiTypes.ts` (browser-safe; it also explains which strings are i18n keys).
 
 | Path                   | Query                                                                                                 | Answers                                                                                         |
 | ---------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -47,3 +47,13 @@ GET only so far. Signed-in Helper, Admin or Superuser (by the grade in the datab
 | `api/approvals/item`   | `itemType`, `id` (optional, comma separated)                                                          | `ApprovalItemList`: the waiting cards for one edit screen; `product` includes its prices        |
 
 The `outdated` tab also holds failed cards until they are dismissed. The list (first page) and `item` first bring waiting cards up to date (expired, stuck, outdated).
+
+Deciding (POST, Admin and Superuser only; a Helper gets 403 `HELPER_NEEDS_APPROVAL`):
+
+| Path                    | Body                                        | Does                                                                                     |
+| ----------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `api/approvals/approve` | `id`, `confirmed?`                          | Makes the change live. `CONFIRM_REQUIRED` (big price jump) until `confirmed: true`       |
+| `api/approvals/reject`  | `id`, `preset?`, `reason?`, `withChildren?` | Rejects. `HAS_WAITING_CHILDREN` (with `data.waitingChildren`) until `withChildren: true` |
+| `api/approvals/dismiss` | `id`                                        | Clears an outdated or failed card                                                        |
+
+A refusal has a `code` (`ApprovalCode`); any answer about an existing card carries it as `data.card`. `FAILED` (500) means the change may be half done and is not retried.

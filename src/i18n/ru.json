@@ -1306,5 +1306,10 @@
   "approvalWarningDelete": "Эта цена будет удалена.",
   "approvalWarningNearZero": "Новая цена меньше 1.",
   "approvalWarningPopularCleared": "Категория перестанет быть популярной.",
-  "approvalWarningSaleStops": "Скидка перестанет показываться."
+  "approvalWarningSaleStops": "Скидка перестанет показываться.",
+  "approvalReasonWrongPrice": "Неверная цена",
+  "approvalReasonWrongProduct": "Не тот товар",
+  "approvalReasonBadTranslation": "Плохой перевод",
+  "approvalReasonBadPicture": "Плохая картинка",
+  "approvalReasonNotNeeded": "Не нужно"
 }

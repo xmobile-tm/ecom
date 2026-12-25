@@ -1304,5 +1304,10 @@
   "approvalWarningDelete": "Bu fiyat silinecek.",
   "approvalWarningNearZero": "Yeni fiyat 1’in altında.",
   "approvalWarningPopularCleared": "Kategori artık popüler olarak işaretli olmayacak.",
-  "approvalWarningSaleStops": "İndirim artık gösterilmeyecek."
+  "approvalWarningSaleStops": "İndirim artık gösterilmeyecek.",
+  "approvalReasonWrongPrice": "Yanlış fiyat",
+  "approvalReasonWrongProduct": "Yanlış ürün",
+  "approvalReasonBadTranslation": "Kötü çeviri",
+  "approvalReasonBadPicture": "Kötü resim",
+  "approvalReasonNotNeeded": "Gerek yok"
 }

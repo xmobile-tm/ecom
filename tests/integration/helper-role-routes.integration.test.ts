@@ -101,6 +101,9 @@ const ADMIN_ROUTES: Record<string, Rules> = {
   'approvals/index': { GET: 'read' },
   'approvals/counts': { GET: 'read' },
   'approvals/item': { GET: 'read' },
+  'approvals/approve': { POST: 'needsApproval' },
+  'approvals/reject': { POST: 'needsApproval' },
+  'approvals/dismiss': { POST: 'needsApproval' },
   // Connected AI apps: not for Helpers at all.
   'mcp/grants': {
     GET: 'staffOnly',

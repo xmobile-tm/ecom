@@ -136,3 +136,86 @@ export type ApprovalItemList = {
   total: number;
   items: ApprovalCard[];
 };
+
+/*
+ * Writes: `POST /api/approvals/approve|reject|dismiss`.
+ */
+
+/** `code` of an answer that is not a success. */
+export type ApprovalCode =
+  /** The request body is not understood. */
+  | 'INVALID_REQUEST'
+  | 'NOT_FOUND'
+  | 'ITEM_NOT_FOUND'
+  | 'UNKNOWN_ACTION'
+  /** The value is not allowed; `data.reason` says why. */
+  | 'REFUSED'
+  | 'NOTHING_TO_SUGGEST'
+  | 'HELD_BY_OTHER'
+  | 'BEING_APPLIED'
+  | 'TOO_MANY_WAITING'
+  | 'TOO_MANY_AT_ONCE'
+  | 'DELETE_WAITING'
+  | 'INSIDE_WAITING'
+  | 'PARENT_NOT_WAITING'
+  | 'PARENT_NOT_APPROVED'
+  | 'PARENT_CLOSED'
+  /** Someone else decided it first, or it cannot be acted on any more. */
+  | 'NOT_WAITING'
+  | 'EXPIRED'
+  | 'OUTDATED'
+  | 'ALREADY_DONE'
+  /** Ask "Are you sure?", then send again with `confirmed: true`. */
+  | 'CONFIRM_REQUIRED'
+  /** Applying was refused, nothing changed; the card keeps `data.reason`. */
+  | 'APPLY_REFUSED'
+  /** Broke while applying: may be half done, and is not retried. */
+  | 'FAILED'
+  /** Rejecting takes `data.waitingChildren` more; send `withChildren: true`. */
+  | 'HAS_WAITING_CHILDREN'
+  | 'ONE_BY_ONE'
+  /** The server broke; reload to see what happened. */
+  | 'ERROR';
+
+/**
+ * The fixed rejection reasons. A card's `reason` then holds the i18n key; free
+ * text is stored as typed (a key is one word, like "approvalReasonNotNeeded").
+ */
+export const REJECT_PRESETS = {
+  WRONG_PRICE: 'approvalReasonWrongPrice',
+  WRONG_PRODUCT: 'approvalReasonWrongProduct',
+  BAD_TRANSLATION: 'approvalReasonBadTranslation',
+  BAD_PICTURE: 'approvalReasonBadPicture',
+  NOT_NEEDED: 'approvalReasonNotNeeded',
+} as const;
+
+export type RejectPreset = keyof typeof REJECT_PRESETS;
+
+export const REJECT_REASON_MAX = 500;
+
+export type ApproveRequest = { id: string; confirmed?: boolean };
+
+export type RejectRequest = {
+  id: string;
+  preset?: RejectPreset;
+  /** Free text; used instead of `preset` when both are sent. */
+  reason?: string;
+  withChildren?: boolean;
+};
+
+export type DismissRequest = { id: string };
+
+/** `data` of a write answer, a success or not. */
+export type ApprovalAnswerData = {
+  /** The card as it is now, whenever it exists. */
+  card?: ApprovalCard;
+  /** A sentence or a code; not sent for FAILED and ERROR. */
+  reason?: string;
+  /** Who holds the field (HELD_BY_OTHER and the like). */
+  heldBy?: string;
+  waitingChildren?: number;
+  /** A correction: the cards the new one took the place of. */
+  replaced?: string[];
+  /** A correction that asked for what was already waiting. */
+  unchanged?: boolean;
+};

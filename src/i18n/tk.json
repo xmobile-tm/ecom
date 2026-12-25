@@ -1306,5 +1306,10 @@
   "approvalWarningDelete": "Bu baha pozular.",
   "approvalWarningNearZero": "Täze baha 1-den pes.",
   "approvalWarningPopularCleared": "Kategoriýa indi meşhur hasaplanmaz.",
-  "approvalWarningSaleStops": "Arzanladyş görkezilmez."
+  "approvalWarningSaleStops": "Arzanladyş görkezilmez.",
+  "approvalReasonWrongPrice": "Baha nädogry",
+  "approvalReasonWrongProduct": "Haryt nädogry",
+  "approvalReasonBadTranslation": "Terjime erbet",
+  "approvalReasonBadPicture": "Surat erbet",
+  "approvalReasonNotNeeded": "Gerek däl"
 }

@@ -1304,5 +1304,10 @@
   "approvalWarningDelete": "This price will be deleted.",
   "approvalWarningNearZero": "The new price is below 1.",
   "approvalWarningPopularCleared": "The category will no longer be marked as popular.",
-  "approvalWarningSaleStops": "The sale price will stop showing."
+  "approvalWarningSaleStops": "The sale price will stop showing.",
+  "approvalReasonWrongPrice": "Wrong price",
+  "approvalReasonWrongProduct": "Wrong product",
+  "approvalReasonBadTranslation": "Bad translation",
+  "approvalReasonBadPicture": "Bad picture",
+  "approvalReasonNotNeeded": "Not needed"
 }

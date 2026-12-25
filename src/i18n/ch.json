@@ -1306,5 +1306,10 @@
   "approvalWarningDelete": "Bu praýs öçürilädi.",
   "approvalWarningNearZero": "Taza praýs 1-dän pas.",
   "approvalWarningPopularCleared": "Kategoriýa indi populýarny bolmidi.",
-  "approvalWarningSaleStops": "Skidka indi görkezilmidi."
+  "approvalWarningSaleStops": "Skidka indi görkezilmidi.",
+  "approvalReasonWrongPrice": "Praýs ýalňyş",
+  "approvalReasonWrongProduct": "Towar ýalňyş",
+  "approvalReasonBadTranslation": "Perewod erbet",
+  "approvalReasonBadPicture": "Surat erbet",
+  "approvalReasonNotNeeded": "Gäräk ämäz"
 }
