@@ -167,6 +167,8 @@ describe('bulk move on the products screen', { timeout: 30_000 }, () => {
     expect(
       (await screen.findByRole('alert', { hidden: true })).textContent,
     ).toContain('Could not move the products.');
+    // Some may have moved before the failure, so the list is read again.
+    expect(calls('/api/product/admin-list')).toHaveLength(2);
   });
 
   it('takes at most 50', async () => {

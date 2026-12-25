@@ -121,10 +121,13 @@ export default function MoveProductsBar({
         onClear();
       } else if (!isHelperRefusal(response)) {
         onError(serverMessageKey(response.message) ?? 'moveProductsError');
+        // Some may have moved before it failed: the list is read again.
+        onMoved([]);
       }
     } catch (error) {
       console.error(error);
       onError('moveProductsError');
+      onMoved([]);
     } finally {
       setMoving(false);
       setPanelOpen(false);
