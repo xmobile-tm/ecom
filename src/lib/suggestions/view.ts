@@ -612,13 +612,17 @@ export async function approvalItemList(
   };
   await refreshSuggestions(match);
   const where = { AND: [match, tabWhere('waiting')] };
-  const [total, rows] = await Promise.all([
-    dbClient.suggestion.count({ where }),
+  const oldest = (field: Prisma.StringFilter | string, take: number) =>
     dbClient.suggestion.findMany({
-      where,
+      where: { AND: [where, { field }] },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: ITEM_LIMIT,
-    }),
+      take,
+    });
+  // New things first: pickers offer them, so many edits must not push them out.
+  const [total, made] = await Promise.all([
+    dbClient.suggestion.count({ where }),
+    oldest(CREATE_FIELD, ITEM_LIMIT),
   ]);
-  return { total, items: await approvalCards(viewer, rows) };
+  const rest = await oldest({ not: CREATE_FIELD }, ITEM_LIMIT - made.length);
+  return { total, items: await approvalCards(viewer, [...made, ...rest]) };
 }

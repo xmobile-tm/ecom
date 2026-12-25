@@ -589,4 +589,84 @@ describe("a Helper's My suggestions", { timeout: 30_000 }, () => {
       within(article('a')).getByRole('button', { name: 'Withdraw' }),
     ).toBeTruthy();
   });
+
+  it('corrects a waiting new price and keeps a refused one open', async () => {
+    const created = mine('n', {
+      action: 'price.create',
+      field: 'create',
+      wantedValue: {
+        name: 'Case',
+        price: '10',
+        priceInTmt: '200',
+        displayPriceTmt: null,
+        salePriceTmt: null,
+        categoryId: 'c-1',
+      },
+    });
+    listAnswer = () => page([created]);
+    writeAnswer = () => ({ success: false, data: { reason: 'emptyField' } });
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Item n');
+
+    await user.click(button('Correct'));
+    const dialog = screen.getByRole('dialog', { name: 'Correct' });
+    const price = within(dialog).getByRole('textbox', { name: 'Price (USD)' });
+    await user.clear(price);
+    await user.type(price, '12');
+    await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
+    await within(dialog).findByRole('alert');
+
+    writeAnswer = () => ({ success: true, data: {} });
+    const before = lists().length;
+    await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
+    await waitFor(() => expect(lists().length).toBeGreaterThan(before));
+    expect(writes()[1].body).toEqual({
+      id: 'n',
+      action: 'correct',
+      newValue: {
+        name: 'Case',
+        price: '12',
+        // Typed for the old dollar price: worked out again.
+        priceInTmt: null,
+        displayPriceTmt: null,
+        salePriceTmt: null,
+        categoryId: 'c-1',
+      },
+    });
+    await screen.findByText(/Sent for approval/);
+  });
+
+  it('corrects one language of a waiting new product', async () => {
+    listAnswer = () =>
+      page([
+        mine('p', {
+          action: 'product.create',
+          field: 'create',
+          wantedValue: {
+            name: '{"en":"Phone","ru":"Телефон"}',
+            description: null,
+            brandId: 'b-1',
+          },
+        }),
+      ]);
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Item p');
+
+    await user.click(button('Correct'));
+    const dialog = screen.getByRole('dialog', { name: 'Correct' });
+    const name = within(dialog).getByRole('textbox', {
+      name: 'Name · English',
+    });
+    await user.clear(name);
+    await user.type(name, 'Phone 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body!.newValue).toEqual({
+      name: '{"en":"Phone 2","ru":"Телефон"}',
+      description: null,
+      brandId: 'b-1',
+    });
+  });
 });

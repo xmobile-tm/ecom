@@ -105,12 +105,34 @@ describe('ApprovalCard', () => {
   it("gives a Helper's card no approve, reject or selection", () => {
     show({
       card: card({
+        action: 'brand.create',
+        field: 'create',
+        wantedValue: { name: 'Acme' },
         actions: { ...noActions, withdraw: true, correct: true },
       }),
       ...handlers(),
     });
     expect(buttons()).toEqual(['Withdraw', 'Correct']);
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  // A change of a live thing is redone on its own screen.
+  it('offers no Correct on anything but a new thing', () => {
+    show({
+      card: card({ actions: { ...noActions, correct: true } }),
+      ...handlers(),
+    });
+    expect(buttons()).toEqual([]);
+  });
+
+  it('shows a value that stays the same once', () => {
+    show({
+      card: card({
+        lines: [{ label: 'approvalFieldBrand', from: 'Acme', to: 'Acme' }],
+      }),
+    });
+    const line = screen.getByTestId('approval-line');
+    expect(line.textContent).toBe('Brand: Acme');
   });
 
   it('shows no button without its handler', () => {

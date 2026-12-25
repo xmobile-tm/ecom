@@ -559,6 +559,38 @@ describe('Approvals read API (integration)', () => {
     await prisma.category.delete({ where: { id: made } });
   });
 
+  it('keeps waiting new things among 100 cards of an edit screen', async () => {
+    for (let i = 0; i < 100; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const brand = await prisma.brand.create({
+        data: { name: `Many Brand ${i}` },
+      });
+      // eslint-disable-next-line no-await-in-loop
+      await suggest(
+        helper,
+        'brand.rename',
+        'brand',
+        brand.id,
+        'name',
+        `Many Renamed ${i}`,
+      );
+    }
+    const made = await suggest(
+      helper,
+      'brand.create',
+      'brand',
+      `new-${randomUUID()}`,
+      'create',
+      { name: 'Read Made Last' },
+    );
+
+    const data = await item(helper, { itemType: 'brand' });
+
+    expect(data.total).toBe(101);
+    expect(data.items).toHaveLength(100);
+    expect(data.items[0].id).toBe(made.id);
+  });
+
   it('pages 20 at a time without gaps or repeats', async () => {
     const made: string[] = [];
     for (let i = 0; i < 25; i += 1) {

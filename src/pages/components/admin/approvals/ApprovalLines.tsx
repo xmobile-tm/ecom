@@ -81,6 +81,8 @@ export default function ApprovalLines({
     const outdated = live !== undefined;
 
     if (!outdated) {
+      // Said only to show where it stays, e.g. a restored product's category.
+      if (from != null && from === to) return { inline: text.value(to) };
       if (isDeletion && to == null) {
         return { inline: from == null ? null : text.value(from) };
       }

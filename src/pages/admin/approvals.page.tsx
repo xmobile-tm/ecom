@@ -9,6 +9,9 @@ import ApprovalFilters from '@/pages/components/admin/approvals/ApprovalFilters'
 import ApprovalGroup, {
   groupCards,
 } from '@/pages/components/admin/approvals/ApprovalGroup';
+import CorrectPanel, {
+  useCorrect,
+} from '@/pages/components/admin/approvals/CorrectPanel';
 import {
   ConfirmPanel,
   RejectPanel,
@@ -80,6 +83,9 @@ export default function ApprovalsPage() {
     if (!current || (ok && card.waitingChildren > 0)) await list.reload();
   });
 
+  // The corrected change is a new card.
+  const correct = useCorrect(token, list.reload);
+
   const waitingIds = new Set(
     list.cards
       .filter((card) => card.status === 'WAITING')
@@ -130,9 +136,9 @@ export default function ApprovalsPage() {
             key={cards[0].group.key}
             cards={cards}
             waitingIds={waitingIds}
-            busy={busy || withdraw.busy}
+            busy={busy || withdraw.busy || correct.busy}
             {...(isHelper
-              ? { onWithdraw: withdraw.ask }
+              ? { onWithdraw: withdraw.ask, onCorrect: correct.ask }
               : {
                   onApprove: decisions.approve,
                   onReject: decisions.reject,
@@ -247,12 +253,14 @@ export default function ApprovalsPage() {
       </ConfirmPanel>
 
       <WithdrawPanel withdraw={withdraw} />
+      <CorrectPanel correct={correct} />
 
       <NoticeSnackbar
-        notice={notice ?? withdraw.notice}
+        notice={notice ?? withdraw.notice ?? correct.notice}
         onClose={() => {
           decisions.closeNotice();
           withdraw.closeNotice();
+          correct.closeNotice();
         }}
       />
     </AdminLayout>

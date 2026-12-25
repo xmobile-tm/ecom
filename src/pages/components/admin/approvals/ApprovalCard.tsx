@@ -1,6 +1,7 @@
 import type { ApprovalCard as Card } from '@/lib/suggestions/apiTypes';
 import ApprovalLines from '@/pages/components/admin/approvals/ApprovalLines';
 import ApprovalPictures from '@/pages/components/admin/approvals/ApprovalPictures';
+import { canCorrect } from '@/pages/components/admin/approvals/CorrectPanel';
 import { useApprovalText } from '@/pages/components/admin/approvals/text';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { formatDate } from '@/pages/orders/lib/utils';
@@ -110,7 +111,7 @@ export default function ApprovalCard({
     },
     {
       key: 'approvalActionCorrect',
-      shown: card.actions.correct,
+      shown: canCorrect(card),
       handler: onCorrect,
       color: 'primary' as const,
       variant: 'outlined' as const,
