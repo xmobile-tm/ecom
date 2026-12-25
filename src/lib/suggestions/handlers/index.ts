@@ -5,6 +5,7 @@
 import { registerSuggestionHandler } from '../registry';
 import { brandHandlers } from './brand';
 import { categoryHandlers } from './category';
+import { deletionHandlers } from './deletion';
 import { imageHandlers } from './images';
 import { priceHandlers } from './price';
 import { productHandlers } from './product';
@@ -15,4 +16,5 @@ import { productHandlers } from './product';
   ...priceHandlers,
   ...categoryHandlers,
   ...brandHandlers,
+  ...deletionHandlers,
 ].forEach(registerSuggestionHandler);

@@ -540,17 +540,13 @@ async function prepare(
   return { input: { ...input, ...target }, keys, oldValue, newValue };
 }
 
-/** So an expired holder does not keep the field until the job runs. */
-async function expireHolders(lockKeys: string[]): Promise<void> {
-  const stale = await dbClient.suggestionLock.findMany({
-    where: {
-      key: { in: lockKeys },
-      suggestion: { status: 'WAITING', expiresAt: { lte: new Date() } },
-    },
-  });
-  for (const { suggestionId } of stale) {
-    await expire(suggestionId);
-  }
+/**
+ * So that nothing over keeps its field, or a deletion its contents, until the
+ * job runs.
+ */
+async function closeStale(): Promise<void> {
+  await failStuckSuggestions();
+  await expireSuggestions();
 }
 
 /**
@@ -589,7 +585,7 @@ async function submit(
   const prepared = await prepare(input);
   if ('ok' in prepared) return prepared;
   const { keys, oldValue, newValue } = prepared;
-  await expireHolders(keys.lockKeys);
+  await closeStale();
   return writeLocked<SuggestionOutcome>((tx) =>
     insertSuggestion(tx, prepared.input, keys, oldValue, newValue),
   );
@@ -617,7 +613,7 @@ export async function suggestChanges(
   if (prepared.length === 0) {
     return { ok: true, suggestions: [], replaced: [] };
   }
-  await expireHolders(prepared.flatMap(({ keys }) => keys.lockKeys));
+  await closeStale();
 
   return writeLocked<BatchOutcome>(async (tx) => {
     const suggestions: Suggestion[] = [];

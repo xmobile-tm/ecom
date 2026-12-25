@@ -56,6 +56,18 @@ export const CATEGORY_ROOT = 'root';
 /** `itemType` "brand", field "name", string. */
 export const BRAND_RENAME = 'brand.rename';
 
+/** `itemType` "product", field "delete", value `true`. */
+export const PRODUCT_DELETE = 'product.delete';
+/** `itemType` "category", field "delete", value `true`: with all inside it. */
+export const CATEGORY_DELETE = 'category.delete';
+/**
+ * `itemType` "product", field "restore", value `ProductRestoreValue`: where the
+ * deleted product comes back to.
+ */
+export const PRODUCT_RESTORE = 'product.restore';
+
+export type ProductRestoreValue = { categoryId: string; brandId: string };
+
 /**
  * New things: `itemId` a placeholder, field CREATE_FIELD. A category's value is
  * {name: stored locale map, predecessorId: string|null, popular: boolean}; a
@@ -178,6 +190,13 @@ export const APPROVAL = {
   imagesRemoved: 'approvalImagesRemoved',
   imagesReordered: 'approvalImagesReordered',
   imagesMain: 'approvalImagesMain',
+  subcategories: 'approvalFieldSubcategories',
+  products: 'approvalFieldProducts',
+  cartLines: 'approvalFieldCartLines',
+  state: 'approvalFieldState',
+  restored: 'approvalRestored',
+  deletesProduct: 'approvalWarningDeleteProduct',
+  deletesCategory: 'approvalWarningDeleteCategory',
 } as const;
 
 /** "type:id:field", the lock every suggestion holds. */
