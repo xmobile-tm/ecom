@@ -40,7 +40,7 @@ Shared auth types: `AuthenticatedRequest` (req with `userId`, `grade`). Admin ch
 
 ### Waiting pictures
 
-A picture a Helper uploads is not public until approved. It lives in a private folder ([environment.md](environment.md), `WAITING_IMAGES_DIR`), and a suggestion's payload names it as `waiting:<ownerUserId>_<uuid>.<ext>` (`ext`: `jpg`, `png` or `webp`). Approval copies it among the live images; the hourly `suggestions-cleanup` job deletes pictures no suggestion needs any more.
+A picture a Helper uploads is not public until approved. It lives in a private folder ([environment.md](environment.md), `WAITING_IMAGES_DIR`), and a suggestion's payload names it as `waiting:<ownerUserId>_<uuid>.<ext>` (`ext`: `jpg`, `png` or `webp`). Approval copies it among the live images; the hourly `suggestions-cleanup` job deletes pictures no suggestion needs any more. The folder is capped at about 500 MB: an upload that does not fit is refused with `409` `SUGGESTION_IMAGES_FULL`, a file that fails the image checks with `400` `SUGGESTION_INVALID`.
 
 `GET api/approvals/image?ref=<waiting ref>[&preview=1]` returns the picture; `preview=1` returns a WebP at most 600 px wide, for lists. Admin, Superuser and the Helper who uploaded it only: guests and customers get 401, another Helper 404, a malformed `ref` 400. The answer is `Cache-Control: private`.
 

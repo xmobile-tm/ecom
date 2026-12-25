@@ -1,3 +1,5 @@
+import os from 'node:os';
+import path from 'node:path';
 import { inject, vi } from 'vitest';
 
 import type { IntegrationCatalog } from './integration-types';
@@ -21,6 +23,12 @@ export async function prepareIntegrationWorker(): Promise<{
   vi.stubEnv('ACCESS_TOKEN_SECRET', ACCESS_TOKEN_SECRET);
   vi.stubEnv('REFRESH_TOKEN_SECRET', REFRESH_TOKEN_SECRET);
   vi.stubEnv('NODE_ENV', 'test');
+  // The clean-up job sweeps this folder against the test database, so it must
+  // never be the developer's own ./waiting-images.
+  vi.stubEnv(
+    'WAITING_IMAGES_DIR',
+    path.join(os.tmpdir(), `waiting-images-int-${process.pid}`),
+  );
 
   await resetPrismaGlobalSingleton();
   vi.resetModules();
