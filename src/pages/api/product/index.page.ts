@@ -13,7 +13,9 @@ import {
   ProductEdit,
   ProductWriteResult,
 } from '@/lib/productWrites';
+import { isHelperGrade } from '@/lib/roles';
 import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
+import { productEditRequest } from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
 import {
   listingOrderBy,
@@ -25,9 +27,11 @@ import {
   ProductWhereOptions,
 } from '@/pages/api/product/productWhere';
 import addCors from '@/pages/api/utils/addCors';
+import { readHelperForm, sendForApproval } from '@/pages/api/utils/helperGate';
 import {
   hasStaffBearer,
   requireStaffBearerAuth,
+  requireSuggesterBearerAuth,
 } from '@/pages/api/utils/staffAuth';
 import {
   PRODUCTS_PER_PAGE,
@@ -544,7 +548,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't delete the product" });
     }
   } else if (method === 'PUT') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
     const { productId } = query;
     if (productId == null) {
@@ -552,6 +556,13 @@ export default async function handler(
       return res
         .status(404)
         .json({ success: false, message: 'No product id provided' });
+    }
+
+    // A HELPER's edit waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, async () =>
+        productEditRequest(productId as string, await readHelperForm(req)),
+      );
     }
 
     try {

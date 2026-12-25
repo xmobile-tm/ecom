@@ -240,10 +240,15 @@ describe('Helper on the order, dashboard and hierarchy routes (integration)', ()
 
     for (const args of writes()) {
       const { status, body } = await call(...args);
-      expect({ args: args[3], status, code: body.code }).toEqual({
+      // Category tree changes wait for approval (202, or 400 when the
+      // category already is that way); the rest is refused outright.
+      const expected =
+        args[0] === 'hierarchy'
+          ? { success: false }
+          : { status: 403, code: 'HELPER_NEEDS_APPROVAL' };
+      expect({ args: args[3], status, ...body }).toMatchObject({
         args: args[3],
-        status: 403,
-        code: 'HELPER_NEEDS_APPROVAL',
+        ...expected,
       });
     }
 

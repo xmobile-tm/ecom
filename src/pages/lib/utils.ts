@@ -427,7 +427,8 @@ export const addEditCategory = async ({
       },
     );
 
-    if (!response.ok) {
+    // 202 is a Helper's change sent for approval: not saved.
+    if (!response.ok || response.status === 202) {
       const { message } = reportHelperRefusal(await response.json());
       throw new Error(message || 'Failed to edit category');
     }

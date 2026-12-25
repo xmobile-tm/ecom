@@ -243,10 +243,8 @@ describe('Helper on the product, chat status and remaining routes (integration)'
     const before = await catalog();
     const writes: [Route, RequestMethod, Record<string, string>][] = [
       ['product', 'POST', {}],
-      ['product', 'PUT', { productId: shownId }],
       ['product', 'DELETE', { productId: shownId }],
       ['category', 'POST', {}],
-      ['category', 'PUT', { categoryId }],
       ['category', 'DELETE', { categoryId }],
       ['pricesBulk', 'POST', {}],
       ['listingRank', 'PUT', {}],

@@ -28,6 +28,7 @@ import type {
   ApplyContext,
   ApplyResult,
   Json,
+  ProposedChange,
   SuggestionDescription,
   SuggestionHandler,
   SuggestionTarget,
@@ -239,6 +240,7 @@ async function popularError(
   target: SuggestionTarget,
   newValue: Json,
   stage: ValidateStage,
+  alongside: ProposedChange[] = [],
 ): Promise<string | null> {
   if (target.itemType !== 'category' || target.field !== 'popular') {
     return 'Unknown field';
@@ -248,7 +250,16 @@ async function popularError(
   if (!category) return CATEGORY_NOT_FOUND;
   if (
     category.predecessorId != null &&
-    !(stage === 'suggest' && (await movingToTop(category.id)))
+    !(
+      stage === 'suggest' &&
+      (alongside.some(
+        (change) =>
+          change.action === CATEGORY_MOVE &&
+          change.itemId === category.id &&
+          change.newValue === null,
+      ) ||
+        (await movingToTop(category.id)))
+    )
   ) {
     return NOT_TOP_LEVEL;
   }

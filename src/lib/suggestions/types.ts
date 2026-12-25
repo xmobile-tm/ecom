@@ -20,6 +20,12 @@ export type SuggestionTarget = {
   field: string;
 };
 
+/** A change somebody wants, before it is stored. */
+export type ProposedChange = SuggestionTarget & {
+  action: string;
+  newValue: unknown;
+};
+
 export type SuggestionKeys = {
   /**
    * Only one waiting suggestion may hold each key (enforced by the database).
@@ -92,11 +98,15 @@ export type SuggestionHandler = {
 
   keys(target: SuggestionTarget, newValue: Json): Promise<SuggestionKeys>;
 
-  /** A refusal reason, or null when the change is allowed. */
+  /**
+   * A refusal reason, or null when the change is allowed. `alongside` holds
+   * the earlier changes of the same Save, not stored yet.
+   */
   validate(
     target: SuggestionTarget,
     newValue: Json,
     stage: ValidateStage,
+    alongside?: ProposedChange[],
   ): Promise<string | null>;
 
   /** Defaults to deep equality (object key order ignored). */

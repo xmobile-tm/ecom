@@ -170,7 +170,14 @@ describe('Helper on the brand, color and price routes (integration)', () => {
   it('refuses every Helper write with the code and changes nothing', async () => {
     const before = await snapshot();
 
-    for (const [method, url, options] of writes()) {
+    // Price edits and deletions and brand renames wait for approval instead:
+    // see helper-approval-gate.
+    const forApproval = ['PUT /api/brand', 'PUT /api/prices'].concat(
+      'DELETE /api/prices',
+    );
+    for (const [method, url, options] of writes().filter(
+      ([m, u]) => !forApproval.includes(`${m} ${u}`),
+    )) {
       const { status, body } = await call(
         helper.accessToken,
         method,

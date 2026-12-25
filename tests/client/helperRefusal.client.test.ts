@@ -9,7 +9,7 @@ import {
   reportHelperRefusal,
   subscribeHelperRefusal,
 } from '@/pages/lib/helperRefusal';
-import { deleteCategory } from '@/pages/lib/utils';
+import { addEditCategory, deleteCategory } from '@/pages/lib/utils';
 
 vi.mock('@/pages/lib/UserContext', () => ({
   useUserContext: () => ({ setAccessToken: vi.fn() }),
@@ -82,5 +82,67 @@ describe('helper refusal', () => {
     });
     expect(listener).toHaveBeenCalledTimes(3);
     unsubscribe();
+  });
+});
+
+describe('helper change sent for approval', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('counts as not saved and says what happened', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeHelperRefusal(listener);
+
+    const sent = reportHelperRefusal({
+      success: false,
+      code: 'SENT_FOR_APPROVAL',
+      message: 'Sent for approval',
+    });
+    const held = reportHelperRefusal({
+      success: false,
+      code: 'SUGGESTION_HELD',
+      message: 'Already waiting for approval',
+      data: { holderName: 'Aman' },
+    });
+
+    expect(isHelperRefusal(sent)).toBe(true);
+    expect(isHelperRefusal(new Error(sent.message))).toBe(true);
+    expect(isHelperRefusal(held)).toBe(true);
+    expect(listener.mock.calls).toEqual([
+      [{ key: 'helperSentForApproval', severity: 'info' }],
+      [
+        {
+          key: 'helperSuggestionHeld',
+          values: { name: 'Aman' },
+          severity: 'warning',
+        },
+      ],
+    ]);
+    unsubscribe();
+  });
+
+  it('does not let the category form treat a 202 as saved', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ success: false, code: 'SENT_FOR_APPROVAL' }),
+          { status: 202 },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      addEditCategory({
+        type: 'edit',
+        formJson: { categoryNameInEnglish: 'Phones' },
+        categoryImageUrl: undefined,
+        categoryImageFile: undefined,
+        selectedCategoryId: 'id',
+        accessToken: 'token',
+        setCategories: vi.fn(),
+      }),
+    ).rejects.toThrow('helperSentForApproval');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,526 @@
+/**
+ * Turns a Helper's request to a section 3 route into the changes to suggest.
+ * The admin screens send whole forms, so only what differs from the live value
+ * becomes a change. A request with anything not covered here is refused as a
+ * whole: nothing is ever dropped silently. Nothing here writes.
+ *
+ * To cover one more action: give it a handler, then return its change here.
+ */
+import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
+import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
+import dbClient from '@/lib/dbClient';
+import { LOCALES, parseLocaleText } from '@/lib/mcp/catalogKit';
+import { applyImageOrder, parseImageOrder } from '@/lib/productImageOrder';
+import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
+import { trimName } from '@/lib/trimName';
+import { BRAND_NOT_FOUND } from '@/lib/brandWrites';
+import { rateForPrice } from '@/lib/dollarRates';
+import { pricesFromUsd, storedPrice } from '@/pages/lib/priceDisplay';
+import { basePriceIdOf } from '@/pages/lib/saleVariant';
+import type { Prices } from '@prisma/client';
+
+import {
+  BRAND_RENAME,
+  CATEGORY_MOVE,
+  CATEGORY_POPULAR,
+  CATEGORY_RENAME,
+  CATEGORY_REORDER,
+  PRICE_DELETE,
+  PRICE_EDIT,
+  PRODUCT_CATEGORY,
+  PRODUCT_DESCRIPTION,
+  PRODUCT_EDIT,
+  PRODUCT_STOCK,
+  sameText,
+  textOrNull,
+} from './handlers/common';
+import { categoryOrderStep } from './handlers/category';
+import type { ProposedChange } from './types';
+
+export type HelperRequest =
+  /**
+   * `withdraw`: a waiting suggestion to take back when nothing is left to
+   * change (reorder steps that add up to the live order again).
+   */
+  | { changes: ProposedChange[]; withdraw?: string }
+  /** Not covered: the plain "needs approval" refusal. */
+  | { needsApproval: true }
+  | { status: number; message: string };
+
+const NOT_COVERED: HelperRequest = { needsApproval: true };
+const BAD_REQUEST: HelperRequest = { status: 400, message: 'Invalid request' };
+
+/** Text fields of a multipart form, and whether it carried any file. */
+export type HelperForm = {
+  fields: Record<string, string[]>;
+  hasFiles: boolean;
+};
+
+const only = (object: object, allowed: string[]) =>
+  Object.keys(object).every((key) => allowed.includes(key));
+
+const sameList = (a: string[], b: string[]) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** Text areas hand back "\n", whatever line ends were stored. */
+const lines = (value: string | null | undefined): string | null =>
+  value == null ? null : value.replace(/\r\n?/g, '\n');
+
+/** One change per language whose text differs. */
+function localeChanges(
+  target: { action: string; itemType: string; itemId: string },
+  key: 'name' | 'description',
+  stored: string | null,
+  sent: string | null,
+): ProposedChange[] {
+  const before = parseLocaleText(stored);
+  const after = parseLocaleText(sent);
+  return LOCALES.filter(
+    (locale) => !sameText(lines(before[locale]), lines(after[locale])),
+  ).map((locale) => ({
+    ...target,
+    field: `${key}.${locale}`,
+    newValue: textOrNull(after[locale]),
+  }));
+}
+
+const stringList = (json: string): string[] | null => {
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) && value.every((v) => typeof v === 'string')
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const PRODUCT_FIELDS = [
+  'name',
+  'categoryId',
+  'brandId',
+  'description',
+  'price',
+  'tags',
+  'videoUrls',
+  'isOutOfStock',
+  'isRecommended',
+  'imageUrls',
+  'deleteImageUrls',
+  'imageOrder',
+];
+
+/** Whether the form would leave the product's image list other than it is. */
+function changesImages(
+  current: string[],
+  fields: Record<string, string[]>,
+): boolean {
+  const list = (key: string) =>
+    fields[key]?.[0] ? stringList(fields[key][0]) : [];
+  const dropped = list('deleteImageUrls');
+  const pasted = list('imageUrls');
+  if (dropped == null || pasted == null) return true;
+  const next = applyImageOrder(
+    [...current.filter((url) => !dropped.includes(url)), ...pasted].map(
+      (url) => ({ token: url, path: url }),
+    ),
+    parseImageOrder(fields.imageOrder?.[0]),
+  );
+  return !sameList(next, current);
+}
+
+/** `PUT /api/product` */
+export async function productEditRequest(
+  productId: string,
+  { fields, hasFiles }: HelperForm,
+): Promise<HelperRequest> {
+  if (hasFiles || !only(fields, PRODUCT_FIELDS)) return NOT_COVERED;
+  const product = await dbClient.product.findFirst({
+    where: { id: productId, deletedAt: null },
+  });
+  if (product == null) return { status: 404, message: PRODUCT_NOT_FOUND };
+
+  const value = (key: string): string | undefined => fields[key]?.[0];
+  if (changesImages(product.imgUrls, fields)) return NOT_COVERED;
+  const recommended = value('isRecommended');
+  if (
+    recommended != null &&
+    (recommended === 'true') !== (product.recommendedOrder != null)
+  ) {
+    return NOT_COVERED;
+  }
+
+  const changes: ProposedChange[] = [];
+  const change = (action: string, field: string, newValue: unknown) =>
+    changes.push({
+      action,
+      itemType: 'product',
+      itemId: product.id,
+      field,
+      newValue,
+    });
+
+  // As the direct edit: an empty category or brand means "leave it".
+  const categoryId = value('categoryId');
+  if (categoryId && categoryId !== product.categoryId) {
+    change(PRODUCT_CATEGORY, 'categoryId', categoryId);
+  }
+  const target = { itemType: 'product', itemId: product.id };
+  const name = value('name');
+  if (name != null) {
+    changes.push(
+      ...localeChanges(
+        { ...target, action: PRODUCT_EDIT },
+        'name',
+        product.name,
+        name,
+      ),
+    );
+  }
+  const description = value('description');
+  if (description != null) {
+    changes.push(
+      ...localeChanges(
+        { ...target, action: PRODUCT_DESCRIPTION },
+        'description',
+        product.description,
+        description,
+      ),
+    );
+  }
+  const brandId = value('brandId');
+  if (brandId && brandId !== product.brandId) {
+    change(PRODUCT_EDIT, 'brandId', brandId);
+  }
+  const price = value('price');
+  if (price != null) {
+    const idOf = (stored: string | null) => basePriceIdOf(stored) ?? stored;
+    const next = idOf(storedPrice(price));
+    if (next !== idOf(product.price)) change(PRODUCT_EDIT, 'price', next);
+  }
+  const tags = value('tags');
+  if (tags != null) {
+    const next = stringList(tags);
+    if (next == null) return BAD_REQUEST;
+    if (!sameList(next, product.tags)) change(PRODUCT_EDIT, 'tags', next);
+  }
+  const videoUrls = value('videoUrls');
+  if (videoUrls != null) {
+    const next = stringList(videoUrls)?.filter(Boolean);
+    if (next == null) return BAD_REQUEST;
+    // The form posts its empty boxes too.
+    if (!sameList(next, product.videoUrls.filter(Boolean))) {
+      change(PRODUCT_EDIT, 'videoUrls', next);
+    }
+  }
+  const stock = value('isOutOfStock');
+  if (stock != null && (stock === 'true') !== (product.outOfStockAt != null)) {
+    change(PRODUCT_STOCK, 'stock', stock === 'true');
+  }
+  return { changes };
+}
+
+const PRICE_KEYS = [
+  'id',
+  'name',
+  'price',
+  'priceInTmt',
+  'displayPriceTmt',
+  'salePriceTmt',
+  'isOutOfStock',
+  'productId',
+  // View only for a Helper: accepted only when they change nothing.
+  'categoryId',
+  'dollarRateId',
+  'markChecked',
+];
+
+type PricePair = Partial<Record<(typeof PRICE_KEYS)[number], unknown>>;
+
+const sameNumber = (a: unknown, b: unknown): boolean =>
+  sameText(a, b) ||
+  (textOrNull(a) != null && textOrNull(b) != null && Number(a) === Number(b));
+
+/**
+ * The money figures the Helper typed. The update-prices screen also sends what
+ * it worked out from them at the row's rate; those are left to approval.
+ */
+async function typedAmount(row: Prices, pair: PricePair) {
+  const sent: Record<string, string | null> = {};
+  // As the direct save: a missing or null dollar or manat figure is no change.
+  if (pair.price != null) sent.price = String(pair.price);
+  if (pair.priceInTmt != null) sent.priceInTmt = String(pair.priceInTmt);
+  if ('displayPriceTmt' in pair) {
+    sent.displayPriceTmt =
+      pair.displayPriceTmt == null ? null : String(pair.displayPriceTmt);
+  }
+  // A new dollar figure with the manat one it gives: only the dollars were
+  // typed. Otherwise every figure sent is kept, as an admin's save would be.
+  if (
+    sent.price != null &&
+    sent.priceInTmt != null &&
+    !sameNumber(sent.price, row.price)
+  ) {
+    const rates = await dbClient.dollarRate.findMany({
+      where: { currency: 'TMT' },
+    });
+    const rate = rateForPrice(row, rates)?.rate;
+    const fromUsd = rate ? pricesFromUsd(Number(sent.price), rate) : null;
+    if (fromUsd && sameNumber(sent.priceInTmt, fromUsd.priceInTmt)) {
+      delete sent.priceInTmt;
+      if (sameNumber(sent.displayPriceTmt, fromUsd.displayPriceTmt)) {
+        delete sent.displayPriceTmt;
+      }
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(sent).filter(
+      ([key, figure]) => !sameNumber(figure, row[key as keyof Prices]),
+    ),
+  );
+}
+
+/** The changes of one row of `pricePairs`; null when it is not covered. */
+async function pairChanges(
+  row: Prices,
+  pair: PricePair,
+): Promise<ProposedChange[] | null> {
+  if (pair.markChecked) return null;
+  if ('categoryId' in pair && (pair.categoryId ?? null) !== row.categoryId) {
+    return null;
+  }
+  if (
+    'dollarRateId' in pair &&
+    (pair.dollarRateId ?? null) !== row.dollarRateId
+  ) {
+    return null;
+  }
+
+  const changes: ProposedChange[] = [];
+  const change = (field: string, newValue: unknown) =>
+    changes.push({
+      action: PRICE_EDIT,
+      itemType: 'price',
+      itemId: row.id,
+      field,
+      newValue,
+    });
+  if (
+    typeof pair.name === 'string' &&
+    trimName(pair.name) !== trimName(row.name)
+  ) {
+    change('name', trimName(pair.name));
+  }
+  const amount = await typedAmount(row, pair);
+  if (Object.keys(amount).length > 0) change('amount', amount);
+  if ('salePriceTmt' in pair) {
+    const sale = String(pair.salePriceTmt ?? '').trim() || null;
+    if (!sameNumber(sale, row.salePriceTmt)) change('salePriceTmt', sale);
+  }
+  if ('isOutOfStock' in pair) {
+    const out = pair.isOutOfStock === true;
+    if (out !== (row.outOfStockAt != null)) change('isOutOfStock', out);
+  }
+  if ('productId' in pair) {
+    const productId = (pair.productId ?? null) as string | null;
+    if (productId !== row.productId) change('productId', productId);
+  }
+  return changes;
+}
+
+/** `PUT /api/prices`: every row of the multi-price save, or none. */
+export async function priceEditRequest(body: unknown): Promise<HelperRequest> {
+  const { pricePairs } = (body ?? {}) as { pricePairs?: unknown };
+  if (!Array.isArray(pricePairs) || pricePairs.length === 0) {
+    return { status: 400, message: 'No data provided' };
+  }
+  if (!only(body as object, ['pricePairs'])) return NOT_COVERED;
+  const pairs = pricePairs as PricePair[];
+  if (pairs.some((pair) => typeof pair?.id !== 'string')) return BAD_REQUEST;
+  if (new Set(pairs.map((pair) => pair.id)).size !== pairs.length) {
+    return BAD_REQUEST;
+  }
+  if (pairs.some((pair) => !only(pair, PRICE_KEYS))) return NOT_COVERED;
+
+  const rows = await dbClient.prices.findMany({
+    where: { id: { in: pairs.map((pair) => pair.id as string) } },
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const changes: ProposedChange[] = [];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const pair of pairs) {
+    const row = byId.get(pair.id as string);
+    if (row == null) return { status: 404, message: 'Price not found' };
+    // eslint-disable-next-line no-await-in-loop
+    const own = await pairChanges(row, pair);
+    if (own == null) return NOT_COVERED;
+    changes.push(...own);
+  }
+  return { changes };
+}
+
+/** `DELETE /api/prices?id=` */
+export async function priceDeleteRequest(id: unknown): Promise<HelperRequest> {
+  const row =
+    typeof id === 'string'
+      ? await dbClient.prices.findUnique({
+          where: { id },
+          select: { id: true },
+        })
+      : null;
+  if (row == null) return { status: 404, message: 'Price not found' };
+  return {
+    changes: [
+      {
+        action: PRICE_DELETE,
+        itemType: 'price',
+        itemId: row.id,
+        field: 'delete',
+        newValue: true,
+      },
+    ],
+  };
+}
+
+const CATEGORY_FIELDS = ['name', 'popular', 'predecessorId', 'imageUrl'];
+
+/** `PUT /api/category`: name, parent and the popular flag; never the image. */
+export async function categoryEditRequest(
+  categoryId: unknown,
+  { fields, hasFiles }: HelperForm,
+): Promise<HelperRequest> {
+  if (hasFiles || !only(fields, CATEGORY_FIELDS)) return NOT_COVERED;
+  const category =
+    typeof categoryId === 'string'
+      ? await dbClient.category.findFirst({
+          where: { id: categoryId, deletedAt: null },
+        })
+      : null;
+  if (category == null) return { status: 404, message: CATEGORY_NOT_FOUND };
+
+  const image = fields.imageUrl?.[0];
+  // An empty value removes the image.
+  if (image != null && image !== (category.imgUrl ?? '')) return NOT_COVERED;
+
+  const target = { itemType: 'category', itemId: category.id };
+  const changes: ProposedChange[] = [];
+  const name = fields.name?.[0];
+  if (name != null) {
+    changes.push(
+      ...localeChanges(
+        { ...target, action: CATEGORY_RENAME },
+        'name',
+        category.name,
+        name,
+      ),
+    );
+  }
+  const sentParent = fields.predecessorId?.[0];
+  const parentId =
+    sentParent == null ? category.predecessorId : sentParent || null;
+  const moves = parentId !== category.predecessorId;
+  // Before `popular`, which may depend on it.
+  if (moves) {
+    changes.push({
+      ...target,
+      action: CATEGORY_MOVE,
+      field: 'parentId',
+      newValue: parentId,
+    });
+  }
+  const flag = fields.popular?.[0]?.toLowerCase();
+  if (flag != null && !(moves && parentId != null)) {
+    const popular = ['true', '1', 'on', 'yes'].includes(flag);
+    if (popular !== category.popular) {
+      changes.push({
+        ...target,
+        action: CATEGORY_POPULAR,
+        field: 'popular',
+        newValue: popular,
+      });
+    }
+  }
+  return { changes };
+}
+
+/** `POST /api/category/hierarchy` */
+export async function categoryHierarchyRequest(
+  raw: unknown,
+  authorId: string,
+): Promise<HelperRequest> {
+  const body = parseCategoryHierarchyBody(raw);
+  if (body == null) return BAD_REQUEST;
+  const target = { itemType: 'category', itemId: body.categoryId };
+
+  if (body.action === 'reorderSibling') {
+    const step = await categoryOrderStep(
+      body.categoryId,
+      body.direction,
+      authorId,
+    );
+    if (step.ok === false) {
+      return { status: step.status, message: step.message };
+    }
+    return {
+      changes: [
+        {
+          action: CATEGORY_REORDER,
+          itemType: 'category',
+          itemId: step.itemId,
+          field: 'order',
+          newValue: step.order,
+        },
+      ],
+      withdraw: step.waitingId,
+    };
+  }
+  if (body.action === 'setParent') {
+    return {
+      changes: [
+        {
+          ...target,
+          action: CATEGORY_MOVE,
+          field: 'parentId',
+          newValue: body.newPredecessorId || null,
+        },
+      ],
+    };
+  }
+  return {
+    changes: [
+      {
+        ...target,
+        action: CATEGORY_POPULAR,
+        field: 'popular',
+        newValue: body.popular,
+      },
+    ],
+  };
+}
+
+/** `PUT /api/brand` */
+export async function brandRenameRequest(
+  body: unknown,
+): Promise<HelperRequest> {
+  const { id, name } = (body ?? {}) as { id?: unknown; name?: unknown };
+  if (typeof id !== 'string' || typeof name !== 'string' || !id || !name) {
+    return { status: 400, message: 'ID and Name are required' };
+  }
+  if (!only(body as object, ['id', 'name'])) return NOT_COVERED;
+  const brand = await dbClient.brand.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  if (brand == null) return { status: 404, message: BRAND_NOT_FOUND };
+  return {
+    changes: [
+      {
+        action: BRAND_RENAME,
+        itemType: 'brand',
+        itemId: brand.id,
+        field: 'name',
+        newValue: trimName(name),
+      },
+    ],
+  };
+}

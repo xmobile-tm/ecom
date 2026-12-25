@@ -11,6 +11,7 @@ import { getSuggestionHandler } from './registry';
 import type {
   Json,
   Person,
+  ProposedChange,
   SuggestionHandler,
   SuggestionKeys,
   SuggestionTarget,
@@ -66,7 +67,13 @@ export type SuggestionCode =
   | 'TOO_MANY_AT_ONCE';
 
 export type SuggestionOutcome =
-  | { ok: true; suggestion: Suggestion; unchanged?: boolean }
+  | {
+      ok: true;
+      suggestion: Suggestion;
+      unchanged?: boolean;
+      /** The author's waiting suggestions this one took the place of. */
+      replaced?: string[];
+    }
   | {
       ok: false;
       code: SuggestionCode;
@@ -77,14 +84,16 @@ export type SuggestionOutcome =
       suggestion?: Suggestion;
     };
 
+type Refused = Extract<SuggestionOutcome, { ok: false }>;
+
 const no = (
   code: SuggestionCode,
   extra: { reason?: string; heldBy?: string; suggestion?: Suggestion } = {},
-): SuggestionOutcome => ({ ok: false, code, ...extra });
+): Refused => ({ ok: false, code, ...extra });
 
 /** Thrown inside a transaction to roll it back with an answer. */
 class Refusal extends Error {
-  constructor(readonly outcome: SuggestionOutcome) {
+  constructor(readonly outcome: Refused) {
     super('suggestion refused');
   }
 }
@@ -364,12 +373,21 @@ async function insertSuggestion(
       data: { parentId: created.id },
     });
   }
-  return { ok: true, suggestion: created };
+  return { ok: true, suggestion: created, replaced: replacedIds };
 }
 
-async function submit(
+type Prepared = {
+  input: SuggestInput & { replacesId?: string };
+  keys: SuggestionKeys;
+  oldValue: Json;
+  newValue: Json;
+};
+
+/** Everything about one change that only needs reading. */
+async function prepare(
   input: SuggestInput & { replacesId?: string },
-): Promise<SuggestionOutcome> {
+  alongside: ProposedChange[] = [],
+): Promise<Prepared | Refused> {
   const handler = getSuggestionHandler(input.action);
   if (!handler) return no('UNKNOWN_ACTION');
   const target: SuggestionTarget = {
@@ -383,33 +401,49 @@ async function submit(
   if (live === undefined) return no('ITEM_NOT_FOUND');
   const oldValue = plain(live);
   if (equalBy(handler, oldValue, newValue)) return no('NOTHING_TO_SUGGEST');
-  const refusal = await handler.validate(target, newValue, 'suggest');
+  const refusal = await handler.validate(
+    target,
+    newValue,
+    'suggest',
+    alongside,
+  );
   if (refusal != null) return no('REFUSED', { reason: refusal });
   const keys = await handler.keys(target, newValue);
   if (keys.lockKeys.length === 0) {
     throw new Error(`Suggestion handler ${input.action} returned no lock key`);
   }
+  return { input, keys, oldValue, newValue };
+}
 
-  // So an expired holder does not keep the field until the job runs.
+/** So an expired holder does not keep the field until the job runs. */
+async function expireHolders(lockKeys: string[]): Promise<void> {
   const stale = await dbClient.suggestionLock.findMany({
     where: {
-      key: { in: keys.lockKeys },
+      key: { in: lockKeys },
       suggestion: { status: 'WAITING', expiresAt: { lte: new Date() } },
     },
   });
   for (const { suggestionId } of stale) {
     await expire(suggestionId);
   }
+}
 
+/**
+ * One transaction, one save at a time, so the replace, cap and deletion checks
+ * cannot be raced. A handful of staff write here. A thrown `Refusal` rolls
+ * everything back.
+ */
+async function writeLocked<T>(
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+  timeout = 10_000,
+): Promise<T | Refused> {
   try {
     return await dbClient.$transaction(
       async (tx) => {
-        // One save at a time, so the replace, cap and deletion checks cannot
-        // be raced. A handful of staff write here.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('suggestions'))`;
-        return insertSuggestion(tx, input, keys, oldValue, newValue);
+        return write(tx);
       },
-      { maxWait: 10_000, timeout: 10_000 },
+      { maxWait: 10_000, timeout },
     );
   } catch (error) {
     if (error instanceof Refusal) return error.outcome;
@@ -422,6 +456,66 @@ async function submit(
     }
     throw error;
   }
+}
+
+async function submit(
+  input: SuggestInput & { replacesId?: string },
+): Promise<SuggestionOutcome> {
+  const prepared = await prepare(input);
+  if ('ok' in prepared) return prepared;
+  const { keys, oldValue, newValue } = prepared;
+  await expireHolders(keys.lockKeys);
+  return writeLocked<SuggestionOutcome>((tx) =>
+    insertSuggestion(tx, input, keys, oldValue, newValue),
+  );
+}
+
+export type BatchOutcome =
+  | { ok: true; suggestions: Suggestion[]; replaced: string[] }
+  | Refused;
+
+/**
+ * Several changes of one Save, sharing a group: all of them or none. A change
+ * that already is the live value is left out, so `suggestions` may be empty.
+ */
+export async function suggestChanges(
+  inputs: Omit<SuggestInput, 'groupId' | 'parentId'>[],
+): Promise<BatchOutcome> {
+  if (inputs.length > MAX_WAITING_PER_AUTHOR) return no('TOO_MANY_WAITING');
+  const groupId = randomUUID();
+  const prepared: Prepared[] = [];
+  for (const [index, input] of inputs.entries()) {
+    const one = await prepare({ ...input, groupId }, inputs.slice(0, index));
+    if (!('ok' in one)) prepared.push(one);
+    else if (one.code !== 'NOTHING_TO_SUGGEST') return one;
+  }
+  if (prepared.length === 0) {
+    return { ok: true, suggestions: [], replaced: [] };
+  }
+  await expireHolders(prepared.flatMap(({ keys }) => keys.lockKeys));
+
+  return writeLocked<BatchOutcome>(async (tx) => {
+    const suggestions: Suggestion[] = [];
+    const replaced: string[] = [];
+    for (const { input, keys, oldValue, newValue } of prepared) {
+      const outcome = await insertSuggestion(
+        tx,
+        input,
+        keys,
+        oldValue,
+        newValue,
+      );
+      if (outcome.ok === false) throw new Refusal(outcome);
+      const created = new Set(suggestions.map((row) => row.id));
+      // One change of this Save must never silently replace another.
+      if (outcome.replaced?.some((id) => created.has(id))) {
+        throw new Refusal(no('REFUSED', { reason: 'Conflicting changes' }));
+      }
+      suggestions.push(outcome.suggestion);
+      replaced.push(...(outcome.replaced ?? []));
+    }
+    return { ok: true, suggestions, replaced };
+  }, 60_000);
 }
 
 /**

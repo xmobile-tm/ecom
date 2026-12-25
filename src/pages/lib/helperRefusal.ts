@@ -1,31 +1,77 @@
+import {
+  SENT_FOR_APPROVAL,
+  SUGGESTION_BLOCKED,
+  SUGGESTION_HELD,
+  SUGGESTION_LIMIT,
+  SUGGESTION_NOTHING_CHANGED,
+  SuggestionHeldData,
+} from '@/lib/approvalCodes';
 import { HELPER_NEEDS_APPROVAL } from '@/lib/roles';
 
 /**
- * The server refuses a Helper's write with 403 and HELPER_NEEDS_APPROVAL. Both
- * fetch wrappers and the raw admin write calls report it here, and the snackbar
- * mounted by AdminLayout tells the user, so most screens need nothing. A screen
- * with its own toast does `if (isHelperRefusal(response)) return;` (a caught
- * error works too) and must never say "saved".
+ * A Helper's write is never live: the server refuses it (403
+ * HELPER_NEEDS_APPROVAL), sends it for approval (202) or says why it could not
+ * (`approvalCodes.ts`). Both fetch wrappers and the raw admin write calls
+ * report it here, and the snackbar mounted by AdminLayout tells the user, so
+ * most screens need nothing. A screen with its own toast does
+ * `if (isHelperRefusal(response)) return;` (a caught error works too) and must
+ * never say "saved".
  */
 
-/** The only place the refusal's translation key lives. */
+/** The only place these translation keys live. */
 export const HELPER_REFUSAL_MESSAGE_KEY = 'helperChangeRefused';
 
-/** Takes a parsed response, or the Error a write helper threw from one. */
-export const isHelperRefusal = (response: unknown): boolean => {
-  const { code, message } = (response ?? {}) as {
-    code?: unknown;
-    message?: unknown;
-  };
-  return (
-    code === HELPER_NEEDS_APPROVAL || message === HELPER_REFUSAL_MESSAGE_KEY
-  );
+export type HelperNotice = {
+  key: string;
+  values?: { name: string };
+  severity: 'info' | 'warning';
 };
 
-const listeners = new Set<() => void>();
+const NOTICES: Record<string, HelperNotice> = {
+  [HELPER_NEEDS_APPROVAL]: {
+    key: HELPER_REFUSAL_MESSAGE_KEY,
+    severity: 'warning',
+  },
+  [SENT_FOR_APPROVAL]: { key: 'helperSentForApproval', severity: 'info' },
+  [SUGGESTION_HELD]: { key: 'helperSuggestionHeld', severity: 'warning' },
+  [SUGGESTION_BLOCKED]: { key: 'helperSuggestionBlocked', severity: 'warning' },
+  [SUGGESTION_LIMIT]: { key: 'helperSuggestionLimit', severity: 'warning' },
+  [SUGGESTION_NOTHING_CHANGED]: {
+    key: 'helperNothingChanged',
+    severity: 'info',
+  },
+};
+
+const KEYS = new Set(Object.values(NOTICES).map((notice) => notice.key));
+
+function noticeOf(response: unknown): HelperNotice | null {
+  const { code, message, data } = (response ?? {}) as {
+    code?: unknown;
+    message?: unknown;
+    data?: SuggestionHeldData;
+  };
+  if (typeof code === 'string' && Object.hasOwn(NOTICES, code)) {
+    if (code !== SUGGESTION_HELD) return NOTICES[code];
+    return data?.holderName
+      ? { ...NOTICES[code], values: { name: data.holderName } }
+      : NOTICES[SUGGESTION_BLOCKED];
+  }
+  // The Error a write helper threw carries the key alone.
+  return typeof message === 'string' && KEYS.has(message)
+    ? { key: message, severity: 'warning' }
+    : null;
+}
+
+/** Takes a parsed response, or the Error a write helper threw from one. */
+export const isHelperRefusal = (response: unknown): boolean =>
+  noticeOf(response) != null;
+
+const listeners = new Set<(notice: HelperNotice) => void>();
 
 /** Returns the function that unsubscribes. */
-export const subscribeHelperRefusal = (listener: () => void) => {
+export const subscribeHelperRefusal = (
+  listener: (notice: HelperNotice) => void,
+) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -33,11 +79,13 @@ export const subscribeHelperRefusal = (listener: () => void) => {
 };
 
 /**
- * Pass every parsed write response through this. A refusal notifies the
- * subscribers and comes back with its message replaced by the translation key.
+ * Pass every parsed write response through this. Any of the answers above
+ * notifies the subscribers and comes back with its message replaced by the
+ * translation key.
  */
 export const reportHelperRefusal = <T>(response: T): T => {
-  if (!isHelperRefusal(response)) return response;
-  listeners.forEach((listener) => listener());
-  return { ...response, message: HELPER_REFUSAL_MESSAGE_KEY };
+  const notice = noticeOf(response);
+  if (notice == null) return response;
+  listeners.forEach((listener) => listener(notice));
+  return { ...response, message: notice.key };
 };

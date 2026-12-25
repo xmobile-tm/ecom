@@ -9,10 +9,16 @@ import {
   pricesWhere,
   updatePrices,
 } from '@/lib/priceWrites';
+import { isHelperGrade } from '@/lib/roles';
+import {
+  priceDeleteRequest,
+  priceEditRequest,
+} from '@/lib/suggestions/requests';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { sendForApproval } from '@/pages/api/utils/helperGate';
 import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -47,6 +53,14 @@ async function answer(
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
   const { method, userId, grade } = req as AuthenticatedRequest;
+
+  // A HELPER's edits and deletions wait for approval.
+  if (isHelperGrade(grade) && method === 'PUT') {
+    return sendForApproval(res, userId, () => priceEditRequest(req.body));
+  }
+  if (isHelperGrade(grade) && method === 'DELETE') {
+    return sendForApproval(res, userId, () => priceDeleteRequest(req.query.id));
+  }
 
   if (
     method !== 'GET' &&

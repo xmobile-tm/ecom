@@ -1,0 +1,27 @@
+/**
+ * What the server answers when a Helper's change goes through the approval
+ * gate (`pages/api/utils/helperGate.ts`), next to HELPER_NEEDS_APPROVAL in
+ * `roles.ts`. Browser-safe. Every one of these comes with `success: false`:
+ * nothing is live, so no screen may say "saved".
+ */
+
+/** 202: the change now waits for approval. */
+export const SENT_FOR_APPROVAL = 'SENT_FOR_APPROVAL';
+/** 409: another Helper's change is waiting for the same thing. */
+export const SUGGESTION_HELD = 'SUGGESTION_HELD';
+/** 409: a waiting deletion, or an approval under way, is in the way. */
+export const SUGGESTION_BLOCKED = 'SUGGESTION_BLOCKED';
+/** 429: the Helper has as many waiting changes as is allowed. */
+export const SUGGESTION_LIMIT = 'SUGGESTION_LIMIT';
+/** 400: nothing differs from what is live. */
+export const SUGGESTION_NOTHING_CHANGED = 'SUGGESTION_NOTHING_CHANGED';
+/** 400/404: refused like a direct change; `message` says why. */
+export const SUGGESTION_INVALID = 'SUGGESTION_INVALID';
+
+export type SentForApprovalData = {
+  suggestionIds: string[];
+  /** The author's earlier waiting changes these took the place of. */
+  replaced: string[];
+};
+
+export type SuggestionHeldData = { holderName?: string };

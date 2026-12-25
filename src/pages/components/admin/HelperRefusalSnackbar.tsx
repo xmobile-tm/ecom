@@ -1,5 +1,5 @@
 import {
-  HELPER_REFUSAL_MESSAGE_KEY,
+  HelperNotice,
   subscribeHelperRefusal,
 } from '@/pages/lib/helperRefusal';
 import { fontClassName } from '@/styles/theme';
@@ -7,23 +7,23 @@ import { Alert, Portal, Snackbar } from '@mui/material';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 
-/** Tells a Helper that the server did not save their change. */
+/** Tells a Helper what became of a change: it is never live right away. */
 export default function HelperRefusalSnackbar() {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
+  const [notice, setNotice] = useState<HelperNotice | null>(null);
   // Remounts the snackbar, so that each new refusal gets the full time.
   const [count, setCount] = useState(0);
 
   useEffect(
     () =>
-      subscribeHelperRefusal(() => {
+      subscribeHelperRefusal((next) => {
         setCount((prev) => prev + 1);
-        setOpen(true);
+        setNotice(next);
       }),
     [],
   );
 
-  if (!open) return null;
+  if (notice == null) return null;
 
   return (
     // In the body, added after any open dialog, so the dialog does not hide it
@@ -34,19 +34,19 @@ export default function HelperRefusalSnackbar() {
         open
         autoHideDuration={8000}
         onClose={(_, reason) => {
-          if (reason !== 'clickaway') setOpen(false);
+          if (reason !== 'clickaway') setNotice(null);
         }}
         anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         sx={{ zIndex: (theme) => theme.zIndex.tooltip + 2 }}
       >
         <Alert
-          severity="warning"
+          severity={notice.severity}
           variant="filled"
-          onClose={() => setOpen(false)}
+          onClose={() => setNotice(null)}
           className={fontClassName.className}
           sx={{ width: '100%', alignItems: 'center' }}
         >
-          {t(HELPER_REFUSAL_MESSAGE_KEY)}
+          {t(notice.key, notice.values)}
         </Alert>
       </Snackbar>
     </Portal>

@@ -189,6 +189,18 @@ export async function requireStaffBearerAuth(
 }
 
 /**
+ * For multipart writes that a HELPER may send for approval: ADMIN, SUPERUSER
+ * or HELPER. The route must hand a HELPER to `sendForApproval`
+ * (`helperGate.ts`) before writing anything.
+ */
+export async function requireSuggesterBearerAuth(
+  req: NextApiRequest,
+  res: NextApiResponse<ResponseApi>,
+): Promise<BearerActor | null> {
+  return requireBearerGrade(req, res, canViewAdminPanel, 401);
+}
+
+/**
  * Requires `Authorization: Bearer <access JWT>` of any signed-in account
  * that still exists, whatever its grade.
  */

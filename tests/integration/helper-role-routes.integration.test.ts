@@ -34,10 +34,17 @@ vi.mock('@/ws-server/lib/utils', () => ({
  * What a Helper gets, per method:
  *   read           200, the same as an Admin
  *   needsApproval  403 with code HELPER_NEEDS_APPROVAL
+ *   forApproval    stored as a suggestion, nothing live changes (what exactly
+ *                  is in helper-approval-gate)
  *   superuserOnly  401/403 without the code
  *   staffOnly      401/403 without the code (Admin and Superuser, not Helper)
  */
-type Rule = 'read' | 'needsApproval' | 'superuserOnly' | 'staffOnly';
+type Rule =
+  | 'read'
+  | 'needsApproval'
+  | 'forApproval'
+  | 'superuserOnly'
+  | 'staffOnly';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Rules = Partial<Record<Method, Rule>>;
 
@@ -59,18 +66,22 @@ const STAFF_CRUD: Rules = {
 // Keys are the file paths under src/pages/api without `.page.ts`.
 const ADMIN_ROUTES: Record<string, Rules> = {
   // Products and their images (plan section 3).
-  'product/index': STAFF_CRUD,
+  'product/index': { ...STAFF_CRUD, PUT: 'forApproval' },
   localImage: { DELETE: 'needsApproval' },
   'product/admin-list': { GET: 'read' },
   'product/listing-rank': { GET: 'read', PUT: 'needsApproval' },
   'product/bulk': { GET: 'superuserOnly', POST: 'superuserOnly' },
   // Categories.
-  category: STAFF_CRUD,
-  'category/hierarchy': { POST: 'needsApproval' },
+  category: { ...STAFF_CRUD, PUT: 'forApproval' },
+  'category/hierarchy': { POST: 'forApproval' },
   // Brands.
-  'brand/index': { ...STAFF_CRUD, PATCH: 'needsApproval' },
+  'brand/index': { ...STAFF_CRUD, PUT: 'forApproval', PATCH: 'needsApproval' },
   // Prices.
-  'prices/index': STAFF_CRUD,
+  'prices/index': {
+    ...STAFF_CRUD,
+    PUT: 'forApproval',
+    DELETE: 'forApproval',
+  },
   'prices/bulk': { POST: 'needsApproval' },
   'prices/assign-rate': { PUT: 'needsApproval' },
   'prices/brands': { GET: 'read' },
@@ -463,6 +474,31 @@ describe('Helper role across all API routes (integration)', () => {
 
     expect(await snapshot()).toEqual(before);
     expect(fs.existsSync(imagePath)).toBe(true);
+  });
+
+  it('changes nothing live for a write that waits for approval', async () => {
+    const live = async () => {
+      const rows = await snapshot();
+      delete rows.Suggestion;
+      delete rows.SuggestionLock;
+      return rows;
+    };
+    const before = await live();
+
+    for (const { route, method, args } of casesWith('forApproval')) {
+      const { body } = await call(route, helper, method, args);
+      expect({ route, method, args, success: body.success }).toEqual({
+        route,
+        method,
+        args,
+        success: false,
+      });
+    }
+
+    expect(await live()).toEqual(before);
+    await prisma.suggestion.deleteMany({
+      where: { authorId: helper.userId },
+    });
   });
 
   it('keeps Superuser-only and staff-only actions closed to a Helper', async () => {

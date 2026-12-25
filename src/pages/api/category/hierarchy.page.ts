@@ -12,11 +12,14 @@ import {
 import { popularRootLimitReached } from '@/lib/categoryWrites';
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
 import { revalidateInBackground } from '@/lib/revalidate';
+import { isHelperGrade } from '@/lib/roles';
+import { categoryHierarchyRequest } from '@/lib/suggestions/requests';
 import { categoryRevalidationPaths } from '@/lib/revalidateTargets';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { sendForApproval } from '@/pages/api/utils/helperGate';
 import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { POPULAR_ROOT_LIMIT_CODE } from '@/pages/lib/popularCategoriesLayout';
 import { ResponseApi } from '@/pages/lib/types';
@@ -257,6 +260,12 @@ async function handler(
     return res
       .status(405)
       .json({ success: false, message: 'Method not allowed' });
+  }
+
+  if (isHelperGrade(req.grade)) {
+    return sendForApproval(res, req.userId, () =>
+      categoryHierarchyRequest(req.body, req.userId!),
+    );
   }
 
   if (
