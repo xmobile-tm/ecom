@@ -1,43 +1,22 @@
-import ChatSessionList from '@/pages/components/chat/ChatSessionList';
-import ChatWindow from '@/pages/components/chat/ChatWindow';
+import { chatPath } from '@/lib/chatLinks';
+import { isStaffGrade } from '@/lib/roles';
+import CustomerChat from '@/pages/components/chat/CustomerChat';
 import { useChatContext } from '@/pages/lib/ChatContext';
-import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
-import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
-import { SUPPORT_PHONES } from '@/pages/lib/constants';
-import { useNotificationContext } from '@/pages/lib/NotificationContext';
-import { usePlatform } from '@/pages/lib/PlatformContext';
+import { hasInAppHistory } from '@/pages/lib/inAppHistory';
 import { useVisualViewport } from '@/pages/lib/useVisualViewport';
-import { ChatSession } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { chatClasses } from '@/styles/classMaps/components/chat';
+import { navy } from '@/styles/theme';
 import {
-  colors,
-  fill,
-  hairline,
-  ink,
-  muted,
-  navy,
-  onlineGreen,
-  red,
-} from '@/styles/theme';
-import {
-  Alert,
   Box,
-  Button,
   CircularProgress,
-  IconButton,
   Paper,
-  Snackbar,
-  Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
-import { ArrowLeft, Headset, Phone } from 'lucide-react';
 import { GetServerSideProps } from 'next';
-import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-// Store support line (primary of the three in SUPPORT_PHONES), dialed from the chat header
-const [STORE_PHONE] = SUPPORT_PHONES;
 export const getServerSideProps: GetServerSideProps = async (context) => {
   return {
     props: {
@@ -48,40 +27,22 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
 export default function ChatPage() {
   const router = useRouter();
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
+  const [mounted, setMounted] = useState(false);
+  const desktopRedirectedRef = useRef(false);
   const { sessionId } = router.query;
   const { user, isLoading: userLoading } = useUserContext();
-  const platform = usePlatform();
-  const t = useTranslations();
-  const {
-    isConnected,
-    currentSession,
-    createSession,
-    setCurrentSession,
-    endSession,
-    loadSessions,
-    loadMessages,
-    sessions,
-    joinSession,
-    messages,
-  } = useChatContext();
-  const { markSessionAsRead } = useNotificationContext();
-
-  const [loading, setLoading] = useState(false);
-  const [showUnavailableAlert, setShowUnavailableAlert] = useState(false);
+  const { openChatPopup } = useChatContext();
   const visualViewport = useVisualViewport();
-  const [sessionError, setSessionError] = useState<string | null>(null);
-  const [isInitializing, setIsInitializing] = useState(true);
-  const initializedSessionIdRef = useRef<string | null>(null);
-  const messagesLoadedRef = useRef<string | null>(null);
 
-  const isAdmin = !!user && ['ADMIN', 'SUPERUSER'].includes(user.grade);
-  const isParticipant = currentSession?.users?.some((u) => u.id === user?.id);
-  const canManageSession =
-    isAdmin && isParticipant && currentSession?.status !== 'CLOSED';
+  const requestedSessionId =
+    typeof sessionId === 'string' ? sessionId : undefined;
+  const isAdmin = isStaffGrade(user?.grade);
 
-  const { inSession, showPresence, online, statusLabel, title } =
-    useChatHeaderPresence(isAdmin);
-  const closedNotice = useSessionClosedNotice(isAdmin);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Redirect to sign in if not authenticated
   useEffect(() => {
@@ -90,339 +51,94 @@ export default function ChatPage() {
     }
   }, [user, userLoading, router]);
 
-  // Load sessions on mount
+  // Staff work in /admin/chat; old links (push, bookmarks) land here first
   useEffect(() => {
-    if (user && !userLoading) {
-      loadSessions();
-    }
-  }, [user, userLoading, loadSessions]);
+    if (!isAdmin || !router.isReady) return;
+    router.replace(
+      requestedSessionId ? chatPath(requestedSessionId, true) : '/admin/chat',
+    );
+  }, [isAdmin, router, requestedSessionId]);
 
-  // Handle sessionId from query params
-  useEffect(() => {
-    if (!user || userLoading) {
-      setIsInitializing(false);
-      initializedSessionIdRef.current = null;
-      return;
-    }
-
-    const initializeSession = async () => {
-      // Wait for sessions to load if we have a sessionId
-      if (sessionId && typeof sessionId === 'string') {
-        // If we've already initialized this session and we're in it, don't do it again
-        if (
-          initializedSessionIdRef.current === sessionId &&
-          currentSession?.id === sessionId
-        ) {
-          setIsInitializing(false);
-          return;
-        }
-
-        // If sessions haven't loaded yet, trigger load and wait
-        let currentSessions = sessions;
-        if (currentSessions.length === 0) {
-          currentSessions = await loadSessions();
-          if (currentSessions.length === 0) {
-            setIsInitializing(false);
-            return;
-          }
-        }
-
-        setIsInitializing(true);
-        setSessionError(null);
-        const session = currentSessions.find((s) => s.id === sessionId);
-        if (session) {
-          // Only join if we're not already in this session
-          if (currentSession?.id !== sessionId) {
-            try {
-              initializedSessionIdRef.current = sessionId;
-              // Reset messages loaded ref so we can load messages when WebSocket connects
-              messagesLoadedRef.current = null;
-              const success = await joinSession(sessionId);
-              if (!success) {
-                setShowUnavailableAlert(true);
-                setSessionError('chatSessionUnavailable');
-                initializedSessionIdRef.current = null;
-              } else if (!isConnected) {
-                // If WebSocket isn't connected, messages weren't loaded
-                // They will be loaded when WebSocket connects via the useEffect
-                messagesLoadedRef.current = null;
-              }
-            } catch (error) {
-              console.error('Failed to join session:', error);
-              setSessionError('chatNotParticipant');
-              initializedSessionIdRef.current = null;
-            }
-          } else {
-            // Already in the correct session
-            initializedSessionIdRef.current = sessionId;
-            // If we're already in the session but have no messages, try to load them
-            if (messages.length === 0 && isConnected) {
-              messagesLoadedRef.current = null; // Reset to allow loading
-            }
-          }
-        } else {
-          // Closed, deleted, or not ours: the list only holds what we can open
-          setSessionError('chatSessionUnavailable');
-        }
-        setIsInitializing(false);
-        return;
-      }
-
-      // No sessionId in URL - reset initialized ref
-      if (initializedSessionIdRef.current !== null) {
-        initializedSessionIdRef.current = null;
-      }
-
-      // No sessionId in URL
-      setIsInitializing(true);
-      if (isAdmin) {
-        // Admin: show session list (no auto-selection)
-        setIsInitializing(false);
-        return;
-      }
-
-      // Free user: auto-select active session or show start chat
-      // Only auto-select if we have sessions loaded and no current session
-      if (sessions.length > 0 && !currentSession) {
-        const userSession = sessions[0];
-        setCurrentSession(userSession);
-        // Update URL to include sessionId for consistency
-        router.replace(`/chat?sessionId=${userSession.id}`, undefined, {
-          shallow: true,
-        });
-        if (isConnected) {
-          loadMessages(userSession.id);
-        }
-      }
-      setIsInitializing(false);
-    };
-
-    initializeSession();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    sessionId,
-    user,
-    userLoading,
-    sessions,
-    // Include sessions so we can react when they load
-    // But use initializedSessionIdRef to prevent re-joining
-  ]);
-
-  // Mark session notifications as read when they come from deeplink
-  useEffect(() => {
-    if (currentSession?.id) {
-      markSessionAsRead(currentSession.id).catch((error) => {
-        console.error('Failed to mark session as read:', error);
-      });
-    }
-  }, [currentSession?.id, markSessionAsRead]);
-
-  // Load messages when WebSocket connects and we have a session but no messages
+  // Desktop customers use the floating popup instead of the /chat page
   useEffect(() => {
     if (
-      isConnected &&
-      currentSession &&
-      currentSession.id &&
-      (isAdmin || currentSession.status !== 'CLOSED') &&
-      messages.length === 0 &&
-      !isInitializing &&
-      messagesLoadedRef.current !== currentSession.id
+      !mounted ||
+      userLoading ||
+      !user ||
+      isAdmin ||
+      !isDesktop ||
+      !router.isReady ||
+      desktopRedirectedRef.current
     ) {
-      // WebSocket just connected and we have a session but no messages loaded
-      messagesLoadedRef.current = currentSession.id;
-      loadMessages(currentSession.id);
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    desktopRedirectedRef.current = true;
+    openChatPopup(requestedSessionId);
+    router.replace('/');
   }, [
-    isConnected,
-    currentSession?.id,
-    messages.length,
-    isInitializing,
-    loadMessages,
+    mounted,
+    userLoading,
+    user,
+    isAdmin,
+    isDesktop,
+    router.isReady,
+    requestedSessionId,
+    openChatPopup,
+    router,
   ]);
 
-  // Reset messages loaded ref when session changes
-  useEffect(() => {
-    if (currentSession?.id !== messagesLoadedRef.current) {
-      messagesLoadedRef.current = null;
+  const handleBack = useCallback(() => {
+    if (hasInAppHistory()) {
+      router.back();
+    } else {
+      router.push('/');
     }
-  }, [currentSession?.id]);
+  }, [router]);
 
-  const handleStartChatUser = async () => {
-    setLoading(true);
-    const newSession = await createSession();
-    if (newSession) {
-      // Update URL to include sessionId
-      router.replace(`/chat?sessionId=${newSession.id}`, undefined, {
+  const handleSessionChange = useCallback(
+    (id: string) => {
+      router.replace(`/chat?sessionId=${id}`, undefined, {
         shallow: true,
       });
-    }
-    setLoading(false);
-  };
+    },
+    [router],
+  );
 
-  const handleSessionSelect = async (session: ChatSession) => {
-    try {
-      const success = await joinSession(session.id);
-      if (!success) {
-        setShowUnavailableAlert(true);
-      } else {
-        // Update URL with sessionId
-        router.replace(`/chat?sessionId=${session.id}`, undefined, {
-          shallow: true,
-        });
-      }
-    } catch (error) {
-      console.error('Failed to join session', error);
-    }
-  };
+  if (mounted && !userLoading && !user) {
+    return null;
+  }
 
-  const handleBackToSessionList = () => {
-    setCurrentSession(undefined);
-    router.replace('/chat', undefined, { shallow: true });
-  };
+  const showPhoneChat =
+    mounted &&
+    !userLoading &&
+    router.isReady &&
+    Boolean(user) &&
+    !isAdmin &&
+    !isDesktop;
 
-  const handleEndSession = async () => {
-    if (!currentSession || !isAdmin) return;
-
-    // eslint-disable-next-line no-alert
-    if (window.confirm(t('chatConfirmEndSession'))) {
-      await endSession(currentSession.id);
-      setCurrentSession(undefined);
-      router.replace('/chat', undefined, { shallow: true });
-    }
-  };
-
-  const handleBack = () => {
-    router.push('/');
-  };
-
-  const renderHeader = () => {
-    const onBack = inSession && isAdmin ? handleBackToSessionList : handleBack;
-
-    return (
-      <Box
-        className={chatClasses.header.container[platform]}
-        sx={{
-          backgroundColor: '#fff',
-          borderBottom: `1px solid ${hairline}`,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1.5,
-          flexShrink: 0,
-          minHeight: '64px',
-          px: 2,
-        }}
-      >
-        <Box
-          component="button"
-          onClick={onBack}
-          aria-label="Back"
-          sx={{
-            width: 40,
-            height: 40,
-            flexShrink: 0,
-            borderRadius: '999px',
-            backgroundColor: fill,
-            border: 'none',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <ArrowLeft size={20} color={navy} />
-        </Box>
-
-        {showPresence && (
-          <Box
-            sx={{ position: 'relative', width: 42, height: 42, flexShrink: 0 }}
-          >
-            <Box
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '999px',
-                backgroundColor: navy,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Headset size={22} color="#fff" />
-            </Box>
-            {online && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  bottom: 0,
-                  right: 0,
-                  width: 11,
-                  height: 11,
-                  borderRadius: '999px',
-                  backgroundColor: onlineGreen,
-                  border: '2px solid #fff',
-                }}
-              />
-            )}
-          </Box>
-        )}
-
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography
-            noWrap
-            sx={{ fontSize: '15px', fontWeight: 700, color: ink }}
-          >
-            {title}
-          </Typography>
-          {showPresence && (
-            <Typography
-              sx={{
-                fontSize: '12px',
-                fontWeight: 500,
-                color: online ? onlineGreen : muted,
-              }}
-            >
-              {statusLabel}
-            </Typography>
-          )}
-        </Box>
-
-        {isAdmin ? (
-          canManageSession && (
-            <Button
-              size="small"
-              variant="text"
-              onClick={handleEndSession}
-              sx={{
-                color: red,
-                minWidth: 'auto',
-                fontSize: '13px',
-                fontWeight: 600,
-                textTransform: 'none',
-              }}
-            >
-              {t('chatEndButton')}
-            </Button>
-          )
-        ) : (
-          <IconButton
-            component="a"
-            href={`tel:${STORE_PHONE.dial}`}
-            size="small"
-            aria-label={STORE_PHONE.display}
-            sx={{ color: navy, flexShrink: 0 }}
-          >
-            <Phone size={20} />
-          </IconButton>
-        )}
-      </Box>
-    );
-  };
-
-  const renderContent = () => {
-    // Show loading while initializing
-    if (isInitializing || userLoading) {
-      return (
+  return (
+    <Paper
+      sx={{
+        position: 'fixed',
+        top: visualViewport ? visualViewport.offsetTop : 0,
+        left: 0,
+        right: 0,
+        width: '100%',
+        height: visualViewport ? visualViewport.height : '100%',
+        zIndex: 1300,
+        borderRadius: 0,
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {showPhoneChat ? (
+        <CustomerChat
+          requestedSessionId={requestedSessionId}
+          onSessionChange={handleSessionChange}
+          onBack={handleBack}
+        />
+      ) : (
         <Box
           sx={{
             flexGrow: 1,
@@ -433,155 +149,7 @@ export default function ChatPage() {
         >
           <CircularProgress sx={{ color: navy }} />
         </Box>
-      );
-    }
-
-    // Show error if session not found
-    if (sessionError) {
-      return (
-        <Box
-          sx={{
-            flexGrow: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            p: 3,
-            gap: 2,
-          }}
-        >
-          <Typography align="center" sx={{ fontSize: '14px', color: muted }}>
-            {sessionError === 'chatSessionUnavailable'
-              ? t('chatSessionUnavailable')
-              : t('chatNotParticipant')}
-          </Typography>
-        </Box>
-      );
-    }
-
-    // Admin view
-    if (isAdmin) {
-      return currentSession ? (
-        <ChatWindow />
-      ) : (
-        <ChatSessionList onSelectSession={handleSessionSelect} />
-      );
-    }
-
-    // Free user view
-    if (currentSession && currentSession.status !== 'CLOSED') {
-      return <ChatWindow />;
-    }
-
-    // Show start view if session is CLOSED or no session exists
-    return (
-      <Box
-        sx={{
-          flexGrow: 1,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          p: 3,
-          gap: 2,
-        }}
-      >
-        <Typography align="center" sx={{ fontSize: '14px', color: ink }}>
-          {t('chatNeedHelpPrompt')}
-        </Typography>
-        <Button
-          variant="contained"
-          onClick={handleStartChatUser}
-          disabled={loading || !isConnected}
-          sx={{
-            backgroundColor: navy,
-            color: 'white',
-            textTransform: 'none',
-            borderRadius: '12px',
-            fontSize: '14px',
-            fontWeight: 600,
-            px: 3,
-            '&:hover': {
-              backgroundColor: colors.buttonHoverBg,
-            },
-          }}
-        >
-          {loading ? (
-            <CircularProgress size={24} color="inherit" />
-          ) : (
-            t('chatStartChatButton')
-          )}
-        </Button>
-      </Box>
-    );
-  };
-
-  // Don't render anything if redirecting
-  if (!userLoading && !user) {
-    return null;
-  }
-
-  return (
-    <>
-      <Paper
-        sx={{
-          position: 'fixed',
-          top: visualViewport ? visualViewport.offsetTop : 0,
-          left: 0,
-          right: 0,
-          width: '100%',
-          height: visualViewport ? visualViewport.height : '100%',
-          zIndex: 1300,
-          borderRadius: 0,
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {renderHeader()}
-        <Box
-          sx={{
-            flexGrow: 1,
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          {renderContent()}
-        </Box>
-      </Paper>
-
-      <Snackbar
-        open={closedNotice.open}
-        autoHideDuration={5000}
-        onClose={closedNotice.close}
-        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      >
-        <Alert
-          onClose={closedNotice.close}
-          severity="info"
-          variant="filled"
-          sx={{ backgroundColor: navy, color: '#fff' }}
-        >
-          {t('chatSessionClosedByAdmin')}
-        </Alert>
-      </Snackbar>
-
-      <Snackbar
-        open={showUnavailableAlert}
-        autoHideDuration={5000}
-        onClose={() => setShowUnavailableAlert(false)}
-        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      >
-        <Alert
-          onClose={() => setShowUnavailableAlert(false)}
-          severity="info"
-          variant="filled"
-          sx={{ backgroundColor: navy, color: '#fff' }}
-        >
-          {t('chatSessionUnavailable')}
-        </Alert>
-      </Snackbar>
-    </>
+      )}
+    </Paper>
   );
 }

@@ -1,5 +1,6 @@
 import type { DocumentProps } from 'next/document';
 import { Head, Html, Main, NextScript } from 'next/document';
+import { SEASONAL_EVENT_SCRIPT } from '@/lib/seasonal/events';
 import { fontClassName } from '@/styles/theme';
 
 export default function Document(props: DocumentProps) {
@@ -16,7 +17,13 @@ export default function Document(props: DocumentProps) {
       className={`notranslate ${fontClassName.className}`}
       translate="no"
     >
-      <Head />
+      <Head>
+        {/* Marks <html data-event> before first paint; see lib/seasonal/events. */}
+        <script
+          // eslint-disable-next-line react/no-danger
+          dangerouslySetInnerHTML={{ __html: SEASONAL_EVENT_SCRIPT }}
+        />
+      </Head>
       <body>
         <Main />
         <NextScript />

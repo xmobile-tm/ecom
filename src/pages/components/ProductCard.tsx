@@ -1,4 +1,9 @@
+import { isStaffGrade } from '@/lib/roles';
+import { markProductViewSource } from '@/lib/analytics/client';
 import FavoriteButton from '@/pages/components/FavoriteButton';
+import OtherModelSaleBadge from '@/pages/components/sale/OtherModelSaleBadge';
+import SaleBadge from '@/pages/components/sale/SaleBadge';
+import SalePrice from '@/pages/components/sale/SalePrice';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import {
   PRODUCT_IMAGE_FALLBACK,
@@ -6,16 +11,21 @@ import {
 } from '@/pages/lib/mediaUrls';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
+import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { canQuickAddAtPrice, quickAddTagOf } from '@/pages/lib/saleVariant';
 import { AddToCartProps, ExtendedProduct } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { parseName } from '@/pages/lib/utils';
 import {
   computeProductPrice,
+  listedPriceNow,
   resolveVariantDisplay,
 } from '@/pages/product/utils';
 import { productCardClasses } from '@/styles/classMaps/components/productCard';
+import { saleClasses } from '@/styles/classMaps/components/sale';
 import { fontClassName } from '@/styles/theme';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
+import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import {
   Box,
   Card,
@@ -32,6 +42,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
+import { linkPrefetchAllowed } from '@/pages/lib/prefetch';
 
 // next/dynamic (not React.lazy) so the chunk suspends inside its own boundary.
 // A bare lazy() here has no ancestor <Suspense>, and this card now renders
@@ -46,6 +57,8 @@ interface ProductCardProps {
   handleClickAddProduct?: () => void;
   cartProps?: AddToCartProps;
   onFavoriteRemove?: () => void;
+  /** Tags the product's page view with the list it was opened from. */
+  source?: 'feed';
 }
 
 export default function ProductCard({
@@ -53,25 +66,53 @@ export default function ProductCard({
   handleClickAddProduct,
   cartProps,
   onFavoriteRemove,
+  source,
 }: ProductCardProps) {
   const t = useTranslations();
   const router = useRouter();
   const { setSelectedProduct, colorsMap } = useProductContext();
-  const [product, setProduct] = useState(initialProduct);
-  const { accessToken } = useUserContext();
+  // A listed price usually arrives already resolved ("[id]{value}"), so the
+  // card shows it on its first render instead of a spinner. The spinner was
+  // taller than the price, so every card shrank a frame later -- right after
+  // a back-nav had restored the list's scroll position, which then landed
+  // hundreds of pixels short.
+  const [product, setProduct] = useState(() =>
+    initialProduct != null && initialProduct.outOfStockAt == null
+      ? listedPriceNow(initialProduct) ?? initialProduct
+      : initialProduct,
+  );
+  const { user, accessToken } = useUserContext();
+  const isStaff = isStaffGrade(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
   const platform = usePlatform();
+  const { staleByProductId } = useStalePrices();
 
   const cardImageSrc = productThumbnailUrl(product?.imgUrls[0]);
 
-  // Quick-add from the grid can't ask which spec/color to buy, so it defaults
-  // to the first variant tag — same as the product detail page's default.
+  // Not on the relay or a slow connection (see linkPrefetchAllowed).
+  const prefetch = linkPrefetchAllowed() ? undefined : false;
+
+  const openProduct = () => {
+    setSelectedProduct(initialProduct);
+    if (source && initialProduct) {
+      markProductViewSource(initialProduct.id, source);
+    }
+  };
+
+  // Quick-add from the grid can't ask which spec/color to buy, so it takes the
+  // first tag. A card advertising a base-price sale takes the variant at that
+  // price instead; `sale.base` also guarantees its row is in stock, which is not
+  // known for the base price otherwise. Read from initialProduct: resolving the
+  // price drops the "[id]" part.
+  const saleBasePrice = initialProduct?.sale?.base
+    ? initialProduct.price
+    : undefined;
   const defaultVariant = useMemo(() => {
-    const raw = product?.tags?.[0];
+    const raw = quickAddTagOf(product?.tags, saleBasePrice);
     if (raw == null) return undefined;
     const { spec, colorName } = resolveVariantDisplay(raw, colorsMap);
     return { raw, label: [spec, colorName].filter(Boolean).join(', ') };
-  }, [product?.tags, colorsMap]);
+  }, [product?.tags, saleBasePrice, colorsMap]);
 
   useEffect(() => {
     if (initialProduct == null) return () => {};
@@ -95,28 +136,64 @@ export default function ProductCard({
     };
   }, [initialProduct]);
 
+  // Sold-out cards show nothing about sales.
+  const sale = product?.outOfStockAt == null ? product?.sale : null;
+
+  let saleBadge = null;
+  if (sale?.base != null) {
+    saleBadge = <SaleBadge percent={sale.base.percent} size={platform} />;
+  } else if (sale != null) {
+    saleBadge = (
+      <OtherModelSaleBadge percent={sale.bestPercent} platform={platform} />
+    );
+  }
+
   // Out-of-stock products show no price; the badge on the image carries the
   // state instead.
-  const priceNode =
-    // eslint-disable-next-line no-nested-ternary
-    product == null ||
-    product.outOfStockAt != null ? null : product.price?.includes('[') ? (
-      <CircularProgress className={productCardClasses.circProgress[platform]} />
-    ) : (
-      <Typography
-        className={`${fontClassName.className} ${productCardClasses.typo2[platform]}`}
-      >
-        {product?.price}
-        <span className={productCardClasses.priceUnit[platform]}>
-          {t('manat')}
-        </span>
-      </Typography>
-    );
+  let priceNode = null;
+  if (product != null && product.outOfStockAt == null && product.price) {
+    if (product.price?.includes('[')) {
+      priceNode = (
+        <CircularProgress
+          className={productCardClasses.circProgress[platform]}
+        />
+      );
+    } else if (sale?.base != null) {
+      priceNode = (
+        <Box className={productCardClasses.salePrice[platform]}>
+          <SalePrice
+            price={product.price}
+            oldPrice={sale.base.oldPrice}
+            size={platform === 'web' ? 'cardWeb' : 'cardMobile'}
+          />
+        </Box>
+      );
+    } else {
+      priceNode = (
+        <Typography
+          className={`${fontClassName.className} ${productCardClasses.typo2[platform]}`}
+        >
+          {product.price}
+          <span className={productCardClasses.priceUnit[platform]}>
+            {t('manat')}
+          </span>
+        </Typography>
+      );
+    }
+  }
 
+  // An advertised sale price no variant is sold at gets no quick-add: it would
+  // charge another price. The shopper picks on the product page instead.
   const quickAdd =
     product != null &&
     cartProps.cartAction === 'add' &&
-    product.outOfStockAt == null ? (
+    product.outOfStockAt == null &&
+    // Nothing to charge, so nothing to add.
+    product.price !== '' &&
+    // The shown price is the cheapest variant's, not necessarily the one added.
+    !product.mainPriceBroken &&
+    (saleBasePrice == null ||
+      canQuickAddAtPrice(product.tags, saleBasePrice)) ? (
       // Rendered outside the card's anchors, but keep the click contained so a
       // future wrapper can't turn "add to cart" into a navigation.
       <Box onClick={(e) => e.stopPropagation()}>
@@ -131,8 +208,22 @@ export default function ProductCard({
       </Box>
     ) : null;
 
+  // Staff only: the list is empty for everyone else. A sold-out product sells
+  // at no price, so it carries the out-of-stock badge instead.
+  const stale =
+    product != null && product.outOfStockAt == null
+      ? staleByProductId[product.id]
+      : undefined;
+  const staleHint =
+    stale == null
+      ? undefined
+      : `${t(stale.tier === 'red' ? 'staleRedHint' : 'staleOrangeHint')}: ${t('daysShort', { days: stale.days })}`;
+
   return (
-    <Card className={productCardClasses.card[platform]} elevation={0}>
+    <Card
+      className={`${productCardClasses.card[platform]}${stale != null ? ` ${productCardClasses.staleRing[stale.tier]}` : ''}`}
+      elevation={0}
+    >
       {product != null ? (
         <Box className={productCardClasses.boxes.main}>
           {/* Image and title are separate anchors so the product name is still
@@ -141,7 +232,8 @@ export default function ProductCard({
               hydration, which leaves the _app splash overlay stuck. */}
           <Link
             href={`/product/${product.slug}`}
-            onClick={() => setSelectedProduct(initialProduct)}
+            prefetch={prefetch}
+            onClick={openProduct}
             className="block text-inherit no-underline"
           >
             {cardImageSrc != null && (
@@ -170,6 +262,27 @@ export default function ProductCard({
                     </Typography>
                   </Box>
                 )}
+                {stale != null && (
+                  <Box
+                    role="img"
+                    aria-label={staleHint}
+                    title={staleHint}
+                    data-testid="stale-price-badge"
+                    className={`${productCardClasses.staleBadge.base[platform]} ${productCardClasses.staleBadge[stale.tier]}`}
+                  >
+                    <WarningAmberRoundedIcon
+                      className={productCardClasses.staleBadge.icon[platform]}
+                    />
+                    {t('daysShort', { days: stale.days })}
+                  </Box>
+                )}
+                {saleBadge != null && (
+                  <Box
+                    className={`${saleClasses.cardBadge.base} ${stale == null ? saleClasses.cardBadge.top : saleClasses.cardBadge.belowStale[platform]}`}
+                  >
+                    {saleBadge}
+                  </Box>
+                )}
               </Box>
             )}
           </Link>
@@ -181,6 +294,17 @@ export default function ProductCard({
             />
           )}
           <Box className={productCardClasses.boxes.detail[platform]}>
+            {/* With no image box to sit on, the badge leads the details. */}
+            {cardImageSrc == null && saleBadge != null && (
+              <Box className="flex mb-1">{saleBadge}</Box>
+            )}
+            {isStaff && product.mainPriceBroken && (
+              <Typography
+                className={`${fontClassName.className} ${productCardClasses.brokenPrice}`}
+              >
+                {t('mainPriceBroken')}
+              </Typography>
+            )}
             {product.brand?.name != null && (
               <Typography
                 className={`${fontClassName.className} ${productCardClasses.brand[platform]}`}
@@ -190,7 +314,8 @@ export default function ProductCard({
             )}
             <Link
               href={`/product/${product.slug}`}
-              onClick={() => setSelectedProduct(initialProduct)}
+              prefetch={prefetch}
+              onClick={openProduct}
               className="text-inherit no-underline"
             >
               <Typography

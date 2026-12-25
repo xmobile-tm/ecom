@@ -40,7 +40,7 @@ function orderSwitcher(page: Page): Locator {
 }
 
 const openProcurement = async (page: Page, orderId: string = mainOrder.id) => {
-  await page.goto(`/procurement?order=${orderId}`, {
+  await page.goto(`/admin/procurement?order=${orderId}`, {
     waitUntil: 'domcontentloaded',
   });
   await expect(productsTab(page)).toBeVisible();
@@ -125,12 +125,12 @@ const xlsxRows = async (download: Download): Promise<unknown[][]> => {
 };
 
 test.describe('Procurement access', () => {
-  test('a FREE user is sent away from /procurement', async ({
+  test('a FREE user is sent away from /admin/procurement', async ({
     page,
     context,
   }) => {
     await signInAs(context, 'free');
-    await page.goto('/procurement', { waitUntil: 'domcontentloaded' });
+    await page.goto('/admin/procurement', { waitUntil: 'domcontentloaded' });
     await expect(page).not.toHaveURL(/\/procurement/);
     await expect(productsTab(page)).toHaveCount(0);
   });
@@ -138,7 +138,7 @@ test.describe('Procurement access', () => {
   test('a signed-out visitor never sees the procurement screen', async ({
     page,
   }) => {
-    await page.goto('/procurement', { waitUntil: 'domcontentloaded' });
+    await page.goto('/admin/procurement', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
     await expect(productsTab(page)).toHaveCount(0);
     await expect(page.getByText(mainOrder.name)).toHaveCount(0);
@@ -149,7 +149,7 @@ test.describe('Procurement access', () => {
     context,
   }) => {
     await signInAs(context, 'superuser');
-    await page.goto('/procurement', { waitUntil: 'domcontentloaded' });
+    await page.goto('/admin/procurement', { waitUntil: 'domcontentloaded' });
     await expect(orderSwitcher(page)).toContainText(mainOrder.name);
   });
 });

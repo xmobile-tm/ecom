@@ -247,6 +247,47 @@ describe('/api/category mutations (integration)', () => {
     }
   });
 
+  it('ADMIN PUT refuses a parent that is missing, itself or under it', async () => {
+    const parent = await prisma.category.create({
+      data: { name: '{"en":"Loop parent"}', slug: 'loop-parent', sortOrder: 0 },
+    });
+    const child = await prisma.category.create({
+      data: {
+        name: '{"en":"Loop child"}',
+        slug: 'loop-child',
+        sortOrder: 0,
+        predecessorId: parent.id,
+      },
+    });
+    const move = async (predecessorId: string) => {
+      const boundary = `intboundloop${predecessorId.slice(0, 8)}`;
+      return invokeCategoryApi({
+        method: 'PUT',
+        query: { categoryId: parent.id },
+        headers: {
+          authorization: `Bearer ${adminToken}`,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body: multipartBody({ predecessorId }, boundary),
+      });
+    };
+    try {
+      expect((await move(parent.id)).status).toBe(400);
+      expect((await move(child.id)).status).toBe(400);
+      expect((await move('00000000-0000-4000-8000-0000000000ff')).status).toBe(
+        404,
+      );
+      const after = await prisma.category.findUniqueOrThrow({
+        where: { id: parent.id },
+      });
+      expect(after.predecessorId).toBeNull();
+    } finally {
+      await prisma.category.deleteMany({
+        where: { id: { in: [child.id, parent.id] } },
+      });
+    }
+  });
+
   it('ADMIN DELETE soft-deletes a category', async () => {
     const cat = await prisma.category.create({
       data: {

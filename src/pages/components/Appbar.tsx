@@ -7,10 +7,15 @@ import {
   replaceProductSearch,
 } from '@/pages/lib/productSearch';
 import { useProductContext } from '@/pages/lib/ProductContext';
+import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { LOCALE_COOKIE_NAME, SUPPORT_PHONES } from '@/pages/lib/constants';
 import { getCookie, parseName, setCookie } from '@/pages/lib/utils';
 
+import {
+  SeasonalLights,
+  SeasonalLogo,
+} from '@/pages/components/seasonal/SeasonalDecor';
 import { appbarClasses } from '@/styles/classMaps/components/appbar';
 import SearchIcon from '@mui/icons-material/Search';
 import {
@@ -20,8 +25,10 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Flame,
   Globe,
   Heart,
+  LayoutDashboard,
   Menu as MenuIcon,
   Phone,
   Search,
@@ -31,13 +38,17 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 
+import { isStaffGrade } from '@/lib/roles';
 import CategoryMegaMenu from '@/pages/components/CategoryMegaMenu';
+import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
 import NotificationBadge from '@/pages/components/NotificationBadge';
 import NotificationMenu from '@/pages/components/NotificationMenu';
 import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
+import { useSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
+import { languages } from '@/pages/lib/languages';
 import { switchLocale } from '@/pages/lib/switchLocale';
 import {
   DeleteCategoriesProps,
@@ -54,6 +65,7 @@ import InputBase from '@mui/material/InputBase';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
 
@@ -78,6 +90,8 @@ export const SearchBar = ({
   showFilter,
   onFilterClick,
   formClassName,
+  onSubmit,
+  submitLabel,
 }: {
   handleSearch?: (keyword: string) => Promise<void> | void;
   searchPlaceholder: string;
@@ -88,14 +102,27 @@ export const SearchBar = ({
   showFilter?: boolean;
   onFilterClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   formClassName?: string;
+  onSubmit?: () => void;
+  submitLabel?: string;
 }) => {
   const platform = usePlatform();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const submit = () => {
+    if (!onSubmit) return;
+    onSubmit();
+    inputRef.current?.blur();
+  };
   return (
     <Box className={formClassName ?? appbarClasses.boxes.form[platform]}>
       <Paper
         component="form"
         className={`${appbarClasses.paper[platform]} mt-${mt} w-${width}`}
         elevation={0}
+        onSubmit={(e: React.FormEvent) => {
+          if (!onSubmit) return;
+          e.preventDefault();
+          submit();
+        }}
       >
         {platform === 'mobile' ? (
           <Search size={18} className="text-[#8B8A98] flex-shrink-0" />
@@ -113,12 +140,22 @@ export const SearchBar = ({
             }
           }}
           value={searchKeyword}
+          inputRef={inputRef}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
+              submit();
             }
           }}
         />
+        {onSubmit && (
+          <button
+            type="submit"
+            className={`${appbarClasses.searchSubmit.mobile} ${fontClassName.className}`}
+          >
+            {submitLabel}
+          </button>
+        )}
       </Paper>
       {showFilter && platform === 'mobile' && (
         <button
@@ -142,9 +179,14 @@ export default function CustomAppBar({
   setDeleteCategoriesModal,
 }: CustomAppBarProps) {
   const { user } = useUserContext();
+  const isStaff = isStaffGrade(user?.grade);
+  // Staff only: the count is always 0 for everyone else.
+  const { staleCount } = useStalePrices();
   const { unreadCount } = useNotificationContext();
   const { cartCount } = useCartContext();
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const t = useTranslations();
   const { searchKeyword, setSearchKeyword, setProducts } = useProductContext();
   // Layout (and with it this Appbar) remounts on every navigation, so seed the
@@ -168,14 +210,8 @@ export default function CustomAppBar({
   const isFirstSearchRun = useRef(true);
   const [selectedLocale, setSelectedLocale] = useState('ru');
   const platform = usePlatform();
-  const languages = [
-    { val: 'ru', name: 'Русский', img: '/flags/Russia.png' },
-    { val: 'tk', name: 'Türkmençe', img: '/flags/Turkmenistan.png' },
-    { val: 'tr', name: 'Türkce', img: '/flags/Turkey.png' },
-    { val: 'ch', name: 'Çärjowça', img: '/flags/Turkmenistan.png' },
-    { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
-  ];
   const [menuStatus, setMenuStatus] = useState(false);
+  const saleAvailable = useSaleAvailability();
   const { categories, setSelectedCategoryId } = useCategoryContext();
   const [notificationAnchorEl, setNotificationAnchorEl] =
     useState<null | HTMLElement>(null);
@@ -202,11 +238,16 @@ export default function CustomAppBar({
     const handler = setTimeout(() => {
       setSearchKeyword(localSearchKeyword);
       // On a listing page and on home the results read the term from the URL,
-      // so retarget the current URL in place.
+      // so retarget the current URL in place. The router is read live: a brand
+      // chip tapped during the debounce must keep its `brand` in the query.
+      const liveRouter = routerRef.current;
       const next = localSearchKeyword.trim();
-      if (keepsSearchInUrl(router.pathname) && next !== urlKeyword) {
+      if (
+        keepsSearchInUrl(liveRouter.pathname) &&
+        next !== readSearchKeyword(liveRouter.query)
+      ) {
         lastPushedKeywordRef.current = next;
-        replaceProductSearch(router, localSearchKeyword);
+        replaceProductSearch(liveRouter, localSearchKeyword);
       }
     }, 500);
 
@@ -231,86 +272,7 @@ export default function CustomAppBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlKeyword]);
 
-  if (platform === 'mobile' && !showHomeHeader) {
-    return null;
-  }
-
-  if (platform === 'mobile') {
-    return (
-      <Box className={appbarClasses.appbar.mobile}>
-        {/* Header: guest greeting + Sign in, or logo + notification */}
-        <Box className={appbarClasses.boxes.header.mobile}>
-          {user ? (
-            <CardMedia
-              component="img"
-              src="/logo/xmobile-processed-logo.png"
-              alt="Xmobile"
-              className={appbarClasses.boxes.logo.mobile}
-            />
-          ) : (
-            <Box
-              className={`${appbarClasses.boxes.guestGreeting.mobile} ${fontClassName.className}`}
-            >
-              <div className="text-[11px] text-[#8B8A98] font-normal">
-                {t('welcomeToXmobile')} 👋
-              </div>
-              <div className="text-[18px] text-[#20166E] font-bold leading-tight">
-                {t('browsingAsGuest')}
-              </div>
-            </Box>
-          )}
-          {user ? (
-            <>
-              <button
-                className={appbarClasses.notificationButton.mobile}
-                onClick={(e: React.MouseEvent<HTMLButtonElement>) =>
-                  setNotificationAnchorEl(e.currentTarget)
-                }
-                type="button"
-                aria-label="notifications"
-              >
-                <Bell size={20} className="text-[#20166E]" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-[#E41E2B]" />
-                )}
-              </button>
-              <NotificationMenu
-                anchorEl={notificationAnchorEl}
-                open={Boolean(notificationAnchorEl)}
-                onClose={() => setNotificationAnchorEl(null)}
-              />
-            </>
-          ) : (
-            <button
-              className={`${appbarClasses.guestSignInButton.mobile} ${fontClassName.className}`}
-              onClick={() => router.push('/user/signin')}
-              type="button"
-            >
-              {t('signin')}
-            </button>
-          )}
-        </Box>
-
-        {/* Search bar with filter */}
-        <SearchBar
-          searchKeyword={localSearchKeyword}
-          searchPlaceholder={t('search')}
-          setSearchKeyword={setLocalSearchKeyword}
-          showFilter={Boolean(onHomeFilterClick)}
-          onFilterClick={
-            onHomeFilterClick ? () => onHomeFilterClick() : undefined
-          }
-        />
-      </Box>
-    );
-  }
-
-  // ---- Web header (spec 1281-1315): utility bar / main header / category bar.
-  const web = appbarClasses.web;
-  const activeCategorySlug = (router.query.slug ??
-    router.query.categorySlug) as string | undefined;
-
-  const runWebSearch = () => {
+  const submitSearch = () => {
     const keyword = localSearchKeyword.trim();
     if (!keyword) return;
     lastPushedKeywordRef.current = keyword;
@@ -320,6 +282,99 @@ export default function CustomAppBar({
       replaceProductSearch(router, keyword);
     else pushProductSearch(router, keyword);
   };
+
+  if (platform === 'mobile' && !showHomeHeader) {
+    return null;
+  }
+
+  if (platform === 'mobile') {
+    return (
+      <>
+        {/* Header: logo, plus the notification bell for signed-in users */}
+        <Box className={appbarClasses.boxes.header.mobile}>
+          <SeasonalLights />
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={appbarClasses.boxes.logo.mobile}
+              />
+            </SeasonalLogo>
+          </Link>
+          <Box className="flex items-center gap-2 ml-auto">
+            {isStaff && (
+              <button
+                className={appbarClasses.notificationButton.mobile}
+                onClick={() => router.push('/admin')}
+                type="button"
+                aria-label={t('adminPanel')}
+                title={t('adminPanel')}
+              >
+                <LayoutDashboard size={20} className="text-[#20166E]" />
+              </button>
+            )}
+            <button
+              className={appbarClasses.notificationButton.mobile}
+              onClick={() => router.push('/favorites')}
+              type="button"
+              aria-label={t('favorites')}
+              title={t('favorites')}
+            >
+              <Heart size={20} className="text-[#20166E]" />
+            </button>
+            {user && (
+              <>
+                <button
+                  className={appbarClasses.notificationButton.mobile}
+                  onClick={(e: React.MouseEvent<HTMLButtonElement>) =>
+                    setNotificationAnchorEl(e.currentTarget)
+                  }
+                  type="button"
+                  aria-label="notifications"
+                >
+                  <Bell size={20} className="text-[#20166E]" />
+                  {unreadCount > 0 && (
+                    <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-[#E41E2B]" />
+                  )}
+                </button>
+                <NotificationMenu
+                  anchorEl={notificationAnchorEl}
+                  open={Boolean(notificationAnchorEl)}
+                  onClose={() => setNotificationAnchorEl(null)}
+                />
+              </>
+            )}
+          </Box>
+        </Box>
+
+        {/* Search bar with filter, pinned to the top while the page scrolls */}
+        <Box className={appbarClasses.appbar.mobile}>
+          <SearchBar
+            searchKeyword={localSearchKeyword}
+            searchPlaceholder={t('search')}
+            setSearchKeyword={setLocalSearchKeyword}
+            onSubmit={submitSearch}
+            submitLabel={t('searchSubmit')}
+            showFilter={Boolean(onHomeFilterClick)}
+            onFilterClick={
+              onHomeFilterClick ? () => onHomeFilterClick() : undefined
+            }
+          />
+        </Box>
+      </>
+    );
+  }
+
+  // ---- Web header (spec 1281-1315): utility bar / main header / category bar.
+  const web = appbarClasses.web;
+  const activeCategorySlug = (router.query.slug ??
+    router.query.categorySlug) as string | undefined;
 
   // Same branch the categories index uses: leaf categories go straight to the
   // product listing, parents open the sub-category page.
@@ -450,6 +505,7 @@ export default function CustomAppBar({
 
         {/* ---- Main header: logo, search, account/cart ---- */}
         <Box className={`${web.bleed} ${web.mainBar}`}>
+          <SeasonalLights />
           {handleBackButton && (
             <button
               type="button"
@@ -460,17 +516,25 @@ export default function CustomAppBar({
               <ArrowLeft className={web.backIcon} />
             </button>
           )}
-          <CardMedia
-            component="img"
-            src="/logo/xmobile-processed-logo.png"
-            className={web.logo}
-            onClick={() => router.push('/')}
-          />
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={web.logo}
+              />
+            </SeasonalLogo>
+          </Link>
           <form
             className={web.searchForm}
             onSubmit={(event) => {
               event.preventDefault();
-              runWebSearch();
+              submitSearch();
             }}
           >
             <button
@@ -505,8 +569,25 @@ export default function CustomAppBar({
           </form>
 
           <Box className={web.actions}>
+            {isStaff && (
+              <button
+                type="button"
+                className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}
+                onClick={() => router.push('/admin')}
+              >
+                <LayoutDashboard className={web.actionIcon} />
+                <span className="text-[clamp(13px,0.86vw,16px)] font-semibold">
+                  {t('adminPanel')}
+                </span>
+              </button>
+            )}
             <Box className={web.account} onClick={() => router.push('/user')}>
-              <UserIcon className={web.accountIcon} />
+              <AttentionDot
+                show={staleCount > 0}
+                label={t('stalePricesAttention')}
+              >
+                <UserIcon className={web.accountIcon} />
+              </AttentionDot>
               <Box className="flex flex-col items-start">
                 <span
                   className={`${web.accountLabel} ${fontClassName.className}`}
@@ -570,6 +651,20 @@ export default function CustomAppBar({
             <MenuIcon className="w-[18px] h-[18px]" />
             {t('allCategory')}
           </button>
+          {saleAvailable && (
+            <Link
+              href="/sale"
+              aria-current={router.pathname === '/sale' ? 'page' : undefined}
+              className={`${web.saleLink} ${
+                router.pathname === '/sale'
+                  ? web.saleLinkActive
+                  : web.saleLinkIdle
+              } ${fontClassName.className}`}
+            >
+              <Flame className="w-[18px] h-[18px]" aria-hidden />
+              {t('sale')}
+            </Link>
+          )}
           <Box className={web.categoryList}>
             {categories?.map((category) => (
               <button

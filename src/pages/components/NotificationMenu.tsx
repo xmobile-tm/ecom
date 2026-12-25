@@ -1,3 +1,4 @@
+import { useOpenChat } from '@/pages/lib/hooks/useOpenChat';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { groupChatNotifications } from '@/pages/lib/notificationGrouping';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -11,7 +12,14 @@ import Paper from '@mui/material/Paper';
 import Slide from '@mui/material/Slide';
 import { TransitionProps } from '@mui/material/transitions';
 import Typography from '@mui/material/Typography';
-import { ArrowLeft, ChevronDown, MessageCircle, Truck } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  MessageCircle,
+  Tag,
+  Truck,
+  Wallet,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import React, {
@@ -53,6 +61,7 @@ export default function NotificationMenu({
   const platform = usePlatform();
   const t = useTranslations();
   const router = useRouter();
+  const openChat = useOpenChat();
   const listRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(
@@ -82,9 +91,9 @@ export default function NotificationMenu({
     async (sessionId: string) => {
       await markSessionAsRead(sessionId);
       onClose();
-      router.push(`/chat?sessionId=${sessionId}`);
+      openChat(sessionId);
     },
-    [markSessionAsRead, onClose, router],
+    [markSessionAsRead, onClose, openChat],
   );
 
   const handleNotificationClick = useCallback(
@@ -101,12 +110,16 @@ export default function NotificationMenu({
         notification.type === 'CHAT_MESSAGE' &&
         notification.sessionId
       ) {
-        router.push(`/chat?sessionId=${notification.sessionId}`);
+        openChat(notification.sessionId);
+      } else if (notification.type === 'PRICE_STALENESS') {
+        router.push('/admin/prices/update');
+      } else if (notification.type === 'TELEKOM_BALANCE') {
+        router.push('/admin/analytics');
       } else {
         router.push('/');
       }
     },
-    [markAsRead, onClose, router],
+    [markAsRead, onClose, router, openChat],
   );
 
   const handleMarkAllRead = useCallback(async () => {
@@ -168,6 +181,20 @@ export default function NotificationMenu({
 
   const renderSingle = (notification: InAppNotification) => {
     const isOrder = notification.type === 'ORDER_STATUS_UPDATE';
+    const isPrice = notification.type === 'PRICE_STALENESS';
+    const isTelekom = notification.type === 'TELEKOM_BALANCE';
+    let iconClass = notificationClasses.item.icon.chat;
+    let icon = <MessageCircle size={20} />;
+    if (isOrder) {
+      iconClass = notificationClasses.item.icon.order;
+      icon = <Truck size={20} />;
+    } else if (isPrice) {
+      iconClass = notificationClasses.item.icon.price;
+      icon = <Tag size={20} />;
+    } else if (isTelekom) {
+      iconClass = notificationClasses.item.icon.price;
+      icon = <Wallet size={20} />;
+    }
     return (
       <div
         key={notification.id}
@@ -177,13 +204,9 @@ export default function NotificationMenu({
         onClick={() => handleNotificationClick(notification)}
       >
         <span
-          className={`w-[40px] h-[40px] rounded-[11px] flex items-center justify-center flex-none ${
-            isOrder
-              ? notificationClasses.item.icon.order
-              : notificationClasses.item.icon.chat
-          }`}
+          className={`w-[40px] h-[40px] rounded-[11px] flex items-center justify-center flex-none ${iconClass}`}
         >
-          {isOrder ? <Truck size={20} /> : <MessageCircle size={20} />}
+          {icon}
         </span>
         <div className={notificationClasses.item.content[platform]}>
           {notification.title && (

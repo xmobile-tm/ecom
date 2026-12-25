@@ -1,4 +1,4 @@
-import { Onest } from 'next/font/google';
+import localFont from 'next/font/local';
 
 // Design-system tokens (navy/red/ink), see xmobile-app-redesign/project/XMobile.dc.html
 export const navy = '#20166E';
@@ -10,6 +10,16 @@ export const fill = '#F5F5F8';
 export const pageBg = '#E9E8EE';
 /** Chat presence indicator. Shared by the widget, the /chat page and the session list. */
 export const onlineGreen = '#1F9A5A';
+/** Outgoing chat bubble fill. */
+export const chatBubbleOut = '#E3E0F7';
+/** Chat message list wallpaper base background. */
+export const chatWallpaperBg = '#ECEAF2';
+/** Chat timestamp and metadata text with >= 4.5:1 contrast on white and chatBubbleOut. */
+export const chatMeta = '#5F5E70';
+/** Chat composer bar background fill. */
+export const chatComposerBar = '#F0EFF4';
+/** Chat failed-message error indicator color. */
+export const chatError = '#B3261E';
 
 export const colors = {
   text: {
@@ -42,9 +52,15 @@ export const colors = {
   black: '#000',
 };
 
-export const fontClassName = Onest({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700', '800'],
+// Onest 2.001, self-hosted so builds don't download it from Google Fonts (a Google
+// hiccup once failed a deploy). One variable file holds every weight and every
+// character we need (Latin, Turkmen/Turkish letters, Cyrillic). License: fonts/Onest-OFL.txt.
+// Source: github.com/google/fonts ofl/onest/Onest[wght].ttf, converted to woff2.
+export const fontClassName = localFont({
+  src: './fonts/Onest-Variable.woff2',
+  weight: '100 900',
+  style: 'normal',
+  display: 'swap',
 });
 
 export const spacing = {

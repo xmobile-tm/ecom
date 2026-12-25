@@ -4,6 +4,30 @@ export const productCardClasses = {
     mobile:
       'w-full min-h-[200px] rounded-2xl overflow-hidden shadow-[0_4px_14px_rgba(20,16,60,0.05)] bg-white',
   },
+  // Staff-only stale-price warning: a coloured border around the whole card
+  // and a pill in the image's top-left corner (the heart sits top-right). A
+  // border rather than a ring, so a scrolling row can't clip it.
+  staleRing: {
+    orange: '!border-2 !border-solid !border-[#F59E0B]',
+    red: '!border-2 !border-solid !border-[#E5484D]',
+  },
+  brokenPrice:
+    'self-start rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#92400E]',
+  brokenPriceHint:
+    'whitespace-pre-line rounded-[12px] bg-[#FEF3C7] px-3 py-2 text-[13px] leading-relaxed text-[#92400E]',
+  staleBadge: {
+    base: {
+      web: 'absolute top-2 left-2 z-[1] flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold leading-none text-white shadow-sm',
+      mobile:
+        'absolute top-1.5 left-1.5 z-[1] flex items-center gap-0.5 rounded-full px-1.5 py-[3px] text-[10px] font-bold leading-none text-white shadow-sm',
+    },
+    icon: {
+      web: 'text-[15px]',
+      mobile: 'text-[12px]',
+    },
+    orange: 'bg-[#F59E0B]',
+    red: 'bg-[#E5484D] motion-safe:animate-pulse',
+  },
   boxes: {
     main: 'relative h-full w-full flex flex-col cursor-pointer',
     detail: {
@@ -29,6 +53,11 @@ export const productCardClasses = {
     // web: mt-auto lives on footerRow, which owns the price + quick-add row
     web: 'font-bold text-[24px] leading-none text-[#20166E] min-w-0 truncate',
     mobile: 'font-bold text-[15px] leading-none text-[#20166E] mt-auto',
+  },
+  // Takes the plain price's place at the bottom of the card.
+  salePrice: {
+    web: 'min-w-0 overflow-hidden',
+    mobile: 'min-w-0 overflow-hidden mt-auto',
   },
   footerRow: 'flex items-center justify-between gap-3 mt-auto pt-1',
   priceUnit: {

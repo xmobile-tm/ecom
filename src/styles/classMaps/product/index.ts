@@ -9,6 +9,14 @@ export const productIndexPageClasses = {
       mobile: 'flex flex-row items-center gap-2.5 px-4 pt-6 pb-3',
       web: 'hidden',
     },
+    // Listing pages' back + search row, pinned to the top while the list
+    // scrolls. Same layout as `appbar`, which the category page (no search)
+    // keeps unpinned.
+    searchAppbar: {
+      mobile:
+        'sticky top-0 z-40 bg-white border-b border-hairline flex flex-row items-center gap-2.5 px-4 pt-6 pb-3',
+      web: 'hidden',
+    },
     category: {
       web: 'flex justify-start',
       mobile: 'flex w-full justify-center pl-8',

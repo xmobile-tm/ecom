@@ -133,3 +133,189 @@ body {
   width: 18px !important;
   background: #20166e;
 }
+
+/* ---- Seasonal decorations (src/lib/seasonal/events.ts) ----
+   Hidden unless the <head> script marked <html data-event>. Asset URLs sit
+   behind that selector, so outside an event nothing is downloaded. */
+.seasonal-logo-art,
+.seasonal-lights {
+  display: none;
+}
+
+/* The festive logo is drawn over the real one, lined up so the lettering
+   stays put and the hat and snow spill above it. The real <img> only turns
+   invisible, so it keeps the layout, the click and the alt text. The offsets
+   are measured from logo-a's lettering; logo-b needs its own. */
+html[data-event='new-year'] .seasonal-logo > img {
+  opacity: 0;
+}
+
+html[data-event='new-year'] .seasonal-logo-art {
+  display: block;
+  position: absolute;
+  left: -4.24%;
+  top: -35.04%;
+  width: 100.73%;
+  aspect-ratio: 640 / 216;
+  background: url('/seasonal/new-year/logo-a.webp') center / contain no-repeat;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* A string of lights along a header's top edge: the bulbs on one layer and
+   two sets of glows behind them that brighten in turn. */
+html[data-event='new-year'] .seasonal-lights {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 26px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+html[data-event='new-year'] .seasonal-lights-string,
+html[data-event='new-year'] .seasonal-lights-glow {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat-x;
+  background-size: 96px 26px;
+}
+
+html[data-event='new-year'] .seasonal-lights-string {
+  background-image: url('/seasonal/new-year/lights.webp');
+}
+
+html[data-event='new-year'] .seasonal-lights-glow {
+  background-image: radial-gradient(
+      circle at 12px 15px,
+      rgba(255, 70, 70, 0.55) 0 4px,
+      transparent 12px
+    ),
+    radial-gradient(
+      circle at 60px 15px,
+      rgba(70, 220, 110, 0.5) 0 4px,
+      transparent 12px
+    );
+  animation: seasonal-twinkle 1.8s ease-in-out infinite alternate;
+}
+
+html[data-event='new-year'] .seasonal-lights-glow-b {
+  background-image: radial-gradient(
+      circle at 36px 15px,
+      rgba(255, 205, 80, 0.6) 0 4px,
+      transparent 12px
+    ),
+    radial-gradient(
+      circle at 84px 15px,
+      rgba(80, 150, 255, 0.55) 0 4px,
+      transparent 12px
+    );
+  animation-delay: -0.9s;
+}
+
+/* Room for the string above the logo. */
+html[data-event='new-year'] .seasonal-lights-host-mobile {
+  padding-top: 30px;
+}
+
+html[data-event='new-year'] .seasonal-lights-host-web {
+  height: 100px;
+  padding-top: 16px;
+}
+
+@keyframes seasonal-twinkle {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.15;
+  }
+}
+
+/* Snowfall (pages/components/seasonal/Snowfall.tsx). Only transforms and
+   opacity are animated, so the compositor runs it off the main thread. */
+.seasonal-snow {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1050;
+}
+
+.seasonal-snow-fall {
+  position: absolute;
+  top: 0;
+  animation: seasonal-snow-fall linear infinite;
+  will-change: transform;
+}
+
+.seasonal-snow-flake {
+  display: block;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  will-change: transform;
+}
+
+/* Real ice crystals from one sprite strip of six. */
+.seasonal-snow-crystal {
+  background: url('/seasonal/new-year/snowflakes.webp') 0 0 / 600% 100%
+    no-repeat;
+}
+
+/* Small soft flakes further away, for depth. */
+.seasonal-snow-dot {
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(214, 226, 248, 1) 0 35%,
+    rgba(150, 172, 220, 0.55) 55%,
+    transparent 72%
+  );
+}
+
+@keyframes seasonal-snow-fall {
+  from {
+    transform: translate3d(0, -24px, 0);
+  }
+  to {
+    transform: translate3d(0, 100vh, 0);
+  }
+}
+
+/* Three fixed swings: a var() inside keyframes would keep the animation off
+   the compositor and restyle the page every frame. */
+@keyframes seasonal-snow-sway-1 {
+  from {
+    transform: translate3d(-8px, 0, 0) rotate(-25deg);
+  }
+  to {
+    transform: translate3d(8px, 0, 0) rotate(25deg);
+  }
+}
+
+@keyframes seasonal-snow-sway-2 {
+  from {
+    transform: translate3d(-15px, 0, 0) rotate(-40deg);
+  }
+  to {
+    transform: translate3d(15px, 0, 0) rotate(40deg);
+  }
+}
+
+@keyframes seasonal-snow-sway-3 {
+  from {
+    transform: translate3d(-22px, 0, 0) rotate(-60deg);
+  }
+  to {
+    transform: translate3d(22px, 0, 0) rotate(60deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-event='new-year'] .seasonal-lights-glow {
+    animation: none;
+  }
+}

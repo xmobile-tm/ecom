@@ -41,6 +41,7 @@ model User {
   fcmTokens       FCMToken[]
   adminActivities AdminActivity[] @relation("AdminActivityActor")
   favorites       Product[]       @relation("UserFavorites")
+  mcpGrants       McpGrant[]
 
   lastSeenAt      DateTime?
   deletedAt       DateTime?
@@ -193,9 +194,14 @@ model Product {
 
   outOfStockAt    DateTime?
 
+  recommendedOrder Int?
+
+  listingRank     Int?        @unique
+
   colors          Color[]
 
   promoBanners    PromoBanner[]
+  chatMessages    ChatMessage[]
 
   deletedAt       DateTime?
 
@@ -205,6 +211,7 @@ model Product {
   @@index([brandId])
   @@index([deletedAt])
   @@index([outOfStockAt])
+  @@index([recommendedOrder])
 }
 
 model GuestCartItem {
@@ -233,6 +240,9 @@ model Brand {
   
   productCount Int       @default(0)
 
+  /// Position in the storefront brand filter. Lower values appear first.
+  sortOrder    Int       @default(0)
+
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 }
@@ -243,6 +253,7 @@ model Prices {
   price           String    
   priceInTmt      String      @default("0")
   displayPriceTmt String?
+  salePriceTmt    String?
 
   category        Category?   @relation(references: [id], fields: [categoryId], onDelete: SetNull)
   categoryId      String?
@@ -257,11 +268,13 @@ model Prices {
 
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
+  priceCheckedAt  DateTime    @default(now())
 
   @@index([price])
   @@index([categoryId])
   @@index([productId])
   @@index([dollarRateId])
+  @@index([priceCheckedAt])
 }
 
 model Color {
@@ -279,17 +292,6 @@ model Color {
 
   @@unique([brandId, name])
   @@unique([brandId, hex])
-}
-
-model UserVisitRecord {
-  id              String  @id @default(uuid())
-  ip              String
-  dailyVisitCount Int @default(1)
-
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-
-  @@index([createdAt, ip])
 }
 
 model DollarRate {
@@ -330,6 +332,16 @@ model ChatMessage {
   content         String
   isRead          Boolean       @default(false)
 
+  replyTo         ChatMessage?  @relation("ChatMessageReplies", references: [id], fields: [replyToId], onDelete: SetNull)
+  replyToId       String?
+  replies         ChatMessage[] @relation("ChatMessageReplies")
+
+  order           UserOrder?    @relation(references: [id], fields: [orderId], onDelete: SetNull)
+  orderId         String?
+
+  product         Product?      @relation(references: [id], fields: [productId], onDelete: SetNull)
+  productId       String?
+
   session         ChatSession   @relation(references: [id], fields: [sessionId], onDelete: Cascade)
   sessionId       String
   
@@ -340,6 +352,9 @@ model ChatMessage {
   @@index([sessionId, isRead])
   @@index([tempId])
   @@index([senderId, createdAt])
+  @@index([replyToId])
+  @@index([orderId])
+  @@index([productId])
 }
 
 enum ChatStatus {
@@ -351,6 +366,8 @@ enum ChatStatus {
 enum NotificationType {
   CHAT_MESSAGE
   ORDER_STATUS_UPDATE
+  PRICE_STALENESS
+  TELEKOM_BALANCE
 }
 
 enum NotificationDeliveryStatus {
@@ -367,6 +384,14 @@ model PushRetryConfig {
   backoffMultiplier Float    @default(2.0)
   maxDelaySec       Int      @default(3600)
   updatedAt         DateTime @updatedAt
+}
+
+// The Telekom API refuses the VM's IP, so a laptop inside Turkmenistan reads the
+// balance and pushes it here. One row (id 1), overwritten on every report.
+model TelekomBalance {
+  id          Int      @id @default(1)
+  balance     Float
+  reportedAt  DateTime
 }
 
 model InAppNotification {
@@ -576,6 +601,7 @@ model UserOrder {
   
   items               UserOrderItem[]
   notifications       InAppNotification[]
+  chatMessages        ChatMessage[]
   
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
@@ -614,6 +640,7 @@ model UserOrderItem {
 enum UserOrderStatus {
   PENDING
   IN_PROGRESS
+  ON_THE_WAY
   COMPLETED
   USER_CANCELLED
   ADMIN_CANCELLED
@@ -624,4 +651,70 @@ model OrderNumberCounter {
   counter Int   @default(1)
   
   @@map("order_number_counter")
+}
+
+// See docs/analytics-design.md. Raw events are deleted after 90 days.
+enum AnalyticsPlatform {
+  WEB
+  APP
+}
+
+model AnalyticsEvent {
+  id          BigInt            @id @default(autoincrement())
+  occurredAt  DateTime          @default(now())
+  name        String
+  // From the xa_vid / xa_sid cookies
+  visitorId   String
+  sessionId   String?
+  userId      String?
+  // Product, category or order id, depending on the event
+  entityId    String?
+  platform    AnalyticsPlatform
+  locale      String
+  props       Json?
+
+  @@index([occurredAt])
+  @@index([name, occurredAt])
+}
+
+// Daily rollups of AnalyticsEvent and UserOrder, kept forever.
+model AnalyticsDaily {
+  day             DateTime
+  metric          String
+  // What the metric is split by, e.g. 'locale' or 'product'. '' = the day's total.
+  dimension       String   @default("")
+  // Which part of that split, e.g. 'tk' or a product id. '' = the day's total.
+  // So (pageviews, locale, tk, 4310) means 4310 page views in Turkmen that day.
+  dimensionValue  String   @default("")
+  value           BigInt
+
+  @@id([metric, day, dimension, dimensionValue])
+}
+
+model McpGrant {
+  id                        String      @id @default(uuid())
+
+  clientId                  String
+  user                      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                    String
+
+  scope                     String
+  accessTokenHash           String      @unique
+  accessIssuedAt            DateTime
+  accessExpiresAt           DateTime
+  accessUsedAt              DateTime?
+  previousAccessTokenHash   String?     @unique
+  previousAccessExpiresAt   DateTime?
+  refreshTokenHash          String
+  refreshGeneration         DateTime
+  previousRefreshTokenHash  String?
+  authCodeHash              String      @unique
+  refreshExpiresAt          DateTime
+  expiresAt                 DateTime
+
+  lastUsedAt                DateTime?
+  revokedAt                 DateTime?
+  createdAt                 DateTime    @default(now())
+
+  @@index([userId])
 }

@@ -12,6 +12,13 @@ interface SortDropdownProps {
   value: string;
   onChange: (value: string) => void;
   variant?: 'dropdown' | 'chips';
+  /**
+   * Offer the admin-picked order. Only the catalog listing can sort by it;
+   * favorites sorts on its own and doesn't know the order.
+   */
+  showRecommended?: boolean;
+  /** Offer biggest discount first; only for a listing of products on sale. */
+  showDiscount?: boolean;
 }
 
 // mobile
@@ -40,6 +47,8 @@ export default function SortDropdown({
   value,
   onChange,
   variant = 'dropdown',
+  showRecommended = false,
+  showDiscount = false,
 }: SortDropdownProps) {
   const t = useTranslations();
 
@@ -48,6 +57,13 @@ export default function SortDropdown({
   };
 
   const sortOptions = [
+    ...(showDiscount
+      ? [{ value: SORT_OPTIONS.DISCOUNT, label: t('sortBiggestDiscount') }]
+      : []),
+    { value: SORT_OPTIONS.DEFAULT, label: t('sortDefault') },
+    ...(showRecommended
+      ? [{ value: SORT_OPTIONS.RECOMMENDED, label: t('sortRecommended') }]
+      : []),
     {
       value: SORT_OPTIONS.PRICE_ASC,
       label: t('priceLowToHigh') || 'Cheap first',
@@ -70,7 +86,7 @@ export default function SortDropdown({
             label={sortOption.label}
             isActive={
               value === sortOption.value ||
-              (!value && sortOption.value === SORT_OPTIONS.NEWEST)
+              (!value && sortOption.value === SORT_OPTIONS.DEFAULT)
             }
             onClick={() => onChange(sortOption.value)}
           />
@@ -82,7 +98,7 @@ export default function SortDropdown({
   // desktop — pill trigger, see xmobile-app-redesign/project/XMobile.dc.html:1458
   const selectedLabel =
     sortOptions.find((o) => o.value === value)?.label ||
-    sortOptions.find((o) => o.value === SORT_OPTIONS.NEWEST)?.label;
+    sortOptions.find((o) => o.value === SORT_OPTIONS.DEFAULT)?.label;
 
   return (
     <FormControl sx={{ minWidth: 170 }}>

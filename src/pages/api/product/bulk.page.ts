@@ -1,16 +1,19 @@
+import { syncFallbackPrices, syncCachedPrices } from '@/lib/cachedPriceSync';
 import { syncBrandProductCount } from '@/lib/brandProductCount';
 import dbClient from '@/lib/dbClient';
+import { movePricesToProductCategory } from '@/lib/productPriceLinks';
 import {
   whereActiveCategory,
   whereActiveProduct,
 } from '@/lib/prismaActiveScope';
+import { priceAmountsChanged } from '@/lib/priceCheckedAt';
 import { deriveVariantColumns } from '@/pages/api/product/index.page';
 import addCors from '@/pages/api/utils/addCors';
 import { requireSuperuserBearerAuth } from '@/pages/api/utils/staffAuth';
 import { squareBracketRegex } from '@/pages/lib/constants';
 import { parseName } from '@/pages/lib/utils';
 import { ResponseApi } from '@/pages/lib/types';
-import { displayPriceOf, displayTmtFromUsd } from '@/pages/lib/priceDisplay';
+import { displayTmtFromUsd, regularPriceOf } from '@/pages/lib/priceDisplay';
 import { parsePrice, parseVariantTag, tmtFromUsd } from '@/pages/product/utils';
 import { Prisma, Product } from '@prisma/client';
 import { NextApiRequest, NextApiResponse } from 'next';
@@ -131,6 +134,7 @@ export interface PriceUpdate {
     displayPriceTmt?: string;
     categoryId?: string | null;
   };
+  tmtDerived?: boolean; // see PlannedPrice
   changes: FieldChange[];
 }
 
@@ -204,6 +208,9 @@ export interface PlannedPrice {
   usd: string;
   tmt: string;
   display: string;
+  // The TMT cell was empty and the manat figure was computed from USD, so it
+  // says nothing about whether anyone re-checked the price.
+  tmtDerived?: boolean;
 }
 
 export interface PlannedVariant {
@@ -254,7 +261,10 @@ function resolvePriceCells(
   usdCell: string,
   tmtCell: string,
   rate: number | null,
-): { usd: string; tmt: string; display: string } | { error: string } | null {
+):
+  | Pick<PlannedPrice, 'usd' | 'tmt' | 'display' | 'tmtDerived'>
+  | { error: string }
+  | null {
   if (usdCell === '' && tmtCell === '') return null;
   const usd = usdCell === '' ? undefined : parsePriceCell(usdCell);
   const tmt = tmtCell === '' ? undefined : parsePriceCell(tmtCell);
@@ -280,6 +290,7 @@ function resolvePriceCells(
       usd: String(parsePrice(String(usd))),
       tmt: String(tmtFromUsd(usd, rate)),
       display: String(displayTmtFromUsd(usd, rate)),
+      tmtDerived: true,
     };
   }
   const pinned = String(parsePrice(String(tmt)));
@@ -528,7 +539,13 @@ export function planStandalonePrice(
     return { error: 'a price with no product needs a USD or TMT value' };
   if ('error' in resolved) return { error: resolved.error };
   const colorName = cellText(row.color);
-  return { name: colorName ? `${spec} ${colorName}` : spec, ...resolved };
+  const { usd, tmt, display } = resolved;
+  return {
+    name: colorName ? `${spec} ${colorName}` : spec,
+    usd,
+    tmt,
+    display,
+  };
 }
 
 const NO_CATEGORY = '—';
@@ -674,7 +691,10 @@ export function planPriceRows(
       cellText(row.priceTmt),
       refs.rate,
     );
-    let resolved: { usd: string; tmt: string; display: string } | null = null;
+    let resolved: Pick<
+      PlannedPrice,
+      'usd' | 'tmt' | 'display' | 'tmtDerived'
+    > | null = null;
     if (resolvedOrError != null) {
       if ('error' in resolvedOrError) {
         rowError(row.row, resolvedOrError.error);
@@ -685,6 +705,7 @@ export function planPriceRows(
 
     const data: PriceUpdate['data'] = {};
     const changes: FieldChange[] = [];
+    let tmtDerived: boolean | undefined;
     if (name !== meta.name) {
       data.name = name;
       changes.push({ label: 'Name', from: meta.name, to: name });
@@ -693,6 +714,7 @@ export function planPriceRows(
       data.price = resolved.usd;
       data.priceInTmt = resolved.tmt;
       data.displayPriceTmt = resolved.display;
+      tmtDerived = resolved.tmtDerived;
       changes.push({
         label: 'Price',
         from: `${meta.usd} / ${meta.tmt}`,
@@ -708,7 +730,13 @@ export function planPriceRows(
       });
     }
     if (changes.length > 0) {
-      updates.push({ id: priceId, label: meta.name, data, changes });
+      updates.push({
+        id: priceId,
+        label: meta.name,
+        data,
+        tmtDerived,
+        changes,
+      });
     }
   });
 
@@ -1033,27 +1061,23 @@ async function handleExport(res: NextApiResponse<ResponseApi>) {
 
 // ---------- POST import ----------
 
-// Refresh the denormalized cachedPrice on every product whose base price points
-// at one of these Prices rows (raw id or [id] format), in a single pass over the
-// table instead of one non-indexable LIKE scan per price. Runs outside the
-// per-product transactions: cachedPrice is a read cache, so a brief lag before
-// it catches up is acceptable, and it's rebuilt from the committed price values.
-async function syncCachedPrices(priceDisplayById: Map<string, number>) {
-  const values = Prisma.join(
-    [...priceDisplayById].map(
-      ([id, display]) =>
-        Prisma.sql`(${id}::text, ${display}::double precision)`,
-    ),
-  );
-  // pid is a uuid (no % or _), so it needs no LIKE escaping; [ ] are literal in
-  // Postgres LIKE, matching the "[id]" base-price format.
-  await dbClient.$executeRaw`
-    UPDATE "Product" AS p
-    SET "cachedPrice" = v.display
-    FROM (VALUES ${values}) AS v(pid, display)
-    WHERE p."deletedAt" IS NULL
-      AND (p."price" = v.pid OR p."price" LIKE '%[' || v.pid || ']%')
-  `;
+// `{ priceCheckedAt: now }` when the submitted USD/manat differs from the stored
+// row, else `{}` (display-only or name/category edits don't count). A derived
+// manat figure moves with the rate, so then only the USD amount is compared.
+async function priceCheckedAtPatch(
+  db: Prisma.TransactionClient | typeof dbClient,
+  id: string,
+  submitted: { price?: string | null; priceInTmt?: string | null },
+  tmtDerived?: boolean,
+): Promise<{ priceCheckedAt?: Date }> {
+  const stored = await db.prices.findUnique({
+    where: { id },
+    select: { price: true, priceInTmt: true },
+  });
+  const compared = tmtDerived ? { price: submitted.price } : submitted;
+  return priceAmountsChanged(compared, stored)
+    ? { priceCheckedAt: new Date() }
+    : {};
 }
 
 // Returns true if it wrote anything (product row and/or a shared Prices row);
@@ -1065,19 +1089,29 @@ async function applyProductPlan(
   brandsToSync: Set<string>,
 ): Promise<{
   changed: boolean;
-  updatedPrices: { id: string; display: number }[];
+  updatedPriceIds: string[];
 }> {
   const data: Prisma.ProductUncheckedUpdateInput = { ...plan.data };
-  const updatedPrices: { id: string; display: number }[] = [];
+  const updatedPriceIds: string[] = [];
 
   if (plan.basePrice != null) {
-    const { priceId, name, usd, tmt, display } = plan.basePrice;
+    const { priceId, name, usd, tmt, display, tmtDerived } = plan.basePrice;
     if (priceId != null) {
       await db.prices.update({
         where: { id: priceId },
-        data: { price: usd, priceInTmt: tmt, displayPriceTmt: display },
+        data: {
+          price: usd,
+          priceInTmt: tmt,
+          displayPriceTmt: display,
+          ...(await priceCheckedAtPatch(
+            db,
+            priceId,
+            { price: usd, priceInTmt: tmt },
+            tmtDerived,
+          )),
+        },
       });
-      updatedPrices.push({ id: priceId, display: parseFloat(display) });
+      updatedPriceIds.push(priceId);
     } else {
       const created = await db.prices.create({
         data: { name, price: usd, priceInTmt: tmt, displayPriceTmt: display },
@@ -1100,12 +1134,16 @@ async function applyProductPlan(
               price: variant.price.usd,
               priceInTmt: variant.price.tmt,
               displayPriceTmt: variant.price.display,
+              // eslint-disable-next-line no-await-in-loop
+              ...(await priceCheckedAtPatch(
+                db,
+                priceId,
+                { price: variant.price.usd, priceInTmt: variant.price.tmt },
+                variant.price.tmtDerived,
+              )),
             },
           });
-          updatedPrices.push({
-            id: priceId,
-            display: parseFloat(variant.price.display),
-          });
+          updatedPriceIds.push(priceId);
         } else {
           // eslint-disable-next-line no-await-in-loop
           const created = await db.prices.create({
@@ -1140,6 +1178,16 @@ async function applyProductPlan(
     await db.product.update({ where: { id: target.id }, data });
   }
 
+  // The prices the product owns follow it into its new category. The Variants
+  // sheet's category moves run after every product, so a price the sheet
+  // places under another banner on purpose still ends up there.
+  let movedPrices = 0;
+  if (plan.data?.categoryId != null) {
+    movedPrices = (
+      await movePricesToProductCategory(db, target.id, plan.data.categoryId)
+    ).length;
+  }
+
   // The planner sets data.brandId only when it changed.
   if (plan.data?.brandId != null) {
     if (target.brandId) brandsToSync.add(target.brandId);
@@ -1149,8 +1197,8 @@ async function applyProductPlan(
   // cachedPrice fan-out is deferred: the caller batches every committed product's
   // changed prices into one pass after the run (see syncCachedPrices).
   return {
-    changed: productChanged || updatedPrices.length > 0,
-    updatedPrices,
+    changed: productChanged || updatedPriceIds.length > 0 || movedPrices > 0,
+    updatedPriceIds,
   };
 }
 
@@ -1223,6 +1271,8 @@ async function handleImport(
     const id = (row.priceId ?? '').trim();
     if (id !== '') priceIds.add(id);
   });
+  // `display` below is the normal price, never a sale: it is what the sheet
+  // edits and gets compared against.
   const prices = await dbClient.prices.findMany({
     where: { id: { in: [...priceIds] } },
     select: {
@@ -1251,7 +1301,7 @@ async function handleImport(
         {
           usd: price.price,
           tmt: price.priceInTmt,
-          display: displayPriceOf(price),
+          display: regularPriceOf(price),
         },
       ]),
     ),
@@ -1262,7 +1312,7 @@ async function handleImport(
           name: price.name,
           usd: price.price,
           tmt: price.priceInTmt,
-          display: displayPriceOf(price),
+          display: regularPriceOf(price),
           categoryId: price.categoryId,
         },
       ]),
@@ -1415,7 +1465,7 @@ async function handleImport(
 
   let updatedCount = 0;
   const brandsToSync = new Set<string>();
-  const priceDisplayById = new Map<string, number>();
+  const repricedIds = new Set<string>();
   for (let i = 0; i < planned.length; i += 1) {
     const { productRow, target, plan } = planned[i];
     try {
@@ -1423,16 +1473,14 @@ async function handleImport(
       // back together, so a mid-write failure can't leave it half-updated.
       // Scoped to a single product, so locks are held only briefly.
       // eslint-disable-next-line no-await-in-loop
-      const { changed, updatedPrices } = await dbClient.$transaction(
+      const { changed, updatedPriceIds } = await dbClient.$transaction(
         (tx) => applyProductPlan(tx, target, plan, brandsToSync),
         { timeout: 20000 },
       );
       if (changed) updatedCount += 1;
       // Record only committed price changes; a rolled-back product is skipped,
       // so its stale price never reaches the cachedPrice sync.
-      updatedPrices.forEach(({ id, display }) =>
-        priceDisplayById.set(id, display),
-      );
+      updatedPriceIds.forEach((id) => repricedIds.add(id));
     } catch (error) {
       console.error(filepath, error);
       errors.push({
@@ -1453,11 +1501,20 @@ async function handleImport(
       // eslint-disable-next-line no-await-in-loop
       await dbClient.prices.update({
         where: { id: update.id },
-        data: update.data,
+        data: {
+          ...update.data,
+          // eslint-disable-next-line no-await-in-loop
+          ...(await priceCheckedAtPatch(
+            dbClient,
+            update.id,
+            update.data,
+            update.tmtDerived,
+          )),
+        },
       });
       updatedPriceCount += 1;
       if (update.data.displayPriceTmt != null) {
-        priceDisplayById.set(update.id, Number(update.data.displayPriceTmt));
+        repricedIds.add(update.id);
       }
     } catch (error) {
       console.error(filepath, error);
@@ -1471,9 +1528,11 @@ async function handleImport(
 
   // One pass over the products table for all changed prices, instead of a
   // non-indexable LIKE scan per price inside each transaction.
-  if (priceDisplayById.size > 0) {
-    await syncCachedPrices(priceDisplayById);
+  if (repricedIds.size > 0) {
+    await syncCachedPrices({ id: { in: [...repricedIds] } });
   }
+
+  await syncFallbackPrices();
 
   await Promise.all(
     [...brandsToSync].map((brandId) => syncBrandProductCount(brandId)),
@@ -1522,7 +1581,7 @@ export default async function handler(
   addCors(res);
   // SUPERUSER-only in both directions: import writes the whole catalog, and the
   // export is its round-trip half. Staff who only need prices use
-  // /api/prices via the /product/price-list page instead.
+  // /api/prices via the /admin/prices/list page instead.
   if (!(await requireSuperuserBearerAuth(req, res))) return;
 
   const { method } = req;

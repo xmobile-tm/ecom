@@ -281,4 +281,61 @@ describe('/api/product price ownership (integration)', () => {
     expect(row.productId).toBe(created.json.data.id);
     expect(row.outOfStockAt).not.toBeNull();
   });
+
+  it('moves the prices a product owns when the product changes category', async () => {
+    const otherCategory = await prisma.category.create({
+      data: {
+        slug: `price-move-${Date.now()}`,
+        name: JSON.stringify({ en: 'Price move target' }),
+      },
+    });
+    const owned = await newPrice('moves along');
+    const pooled = await newPrice('stays in the pool');
+    const productId = (await createProduct('', [`128gb [${owned.id}]`])).json
+      .data.id as string;
+
+    const moved = await invokeProductApi({
+      method: 'PUT',
+      token: adminToken,
+      query: { productId },
+      fields: {
+        categoryId: otherCategory.id,
+        price: '',
+        tags: JSON.stringify([`128gb [${owned.id}]`]),
+        isOutOfStock: 'false',
+      },
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.json.data.categoryId).toBe(otherCategory.id);
+
+    const categoryOf = async (priceId: string) =>
+      (await prisma.prices.findUniqueOrThrow({ where: { id: priceId } }))
+        .categoryId;
+    expect(await categoryOf(owned.id)).toBe(otherCategory.id);
+    expect(await categoryOf(pooled.id)).toBe(categoryId);
+
+    // A price picked in the same save that moves the product goes along too.
+    const picked = await prisma.prices.create({
+      data: {
+        name: 'picked while moving',
+        price: '1',
+        priceInTmt: '20.00',
+        categoryId: otherCategory.id,
+      },
+    });
+    const back = await invokeProductApi({
+      method: 'PUT',
+      token: adminToken,
+      query: { productId },
+      fields: {
+        categoryId,
+        price: '',
+        tags: JSON.stringify([`128gb [${owned.id}]`, `256gb [${picked.id}]`]),
+        isOutOfStock: 'false',
+      },
+    });
+    expect(back.status).toBe(200);
+    expect(await categoryOf(owned.id)).toBe(categoryId);
+    expect(await categoryOf(picked.id)).toBe(categoryId);
+  });
 });

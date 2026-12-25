@@ -3,6 +3,7 @@ import {
   createRate,
   deleteRate,
   RateError,
+  renameRate,
   updateRate,
 } from '@/lib/dollarRateService';
 import { findDefaultRate } from '@/lib/dollarRates';
@@ -11,13 +12,16 @@ import {
   recordRateDeleted,
   recordRateUpdated,
 } from '@/lib/rateActivity';
+import { revalidateInBackground } from '@/lib/revalidate';
+import { saleRevalidationPaths } from '@/lib/saleProducts';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { isStaff } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import { CURRENCY } from '@prisma/client';
-import type { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiResponse } from 'next';
 
 const filepath = 'src/pages/api/prices/rate.page.ts';
 
@@ -35,15 +39,16 @@ const fail = (res: NextApiResponse<ResponseApi>, error: unknown) => {
     .json({ success: false, message: (error as Error).message });
 };
 
-async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
+// Staff only, reading included: these are the shop's own exchange rates.
+async function handler(
+  req: AuthenticatedRequest,
+  res: NextApiResponse<ResponseApi>,
+) {
   addCors(res);
-  const { method, userId, query } = req as AuthenticatedRequest;
+  const { method, userId, grade, query } = req;
 
-  if (method !== 'GET') {
-    const user = await dbClient.user.findUnique({ where: { id: userId } });
-    if (user == null || !['SUPERUSER', 'ADMIN'].includes(user.grade)) {
-      return res.status(401).json({ success: false, message: 'Unauthorized' });
-    }
+  if (!isStaff(grade)) {
+    return res.status(401).json({ success: false, message: 'Unauthorized' });
   }
 
   if (method === 'GET') {
@@ -133,6 +138,24 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         name?: string;
       };
 
+      // A name with no rate is a rename: only the label changes, so nothing is
+      // repriced or revalidated.
+      if (id != null && rate == null && name != null) {
+        const before = await dbClient.dollarRate
+          .findUnique({ where: { id } })
+          .catch(() => null);
+        const renamed = await renameRate(dbClient, { id, name });
+        recordRateUpdated(userId, before, renamed, null);
+        return res.status(200).json({
+          success: true,
+          message: 'Dollar rate renamed',
+          data: {
+            updatedRate: { ...renamed, currency: String(renamed.currency) },
+            updatedCount: 0,
+          },
+        });
+      }
+
       // Price rates are addressed by id, because the currency no longer picks
       // out a single row.
       if (id != null) {
@@ -145,6 +168,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           name,
         });
         recordRateUpdated(userId, before, updated, updatedCount);
+        revalidateInBackground(res, saleRevalidationPaths);
         return res.status(200).json({
           success: true,
           message: 'Dollar rate updated',
@@ -180,6 +204,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
           rate,
         });
         recordRateUpdated(userId, existing, updated, updatedCount);
+        revalidateInBackground(res, saleRevalidationPaths);
         return res.status(200).json({
           success: true,
           message: 'Dollar rate updated',
@@ -225,6 +250,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         .catch(() => null);
       const { reassignedCount } = await deleteRate(dbClient, id);
       if (before != null) recordRateDeleted(userId, before, reassignedCount);
+      revalidateInBackground(res, saleRevalidationPaths);
       return res.status(200).json({
         success: true,
         message: 'Dollar rate deleted',

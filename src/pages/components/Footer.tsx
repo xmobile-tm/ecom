@@ -1,11 +1,19 @@
+import { isStaffGrade } from '@/lib/roles';
+import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
+import StoreBadge from '@/pages/components/StoreBadge';
 import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { SUPPORT_EMAIL, SUPPORT_PHONES } from '@/pages/lib/constants';
+import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
+import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
+import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { ExtendedCategory } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
+import { appDownloadClasses } from '@/styles/classMaps/components/appDownload';
 import { footerClasses } from '@/styles/classMaps/components/footer';
 import { fontClassName } from '@/styles/theme';
 // lucide 1.x dropped brand glyphs, so Instagram stays on the MUI icon.
@@ -15,11 +23,11 @@ import {
   Banknote,
   Clock,
   Headset,
-  Heart,
   Home,
   LayoutGrid,
   Mail,
   MapPin,
+  MessageCircle,
   Phone,
   ShieldCheck,
   ShoppingBag,
@@ -44,7 +52,7 @@ const mapsUrl = 'https://maps.app.goo.gl/sYc6VJSSFJW1aUd76';
 const navItems = [
   { href: '/', labelKey: 'home', Icon: Home },
   { href: '/category', labelKey: 'categories', Icon: LayoutGrid },
-  { href: '/favorites', labelKey: 'favorites', Icon: Heart },
+  { href: '/chat', labelKey: 'adminNavChat', Icon: MessageCircle },
   { href: '/cart', labelKey: 'cart', Icon: ShoppingBag },
   { href: '/user', labelKey: 'profileNav', Icon: User },
 ] as const;
@@ -58,6 +66,7 @@ const helpLinks = [
 ] as const;
 
 const web = footerClasses.web;
+const appFooter = appDownloadClasses.footer;
 
 export default function Footer() {
   const t = useTranslations();
@@ -67,6 +76,19 @@ export default function Footer() {
     useCategoryContext();
   const { setProducts } = useProductContext();
   const { cartCount } = useCartContext();
+  // Staff only: the count is always 0 for everyone else.
+  const { staleCount } = useStalePrices();
+  const { user } = useUserContext();
+  const { notifications } = useNotificationContext();
+  const handleHelpChatClick = useChatLinkClick();
+
+  let chatHref = '/chat';
+  if (!user) chatHref = '/user/signin';
+  else if (isStaffGrade(user.grade)) chatHref = '/admin/chat';
+
+  const unreadChatCount = user
+    ? notifications.filter((n) => n.type === 'CHAT_MESSAGE' && !n.isRead).length
+    : 0;
 
   const goTo = (href: string) => {
     router.push(href, href, { locale: router.locale });
@@ -125,23 +147,35 @@ export default function Footer() {
       >
         <Box className={footerClasses.boxes.bottomNavigation}>
           {navItems.map(({ href, labelKey, Icon }) => {
-            const active = router.pathname === href;
+            const targetHref = href === '/chat' ? chatHref : href;
+            const active =
+              href === '/chat'
+                ? Boolean(user) && router.pathname === chatHref
+                : router.pathname === href;
+            let badgeCount = 0;
+            if (href === '/cart') badgeCount = cartCount;
+            else if (href === '/chat') badgeCount = unreadChatCount;
             return (
               <button
                 key={href}
                 type="button"
-                onClick={() => goTo(href)}
+                onClick={() => goTo(targetHref)}
                 className={`${footerClasses.navItem.wrapper} ${
                   active
                     ? footerClasses.navItem.active
                     : footerClasses.navItem.inactive
                 }`}
               >
-                <CountBadge count={href === '/cart' ? cartCount : 0}>
-                  <Icon
-                    className={footerClasses.navItem.icon}
-                    strokeWidth={1.75}
-                  />
+                <CountBadge count={badgeCount}>
+                  <AttentionDot
+                    show={href === '/user' && staleCount > 0}
+                    label={t('stalePricesAttention')}
+                  >
+                    <Icon
+                      className={footerClasses.navItem.icon}
+                      strokeWidth={1.75}
+                    />
+                  </AttentionDot>
                 </CountBadge>
                 <span
                   className={`${fontClassName.className} ${
@@ -190,7 +224,7 @@ export default function Footer() {
             <Link href="/">
               <CardMedia
                 component="img"
-                image="/logo/xmobile-processed-logo.png"
+                image="/logo/xmobile-processed-logo.webp"
                 alt="Logo"
                 className={web.brandLogo}
               />
@@ -264,6 +298,7 @@ export default function Footer() {
                 <Link
                   key={href}
                   href={href}
+                  onClick={href === '/chat' ? handleHelpChatClick : undefined}
                   className={`${fontClassName.className} ${web.colLink}`}
                 >
                   {t(labelKey)}
@@ -272,8 +307,7 @@ export default function Footer() {
             </Box>
           </Box>
 
-          {/* contact — replaces the design's newsletter/app-store column, which
-              has no backing endpoint or store listing */}
+          {/* contact — the design's newsletter column has no backing endpoint */}
           <Box>
             <Typography
               className={`${fontClassName.className} ${web.colTitle}`}
@@ -324,6 +358,34 @@ export default function Footer() {
                 </Typography>
               </Box>
             </Box>
+          </Box>
+
+          {/* mobile app — a desktop visitor scans the code; the phone's
+              camera opens /app, which picks the store for that phone */}
+          <Box className={appFooter.col}>
+            <Typography
+              className={`${fontClassName.className} ${web.colTitle}`}
+            >
+              {t('mobileApp')}
+            </Typography>
+            <Box className={appFooter.body}>
+              <Box className={appFooter.qrBox}>
+                <img
+                  src="/app-download/qr.svg"
+                  alt={t('appScanQr')}
+                  className={appFooter.qr}
+                />
+              </Box>
+              <Box className={appFooter.badges}>
+                <StoreBadge os="ios" />
+                <StoreBadge os="android" />
+              </Box>
+            </Box>
+            <Typography
+              className={`${fontClassName.className} ${appFooter.hint}`}
+            >
+              {t('appScanQr')}
+            </Typography>
           </Box>
         </Box>
 

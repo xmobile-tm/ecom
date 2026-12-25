@@ -1,4 +1,5 @@
-import BASE_URL from '@/lib/ApiEndpoints';
+import { useCategoryView } from '@/lib/analytics/client';
+import BASE_URL, { SITE_URL } from '@/lib/ApiEndpoints';
 import ProductGridContent from '@/pages/components/ProductGridContent';
 import { fetchProducts } from '@/pages/lib/apis';
 import { buildCategoryPath } from '@/pages/lib/categoryPathUtils';
@@ -144,8 +145,8 @@ export const getStaticProps: GetStaticProps = async ({
       let ogImage = categoryData.imgUrl || null;
       if (ogImage && !ogImage.startsWith('http')) {
         ogImage =
-          getAbsoluteCategoryMediaUrl(BASE_URL, ogImage) ??
-          `${BASE_URL}/api/localImage?imgUrl=${encodeURIComponent(ogImage)}`;
+          getAbsoluteCategoryMediaUrl(SITE_URL, ogImage) ??
+          `${SITE_URL}/api/localImage?imgUrl=${encodeURIComponent(ogImage)}`;
       }
 
       const breadcrumbJsonLd = generateBreadcrumbJsonLd(
@@ -198,6 +199,7 @@ export default function ProductCategoryPage({
   categoryPath,
   initialProducts,
 }: ProductCategoryPageProps) {
+  useCategoryView(category?.id);
   return (
     <ProductGridContent
       landingCategoryId={category?.id}

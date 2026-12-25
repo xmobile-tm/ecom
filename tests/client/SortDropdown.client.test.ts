@@ -26,4 +26,75 @@ describe('SortDropdown (chips)', () => {
 
     expect(onChange).toHaveBeenCalledWith(SORT_OPTIONS.PRICE_DESC);
   });
+
+  it('offers the recommended order only when asked to', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { rerender } = renderWithProviders(
+      createElement(SortDropdown, {
+        value: SORT_OPTIONS.NEWEST,
+        onChange,
+        variant: 'chips',
+      }),
+    );
+    expect(screen.queryByText('Recommended')).not.toBeInTheDocument();
+
+    rerender(
+      createElement(SortDropdown, {
+        value: SORT_OPTIONS.NEWEST,
+        onChange,
+        variant: 'chips',
+        showRecommended: true,
+      }),
+    );
+    await user.click(screen.getByText('Recommended'));
+
+    expect(onChange).toHaveBeenCalledWith(SORT_OPTIONS.RECOMMENDED);
+  });
+});
+
+describe('SortDropdown (dropdown)', () => {
+  it('names the default order when no sort is chosen', () => {
+    renderWithProviders(
+      createElement(SortDropdown, {
+        value: SORT_OPTIONS.DEFAULT,
+        onChange: vi.fn(),
+      }),
+    );
+
+    expect(screen.getByText(/Default$/)).toBeInTheDocument();
+  });
+
+  it('names the recommended order when the listing is sorted by it', () => {
+    renderWithProviders(
+      createElement(SortDropdown, {
+        value: SORT_OPTIONS.RECOMMENDED,
+        onChange: vi.fn(),
+        showRecommended: true,
+      }),
+    );
+
+    expect(screen.getByText(/Recommended$/)).toBeInTheDocument();
+  });
+});
+
+describe('SortDropdown biggest discount', () => {
+  it('is offered only when asked to', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const props = {
+      value: SORT_OPTIONS.NEWEST,
+      onChange,
+      variant: 'chips' as const,
+    };
+    const { rerender } = renderWithProviders(
+      createElement(SortDropdown, props),
+    );
+    expect(screen.queryByText('Biggest discount')).not.toBeInTheDocument();
+
+    rerender(createElement(SortDropdown, { ...props, showDiscount: true }));
+    await user.click(screen.getByText('Biggest discount'));
+
+    expect(onChange).toHaveBeenCalledWith(SORT_OPTIONS.DISCOUNT);
+  });
 });

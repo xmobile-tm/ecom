@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import dbClient from '@/lib/dbClient';
 
 /**
@@ -5,5 +6,5 @@ import dbClient from '@/lib/dbClient';
  */
 export async function checkAdmin(userId: string): Promise<boolean> {
   const user = await dbClient.user.findUnique({ where: { id: userId } });
-  return user != null && ['ADMIN', 'SUPERUSER'].includes(user.grade);
+  return user != null && isStaffGrade(user.grade);
 }

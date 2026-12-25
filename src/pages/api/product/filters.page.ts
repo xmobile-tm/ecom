@@ -1,9 +1,11 @@
 import dbClient from '@/lib/dbClient';
+import { getOnSaleProducts } from '@/lib/saleProducts';
 import {
   buildProductWhere,
   ProductFilterQuery,
 } from '@/pages/api/product/productWhere';
 import addCors from '@/pages/api/utils/addCors';
+import { hasStaffBearer } from '@/pages/api/utils/staffAuth';
 import type { Color, Prisma } from '@prisma/client';
 import { ColorFamily, groupColorsByFamily } from '@/pages/lib/colorFamilies';
 import {
@@ -35,17 +37,31 @@ export default async function handler(
 
   try {
     const query = req.query as ProductFilterQuery;
-    const [where, brandWhere, colorWhere, priceWhere, stockWhere] =
+    // Staff count products without images too, matching the grid they see.
+    // The on-sale ids are looked up once for all the scopes below.
+    const options = {
+      includeImageless: await hasStaffBearer(req),
+      saleProductIds:
+        query.sale === '1'
+          ? (await getOnSaleProducts()).map(({ id }) => id)
+          : undefined,
+    };
+    const [where, brandWhere, colorWhere, priceWhere, stockWhere, saleWhere] =
       await Promise.all([
-        buildProductWhere(query),
-        buildProductWhere({ ...query, brandIds: undefined }),
-        buildProductWhere({ ...query, colors: undefined, colorIds: undefined }),
-        buildProductWhere({
-          ...query,
-          minPrice: undefined,
-          maxPrice: undefined,
-        }),
-        buildProductWhere({ ...query, inStock: undefined }),
+        buildProductWhere(query, options),
+        buildProductWhere({ ...query, brandIds: undefined }, options),
+        buildProductWhere(
+          { ...query, colors: undefined, colorIds: undefined },
+          options,
+        ),
+        buildProductWhere(
+          { ...query, minPrice: undefined, maxPrice: undefined },
+          options,
+        ),
+        buildProductWhere({ ...query, inStock: undefined }, options),
+        query.sale === '1'
+          ? buildProductWhere({ ...query, sale: undefined }, options)
+          : null,
       ]);
     const count = (scope: Prisma.ProductWhereInput | null) =>
       scope ? dbClient.product.count({ where: scope }) : Promise.resolve(0);
@@ -105,6 +121,7 @@ export default async function handler(
         ['brands', query.brandIds != null, brandWhere],
         ['colors', query.colors != null || query.colorIds != null, colorWhere],
         ['inStock', query.inStock === '1', stockWhere],
+        ['sale', query.sale === '1', saleWhere],
       ];
       await Promise.all(
         active

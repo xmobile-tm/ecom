@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExtendedCategory } from '@/pages/lib/types';
-import { collectBrandPriceIds } from '@/pages/product/price-list/brandPrices';
+import { collectBrandPriceIds } from '@/pages/admin/prices/priceList/brandPrices';
 import {
   buildBrandPriceSections,
   buildPriceListBlob,
@@ -10,10 +10,12 @@ import {
   defaultBrandPriceListFileName,
   defaultPriceListFileName,
   priceListFileName,
+  PRICE_ID_COLUMN,
+  PRICE_ID_HEADER,
   PRICE_LIST_SHEET_NAME,
   toggleAllBrands,
   toggleAllCategories,
-} from '@/pages/product/price-list/lib';
+} from '@/pages/admin/prices/priceList/lib';
 import type { Prices } from '@prisma/client';
 
 const price = (over: Partial<Prices> = {}): Prices =>
@@ -301,9 +303,10 @@ describe('buildPriceListBlob', () => {
       ),
     );
 
-    expect(sheet.getCell('C2').value).toBe('Köne pul');
-    expect(sheet.getCell('C3').value).toBe(6415);
-    expect(sheet.getCell('D2').value).toBe(null);
+    expect(sheet.getCell('F1').value).toBe('TKM');
+    expect(sheet.getCell('C3').value).toBe(1283);
+    expect(sheet.getCell('F3').value).toBe(6415);
+    expect(sheet.getCell('H3').value).toBe(null);
   });
 
   // A legacy row whose manat figure was never a number is passed through as the
@@ -313,33 +316,118 @@ describe('buildPriceListBlob', () => {
       await buildPriceListBlob(sectionsFor({ priceInTmt: 'call us' })),
     );
 
-    expect(sheet.getCell('B3').value).toBe('call us');
-    expect(sheet.getCell('C3').value).toBe(null);
+    expect(sheet.getCell('C3').value).toBe('call us');
+    expect(sheet.getCell('F3').value).toBe(null);
   });
 
-  it('lays out a category banner above a Name/TMT/Köne pul header', async () => {
+  it('lays out a title bar, a category row, then numbered price rows', async () => {
     const sheet = await readSheet(await buildPriceListBlob(sections()));
 
-    expect(sheet.getCell('A1').value).toBe('tk:phones');
-    expect(sheet.getCell('A2').value).toBe('Name');
-    expect(sheet.getCell('B2').value).toBe('TMT');
-    expect(sheet.getCell('C2').value).toBe('Köne pul');
-    expect(sheet.getCell('A3').value).toBe('128gb 8gb ram');
-    expect(sheet.getCell('B3').value).toBe(1960);
+    expect(sheet.getCell('A1').value).toBe('PRICES');
+    expect(sheet.getCell('C1').value).toBe('MANAT');
+    expect(sheet.getCell('B2').value).toBe('tk:phones');
+    expect(sheet.getCell('A3').value).toBe(1);
+    expect(sheet.getCell('B3').value).toBe('128gb 8gb ram');
+    expect(sheet.getCell('C3').value).toBe(1960);
   });
 
-  it('leaves the USD price out of the sheet', async () => {
-    const sheet = await readSheet(await buildPriceListBlob(sections()));
+  describe('with dollar rates', () => {
+    const rates = [
+      { id: 1, name: 'Manat', rate: 19.6, isDefault: true },
+      { id: 2, name: 'Cash', rate: 20, isDefault: false },
+    ];
 
-    [1, 2, 3].forEach((row) => {
-      sheet.getRow(row).eachCell((cell) => {
-        expect(cell.value).not.toBe('USD');
-        expect(cell.value).not.toBe(100);
+    it('lists every rate in a table beside the list', async () => {
+      const sheet = await readSheet(
+        await buildPriceListBlob(sections(), rates),
+      );
+
+      expect(sheet.getCell('J2').value).toBe('Manat (default)');
+      expect(sheet.getCell('K2').value).toBe(19.6);
+      expect(sheet.getCell('J3').value).toBe('Cash');
+      expect(sheet.getCell('K3').value).toBe(20);
+    });
+
+    it('derives manat and old price by formula from the price rate', async () => {
+      const sheet = await readSheet(
+        await buildPriceListBlob(
+          sectionsFor({ price: '50', dollarRateId: 2 } as Partial<Prices>),
+          rates,
+        ),
+      );
+
+      expect(sheet.getCell('H3').value).toMatchObject({ formula: '$K$3' });
+      expect(sheet.getCell('C3').value).toMatchObject({
+        formula: 'ROUNDUP(D3*H3,0)',
+        result: 1000,
       });
+      expect(sheet.getCell('F3').value).toMatchObject({
+        formula: 'C3*5',
+        result: 5000,
+      });
+    });
+
+    it('prices an unassigned price at the default rate', async () => {
+      const sheet = await readSheet(
+        await buildPriceListBlob(
+          sectionsFor({ dollarRateId: null } as Partial<Prices>),
+          rates,
+        ),
+      );
+
+      expect(sheet.getCell('H3').value).toMatchObject({ formula: '$K$2' });
     });
   });
 
-  it('separates consecutive category sections with a blank row', async () => {
+  it('freezes the title row', async () => {
+    const sheet = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
+  });
+
+  it('uses the given title for A1', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sections(), [], 'ЦЕНЫ'),
+    );
+
+    expect(sheet.getCell('A1').value).toBe('ЦЕНЫ');
+  });
+
+  it('doubles the row height when a long category path needs a second line', async () => {
+    const long = buildPriceSections(
+      [price({ id: 'a', categoryId: 'Power Bank' })],
+      [category('Chargers & Power Supplies', [category('Power Bank')])],
+      ['Power Bank'],
+      'tk',
+    );
+    const sheet = await readSheet(await buildPriceListBlob(long));
+    const short = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.getCell('B2').value).toBe(
+      'tk:Chargers & Power Supplies > tk:Power Bank',
+    );
+    expect(sheet.getRow(2).height).toBe(2 * (short.getRow(2).height ?? 0));
+  });
+
+  it('doubles a product row when its name is too long for one line', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor({ name: 'Samsung Galaxy A17 6/128 Black Edition Global' }),
+      ),
+    );
+    const short = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.getRow(3).height).toBe(2 * (short.getRow(3).height ?? 0));
+  });
+
+  it('writes the USD price in its own column between manat and old price', async () => {
+    const sheet = await readSheet(await buildPriceListBlob(sections()));
+
+    expect(sheet.getCell('D1').value).toBe('USD');
+    expect(sheet.getCell('D3').value).toBe(100);
+  });
+
+  it('puts consecutive sections back to back and restarts the numbering', async () => {
     const multi = buildPriceSections(
       [
         price({ id: 'a', categoryId: 'phones' }),
@@ -351,9 +439,9 @@ describe('buildPriceListBlob', () => {
     );
     const sheet = await readSheet(await buildPriceListBlob(multi));
 
-    expect(sheet.getCell('A4').value).toBe(null); // blank separator
-    expect(sheet.getCell('A5').value).toBe('tk:tablets');
-    expect(sheet.getCell('B7').value).toBe(1960);
+    expect(sheet.getCell('B4').value).toBe('tk:tablets');
+    expect(sheet.getCell('A5').value).toBe(1);
+    expect(sheet.getCell('C5').value).toBe(1960);
   });
 
   it('banners a subcategory with its parent, not by its own name alone', async () => {
@@ -365,29 +453,19 @@ describe('buildPriceListBlob', () => {
     );
     const sheet = await readSheet(await buildPriceListBlob(nested));
 
-    expect(sheet.getCell('A1').value).toBe('tk:phones > tk:iphone');
+    expect(sheet.getCell('B2').value).toBe('tk:phones > tk:iphone');
   });
 
-  it('fills the whole banner row so it reads as a section break', async () => {
+  it('paints the category row yellow with red text, and keeps price rows plain', async () => {
     const sheet = await readSheet(await buildPriceListBlob(sections()));
 
-    ['A1', 'B1', 'C1'].forEach((address) => {
-      expect(sheet.getCell(address).fill).toMatchObject({ pattern: 'solid' });
+    expect(sheet.getCell('B2').fill).toMatchObject({
+      pattern: 'solid',
+      fgColor: { argb: 'FFFFFF00' },
     });
-    expect(sheet.getCell('A3').fill).toBeUndefined(); // price rows stay plain
-  });
-
-  it('tints a nested section differently from a top-level one', async () => {
-    const nested = buildPriceSections(
-      [price({ categoryId: 'iphone' })],
-      tree,
-      ['iphone'],
-      'tk',
-    );
-    const topLevel = await readSheet(await buildPriceListBlob(sections()));
-    const child = await readSheet(await buildPriceListBlob(nested));
-
-    expect(child.getCell('A1').fill).not.toEqual(topLevel.getCell('A1').fill);
+    expect(sheet.getCell('B2').font?.color?.argb).toBe('FFFF0000');
+    expect(sheet.getCell('B3').fill).toMatchObject({ pattern: 'none' });
+    expect(sheet.getCell('B3').border?.left?.style).toBe('thin');
   });
 });
 
@@ -553,6 +631,35 @@ describe('buildBrandPriceSections', () => {
     ]);
   });
 
+  it('lists a shared price only under the first brand for the upload sheet', () => {
+    const sections = buildBrandPriceSections(
+      [price({ id: 'a' }), price({ id: 'b' })],
+      brands,
+      ['apple', 'samsung'],
+      { apple: ['a'], samsung: ['a', 'b'] },
+      { uniquePrices: true },
+    );
+
+    expect(
+      sections.map((s) => [s.sectionId, s.prices.map((p) => p.id)]),
+    ).toEqual([
+      ['apple', ['a']],
+      ['samsung', ['b']],
+    ]);
+  });
+
+  it('drops a brand whose only prices are listed under an earlier brand', () => {
+    const sections = buildBrandPriceSections(
+      [price({ id: 'a' })],
+      brands,
+      ['apple', 'samsung'],
+      { apple: ['a'], samsung: ['a'] },
+      { uniquePrices: true },
+    );
+
+    expect(sections.map((s) => s.sectionId)).toEqual(['apple']);
+  });
+
   it('excludes a price no branded product references', () => {
     const sections = buildBrandPriceSections(
       [price({ id: 'a' }), price({ id: 'orphan' })],
@@ -606,17 +713,131 @@ describe('buildPriceListBlob without a rate row', () => {
   const sections = () =>
     buildPriceSections([price({ id: 'a' })], tree, ['phones'], 'tk');
 
-  it('leads with the category banner instead of a rate', async () => {
+  it('leads with the title bar and the category row, not a rate', async () => {
     const sheet = await readSheet(await buildPriceListBlob(sections()));
 
-    expect(sheet.getCell('A1').value).toBe('tk:phones');
-    expect(sheet.getCell('A2').value).toBe('Name');
-    expect(sheet.getCell('B2').value).toBe('TMT');
+    expect(sheet.getCell('A1').value).toBe('PRICES');
+    expect(sheet.getCell('B2').value).toBe('tk:phones');
   });
 
   it('writes the stored manat figure as a plain number', async () => {
     const sheet = await readSheet(await buildPriceListBlob(sections()));
 
-    expect(sheet.getCell('B3').value).toBe(1960);
+    expect(sheet.getCell('C3').value).toBe(1960);
+  });
+});
+
+describe('sold-out prices', () => {
+  const soldOut = price({ id: 'gone', outOfStockAt: new Date() });
+
+  it('are left out of the price list by default', () => {
+    expect(buildPriceSections([soldOut], tree, ['phones'], 'tk')).toEqual([]);
+  });
+
+  it('are kept when the editable sheet asks for them', () => {
+    const sections = buildPriceSections([soldOut], tree, ['phones'], 'tk', {
+      includeOutOfStock: true,
+    });
+    expect(sections[0].prices.map((p) => p.id)).toEqual(['gone']);
+  });
+
+  it('are kept in brand mode too when asked', () => {
+    const oneBrand = [{ id: 'b1', name: 'Apple' }];
+    const map = { b1: ['gone'] };
+    expect(buildBrandPriceSections([soldOut], oneBrand, ['b1'], map)).toEqual(
+      [],
+    );
+    expect(
+      buildBrandPriceSections([soldOut], oneBrand, ['b1'], map, {
+        includeOutOfStock: true,
+      })[0].prices,
+    ).toHaveLength(1);
+  });
+});
+
+describe('buildPriceListBlob in editable mode', () => {
+  const rates = [{ id: 1, name: 'Manat', rate: 19.6, isDefault: true }];
+  const sectionsFor = (prices: Prices[]) =>
+    buildPriceSections(prices, tree, ['phones'], 'tk', {
+      includeOutOfStock: true,
+    });
+
+  it('adds no ID column to the plain price list', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates),
+    );
+    expect(sheet.getCell(1, PRICE_ID_COLUMN).value).toBe(null);
+  });
+
+  it('writes each price id into a hidden ID column', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        editable: true,
+      }),
+    );
+    expect(sheet.getCell(1, PRICE_ID_COLUMN).value).toBe(PRICE_ID_HEADER);
+    expect(sheet.getCell(2, PRICE_ID_COLUMN).value).toBe(null);
+    expect(sheet.getCell(3, PRICE_ID_COLUMN).value).toBe('pr1');
+    expect(sheet.getColumn(PRICE_ID_COLUMN).hidden).toBe(true);
+  });
+
+  it('unlocks only the manat and USD cells of price rows', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        editable: true,
+      }),
+    );
+    const locked = (address: string) =>
+      sheet.getCell(address).protection?.locked !== false;
+    expect(locked('C3')).toBe(false);
+    expect(locked('D3')).toBe(false);
+    ['B3', 'F3', 'H3', 'K2', 'C2', 'M3'].forEach((address) =>
+      expect(locked(address)).toBe(true),
+    );
+    // ExcelJS reads sheetProtection back off the file but does not declare it.
+    const { sheetProtection } = sheet as typeof sheet & {
+      sheetProtection?: Record<string, boolean>;
+    };
+    expect(sheetProtection?.sheet).toBe(true);
+    expect(sheetProtection?.sort).not.toBe(true);
+    expect(sheetProtection?.insertRows).not.toBe(true);
+  });
+
+  it('writes a hand-pinned manat figure as a literal, not the formula', async () => {
+    // 100 x 19.6 = 1960; a stored 1999 was typed by hand.
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor([price({ priceInTmt: '1999' })]),
+        rates,
+        'PRICES',
+        { editable: true },
+      ),
+    );
+    expect(sheet.getCell('C3').value).toBe(1999);
+    expect(sheet.getCell('F3').value).toMatchObject({ formula: 'C3*5' });
+  });
+
+  it('keeps the formula for a price that matches its rate', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        editable: true,
+      }),
+    );
+    expect(sheet.getCell('C3').value).toMatchObject({
+      formula: 'ROUNDUP(D3*H3,0)',
+    });
+  });
+
+  it('greys out a sold-out row and labels it', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor([price({ outOfStockAt: new Date() })]),
+        rates,
+        'PRICES',
+        { editable: true, soldOutLabel: 'sold out' },
+      ),
+    );
+    expect(sheet.getCell('B3').value).toBe('128gb 8gb ram (sold out)');
+    expect(sheet.getCell('B3').font.color?.argb).toBe('FF808080');
   });
 });

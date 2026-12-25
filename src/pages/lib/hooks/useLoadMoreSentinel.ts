@@ -14,11 +14,14 @@ export function useLoadMoreSentinel({
   pausedRef,
   loadMore,
   enabled,
+  rootMargin = '100px',
 }: {
   sentinelRef: RefObject<HTMLElement>;
   pausedRef: MutableRefObject<boolean>;
   loadMore: () => void;
   enabled: boolean;
+  /** How far ahead of the sentinel to start loading. */
+  rootMargin?: string;
 }) {
   useEffect(() => {
     const node = sentinelRef.current;
@@ -32,9 +35,9 @@ export function useLoadMoreSentinel({
           loadMore();
         }
       },
-      { rootMargin: '100px' },
+      { rootMargin },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [sentinelRef, pausedRef, loadMore, enabled]);
+  }, [sentinelRef, pausedRef, loadMore, enabled, rootMargin]);
 }

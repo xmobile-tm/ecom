@@ -19,7 +19,7 @@ export const homePageClasses = {
   },
   newProductsTitle: {
     mobile:
-      'font-bold text-[16px] leading-none tracking-[-0.01em] text-[#17161D]',
+      'min-w-0 font-bold text-[16px] leading-tight tracking-[-0.01em] text-[#17161D]',
     web: 'font-medium text-[24px] mt-[20px] mb-[25px]',
   },
   newProductsBox: {
@@ -30,6 +30,53 @@ export const homePageClasses = {
     web: 'w-full',
     mobile: 'w-full px-5 pt-6',
   },
+  mobileSection: 'w-full mb-8',
+  brandRow:
+    'flex flex-row overflow-x-auto overscroll-x-contain -mx-5 px-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+  // One set of chips; the trailing padding is the gap before the next copy.
+  brandCopy: 'flex flex-row gap-2 shrink-0 pr-2',
+  brandChip:
+    'shrink-0 rounded-full px-4 h-10 border font-bold text-[14px] shadow-sm',
+  brandChipIdle: 'bg-white border-hairline text-ink',
+  brandChipSelected: 'bg-navy border-navy text-white',
+  mobileSectionHead: 'flex items-center justify-between gap-3 mb-3',
+  mobileViewAll:
+    'flex items-center gap-1 text-[13px] font-semibold text-navy shrink-0',
+  // Home's "on sale" section: a warm tinted panel that stands out from the
+  // plain rows around it. The only motion is the flame, and only when the
+  // visitor hasn't asked for less of it.
+  sale: {
+    panel: {
+      web: 'mb-11 rounded-[24px] border border-[#FBD0D4] bg-gradient-to-br from-[#FDE3E6] via-[#FFF3E8] to-white p-5',
+      mobile:
+        'w-[calc(100%+24px)] -mx-3 mb-8 rounded-[20px] border border-[#FBD0D4] bg-gradient-to-b from-[#FDE3E6] via-[#FFF3E8] to-white p-3',
+    },
+    // Title row: the clickable label on the left, "View all" on the right.
+    headRow: 'flex items-center justify-between gap-3 mb-4',
+    // A link to the sale page, only as wide as the label itself.
+    head: 'flex min-w-0 items-center gap-3 hover:opacity-80 active:opacity-70 transition-opacity',
+    icon: {
+      web: 'w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FF7A29] to-red flex items-center justify-center text-white shrink-0 shadow-[0_6px_16px_rgba(228,30,43,0.25)]',
+      mobile:
+        'w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF7A29] to-red flex items-center justify-center text-white shrink-0 shadow-[0_4px_12px_rgba(228,30,43,0.25)]',
+    },
+    flame: 'w-6 h-6 motion-safe:animate-breathe',
+    title: {
+      web: 'text-[24px] leading-tight font-bold tracking-[-0.01em] text-ink',
+      mobile: 'text-[16px] leading-tight font-bold tracking-[-0.01em] text-ink',
+    },
+    subtitle: {
+      web: 'text-[14px] leading-snug text-[#7A4A4E]',
+      mobile: 'text-[12px] leading-snug text-[#7A4A4E]',
+    },
+    viewAll: {
+      web: 'flex shrink-0 items-center gap-1 text-[14px] font-semibold text-red hover:opacity-70 transition-opacity',
+      mobile:
+        'flex shrink-0 items-center gap-1 text-[13px] font-semibold text-red',
+    },
+  },
+  // Staff-only note under a section title (products without photos).
+  staffHint: 'text-[13px] text-muted -mt-2 mb-3',
   // Desktop storefront (spec 1268-1391). Horizontal padding comes from
   // Layout's px-[2vw] container, so only vertical rhythm lives here.
   web: {
@@ -46,10 +93,10 @@ export const homePageClasses = {
       'w-11 h-11 rounded-xl bg-[#F3F2F8] flex items-center justify-center text-navy shrink-0',
     trustTitle: 'text-[14px] font-semibold text-ink leading-tight',
     trustSub: 'text-[12px] text-muted leading-tight mt-[3px]',
-    sectionHead: 'flex items-center justify-between mb-[18px]',
+    sectionHead: 'flex items-center justify-between gap-4 mb-[18px]',
     sectionTitle: 'text-[24px] font-bold tracking-[-0.01em] text-ink',
     viewAll:
-      'flex items-center gap-1 text-[14px] font-semibold text-navy cursor-pointer hover:opacity-70 transition-opacity',
+      'flex shrink-0 items-center gap-1 text-[14px] font-semibold text-navy cursor-pointer hover:opacity-70 transition-opacity',
     categoryGrid: 'grid grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-[14px]',
     categoryTile:
       'flex flex-col items-center gap-3 text-center border border-hairline rounded-2xl px-3 py-5 cursor-pointer hover:border-navy hover:shadow-[0_6px_20px_rgba(20,16,60,0.06)] transition-all duration-200',

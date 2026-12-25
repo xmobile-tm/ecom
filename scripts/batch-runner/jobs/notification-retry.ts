@@ -1,6 +1,7 @@
 import dbClient from '../../../src/lib/dbClient';
 import {
   createFCMNotificationPayload,
+  isStaffUser,
   sendFCMNotificationToUser,
   updateNotificationWithRetry,
 } from '../../../src/lib/fcm/fcmService';
@@ -189,7 +190,11 @@ export async function runNotificationRetryInner(): Promise<void> {
     // connections, and FCM is the durable retry channel; WS fallback stays in the API path.
     const outcomes = await Promise.allSettled(
       due.map(async (n): Promise<'sent' | 'pending' | FailedNotif> => {
-        const payload = createFCMNotificationPayload(n);
+        const payload = createFCMNotificationPayload(
+          n,
+          undefined,
+          await isStaffUser(n.userId),
+        );
         const result: FCMSendResult = await sendFCMNotificationToUser(
           n.userId,
           payload,

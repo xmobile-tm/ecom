@@ -7,6 +7,7 @@ import {
   assignPricesToRate,
   createRate,
   deleteRate,
+  renameRate,
   updateRate,
 } from '@/lib/dollarRateService';
 
@@ -233,6 +234,40 @@ describe('per-price dollar rates (integration)', () => {
     });
   });
 
+  describe('renameRate', () => {
+    it('changes only the name and leaves its prices alone', async () => {
+      const onBazar = await seedPrice('renamed rate price', '50', bazarRateId);
+
+      const renamed = await renameRate(prisma, {
+        id: bazarRateId,
+        name: `  ${PREFIX}Optom  `,
+      });
+
+      expect(renamed).toMatchObject({ name: `${PREFIX}Optom`, rate: 19.8 });
+      expect(
+        await prisma.prices.findUniqueOrThrow({ where: { id: onBazar.id } }),
+      ).toMatchObject({ priceInTmt: '0', dollarRateId: bazarRateId });
+    });
+
+    it('rejects a name another rate already has', async () => {
+      await expect(
+        renameRate(prisma, { id: bazarRateId, name: `${PREFIX}Esasy` }),
+      ).rejects.toThrow(/name/i);
+    });
+
+    it('rejects a blank name', async () => {
+      await expect(
+        renameRate(prisma, { id: bazarRateId, name: '   ' }),
+      ).rejects.toThrow(/required/i);
+    });
+
+    it('answers not found for a rate that does not exist', async () => {
+      await expect(
+        renameRate(prisma, { id: 999_999, name: `${PREFIX}Ghost` }),
+      ).rejects.toThrow(/not found/i);
+    });
+  });
+
   describe('deleteRate', () => {
     it('reassigns its prices to the default and reprices them there', async () => {
       const stranded = await seedPrice('stranded', '50', bazarRateId);
@@ -351,6 +386,36 @@ describe('per-price dollar rates (integration)', () => {
       expect(
         await prisma.prices.findUniqueOrThrow({ where: { id: price.id } }),
       ).toMatchObject({ priceInTmt: '1000' });
+    });
+
+    it('renames the rate named by a PUT id without repricing', async () => {
+      const price = await seedPrice('put rename', '50', bazarRateId);
+
+      const res = await callRoute(
+        'PUT',
+        { id: bazarRateId, name: `${PREFIX}Optom` },
+        accessToken,
+      );
+
+      expect(res._getStatusCode()).toBe(200);
+      expect(
+        await prisma.dollarRate.findUniqueOrThrow({
+          where: { id: bazarRateId },
+        }),
+      ).toMatchObject({ name: `${PREFIX}Optom`, rate: 19.8 });
+      expect(
+        await prisma.prices.findUniqueOrThrow({ where: { id: price.id } }),
+      ).toMatchObject({ priceInTmt: '0' });
+    });
+
+    it('answers 409 when a rename takes a name in use', async () => {
+      const res = await callRoute(
+        'PUT',
+        { id: bazarRateId, name: `${PREFIX}Esasy` },
+        accessToken,
+      );
+
+      expect(res._getStatusCode()).toBe(409);
     });
 
     it('refuses to DELETE the default rate', async () => {

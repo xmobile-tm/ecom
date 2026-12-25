@@ -1,5 +1,6 @@
 import { Color, Prices, Product } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recomputedPriceFields } from '@/lib/dollarRates';
 
 import {
   applyPendingEdits,
@@ -7,14 +8,20 @@ import {
   computePrice,
   computeProductPrice,
   debounce,
+  listedPriceNow,
   filterPricesByCategories,
   filterPricesByRate,
+  filterPricesOnSale,
   filterPricesOutOfStock,
   filterPricesWithoutCategory,
   filterPricesWithoutProduct,
+  editChecksPrice,
   foldSavedEdit,
+  hasInvalidSaleEdit,
   isEditablePriceCell,
+  isMoneyRevert,
   isPriceValid,
+  mergePriceEdit,
   parseOrderVariant,
   parsePrice,
   parseVariantTag,
@@ -24,11 +31,13 @@ import {
   PRICE_DOLLAR_IDX,
   PRICE_ID_IDX,
   PRICE_RATE_IDX,
+  PRICE_SALE_IDX,
   PRICE_MANAT_IDX,
   PRICE_NAME_IDX,
   PRICE_OUT_OF_STOCK_IDX,
   PRICE_UPDATED_IDX,
   processPrices,
+  saleFeedbackOf,
   sortPrices,
   resolveVariantDisplay,
   tmtFromUsd,
@@ -86,7 +95,8 @@ describe('processPrices', () => {
         dollarRateId: 1,
         outOfStockAt: null,
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
-        updatedAt: new Date('2026-02-03T04:05:06.000Z'),
+        updatedAt: new Date('2026-05-05T00:00:00.000Z'),
+        priceCheckedAt: new Date('2026-02-03T04:05:06.000Z'),
       } as Prices,
     ];
     const table = processPrices(rows);
@@ -96,9 +106,10 @@ describe('processPrices', () => {
       'Dollars',
       'Manat',
       'Display',
+      'Sale price',
       'Category',
       'Out of stock',
-      'Updated',
+      'Checked',
     ]);
     // No displayPriceTmt stored, so Display falls back to the exact figure.
     expect(table[1]).toEqual([
@@ -107,6 +118,7 @@ describe('processPrices', () => {
       '10',
       35.5,
       35.5,
+      null,
       'c1',
       false,
       '2026-02-03T04:05:06.000Z',
@@ -137,7 +149,7 @@ describe('processPrices', () => {
         productId: null,
         dollarRateId: 1,
         outOfStockAt: new Date('2026-02-01T00:00:00.000Z'),
-        updatedAt: new Date('2026-02-03T04:05:06.000Z'),
+        priceCheckedAt: new Date('2026-02-03T04:05:06.000Z'),
       },
     ] as Prices[]);
     expect(table[1]).toEqual([
@@ -146,6 +158,7 @@ describe('processPrices', () => {
       '10',
       35,
       35,
+      null,
       null,
       true,
       '2026-02-03T04:05:06.000Z',
@@ -162,7 +175,8 @@ describe('processPrices', () => {
 });
 
 describe('applyPendingEdits', () => {
-  // [Name, Rate, Dollars, Manat, Display, Category, Out of stock, Updated, ID]
+  // [Name, Rate, Dollars, Manat, Display, Sale, Category, Out of stock,
+  // Updated, ID]
   const updated = '2026-02-03T04:05:06.000Z';
   const table = [
     [
@@ -171,12 +185,13 @@ describe('applyPendingEdits', () => {
       'Dollars',
       'Manat',
       'Display',
+      'Sale price',
       'Category',
       'Out of stock',
       'Updated',
     ],
-    ['A', 1, '10', 200, 200, 'c1', false, updated, 'p1'],
-    ['B', null, '20', 400, 400, null, false, updated, 'p2'],
+    ['A', 1, '10', 200, 200, null, 'c1', false, updated, 'p1'],
+    ['B', null, '20', 400, 400, null, null, false, updated, 'p2'],
   ];
 
   it('passes rows through unchanged when there are no edits', () => {
@@ -200,6 +215,7 @@ describe('applyPendingEdits', () => {
       '10',
       200,
       200,
+      null,
       'c1',
       false,
       updated,
@@ -211,6 +227,7 @@ describe('applyPendingEdits', () => {
       '25',
       500,
       510,
+      null,
       null,
       false,
       updated,
@@ -232,6 +249,7 @@ describe('applyPendingEdits', () => {
       400,
       400,
       null,
+      null,
       false,
       updated,
       'p2',
@@ -243,6 +261,7 @@ describe('applyPendingEdits', () => {
       '10',
       999,
       200,
+      null,
       'c1',
       false,
       updated,
@@ -260,6 +279,7 @@ describe('applyPendingEdits', () => {
       '20',
       400,
       400,
+      null,
       'c9',
       false,
       updated,
@@ -279,6 +299,7 @@ describe('applyPendingEdits', () => {
       200,
       200,
       null,
+      null,
       false,
       updated,
       'p1',
@@ -296,6 +317,7 @@ describe('applyPendingEdits', () => {
       400,
       400,
       null,
+      null,
       true,
       updated,
       'p2',
@@ -307,7 +329,7 @@ describe('applyPendingEdits', () => {
     // absent field.
     const outOfStockTable = [
       table[0],
-      ['A', 1, '10', 200, 200, 'c1', true, updated, 'p1'],
+      ['A', 1, '10', 200, 200, null, 'c1', true, updated, 'p1'],
       table[2],
     ];
     const result = applyPendingEdits(outOfStockTable, {
@@ -319,6 +341,7 @@ describe('applyPendingEdits', () => {
       '10',
       200,
       200,
+      null,
       'c1',
       false,
       updated,
@@ -331,6 +354,39 @@ describe('applyPendingEdits', () => {
       p1: { id: 'p1', productId: 'prod-9' },
     });
     expect(result[1]).toEqual(table[1]);
+  });
+});
+
+describe('editChecksPrice', () => {
+  const saved = { id: 'p1', price: '10', priceInTmt: '200' } as Prices;
+
+  it('counts the refresh icon and changed dollar or manat figures', () => {
+    expect(editChecksPrice(saved, { markChecked: true })).toBe(true);
+    expect(editChecksPrice(saved, { price: '11' })).toBe(true);
+    expect(editChecksPrice(saved, { priceInTmt: '210' })).toBe(true);
+  });
+
+  it('ignores renames, display-only edits, reverts and rate moves', () => {
+    expect(editChecksPrice(saved, { name: 'x' })).toBe(false);
+    expect(editChecksPrice(saved, { displayPriceTmt: '199' })).toBe(false);
+    expect(editChecksPrice(saved, { price: '10.00' })).toBe(false);
+    expect(editChecksPrice(saved, { dollarRateId: 2, priceInTmt: '230' })).toBe(
+      false,
+    );
+  });
+
+  it('judges a manat figure sent with a new rate against that rate', () => {
+    const rates = [
+      { id: 1, rate: 20, isDefault: true },
+      { id: 2, rate: 23, isDefault: false },
+    ];
+    const derived = recomputedPriceFields('10', 23)!.priceInTmt;
+    expect(
+      editChecksPrice(saved, { dollarRateId: 2, priceInTmt: derived }, rates),
+    ).toBe(false);
+    expect(
+      editChecksPrice(saved, { dollarRateId: 2, priceInTmt: '999' }, rates),
+    ).toBe(true);
   });
 });
 
@@ -347,6 +403,7 @@ describe('foldSavedEdit', () => {
       ...base,
       name: 'iPhone 16',
       price: '12',
+      priceCheckedAt: expect.any(Date),
     });
   });
 
@@ -372,6 +429,54 @@ describe('foldSavedEdit', () => {
     expect(
       foldSavedEdit(outOfStock, { isOutOfStock: false }).outOfStockAt,
     ).toBeNull();
+  });
+
+  it('stamps a new check date when the dollar price changes', () => {
+    const old = new Date('2020-01-01T00:00:00Z');
+    const folded = foldSavedEdit(
+      { ...base, priceCheckedAt: old },
+      { price: '12' },
+    );
+    expect(folded.priceCheckedAt.getTime()).toBeGreaterThan(old.getTime());
+  });
+
+  it('stamps the check date for a markChecked edit without leaking the flag', () => {
+    const old = new Date('2020-01-01T00:00:00Z');
+    const folded = foldSavedEdit(
+      { ...base, priceCheckedAt: old },
+      { markChecked: true },
+    );
+    expect(folded.priceCheckedAt.getTime()).toBeGreaterThan(old.getTime());
+    expect(folded).not.toHaveProperty('markChecked');
+  });
+
+  it('stamps the check date when a sale is added or changed', () => {
+    const old = new Date('2020-01-01T00:00:00Z');
+    const regular = { ...base, priceInTmt: '200', priceCheckedAt: old };
+    const onSale = { ...regular, salePriceTmt: '150' };
+
+    expect(
+      foldSavedEdit(regular, { salePriceTmt: '150' }).priceCheckedAt.getTime(),
+    ).toBeGreaterThan(old.getTime());
+    expect(
+      foldSavedEdit(onSale, { salePriceTmt: '140' }).priceCheckedAt.getTime(),
+    ).toBeGreaterThan(old.getTime());
+    expect(
+      foldSavedEdit(onSale, { salePriceTmt: '150.00' }).priceCheckedAt,
+    ).toBe(old);
+    expect(foldSavedEdit(onSale, { salePriceTmt: null }).priceCheckedAt).toBe(
+      old,
+    );
+  });
+
+  it('keeps the check date on a rename or a rate-only move', () => {
+    const old = new Date('2020-01-01T00:00:00Z');
+    const withDate = { ...base, priceInTmt: '200', priceCheckedAt: old };
+    expect(foldSavedEdit(withDate, { name: 'X' }).priceCheckedAt).toBe(old);
+    expect(
+      foldSavedEdit(withDate, { dollarRateId: 2, priceInTmt: '250' })
+        .priceCheckedAt,
+    ).toBe(old);
   });
 
   it('leaves stock alone when the edit does not touch it', () => {
@@ -509,6 +614,20 @@ describe('debounce', () => {
     vi.advanceTimersByTime(100);
     expect(fn).toHaveBeenCalledTimes(1);
     expect(fn).toHaveBeenCalledWith(3);
+  });
+
+  it('flush runs the waiting call now, and only once', () => {
+    const fn = vi.fn();
+    const d = debounce(fn, 100);
+
+    d(1);
+    d.flush();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledWith(1);
+
+    vi.advanceTimersByTime(100);
+    d.flush();
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -681,6 +800,35 @@ const productWith = (fields: Partial<Product>): Product =>
     outOfStockAt: null,
     ...fields,
   }) as Product;
+
+describe('listedPriceNow', () => {
+  it('takes the inline {value} at once', () => {
+    const product = productWith({ price: '[p1]{350}' });
+    expect(listedPriceNow(product)?.price).toBe('350');
+    // A copy: the listed row is left as served.
+    expect(product.price).toBe('[p1]{350}');
+  });
+
+  it.each([
+    ['a bare reference', '[p1]'],
+    ['a dangling reference', '[p1]{undefined}'],
+    ['a legacy literal price', '350'],
+    ['no price', null],
+    ['junk', 'null{undefined}'],
+  ])('leaves %s to the async lookup', (_label, price) => {
+    expect(listedPriceNow(productWith({ price }))).toBeNull();
+  });
+
+  it('agrees with computeProductPrice whenever it answers', async () => {
+    const product = productWith({ price: '[p1]{1 299}' });
+    const computed = await computeProductPrice({
+      product,
+      accessToken: '',
+      fetchWithCreds: priceFetcher({}) as never,
+    });
+    expect(listedPriceNow(product)).toEqual(computed);
+  });
+});
 
 describe('computeProductPrice', () => {
   it('prefers the inline {value} and never fetches', async () => {
@@ -880,12 +1028,13 @@ describe('pickVariantColorForSpec', () => {
 });
 
 describe('isEditablePriceCell', () => {
-  it('accepts the four text columns the admin types into', () => {
+  it('accepts the five text columns the admin types into', () => {
     expect(isEditablePriceCell(PRICE_NAME_IDX)).toBe(true);
     expect(isEditablePriceCell(PRICE_DOLLAR_IDX)).toBe(true);
     expect(isEditablePriceCell(PRICE_MANAT_IDX)).toBe(true);
     // The shown price is pinned by typing over it, so it edits like the rest.
     expect(isEditablePriceCell(PRICE_DISPLAY_IDX)).toBe(true);
+    expect(isEditablePriceCell(PRICE_SALE_IDX)).toBe(true);
   });
 
   // The out-of-stock cell holds a real checkbox whose native input event
@@ -896,6 +1045,87 @@ describe('isEditablePriceCell', () => {
     expect(isEditablePriceCell(PRICE_CATEGORY_IDX)).toBe(false);
     expect(isEditablePriceCell(PRICE_OUT_OF_STOCK_IDX)).toBe(false);
     expect(isEditablePriceCell(PRICE_UPDATED_IDX)).toBe(false);
+  });
+});
+
+describe('sortPrices by price check date', () => {
+  const row = (id: string, name: string, checked: string): Prices =>
+    ({
+      id,
+      name,
+      price: '1',
+      priceInTmt: '1',
+      // updatedAt deliberately disagrees: it must not drive the sort.
+      updatedAt: new Date('2026-06-01T00:00:00Z'),
+      priceCheckedAt: new Date(checked),
+    }) as Prices;
+
+  const rows = [
+    row('a', 'Beta', '2026-03-01T00:00:00Z'),
+    row('b', 'Alpha', '2026-01-01T00:00:00Z'),
+    row('c', 'Zeta', '2026-03-01T00:00:00Z'),
+    row('d', 'Delta', '2026-05-01T00:00:00Z'),
+  ];
+
+  it('puts the longest-unchecked first, breaking ties by name', () => {
+    expect(sortPrices(rows, 'editedStale').map((p) => p.id)).toEqual([
+      'b',
+      'a',
+      'c',
+      'd',
+    ]);
+  });
+
+  it('puts the most recently checked first, breaking ties by name', () => {
+    expect(sortPrices(rows, 'editedRecent').map((p) => p.id)).toEqual([
+      'd',
+      'a',
+      'c',
+      'b',
+    ]);
+  });
+});
+
+describe('sortPrices keeps out-of-stock prices at the bottom', () => {
+  const row = (id: string, checked: string, soldOut: boolean): Prices =>
+    ({
+      id,
+      name: id,
+      price: id === 'old-sold' ? '1' : '5',
+      priceInTmt: '1',
+      priceCheckedAt: new Date(checked),
+      outOfStockAt: soldOut ? new Date('2026-01-01T00:00:00Z') : null,
+    }) as Prices;
+
+  const rows = [
+    row('fresh', '2026-05-01T00:00:00Z', false),
+    row('old-sold', '2025-01-01T00:00:00Z', true),
+    row('old', '2026-01-01T00:00:00Z', false),
+    row('newer-sold', '2026-04-01T00:00:00Z', true),
+  ];
+
+  it('for the oldest-first default, even when sold-out rows are older', () => {
+    expect(sortPrices(rows, 'editedStale').map((p) => p.id)).toEqual([
+      'old',
+      'fresh',
+      'old-sold',
+      'newer-sold',
+    ]);
+  });
+
+  it('for every other sort too, keeping each group in order', () => {
+    expect(sortPrices(rows, 'dollarAsc').map((p) => p.id)).toEqual([
+      'fresh',
+      'old',
+      'old-sold',
+      'newer-sold',
+    ]);
+    expect(sortPrices(rows, '').map((p) => p.id)).toEqual([
+      'fresh',
+      'old',
+      'old-sold',
+      'newer-sold',
+    ]);
   });
 });
 
@@ -963,9 +1193,10 @@ describe('the Rate column', () => {
       'Dollars',
       'Manat',
       'Display',
+      'Sale price',
       'Category',
       'Out of stock',
-      'Updated',
+      'Checked',
     ]);
     expect(table[1][PRICE_RATE_IDX]).toBe(7);
   });
@@ -1025,4 +1256,251 @@ describe('filterPricesByRate', () => {
       filterPricesByRate(prices, { id: 1, rate: 19.5, isDefault: true }),
     ).toEqual([onDefault, unassigned]);
   });
+});
+
+describe('reverting a pending price edit', () => {
+  const saved = {
+    id: 'p1',
+    name: 'iPhone',
+    price: '10',
+    priceInTmt: '200',
+    displayPriceTmt: '210',
+    categoryId: null,
+    dollarRateId: 1,
+    outOfStockAt: null,
+  } as unknown as Prices;
+  const money = {
+    id: 'p1',
+    price: '12',
+    priceInTmt: '240',
+    displayPriceTmt: '240',
+  };
+
+  it('matches money as numbers, in the column that was typed', () => {
+    expect(isMoneyRevert(saved, PRICE_DOLLAR_IDX, '10.00')).toBe(true);
+    expect(isMoneyRevert(saved, PRICE_MANAT_IDX, '200')).toBe(true);
+    expect(isMoneyRevert(saved, PRICE_DOLLAR_IDX, '200')).toBe(false);
+    expect(isMoneyRevert(saved, PRICE_DISPLAY_IDX, '210')).toBe(false);
+  });
+
+  it('drops all three money fields together and keeps other changes', () => {
+    expect(
+      mergePriceEdit(saved, { ...money, name: 'New' }, { id: 'p1' }, true),
+    ).toEqual({ id: 'p1', name: 'New' });
+    expect(mergePriceEdit(saved, money, { id: 'p1' }, true)).toBeNull();
+  });
+
+  it('drops a display price typed back on its own', () => {
+    expect(
+      mergePriceEdit(
+        saved,
+        { id: 'p1', displayPriceTmt: '300' },
+        { id: 'p1', displayPriceTmt: '210' },
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps the old display price while the dollar price is changing', () => {
+    expect(
+      mergePriceEdit(saved, money, { id: 'p1', displayPriceTmt: '210' }),
+    ).toEqual({ ...money, displayPriceTmt: '210' });
+  });
+
+  it('drops the manat figures once the rate is switched back', () => {
+    expect(
+      mergePriceEdit(
+        saved,
+        {
+          id: 'p1',
+          dollarRateId: 2,
+          priceInTmt: '220',
+          displayPriceTmt: '220',
+        },
+        {
+          id: 'p1',
+          dollarRateId: 1,
+          priceInTmt: '200',
+          displayPriceTmt: '210',
+        },
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps a saved-looking manat while the dollar price is changing', () => {
+    expect(
+      mergePriceEdit(saved, money, {
+        id: 'p1',
+        price: '11',
+        priceInTmt: '200',
+      }),
+    ).toEqual({ ...money, price: '11', priceInTmt: '200' });
+  });
+
+  it.each([
+    [{ name: 'New' }, { name: 'iPhone' }],
+    [{ categoryId: 'phones' }, { categoryId: null }],
+    [{ dollarRateId: 2 }, { dollarRateId: 1 }],
+    [{ isOutOfStock: true }, { isOutOfStock: false }],
+  ])('drops %o once changed back', (changed, back) => {
+    expect(
+      mergePriceEdit(saved, { id: 'p1', ...changed }, { id: 'p1', ...back }),
+    ).toBeNull();
+  });
+});
+
+describe('the Sale price column', () => {
+  const saved = {
+    id: 'p1',
+    name: 'iPhone',
+    price: '10',
+    priceInTmt: '200',
+    displayPriceTmt: '200',
+    salePriceTmt: '150',
+    categoryId: null,
+    dollarRateId: 1,
+    outOfStockAt: null,
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+  } as unknown as Prices;
+  const noSale: Prices = { ...saved, salePriceTmt: null };
+
+  it('keeps the normal price in Display and the sale in its own column', () => {
+    const [, row] = processPrices([saved]);
+
+    expect(row[PRICE_DISPLAY_IDX]).toBe(200);
+    expect(row[PRICE_SALE_IDX]).toBe('150');
+  });
+
+  it('overlays a pending sale price, including a cleared one', () => {
+    const table = processPrices([saved]);
+
+    expect(
+      applyPendingEdits(table, { p1: { salePriceTmt: '120' } })[1][
+        PRICE_SALE_IDX
+      ],
+    ).toBe('120');
+    expect(
+      applyPendingEdits(table, { p1: { salePriceTmt: null } })[1][
+        PRICE_SALE_IDX
+      ],
+    ).toBeNull();
+  });
+
+  it('drops a sale price typed back to the saved one', () => {
+    expect(
+      mergePriceEdit(
+        saved,
+        { id: 'p1', salePriceTmt: '120' },
+        { id: 'p1', salePriceTmt: '150.00' },
+      ),
+    ).toBeNull();
+    expect(
+      mergePriceEdit(
+        noSale,
+        { id: 'p1', salePriceTmt: '120' },
+        { id: 'p1', salePriceTmt: null },
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps a cleared sale as an edit', () => {
+    expect(
+      mergePriceEdit(saved, undefined, { id: 'p1', salePriceTmt: null }),
+    ).toEqual({ id: 'p1', salePriceTmt: null });
+  });
+
+  it('reverts the display price against the normal price, not the sale', () => {
+    expect(
+      mergePriceEdit(saved, undefined, { id: 'p1', displayPriceTmt: '200' }),
+    ).toBeNull();
+    expect(
+      mergePriceEdit(saved, undefined, { id: 'p1', displayPriceTmt: '150' }),
+    ).toEqual({ id: 'p1', displayPriceTmt: '150' });
+  });
+
+  it('sorts the Display column by the normal price', () => {
+    const rows = [
+      { ...saved, id: 'dear', salePriceTmt: '10' },
+      { ...noSale, id: 'cheap', displayPriceTmt: '100' },
+    ];
+
+    expect(sortPrices(rows, 'displayAsc').map((p) => p.id)).toEqual([
+      'cheap',
+      'dear',
+    ]);
+    expect(sortPrices(rows, 'displayDesc').map((p) => p.id)).toEqual([
+      'dear',
+      'cheap',
+    ]);
+  });
+
+  it('measures the discount against the current Display value', () => {
+    const table = processPrices([saved]);
+
+    expect(saleFeedbackOf(table[1])).toEqual({ percent: 25 });
+    const edited = applyPendingEdits(table, {
+      p1: { displayPriceTmt: '300' },
+    });
+    expect(saleFeedbackOf(edited[1])).toEqual({ percent: 50 });
+  });
+
+  it.each(['0', '200', '250', 'abc', '1,5'])(
+    'flags %s as not a sale',
+    (salePriceTmt) => {
+      const [, row] = processPrices([{ ...saved, salePriceTmt }]);
+
+      expect(saleFeedbackOf(row)).toEqual({ percent: null });
+    },
+  );
+
+  it('says nothing for an empty cell', () => {
+    expect(saleFeedbackOf(processPrices([noSale])[1])).toBeNull();
+  });
+
+  it('judges a pending sale against the price after the same save', () => {
+    expect(hasInvalidSaleEdit([noSale], { p1: { salePriceTmt: '250' } })).toBe(
+      true,
+    );
+    expect(
+      hasInvalidSaleEdit([noSale], {
+        p1: { salePriceTmt: '250', displayPriceTmt: '300' },
+      }),
+    ).toBe(false);
+  });
+
+  it('ignores cleared sales and stale stored ones it will not resend', () => {
+    const stale = { ...saved, salePriceTmt: '500' };
+
+    expect(hasInvalidSaleEdit([stale], { p1: { name: 'New' } })).toBe(false);
+    expect(hasInvalidSaleEdit([stale], { p1: { salePriceTmt: null } })).toBe(
+      false,
+    );
+  });
+
+  it('filters to the prices with a stored sale price', () => {
+    const rows = [saved, { ...noSale, id: 'p2' }];
+
+    expect(filterPricesOnSale(rows).map((p) => p.id)).toEqual(['p1']);
+  });
+});
+
+describe('computeProductPrice with a broken main price', () => {
+  // The two shapes a deleted main price arrives in: lists and the product page.
+  it.each(['[gone]', '[gone]{undefined}'])(
+    'shows a variant price for %s and says so',
+    async (price) => {
+      const fetchWithCreds = vi.fn(async ({ path }: { path: string }) =>
+        path.endsWith('id=v1')
+          ? { success: true, data: { priceInTmt: '3970' } }
+          : { success: false },
+      );
+
+      const result = await computeProductPrice({
+        product: { price, tags: ['8/256 [v1]'] } as never,
+        accessToken: '',
+        fetchWithCreds: fetchWithCreds as never,
+      });
+
+      expect(result).toMatchObject({ price: '3970', mainPriceBroken: true });
+    },
+  );
 });

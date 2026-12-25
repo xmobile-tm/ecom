@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   deriveProductOutOfStock,
   initialOutOfStockFields,
+  isProductPriceUnresolvable,
   outOfStockCascade,
+  productIdsWithPriceInTags,
   retireLongOutOfStockProducts,
   setProductOutOfStock,
   syncAllProductsOutOfStock,
@@ -19,7 +21,9 @@ const {
   mockCartItemDeleteMany,
   mockTransaction,
   mockSyncBrandProductCount,
+  mockQueryRaw,
 } = vi.hoisted(() => ({
+  mockQueryRaw: vi.fn(),
   mockProductUpdateMany: vi.fn(),
   mockProductFindMany: vi.fn(),
   mockPricesUpdateMany: vi.fn(),
@@ -40,6 +44,7 @@ vi.mock('@/lib/dbClient', () => ({
     promoBanner: { findMany: mockBannerFindMany },
     cartItem: { deleteMany: mockCartItemDeleteMany },
     $transaction: mockTransaction,
+    $queryRaw: mockQueryRaw,
   },
 }));
 
@@ -68,11 +73,87 @@ describe('deriveProductOutOfStock', () => {
   });
 });
 
+describe('isProductPriceUnresolvable', () => {
+  const rows = (entries: [string, Date | null][]) => new Map(entries);
+
+  it('never flags a legacy literal price', () => {
+    expect(isProductPriceUnresolvable('1299', [], rows([]))).toBe(false);
+    expect(isProductPriceUnresolvable(null, [], rows([]))).toBe(false);
+  });
+
+  it('never flags a price that carries its {value}', () => {
+    expect(isProductPriceUnresolvable('[p1]{999}', [], rows([]))).toBe(false);
+  });
+
+  it('does not flag a base row that exists, even when sold out', () => {
+    expect(
+      isProductPriceUnresolvable(
+        '[p1]',
+        [],
+        rows([['p1', new Date('2026-01-01')]]),
+      ),
+    ).toBe(false);
+  });
+
+  it('flags a missing row with no variant tags', () => {
+    expect(isProductPriceUnresolvable('[p1]', [], rows([]))).toBe(true);
+    expect(isProductPriceUnresolvable('[p1]', ['plain-tag'], rows([]))).toBe(
+      true,
+    );
+  });
+
+  it('does not flag a missing row when a variant is sellable', () => {
+    expect(
+      isProductPriceUnresolvable(
+        '[p1]',
+        ['[v1]', '[v2]'],
+        rows([
+          ['v1', new Date('2026-01-01')],
+          ['v2', null],
+        ]),
+      ),
+    ).toBe(false);
+  });
+
+  it('flags a missing row when every variant is sold out or missing', () => {
+    expect(
+      isProductPriceUnresolvable(
+        '[p1]',
+        ['[v1]', '[v2]'],
+        rows([['v1', new Date('2026-01-01')]]),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('productIdsWithPriceInTags', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('does not query for an empty id list', async () => {
+    expect(await productIdsWithPriceInTags([])).toEqual([]);
+    expect(await productIdsWithPriceInTags([null, undefined, ''])).toEqual([]);
+    expect(mockQueryRaw).not.toHaveBeenCalled();
+  });
+
+  it('returns the ids of products whose tags carry the price', async () => {
+    mockQueryRaw.mockResolvedValue([{ id: 'prod-1' }, { id: 'prod-2' }]);
+
+    expect(await productIdsWithPriceInTags(['p1', 'p1'])).toEqual([
+      'prod-1',
+      'prod-2',
+    ]);
+    expect(mockQueryRaw).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('setProductOutOfStock', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockProductUpdateMany.mockResolvedValue({ count: 1 });
     mockPricesUpdateMany.mockResolvedValue({ count: 1 });
+    mockPricesFindMany.mockResolvedValue([]);
     mockTransaction.mockImplementation((ops: Promise<unknown>[]) =>
       Promise.all(ops),
     );
@@ -280,7 +361,11 @@ describe('retireLongOutOfStockProducts', () => {
     expect(result).toEqual({ retired: 2, skippedWithActiveBanner: 0 });
     expect(mockProductUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ['old-1', 'old-2'] }, deletedAt: null },
-      data: { deletedAt: expect.any(Date) },
+      data: {
+        deletedAt: expect.any(Date),
+        recommendedOrder: null,
+        listingRank: null,
+      },
     });
     expect(mockCartItemDeleteMany).toHaveBeenCalledWith({
       where: { productId: { in: ['old-1', 'old-2'] } },
@@ -319,7 +404,11 @@ describe('retireLongOutOfStockProducts', () => {
     expect(result).toEqual({ retired: 1, skippedWithActiveBanner: 1 });
     expect(mockProductUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ['old-1'] }, deletedAt: null },
-      data: { deletedAt: expect.any(Date) },
+      data: {
+        deletedAt: expect.any(Date),
+        recommendedOrder: null,
+        listingRank: null,
+      },
     });
   });
 

@@ -1,0 +1,23 @@
+[Unit]
+Description=xmobile batch runner (scheduled jobs, healthcheck)
+Wants=network-online.target
+After=network-online.target postgresql.service
+# Never give up restarting. By default systemd stops trying after 5 quick failures.
+StartLimitIntervalSec=0
+
+[Service]
+User=ubuntu
+Group=ubuntu
+UMask=0002
+WorkingDirectory=/home/ubuntu/xmobile-v1
+ExecStart=/usr/bin/node --env-file=.env batch-runner-dist/scripts/batch-runner/batch-runner.js
+Restart=always
+RestartSec=5
+# How node reports being stopped by SIGTERM.
+SuccessExitStatus=143
+TimeoutStopSec=15
+StandardOutput=append:/home/ubuntu/scripts/batch-runner.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target

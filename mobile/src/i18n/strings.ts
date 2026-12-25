@@ -27,13 +27,9 @@ export type Strings = {
     slides: [SlideStrings, SlideStrings, SlideStrings];
   };
   app: {
-    offlineTitle: string;
-    offlineBody: string;
+    connectionErrorTitle: string;
+    connectionErrorBody: string;
     retry: string;
-    errorTitle: string;
-    errorBody: string;
-    certificateBody: string;
-    vpnHint: string;
     supportLink: string;
   };
 };
@@ -66,16 +62,10 @@ const tk: Strings = {
     ],
   },
   app: {
-    offlineTitle: 'Internet baglanyşygy ýok',
-    offlineBody:
-      'Wi-Fi ýa-da mobil internetiňizi barlaň we täzeden synanyşyň. Sebediňiz ýatda saklandy.',
+    connectionErrorTitle: 'XMobile bilen baglanyp bolmady',
+    connectionErrorBody:
+      'Internet baglanyşygyňyzy barlaň. Internetiňiz bar bolsa we VPN ýa-da proksi ulanýan bolsaňyz, ony öçürip täzeden synanyşyň.',
     retry: 'Täzeden synanyş',
-    errorTitle: 'Näsazlyk ýüze çykdy',
-    errorBody: 'Bu sahypany häzir ýükläp bolmady. Birazdan täzeden synanyşyň.',
-    certificateBody:
-      'Howpsuz baglanyşyk gurnap bolmady. Toruňyz şifrlenen maglumaty barlaýan bolmagy mümkin — bu köplenç köpçülik ýa-da iş Wi-Fi torlarynda bolýar.',
-    vpnHint:
-      'Eger VPN ýa-da gizlin geçiriji ulanýan bolsaňyz, ony öçürip görüň.',
     supportLink: 'Goldaw gullugyna ýüz tutuň',
   },
 };
@@ -107,17 +97,10 @@ const ru: Strings = {
     ],
   },
   app: {
-    offlineTitle: 'Нет подключения к интернету',
-    offlineBody:
-      'Проверьте Wi-Fi или мобильный интернет и попробуйте снова. Ваша корзина сохранена.',
+    connectionErrorTitle: 'Не удалось подключиться к XMobile',
+    connectionErrorBody:
+      'Проверьте подключение к интернету. Если интернет работает и вы используете VPN или прокси, отключите его и попробуйте снова.',
     retry: 'Повторить',
-    errorTitle: 'Произошла ошибка',
-    errorBody:
-      'Не удалось загрузить эту страницу. Попробуйте ещё раз чуть позже.',
-    certificateBody:
-      'Не удалось установить защищённое соединение. Возможно, ваша сеть проверяет зашифрованный трафик — это часто бывает в публичных и корпоративных сетях Wi-Fi.',
-    vpnHint:
-      'Если вы используете VPN или «Частный узел», попробуйте отключить его.',
     supportLink: 'Обратиться в поддержку',
   },
 };
@@ -149,15 +132,10 @@ const en: Strings = {
     ],
   },
   app: {
-    offlineTitle: 'No internet connection',
-    offlineBody:
-      'Check your Wi-Fi or mobile data and try again. Your cart has been saved.',
+    connectionErrorTitle: "Can't connect to XMobile",
+    connectionErrorBody:
+      'Check your internet connection. If you have internet access and are using a VPN or proxy, try turning it off, then try again.',
     retry: 'Try again',
-    errorTitle: 'Something went wrong',
-    errorBody: 'This page could not be loaded right now. Try again shortly.',
-    certificateBody:
-      'A secure connection could not be established. Your network may be inspecting encrypted traffic — this is common on public and corporate Wi-Fi.',
-    vpnHint: 'If you are using a VPN or Private Relay, try turning it off.',
     supportLink: 'Contact support',
   },
 };
@@ -189,16 +167,10 @@ const tr: Strings = {
     ],
   },
   app: {
-    offlineTitle: 'İnternet bağlantısı yok',
-    offlineBody:
-      'Wi-Fi veya mobil internetinizi kontrol edip tekrar deneyin. Sepetiniz kaydedildi.',
+    connectionErrorTitle: "XMobile'a bağlanılamadı",
+    connectionErrorBody:
+      'İnternet bağlantınızı kontrol edin. İnternetiniz varsa ve VPN veya proxy kullanıyorsanız, kapatıp tekrar deneyin.',
     retry: 'Tekrar dene',
-    errorTitle: 'Bir sorun oluştu',
-    errorBody:
-      'Bu sayfa şu anda yüklenemedi. Lütfen biraz sonra tekrar deneyin.',
-    certificateBody:
-      'Güvenli bağlantı kurulamadı. Ağınız şifreli trafiği inceliyor olabilir — bu, genel ve kurumsal Wi-Fi ağlarında sık görülür.',
-    vpnHint: 'VPN veya Özel Dolaşım kullanıyorsanız, kapatmayı deneyin.',
     supportLink: 'Destek ekibine başvurun',
   },
 };

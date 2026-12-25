@@ -11,9 +11,9 @@ export default defineProject({
   resolve: {
     alias: {
       '@': path.resolve(rootDir, './src'),
-      'next/font/google': path.resolve(
+      'next/font/local': path.resolve(
         rootDir,
-        './tests/client/mocks/next-font-google.ts',
+        './tests/client/mocks/next-font-local.ts',
       ),
     },
   },

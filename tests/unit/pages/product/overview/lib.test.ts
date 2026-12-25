@@ -5,7 +5,7 @@ import {
   NO_BRAND_FILTER,
   resolveBrandSelection,
   sortOverviewProducts,
-} from '@/pages/product/overview/lib';
+} from '@/pages/admin/productsLib';
 import { describe, expect, it } from 'vitest';
 
 const product = (
@@ -16,9 +16,12 @@ const product = (
   categoryId: 'phones',
   brandId: 'apple',
   isOutOfStock: false,
+  isRecommended: false,
   updatedAt: '2026-01-01T00:00:00.000Z',
   basePriceTmt: '4200',
   basePriceIssue: null,
+  staleTier: null,
+  staleDays: null,
   ...over,
 });
 
@@ -26,8 +29,10 @@ const noFilters = {
   searchKeyword: '',
   categoryId: '',
   outOfStockOnly: false,
+  recommendedOnly: false,
   brandId: '',
   missingPriceOnly: false,
+  staleOnly: false,
   locale: 'en',
 };
 
@@ -48,6 +53,18 @@ describe('filterOverviewProducts', () => {
     });
 
     expect(result).toEqual([sold]);
+  });
+
+  it('keeps only recommended products when the toggle is on', () => {
+    const plain = product({ id: 'a', isRecommended: false });
+    const picked = product({ id: 'b', isRecommended: true });
+
+    const result = filterOverviewProducts([plain, picked], {
+      ...noFilters,
+      recommendedOnly: true,
+    });
+
+    expect(result).toEqual([picked]);
   });
 
   it('keeps only products of the selected category', () => {
@@ -107,6 +124,36 @@ describe('filterOverviewProducts', () => {
     });
 
     expect(result.map(({ id }) => id)).toEqual(['b', 'c']);
+  });
+
+  it('keeps only products with a stale-price tier when staleOnly is on', () => {
+    const fresh = product({ id: 'a', staleTier: null, staleDays: 3 });
+    const orange = product({ id: 'b', staleTier: 'orange', staleDays: 40 });
+    const red = product({ id: 'c', staleTier: 'red', staleDays: 120 });
+
+    const result = filterOverviewProducts([fresh, orange, red], {
+      ...noFilters,
+      staleOnly: true,
+    });
+
+    expect(result.map(({ id }) => id)).toEqual(['b', 'c']);
+  });
+
+  it('ANDs staleOnly with other filters', () => {
+    const staleSold = product({
+      id: 'a',
+      staleTier: 'red',
+      isOutOfStock: true,
+    });
+    const staleInStock = product({ id: 'b', staleTier: 'red' });
+
+    const result = filterOverviewProducts([staleSold, staleInStock], {
+      ...noFilters,
+      staleOnly: true,
+      outOfStockOnly: true,
+    });
+
+    expect(result).toEqual([staleSold]);
   });
 
   it('matches the localized name case-insensitively', () => {
@@ -172,7 +219,9 @@ describe('filterOverviewProducts', () => {
         categoryId: 'phones',
         brandId: 'samsung',
         outOfStockOnly: true,
+        recommendedOnly: false,
         missingPriceOnly: false,
+        staleOnly: false,
         locale: 'en',
       },
     );
@@ -296,6 +345,15 @@ describe('buildProductEditFields', () => {
     ]);
     expect(buildProductEditFields({ isOutOfStock: false })).toEqual([
       ['isOutOfStock', 'false'],
+    ]);
+  });
+
+  it('stringifies the recommended flag in both directions', () => {
+    expect(buildProductEditFields({ isRecommended: true })).toEqual([
+      ['isRecommended', 'true'],
+    ]);
+    expect(buildProductEditFields({ isRecommended: false })).toEqual([
+      ['isRecommended', 'false'],
     ]);
   });
 

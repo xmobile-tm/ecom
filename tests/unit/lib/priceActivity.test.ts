@@ -45,6 +45,79 @@ const noNames = {
 };
 
 describe('buildPriceUpdateMeta', () => {
+  it('records a refresh-icon check, which changes only the check date', () => {
+    const before = {
+      ...price,
+      priceCheckedAt: new Date('2026-08-01T00:00:00Z'),
+    };
+    const after = {
+      ...price,
+      priceCheckedAt: new Date('2026-11-25T00:00:00Z'),
+    };
+    expect(buildPriceUpdateMeta(before, after, noNames)).toEqual({
+      name: '128gb Black',
+      changes: {
+        checked: {
+          from: '2026-08-01T00:00:00.000Z',
+          to: '2026-11-25T00:00:00.000Z',
+        },
+      },
+    });
+  });
+
+  it('does not repeat the check when the amount itself was edited', () => {
+    const before = {
+      ...price,
+      priceCheckedAt: new Date('2026-08-01T00:00:00Z'),
+    };
+    const after = {
+      ...price,
+      price: '355',
+      priceCheckedAt: new Date('2026-11-25T00:00:00Z'),
+    };
+    expect(buildPriceUpdateMeta(before, after, noNames)).toEqual({
+      name: '128gb Black',
+      changes: { price: { from: '340', to: '355' } },
+    });
+  });
+
+  const checkedPair = (
+    saleBefore: string | null,
+    saleAfter: string | null,
+  ) => ({
+    before: {
+      ...price,
+      salePriceTmt: saleBefore,
+      priceCheckedAt: new Date('2026-08-01T00:00:00Z'),
+    },
+    after: {
+      ...price,
+      salePriceTmt: saleAfter,
+      priceCheckedAt: new Date('2026-11-25T00:00:00Z'),
+    },
+  });
+
+  it.each([
+    ['added', null, '6000'],
+    ['changed', '6000', '5500'],
+  ])('does not repeat the check when a sale is %s', (_label, from, to) => {
+    const { before, after } = checkedPair(from, to);
+    expect(buildPriceUpdateMeta(before, after, noNames)).toEqual({
+      name: '128gb Black',
+      changes: { salePriceTmt: { from, to } },
+    });
+  });
+
+  it('records a check made while ending a sale', () => {
+    const { before, after } = checkedPair('6000', null);
+    expect(buildPriceUpdateMeta(before, after, noNames)).toMatchObject({
+      changes: {
+        salePriceTmt: { from: '6000', to: null },
+        checked: { to: '2026-11-25T00:00:00.000Z' },
+      },
+    });
+  });
+
   it('returns null when nothing changed', () => {
     expect(buildPriceUpdateMeta(price, { ...price }, noNames)).toBeNull();
   });
