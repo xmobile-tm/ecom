@@ -29,12 +29,16 @@ test.describe('Home — recommended products', () => {
       page.locator('h1', { hasText: RECOMMENDED_TITLE }),
     ).toBeVisible();
 
-    // The pick is listed; the variant product, not a pick, is not.
+    // The pick is listed; the variant product, not a pick, is not. "You might
+    // also like" under the list may suggest it, so wait for that to load and
+    // leave it out.
+    const feed = page.getByTestId('endless-feed');
     await expect(
-      page.locator(`a[href$="/${E2E_CATALOG.productSlug}"]`).first(),
+      feed.locator(`a[href$="/${E2E_VARIANT_PRODUCT.slug}"]`).first(),
     ).toBeVisible({ timeout: 60_000 });
-    await expect(
-      page.locator(`a[href$="/${E2E_VARIANT_PRODUCT.slug}"]`),
-    ).toHaveCount(0);
+    const listed = (slug: string) =>
+      page.locator(`a[href$="/${slug}"]:not([data-testid="endless-feed"] a)`);
+    await expect(listed(E2E_CATALOG.productSlug).first()).toBeVisible();
+    await expect(listed(E2E_VARIANT_PRODUCT.slug)).toHaveCount(0);
   });
 });
