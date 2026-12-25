@@ -22,11 +22,12 @@ const apis = vi.hoisted(() => ({
 }));
 vi.mock('@/pages/lib/apis', () => apis);
 
+const platform = vi.hoisted(() => ({ value: 'web' as 'mobile' | 'web' }));
 vi.mock('@/pages/lib/PlatformContext', async () => ({
   ...(await vi.importActual<typeof import('@/pages/lib/PlatformContext')>(
     '@/pages/lib/PlatformContext',
   )),
-  usePlatform: () => 'web',
+  usePlatform: () => platform.value,
 }));
 const session = vi.hoisted(() => ({
   current: { user: null } as {
@@ -293,5 +294,34 @@ describe('ProductGridContent on the sale page', () => {
     expect(apis.fetchProducts).toHaveBeenCalledWith(
       expect.objectContaining({ sortBy: 'default', sale: undefined }),
     );
+  });
+});
+
+describe('ProductGridContent when a desktop leaves the server layout', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFilterApis();
+    apis.fetchProducts.mockResolvedValue(seeded);
+    session.current = { user: null };
+    mockRouter.setCurrentUrl('/product-category/phones');
+  });
+
+  // The server renders mobile, so every desktop load switches platform once.
+  // That is not a page change: a reader who already scrolled must stay put.
+  it('does not scroll back to the top', async () => {
+    const scrollTo = vi
+      .spyOn(window, 'scrollTo')
+      .mockImplementation(() => undefined);
+    const props = { landingCategoryId: 'phones', initialProducts: seeded };
+    platform.value = 'mobile';
+    const { rerender } = renderWithProviders(grid(props));
+    await act(async () => {});
+
+    platform.value = 'web';
+    rerender(grid(props));
+    await act(async () => {});
+
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
   });
 });

@@ -128,6 +128,7 @@ export default function Layout({
               </IconButton>
               {mobilePageTitle && (
                 <Typography
+                  component="h1"
                   className={`${fontClassName.className} ${layoutClasses.mobilePageTitle}`}
                 >
                   {mobilePageTitle}
