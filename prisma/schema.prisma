@@ -42,6 +42,9 @@ model User {
   adminActivities AdminActivity[] @relation("AdminActivityActor")
   favorites       Product[]       @relation("UserFavorites")
   mcpGrants       McpGrant[]
+  chatReactions   ChatMessageReaction[]
+  notesAbout      CustomerNote[]  @relation("CustomerNoteCustomer")
+  notesWritten    CustomerNote[]  @relation("CustomerNoteAuthor")
 
   lastSeenAt      DateTime?
   deletedAt       DateTime?
@@ -316,12 +319,20 @@ model ChatSession {
 
   users           User[]
 
-  messages        ChatMessage[]
+  messages        ChatMessage[] @relation("ChatSessionMessages")
   notifications   InAppNotification[]
+
+  pinnedMessage   ChatMessage?  @relation("ChatSessionPinned", references: [id], fields: [pinnedMessageId], onDelete: SetNull)
+  pinnedMessageId String?
+
+  ratedGood       Boolean?
+  ratingComment   String?
+  ratedAt         DateTime?
 
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
+  @@index([pinnedMessageId])
 }
 
 model ChatMessage {
@@ -342,9 +353,12 @@ model ChatMessage {
   product         Product?      @relation(references: [id], fields: [productId], onDelete: SetNull)
   productId       String?
 
-  session         ChatSession   @relation(references: [id], fields: [sessionId], onDelete: Cascade)
+  session         ChatSession   @relation("ChatSessionMessages", references: [id], fields: [sessionId], onDelete: Cascade)
   sessionId       String
-  
+
+  pinnedIn        ChatSession[] @relation("ChatSessionPinned")
+  reactions       ChatMessageReaction[]
+
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -355,6 +369,39 @@ model ChatMessage {
   @@index([replyToId])
   @@index([orderId])
   @@index([productId])
+}
+
+model ChatMessageReaction {
+  id              String        @id @default(cuid())
+  emoji           String
+
+  message         ChatMessage   @relation(references: [id], fields: [messageId], onDelete: Cascade)
+  messageId       String
+
+  user            User          @relation(references: [id], fields: [userId], onDelete: Cascade)
+  userId          String
+
+  createdAt       DateTime      @default(now())
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model CustomerNote {
+  id              String        @id @default(cuid())
+  content         String
+
+  customer        User          @relation("CustomerNoteCustomer", references: [id], fields: [customerId], onDelete: Cascade)
+  customerId      String
+
+  author          User?         @relation("CustomerNoteAuthor", references: [id], fields: [authorId], onDelete: SetNull)
+  authorId        String?
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([authorId])
 }
 
 enum ChatStatus {
