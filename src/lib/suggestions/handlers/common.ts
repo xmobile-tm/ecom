@@ -25,6 +25,11 @@ export const PRODUCT_STOCK = 'product.stock';
 /** Field "images", the whole list of the product's images, in order. */
 export const PRODUCT_IMAGES = 'product.images';
 /**
+ * `itemType` "category", field "images": the category's picture as a list of
+ * none or one.
+ */
+export const CATEGORY_IMAGES = 'category.images';
+/**
  * `itemType` "price". Fields: "amount" (only the edited keys of
  * {price, priceInTmt, displayPriceTmt}), "name", "salePriceTmt" (string|null),
  * "isOutOfStock" (boolean), "productId" (string|null).

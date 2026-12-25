@@ -16,6 +16,7 @@ import dbClient from '@/lib/dbClient';
 import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
 import { referencedPriceIds } from '@/lib/outOfStock';
 import { ownedPriceIds } from '@/lib/productPriceLinks';
+import { fileToken } from '@/lib/productImageOrder';
 import { trimLocaleName, trimName } from '@/lib/trimName';
 import {
   LOCALES,
@@ -39,6 +40,7 @@ import {
   BrandCreateValue,
   CATEGORY_CREATE,
   CategoryCreateValue,
+  CATEGORY_IMAGES,
   CATEGORY_MOVE,
   CATEGORY_POPULAR,
   CATEGORY_RENAME,
@@ -377,6 +379,30 @@ async function foldedProduct(
 }
 
 /**
+ * The author's own waiting pictures of a thing, which a form builds on. `shown`
+ * is the one the screen showed; a refusal when that is no longer it.
+ */
+async function waitingPictures(
+  target: { action: string; itemType: string; itemId: string },
+  authorId: string,
+  shown: string | undefined,
+): Promise<{ waiting: Suggestion | null } | HelperRequest> {
+  // One whose live pictures have moved on is outdated, not a base to build on.
+  await refreshSuggestions({ ...target, authorId });
+  const waiting = await dbClient.suggestion.findFirst({
+    where: { ...target, authorId, status: 'WAITING' },
+  });
+  if (shown && waiting?.id !== shown) {
+    return {
+      status: 409,
+      code: SUGGESTION_BLOCKED,
+      message: 'The waiting pictures changed. Reload and try again.',
+    };
+  }
+  return { waiting };
+}
+
+/**
  * What a product form does with the pictures, as one `product.images` change
  * holding the whole wanted list. It builds on the author's own waiting list, if
  * any. A screen showing the live pictures posts them on every save, so a form
@@ -410,18 +436,9 @@ async function productPictures(
     itemType: 'product',
     itemId: product.id,
   };
-  // One whose live pictures have moved on is outdated, not a base to build on.
-  await refreshSuggestions({ ...target, authorId });
-  const waiting = await dbClient.suggestion.findFirst({
-    where: { ...target, authorId, status: 'WAITING' },
-  });
-  if (shown && waiting?.id !== shown) {
-    return {
-      status: 409,
-      code: SUGGESTION_BLOCKED,
-      message: 'The waiting pictures changed. Reload and try again.',
-    };
-  }
+  const found = await waitingPictures(target, authorId, shown);
+  if (!('waiting' in found)) return found;
+  const { waiting } = found;
   const base = waiting ? (waiting.newValue as string[]) : live;
   // Only links may be new: never a local path or someone else's upload.
   if (
@@ -1034,20 +1051,92 @@ export async function brandCreateRequest(
   };
 }
 
-/** `PUT /api/category`: name, parent and the popular flag; never the image. */
-export async function categoryEditRequest(
-  categoryId: unknown,
-  { fields, hasFiles }: HelperForm,
+/**
+ * What the category form does with the picture, as one `category.images` change.
+ * As the direct save: a file `imageUrl` wins over the field, an empty field
+ * removes, no field keeps. The rest is as `productPictures`.
+ */
+async function categoryPictures(
+  category: { id: string; imgUrl: string | null },
+  { fields, hasFiles, uploads = [] }: HelperForm,
   authorId: string,
 ): Promise<HelperRequest> {
-  if (hasFiles || !only(fields, CATEGORY_FIELDS)) return NOT_COVERED;
+  // A file that would not be used is never dropped silently.
+  if (
+    (hasFiles && uploads.length === 0) ||
+    uploads.length > 1 ||
+    uploads.some(({ field }) => field !== 'imageUrl')
+  ) {
+    return NOT_COVERED;
+  }
+  const sent = fields.imageUrl?.[0];
+  const shown = fields.imagesBase?.[0];
+  const unchanged = sent == null || sent === (category.imgUrl ?? '');
+  // The dialog posts a pasted link back on every save.
+  if (!shown && uploads.length === 0 && unchanged) return { changes: [] };
+
+  const target = {
+    action: CATEGORY_IMAGES,
+    itemType: 'category',
+    itemId: category.id,
+  };
+  const found = await waitingPictures(target, authorId, shown);
+  if (!('waiting' in found)) return found;
+  const { waiting } = found;
+  const live = category.imgUrl ? [category.imgUrl] : [];
+  const base = waiting ? (waiting.newValue as string[]) : live;
+
+  let next = base;
+  let discard: (() => Promise<unknown>) | undefined;
+  if (uploads.length > 0) {
+    const kept = await keepUploads(authorId, {
+      dropped: [],
+      pasted: [],
+      order: null,
+      uploads: [{ token: fileToken(0), path: uploads[0].path }],
+    });
+    next = kept.refs;
+    discard = kept.discard;
+  } else if (sent != null) {
+    next = sent ? [sent] : [];
+    // Only links may be new: never a local path or someone else's upload.
+    if (
+      sent &&
+      !live.includes(sent) &&
+      !base.includes(sent) &&
+      !isPastedUrl(sent)
+    ) {
+      return { status: 400, message: 'Picture not found' };
+    }
+  }
+  if (sameList(next, live)) {
+    return { changes: [], supersedes: waiting ? [waiting.id] : [] };
+  }
+  if (waiting && sameList(next, base)) return { changes: [] };
+  return {
+    changes: [{ ...target, field: 'images', newValue: next }],
+    discard,
+  };
+}
+
+/** `PUT /api/category`: name, parent, the popular flag and the picture. */
+export async function categoryEditRequest(
+  categoryId: unknown,
+  form: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  const { fields, hasFiles } = form;
+  // `imagesBase`: the waiting picture the edit dialog showed.
+  if (!only(fields, [...CATEGORY_FIELDS, 'imagesBase'])) return NOT_COVERED;
   const thing =
     typeof categoryId === 'string'
       ? await thingOf(categoryId, 'category', authorId)
       : null;
   if (thing && 'placeholder' in thing) {
     // It has no image yet, so only an empty value leaves that as it is.
-    if (fields.imageUrl?.[0]) return NOT_COVERED;
+    if (hasFiles || fields.imageUrl?.[0] || fields.imagesBase?.[0]) {
+      return NOT_COVERED;
+    }
     const name = fields.name?.[0];
     const parent = fields.predecessorId?.[0];
     const popular = popularFlag(fields);
@@ -1068,10 +1157,6 @@ export async function categoryEditRequest(
         })
       : null;
   if (category == null) return { status: 404, message: CATEGORY_NOT_FOUND };
-
-  const image = fields.imageUrl?.[0];
-  // An empty value removes the image.
-  if (image != null && image !== (category.imgUrl ?? '')) return NOT_COVERED;
 
   const target = { itemType: 'category', itemId: category.id };
   const changes: ProposedChange[] = [];
@@ -1110,7 +1195,10 @@ export async function categoryEditRequest(
       });
     }
   }
-  return { changes };
+  // Last: it saves the upload, so nothing else may refuse after it.
+  const pictures = await categoryPictures(category, form, authorId);
+  if (!('changes' in pictures)) return pictures;
+  return { ...pictures, changes: [...changes, ...pictures.changes] };
 }
 
 /** `POST /api/category/hierarchy` */

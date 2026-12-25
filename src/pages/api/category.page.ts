@@ -20,7 +20,11 @@ import {
 } from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
 import addCors from '@/pages/api/utils/addCors';
-import { readHelperForm, sendForApproval } from '@/pages/api/utils/helperGate';
+import {
+  readHelperForm,
+  readHelperPictureForm,
+  sendForApproval,
+} from '@/pages/api/utils/helperGate';
 import {
   requireStaffBearerAuth,
   requireSuggesterBearerAuth,
@@ -328,11 +332,9 @@ export default async function handler(
     }
     // A HELPER's edit waits for approval.
     if (isHelperGrade(actor.grade)) {
-      return sendForApproval(res, actor.userId, async () =>
-        categoryEditRequest(
-          categoryId,
-          await readHelperForm(req),
-          actor.userId!,
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          categoryEditRequest(categoryId, form, actor.userId!),
         ),
       );
     }

@@ -464,17 +464,6 @@ describe('Helper changes wait for approval (integration)', () => {
       ],
       ['checked mark', () => pricePut([{ id: ids.price, markChecked: true }])],
       [
-        'category image',
-        () =>
-          call('category', 'PUT', {
-            query: { categoryId: ids.top },
-            form: {
-              name: JSON.stringify({ en: 'Renamed' }),
-              imageUrl: 'https://example.test/c.jpg',
-            },
-          }),
-      ],
-      [
         'product delete',
         () => call('product', 'DELETE', { query: { productId: ids.product } }),
       ],

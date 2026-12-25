@@ -1,6 +1,8 @@
 /* eslint-disable no-restricted-syntax, no-await-in-loop -- pictures are
    published one at a time: each takes much memory on a small VM. */
 import { categoryLabel } from '@/lib/categoryActivity';
+import { deleteUnusedCategoryImage } from '@/lib/categoryImage';
+import { CATEGORY_NOT_FOUND, editCategory } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
 import { deleteUnusedProductImageFiles } from '@/lib/productImages';
 import {
@@ -20,11 +22,13 @@ import type {
 } from '../types';
 import { isWaitingRef, waitingImageExists } from '../waitingImageFiles';
 import {
+  publishWaitingCategoryImage,
   publishWaitingProductImage,
   WaitingImageError,
 } from '../waitingImages';
 import {
   APPROVAL,
+  CATEGORY_IMAGES,
   categoryScopeKeys,
   fieldLock,
   isStringList,
@@ -42,7 +46,12 @@ const IMAGES_CHANGED = 'approvalCheckFailed';
 
 /** What differs between the kinds of thing that have pictures. */
 type ImageOwner = {
+  action: string;
   notFound: string;
+  /** Only one picture, so no order and no main one. */
+  single?: boolean;
+  /** The shop hides one without pictures. */
+  hiddenWithoutImage?: boolean;
   /** Null when the thing is gone. */
   read(id: string): Promise<{ images: string[]; scopeKeys: string[] } | null>;
   /** For the cards: a deleted thing keeps its name. */
@@ -66,7 +75,9 @@ type ImageOwner = {
 class ImagesChangedError extends Error {}
 
 const product: ImageOwner = {
+  action: PRODUCT_IMAGES,
   notFound: PRODUCT_NOT_FOUND,
+  hiddenWithoutImage: true,
 
   async read(id) {
     const found = await dbClient.product.findFirst({
@@ -126,8 +137,76 @@ const product: ImageOwner = {
   },
 };
 
+const category: ImageOwner = {
+  action: CATEGORY_IMAGES,
+  notFound: CATEGORY_NOT_FOUND,
+  single: true,
+
+  async read(id) {
+    const found = await dbClient.category.findFirst({
+      where: { id, deletedAt: null },
+      select: { imgUrl: true },
+    });
+    return (
+      found && {
+        images: found.imgUrl ? [found.imgUrl] : [],
+        scopeKeys: await categoryScopeKeys([id]),
+      }
+    );
+  },
+
+  async label(id) {
+    const found = await dbClient.category.findUnique({
+      where: { id },
+      select: { name: true, imgUrl: true },
+    });
+    return (
+      found && {
+        name: categoryLabel(found.name),
+        images: found.imgUrl ? [found.imgUrl] : [],
+      }
+    );
+  },
+
+  publish: (ref) => publishWaitingCategoryImage(ref),
+  discard: (storedPath) => deleteUnusedCategoryImage(storedPath),
+
+  async save(id, before, images, context) {
+    let removed: string | null = null;
+    try {
+      const result = await editCategory(
+        {
+          userId: context.actor.id,
+          activityMeta: context.activityMeta,
+          approval: {},
+        },
+        id,
+        {
+          image: async (existing) => {
+            if ((existing.imgUrl || null) !== (before[0] ?? null)) {
+              throw new ImagesChangedError();
+            }
+            removed = existing.imgUrl;
+            return images[0] ?? null;
+          },
+        },
+        context.revalidator,
+      );
+      // As the direct save: the file stays if another category uses it.
+      if (result.success && removed != null) {
+        await deleteUnusedCategoryImage(removed);
+      }
+      return result;
+    } catch (error) {
+      // Thrown before anything is written.
+      if (!(error instanceof ImagesChangedError)) throw error;
+      return { success: false, message: IMAGES_CHANGED };
+    }
+  },
+};
+
 /** By `itemType`. */
-const OWNERS: Record<string, ImageOwner> = { product };
+const OWNERS: Record<string, ImageOwner> = { product, category };
 
 /** A pasted link, as opposed to a path on our own disk. */
 export function isPastedUrl(value: string): boolean {
@@ -148,6 +227,7 @@ async function validate(
   if (!isStringList(value) || new Set(value).size !== value.length) {
     return 'emptyField';
   }
+  if (owner.single && value.length > 1) return 'emptyField';
   const found = await owner.read(target.itemId);
   if (!found) return owner.notFound;
   // A correction sends raw JSON: no other local path may ever get in.
@@ -218,6 +298,7 @@ async function apply(
 function changeLines(
   from: string[],
   to: string[],
+  { single }: ImageOwner,
 ): SuggestionDescription['lines'] {
   const added = to.filter((url) => !from.includes(url));
   const removed = from.filter((url) => !to.includes(url));
@@ -239,28 +320,32 @@ function changeLines(
     ...(keptBefore.some((url, index) => url !== keptAfter[index])
       ? [line(APPROVAL.imagesReordered)]
       : []),
-    ...(from.length > 0 && to.length > 0 && from[0] !== to[0]
+    ...(!single && from.length > 0 && to.length > 0 && from[0] !== to[0]
       ? [line(APPROVAL.imagesMain)]
       : []),
   ];
 }
 
 async function describe(row: Suggestion): Promise<SuggestionDescription> {
-  const found = await OWNERS[row.itemType]?.label(row.itemId);
+  const owner = OWNERS[row.itemType];
+  const found = await owner.label(row.itemId);
   const before = (row.oldValue ?? []) as string[];
   const wanted = (row.newValue ?? []) as string[];
   return {
     itemName: found?.name ?? APPROVAL.gone,
     pictureUrl: found?.images[0] ?? null,
-    lines: changeLines(before, wanted),
+    lines: changeLines(before, wanted, owner),
     pictures: { before, after: wanted, owned: found?.images ?? [] },
     warnings:
-      row.status === 'WAITING' && wanted.length === 0 ? [APPROVAL.noImage] : [],
+      owner.hiddenWithoutImage &&
+      row.status === 'WAITING' &&
+      wanted.length === 0
+        ? [APPROVAL.noImage]
+        : [],
   };
 }
 
-const productImages: SuggestionHandler = {
-  action: PRODUCT_IMAGES,
+const shared: Omit<SuggestionHandler, 'action'> = {
   async readLive(target) {
     const found = await OWNERS[target.itemType]?.read(target.itemId);
     return found?.images;
@@ -277,4 +362,6 @@ const productImages: SuggestionHandler = {
   describe,
 };
 
-export const imageHandlers: SuggestionHandler[] = [productImages];
+export const imageHandlers: SuggestionHandler[] = Object.values(OWNERS).map(
+  ({ action }) => ({ ...shared, action }),
+);

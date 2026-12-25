@@ -58,7 +58,7 @@ A covered change is not made: the answer is `202` with `success: false`, `code: 
 - Live things take waiting ones too: a product's `price`, `tags`, category and brand, and a price's `productId`.
 - Dependencies are added on the server: a change naming a placeholder waits for that creation and can't be approved before it.
 - A new category can be reordered (`reorderSibling`) only after approval (400 until then).
-- An image on a new category is refused with the 403 `HELPER_NEEDS_APPROVAL` until images can be suggested.
+- An image on a new or still waiting category is refused with the 403 `HELPER_NEEDS_APPROVAL` until images can be suggested.
 - A name already taken, live or by a waiting creation, is refused (`SUGGESTION_INVALID` or `SUGGESTION_HELD`).
 
 ### Product pictures
@@ -74,6 +74,14 @@ A Helper's `PUT api/product?productId=` takes the same multipart fields as an ad
 - Refusals keep nothing, uploads included: another Helper's waiting pictures (`SUGGESTION_HELD`, `data.holderName`), a bad file (`SUGGESTION_INVALID`), a full waiting area (`SUGGESTION_IMAGES_FULL`), the limit (`SUGGESTION_LIMIT`).
 - If an admin changes the live pictures, the suggestion is outdated and the next save starts from the live list.
 - Deleting a file directly (`DELETE api/localImage`) stays refused for a Helper.
+
+### Category picture
+
+A Helper's `PUT api/category?categoryId=` takes what the admin dialog sends: a file `imageUrl` (10 MB), or a field `imageUrl` that is a pasted `http(s)` link (set), empty (remove) or the live value (nothing). No `imageUrl` keeps it; a file wins over the field. The result is one `category.images` suggestion per category, `[]` or one stored value, stored together with the name, parent and popular changes of the same save, all or nothing. Approval applies it like an admin's save: the replaced file is deleted unless another category uses it, and the shop pages are refreshed.
+
+- Replacing, `imagesBase=<id of that suggestion>`, withdrawal and refusals work as for product pictures above. A dialog showing the waiting picture sends `imagesBase` and no `imageUrl` unless the Helper changes it.
+- To show the waiting picture: `GET api/approvals/item?itemType=category&id=<categoryId>`, the card with `action: "category.images"`; `pictures.after` is empty (removal) or the one picture, fetched with the token as a blob when `needsAuth`.
+- A file under any other name, or a second one, gets the 403 `HELPER_NEEDS_APPROVAL`.
 
 ### Reading and deciding
 
