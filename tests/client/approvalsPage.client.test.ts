@@ -451,15 +451,142 @@ describe('Approvals page', { timeout: 30_000 }, () => {
     await waitFor(() => expect(reported).toEqual([7, 7, 6]));
     window.removeEventListener(APPROVALS_WAITING_EVENT, listen);
   });
+});
 
-  it('gives a Helper no decisions, selection or Helper filter', async () => {
+describe("a Helper's My suggestions", { timeout: 30_000 }, () => {
+  const own = { ...none, correct: true, withdraw: true };
+  const mine = (id: string, over: Partial<Card> = {}) =>
+    card(id, { isMine: true, actions: own, ...over });
+  const withdrawn = (id: string) =>
+    mine(id, { status: 'WITHDRAWN', actions: none });
+  const askWithdraw = async (
+    user: ReturnType<typeof userEvent.setup>,
+    id: string,
+  ) => {
+    await user.click(
+      within(article(id)).getByRole('button', { name: 'Withdraw' }),
+    );
+    return screen.getByRole('dialog', { name: 'Withdraw this change?' });
+  };
+
+  beforeEach(() => {
     signIn('HELPER');
+    listAnswer = () => page([mine('a'), mine('b')]);
+  });
+
+  it('offers only Withdraw: nothing to decide, select or filter by', async () => {
     listAnswer = () =>
-      page([card('a', { actions: { ...none, withdraw: true }, isMine: true })]);
+      page([
+        mine('a', { failureReason: 'approvalFailNameTaken' }),
+        card('r', {
+          status: 'REJECTED',
+          reason: 'approvalReasonWrongPrice',
+          actions: none,
+        }),
+        card('o', { status: 'OUTDATED', actions: none }),
+      ]);
     show();
     await screen.findByText('Item a');
-    expect(within(article('a')).queryByRole('button')).toBeNull();
+    expect(screen.getByText(/go live only after an admin/)).toBeTruthy();
+    expect(screen.getByText('Reason: Wrong price')).toBeTruthy();
+    expect(
+      screen.getByText('Could not be applied: This name is already taken.'),
+    ).toBeTruthy();
+    expect(within(article('o')).getByText('Outdated')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', {
+        name: /Approve|Reject|Dismiss|Correct/,
+      }),
+    ).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('combobox', { name: /Helper/ })).toBeNull();
+  });
+
+  it('says whose list is empty', async () => {
+    listAnswer = () => page([]);
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('You have no changes waiting for approval.');
+    await user.click(screen.getByRole('tab', { name: /Outdated/ }));
+    await screen.findByText('None of your changes are outdated.');
+  });
+
+  it('asks before withdrawing, then shows the card withdrawn', async () => {
+    writeAnswer = () => ({ success: true, data: { card: withdrawn('a') } });
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Item a');
+
+    let dialog = await askWithdraw(user, 'a');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes()).toHaveLength(0);
+
+    dialog = await askWithdraw(user, 'a');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Yes, withdraw' }),
+    );
+    await screen.findByText('Withdrawn.');
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].path).toBe('/api/approvals/own');
+    expect(writes()[0].body).toEqual({ id: 'a', action: 'withdraw' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(article('a')).getByText('Withdrawn')).toBeTruthy();
+    expect(within(article('a')).queryByRole('button')).toBeNull();
+    expect(lists()).toHaveLength(1);
+  });
+
+  it('warns about dependent changes and reads the list again', async () => {
+    listAnswer = () => page([mine('a', { waitingChildren: 2 })]);
+    writeAnswer = () => ({ success: true, data: { card: withdrawn('a') } });
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Item a');
+    const dialog = await askWithdraw(user, 'a');
+    expect(
+      within(dialog).getByText(
+        'Changes that depend on it will be withdrawn too: 2',
+      ),
+    ).toBeTruthy();
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Yes, withdraw' }),
+    );
+    await waitFor(() => expect(lists()).toHaveLength(2));
+  });
+
+  it('says it was too late and shows what happened instead', async () => {
+    writeAnswer = () => ({
+      success: false,
+      code: 'NOT_WAITING',
+      data: { card: mine('a', { status: 'APPROVED', actions: none }) },
+    });
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Item a');
+    const dialog = await askWithdraw(user, 'a');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Yes, withdraw' }),
+    );
+    await screen.findByText('It was already decided, so it was not withdrawn.');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(article('a')).getByText('Approved')).toBeTruthy();
+  });
+
+  it('says a network error and keeps the card waiting', async () => {
+    writeAnswer = () => Promise.reject(new Error('offline'));
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Item a');
+    const dialog = await askWithdraw(user, 'a');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Yes, withdraw' }),
+    );
+    await screen.findByText(
+      'Something went wrong. Reload to see what happened.',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      within(article('a')).getByRole('button', { name: 'Withdraw' }),
+    ).toBeTruthy();
   });
 });

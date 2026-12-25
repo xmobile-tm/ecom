@@ -3,6 +3,7 @@ import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import { useReportApprovalsWaiting } from '@/pages/components/admin/AdminBadgesContext';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
+import CardSummary from '@/pages/components/admin/approvals/CardSummary';
 import { isSelectable } from '@/pages/components/admin/approvals/ApprovalCard';
 import ApprovalFilters from '@/pages/components/admin/approvals/ApprovalFilters';
 import ApprovalGroup, {
@@ -12,6 +13,7 @@ import {
   ConfirmPanel,
   RejectPanel,
 } from '@/pages/components/admin/approvals/DecisionPanels';
+import NoticeSnackbar from '@/pages/components/admin/approvals/NoticeSnackbar';
 import SelectionBar from '@/pages/components/admin/approvals/SelectionBar';
 import { useApprovalText } from '@/pages/components/admin/approvals/text';
 import useApprovalDecisions, {
@@ -20,6 +22,8 @@ import useApprovalDecisions, {
 import useApprovalList, {
   ApprovalQuery,
 } from '@/pages/components/admin/approvals/useApprovalList';
+import useWithdraw from '@/pages/components/admin/approvals/useWithdraw';
+import WithdrawPanel from '@/pages/components/admin/approvals/WithdrawPanel';
 import { useUserContext } from '@/pages/lib/UserContext';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import {
@@ -27,7 +31,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  Snackbar,
   Stack,
   Typography,
 } from '@mui/material';
@@ -39,6 +42,13 @@ export const getServerSideProps = adminServerSideProps();
 const EMPTY_KEYS: Record<ApprovalTab, string> = {
   waiting: 'approvalEmptyWaiting',
   outdated: 'approvalEmptyOutdated',
+  history: 'approvalEmptyHistory',
+};
+
+/** A Helper's page holds their own changes only, and says so. */
+const OWN_EMPTY_KEYS: Record<ApprovalTab, string> = {
+  waiting: 'approvalEmptyMineWaiting',
+  outdated: 'approvalEmptyMineOutdated',
   history: 'approvalEmptyHistory',
 };
 
@@ -62,6 +72,13 @@ export default function ApprovalsPage() {
   );
   const { panel, notice, busy, selected } = decisions;
   useReportApprovalsWaiting(list.counts);
+  const isHelper = isHelperGrade(user?.grade);
+  const withdraw = useWithdraw(token, async ({ card, ok, current }) => {
+    list.updateCard(card.id, (old) => current ?? old);
+    list.refreshCounts();
+    // What depended on it is closed by the server when the list is read.
+    if (!current || (ok && card.waitingChildren > 0)) await list.reload();
+  });
 
   const waitingIds = new Set(
     list.cards
@@ -84,18 +101,6 @@ export default function ApprovalsPage() {
     </Alert>
   );
 
-  const describe = (card: ApprovalCard) => (
-    <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-      {card.lines.map((line) => (
-        <li key={`${line.label}-${line.locale}-${line.from}-${line.to}`}>
-          {`${text.word(line.label)}: ${text.value(line.from)} → ${text.value(
-            line.to,
-          )}`}
-        </li>
-      ))}
-    </Box>
-  );
-
   let content;
   if (list.status === 'loading') {
     content = (
@@ -115,7 +120,7 @@ export default function ApprovalsPage() {
               {t(
                 query.kind || query.author
                   ? 'approvalEmptyFiltered'
-                  : EMPTY_KEYS[query.tab],
+                  : (isHelper ? OWN_EMPTY_KEYS : EMPTY_KEYS)[query.tab],
               )}
             </Typography>
           </Stack>
@@ -125,10 +130,14 @@ export default function ApprovalsPage() {
             key={cards[0].group.key}
             cards={cards}
             waitingIds={waitingIds}
-            busy={busy}
-            onApprove={decisions.approve}
-            onReject={decisions.reject}
-            onDismiss={decisions.dismiss}
+            busy={busy || withdraw.busy}
+            {...(isHelper
+              ? { onWithdraw: withdraw.ask }
+              : {
+                  onApprove: decisions.approve,
+                  onReject: decisions.reject,
+                  onDismiss: decisions.dismiss,
+                })}
             {...(selectable && {
               onSelectChange: decisions.toggle,
               isSelected: (card: ApprovalCard) => ticked.has(card.id),
@@ -155,15 +164,20 @@ export default function ApprovalsPage() {
   }
 
   return (
-    <AdminLayout titleKey="approvalsTitle">
+    <AdminLayout titleKey={isHelper ? 'mySuggestionsTitle' : 'approvalsTitle'}>
       <Box sx={{ width: '100%', maxWidth: 720, mx: 'auto' }}>
         <Stack spacing={2}>
+          {isHelper && (
+            <Typography variant="body2" color="text.secondary">
+              {t('mySuggestionsIntro')}
+            </Typography>
+          )}
           <ApprovalFilters
             query={query}
             onChange={setQuery}
             counts={list.counts}
             // A Helper only ever sees their own.
-            authors={isHelperGrade(user?.grade) ? undefined : list.authors}
+            authors={isHelper ? undefined : list.authors}
           />
           {content}
           <SelectionBar
@@ -198,7 +212,7 @@ export default function ApprovalsPage() {
             <Typography fontWeight={600}>
               {text.name(panel.card.itemName)}
             </Typography>
-            {describe(panel.card)}
+            <CardSummary card={panel.card} />
             {panel.card.warnings.map((warning) => (
               <Alert key={warning} severity="warning">
                 {text.word(warning)}
@@ -232,38 +246,15 @@ export default function ApprovalsPage() {
         )}
       </ConfirmPanel>
 
-      {/* At the top: the selection bar and the buttons are at the bottom. */}
-      <Snackbar
-        open={!!notice}
-        // A problem stays until it is closed.
-        autoHideDuration={notice?.severity === 'success' ? 4000 : null}
-        onClose={(_, reason) => {
-          if (reason !== 'clickaway') decisions.closeNotice();
+      <WithdrawPanel withdraw={withdraw} />
+
+      <NoticeSnackbar
+        notice={notice ?? withdraw.notice}
+        onClose={() => {
+          decisions.closeNotice();
+          withdraw.closeNotice();
         }}
-        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      >
-        {notice ? (
-          <Alert
-            severity={notice.severity}
-            onClose={decisions.closeNotice}
-            sx={{
-              width: '100%',
-              maxHeight: '50dvh',
-              overflowY: 'auto',
-              overflowWrap: 'anywhere',
-              boxShadow: 3,
-            }}
-          >
-            {notice.message}
-            {notice.lines?.map((line, index) => (
-              // eslint-disable-next-line react/no-array-index-key -- plain text, two may be alike
-              <Typography key={index} variant="body2" sx={{ mt: 0.5 }}>
-                {line}
-              </Typography>
-            ))}
-          </Alert>
-        ) : undefined}
-      </Snackbar>
+      />
     </AdminLayout>
   );
 }

@@ -39,6 +39,8 @@ export interface AdminNavItem {
   badge?: AdminBadgeKey;
   /** Only SUPERUSER sees (and may open) this page. */
   superuserOnly?: boolean;
+  /** What a HELPER sees instead: their own view of the page, no counter. */
+  helperLabelKey?: string;
   /** Real staff only: hidden from a HELPER, who otherwise sees all ADMIN does. */
   staffOnly?: boolean;
   /**
@@ -86,8 +88,8 @@ export const adminNav: AdminNavGroup[] = [
         href: '/admin/approvals',
         icon: FactCheckOutlinedIcon,
         badge: 'approvals',
-        // A Helper reaches their own suggestions elsewhere; nothing to decide.
-        staffOnly: true,
+        // A Helper has nothing to decide: they follow their own changes there.
+        helperLabelKey: 'mySuggestionsTitle',
       },
       {
         labelKey: 'adminNavChat',
@@ -213,6 +215,11 @@ export function visibleAdminNav(
       ...group,
       items: group.items
         .filter((item) => !item.superuserOnly && !(isHelper && item.staffOnly))
+        .map((item) =>
+          isHelper && item.helperLabelKey
+            ? { ...item, labelKey: item.helperLabelKey, badge: undefined }
+            : item,
+        )
         .map((item) =>
           item.children
             ? {

@@ -1413,5 +1413,15 @@
   "approvalFailNameTaken": "Bu at uže ulanylotran.",
   "approvalFailNotFound": "Şu üýtgätmä gäräk zat tapylmady. Öçürilen bolup biler.",
   "approvalFailCycle": "Kategoriýany öz içinä geçirip bolmidi.",
-  "approvalFailNotTopLevel": "Diňä ýokarky derejeli kategoriýa meşhur bolup bilädi."
+  "approvalFailNotTopLevel": "Diňä ýokarky derejeli kategoriýa meşhur bolup bilädi.",
+  "mySuggestionsTitle": "Meniň predloženiýalarym",
+  "mySuggestionsIntro": "Siziň predložit eden üýtgäşmäläriňiz. Olar diňe admin podtwerdit edenson magazinda görünedi.",
+  "approvalEmptyMineWaiting": "Sizde podtwerdit etmäli üýtgäşmä ýok.",
+  "approvalEmptyMineOutdated": "Siziň üýtgäşmäläriňiziň içindä köne bolany ýok.",
+  "approvalWithdrawTitle": "Bu üýtgäşmäni toçno otozwat etjäkmi?",
+  "approvalWithdrawText": "Ol magazinda görünmidi.",
+  "approvalWithdrawChildren": "Şoňa bagly üýtgäşmälär hem otozwat edilädi: {count}",
+  "approvalConfirmWithdraw": "Owwa, otozwat et",
+  "approvalDoneWithdrawn": "Otozwat edildi.",
+  "approvalWithdrawTooLate": "Reşeniýe uže kabul edildi, şonuň üçin otozwat edip bolmady."
 }

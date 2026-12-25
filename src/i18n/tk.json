@@ -1413,5 +1413,15 @@
   "approvalFailNameTaken": "Bu at eýýäm ulanylýar.",
   "approvalFailNotFound": "Bu üýtgetme üçin zerur zat tapylmady. Ol pozulan bolmagy mümkin.",
   "approvalFailCycle": "Kategoriýany öz içine geçirip bolmaýar.",
-  "approvalFailNotTopLevel": "Diňe ýokarky derejeli kategoriýa meşhur bolup biler."
+  "approvalFailNotTopLevel": "Diňe ýokarky derejeli kategoriýa meşhur bolup biler.",
+  "mySuggestionsTitle": "Meniň tekliplerim",
+  "mySuggestionsIntro": "Siziň teklip eden üýtgeşmeleriňiz. Olar diňe admin tassyklandan soň dükanda görünýär.",
+  "approvalEmptyMineWaiting": "Siziň tassyklama garaşýan üýtgeşmäňiz ýok.",
+  "approvalEmptyMineOutdated": "Üýtgeşmeleriňiziň arasynda könelişeni ýok.",
+  "approvalWithdrawTitle": "Bu üýtgeşmäni yzyna almalymy?",
+  "approvalWithdrawText": "Ol dükanda görünmez.",
+  "approvalWithdrawChildren": "Oňa bagly üýtgeşmeler hem yzyna alnar: {count}",
+  "approvalConfirmWithdraw": "Hawa, yzyna al",
+  "approvalDoneWithdrawn": "Yzyna alyndy.",
+  "approvalWithdrawTooLate": "Karar eýýäm kabul edildi, şonuň üçin yzyna alynmady."
 }

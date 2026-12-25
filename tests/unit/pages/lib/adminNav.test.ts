@@ -49,14 +49,17 @@ describe('adminNav', () => {
     expect(adminHrefs).toContain('/admin/prices');
   });
 
-  it('shows Approvals to Admin and Superuser, not to a Helper', () => {
-    const all = (superuser: boolean, helper: boolean) =>
-      visibleAdminNav(superuser, helper).flatMap((g) =>
-        g.items.map((i) => i.href),
+  it('calls the Approvals page My suggestions for a Helper, uncounted', () => {
+    const entry = (superuser: boolean, helper: boolean) =>
+      visibleAdminNav(superuser, helper)[0].items.find(
+        (i) => i.href === '/admin/approvals',
       );
-    expect(all(true, false)).toContain('/admin/approvals');
-    expect(all(false, false)).toContain('/admin/approvals');
-    expect(all(false, true)).not.toContain('/admin/approvals');
+    [entry(true, false), entry(false, false)].forEach((item) => {
+      expect(item?.labelKey).toBe('approvalsTitle');
+      expect(item?.badge).toBe('approvals');
+    });
+    expect(entry(false, true)?.labelKey).toBe('mySuggestionsTitle');
+    expect(entry(false, true)?.badge).toBeUndefined();
   });
 
   it('nests the three price tools under Prices', () => {
@@ -117,6 +120,7 @@ describe('adminNav', () => {
         ...(g.titleKey ? [g.titleKey] : []),
         ...g.items.flatMap((i) => [
           i.labelKey,
+          ...(i.helperLabelKey ? [i.helperLabelKey] : []),
           ...(i.children ?? []).map((c) => c.labelKey),
         ]),
       ]),

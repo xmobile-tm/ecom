@@ -108,9 +108,11 @@ describe('AdminLayout', () => {
     },
   );
 
-  it('shows a Helper no Approvals item', () => {
+  it('links a Helper to My suggestions, without a counter', () => {
     renderAs('HELPER');
-    expect(document.querySelector('nav a[href="/admin/approvals"]')).toBeNull();
+    const link = screen.getByRole('link', { name: 'My suggestions' });
+    expect(link.getAttribute('href')).toBe('/admin/approvals');
+    expect(screen.queryByRole('link', { name: /Approvals/ })).toBeNull();
     expect(screen.queryByTestId('admin-badge-approvals')).toBeNull();
   });
 

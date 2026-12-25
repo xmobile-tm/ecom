@@ -1413,5 +1413,15 @@
   "approvalFailNameTaken": "Такое название уже занято.",
   "approvalFailNotFound": "Не найдено что-то нужное для этого изменения. Возможно, это удалили.",
   "approvalFailCycle": "Категорию нельзя переместить внутрь самой себя.",
-  "approvalFailNotTopLevel": "Популярной может быть только категория верхнего уровня."
+  "approvalFailNotTopLevel": "Популярной может быть только категория верхнего уровня.",
+  "mySuggestionsTitle": "Мои предложения",
+  "mySuggestionsIntro": "Предложенные вами изменения. Они появятся в магазине только после одобрения админом.",
+  "approvalEmptyMineWaiting": "У вас нет изменений, ожидающих согласования.",
+  "approvalEmptyMineOutdated": "Среди ваших изменений нет устаревших.",
+  "approvalWithdrawTitle": "Отозвать это изменение?",
+  "approvalWithdrawText": "Оно не появится в магазине.",
+  "approvalWithdrawChildren": "Зависящие от него изменения тоже будут отозваны: {count}",
+  "approvalConfirmWithdraw": "Да, отозвать",
+  "approvalDoneWithdrawn": "Отозвано.",
+  "approvalWithdrawTooLate": "Решение уже принято, поэтому отозвать не удалось."
 }

@@ -1411,5 +1411,15 @@
   "approvalFailNameTaken": "Bu ad zaten kullanılıyor.",
   "approvalFailNotFound": "Bu değişiklik için gereken bir şey bulunamadı. Silinmiş olabilir.",
   "approvalFailCycle": "Kategori kendi içine taşınamaz.",
-  "approvalFailNotTopLevel": "Yalnızca üst düzey kategori popüler olabilir."
+  "approvalFailNotTopLevel": "Yalnızca üst düzey kategori popüler olabilir.",
+  "mySuggestionsTitle": "Önerilerim",
+  "mySuggestionsIntro": "Önerdiğiniz değişiklikler. Yalnızca bir yönetici onayladıktan sonra yayına girer.",
+  "approvalEmptyMineWaiting": "Onay bekleyen değişikliğiniz yok.",
+  "approvalEmptyMineOutdated": "Güncelliğini yitiren değişikliğiniz yok.",
+  "approvalWithdrawTitle": "Bu değişiklik geri çekilsin mi?",
+  "approvalWithdrawText": "Yayına girmeyecek.",
+  "approvalWithdrawChildren": "Buna bağlı değişiklikler de geri çekilecek: {count}",
+  "approvalConfirmWithdraw": "Evet, geri çek",
+  "approvalDoneWithdrawn": "Geri çekildi.",
+  "approvalWithdrawTooLate": "Karar çoktan verilmiş, geri çekilemedi."
 }

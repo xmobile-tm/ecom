@@ -1411,5 +1411,15 @@
   "approvalFailNameTaken": "This name is already taken.",
   "approvalFailNotFound": "Something this change needs was not found. It may have been deleted.",
   "approvalFailCycle": "A category cannot be moved inside itself.",
-  "approvalFailNotTopLevel": "Only a top-level category can be popular."
+  "approvalFailNotTopLevel": "Only a top-level category can be popular.",
+  "mySuggestionsTitle": "My suggestions",
+  "mySuggestionsIntro": "Changes you suggested. They go live only after an admin approves them.",
+  "approvalEmptyMineWaiting": "You have no changes waiting for approval.",
+  "approvalEmptyMineOutdated": "None of your changes are outdated.",
+  "approvalWithdrawTitle": "Withdraw this change?",
+  "approvalWithdrawText": "It will not go live.",
+  "approvalWithdrawChildren": "Changes that depend on it will be withdrawn too: {count}",
+  "approvalConfirmWithdraw": "Yes, withdraw",
+  "approvalDoneWithdrawn": "Withdrawn.",
+  "approvalWithdrawTooLate": "It was already decided, so it was not withdrawn."
 }
