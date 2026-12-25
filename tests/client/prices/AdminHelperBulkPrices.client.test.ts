@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 /**
- * A HELPER's price sheet upload is refused: the file (or the reviewed changes)
- * stays on screen, and nothing claims to have been saved.
+ * A HELPER's price sheet upload: sent for approval it clears the review;
+ * refused, the file (or the reviewed changes) stays on screen. Nothing ever
+ * claims to have been saved.
  */
 import PricesBulkTab from '@/pages/admin/prices/bulkUpload/PricesBulkTab';
 import { parsePriceSheet } from '@/pages/admin/prices/bulkUpload/priceSheet';
@@ -86,6 +87,42 @@ beforeEach(() => {
 });
 
 describe('bulk price upload for a Helper', () => {
+  it('clears the reviewed changes once they are sent for approval', async () => {
+    fetchWithCreds
+      .mockImplementationOnce(async () => preview)
+      .mockImplementation(async () =>
+        reportHelperRefusal({ success: false, code: 'SENT_FOR_APPROVAL' }),
+      );
+    renderWithProviders(createElement(PricesBulkTab), { locale: 'en' });
+    upload();
+    await screen.findByText('iPhone');
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: /apply/i }));
+
+    expect(
+      await screen.findByText('Sent for approval. Not live yet.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('iPhone')).toBeNull();
+    expect(screen.queryByText(/updated/i)).toBeNull();
+    // The hint and the message: no success or error toast.
+    expect(screen.queryAllByRole('alert')).toHaveLength(2);
+  });
+
+  it('translates another server error instead of showing it raw', async () => {
+    fetchWithCreds.mockResolvedValue({
+      success: false,
+      message: 'Price not found',
+    });
+    renderWithProviders(createElement(PricesBulkTab), { locale: 'en' });
+    upload();
+
+    expect(
+      await screen.findByText('Price not found. It may have been deleted.'),
+    ).toBeTruthy();
+  });
+
   it('keeps the chosen file on screen when the upload is refused', async () => {
     fetchWithCreds.mockImplementation(async () => refusal());
     renderWithProviders(createElement(PricesBulkTab), { locale: 'en' });

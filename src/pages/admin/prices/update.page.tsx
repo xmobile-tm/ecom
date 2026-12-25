@@ -90,7 +90,8 @@ import { useRouter } from 'next/router';
 
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
-import { isHelperRefusal } from '@/pages/lib/helperRefusal';
+import { isHelperRefusal, isSentForApproval } from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import AddPrice from '@/pages/product/components/AddPrice';
 import PriceSearchBox from '@/pages/product/components/PriceSearchBox';
 import {
@@ -688,7 +689,7 @@ export default function UpdatePrices() {
         } else {
           setSnackbarOpen(true);
           setSnackbarMessage({
-            message,
+            message: serverMessageKey(message) ?? 'fetchPricesError',
             severity: 'error',
           });
         }
@@ -823,7 +824,7 @@ export default function UpdatePrices() {
     );
   };
 
-  // Resolves true when the edits were saved.
+  // Resolves true when the edits were saved or sent for approval.
   const handleSave = async (): Promise<boolean> => {
     if (hasInvalidSaleEdit(allPrices, updatedPrices)) {
       setSnackbarOpen(true);
@@ -839,6 +840,13 @@ export default function UpdatePrices() {
         method: 'PUT',
         body: { pricePairs: Object.values(updatedPrices) },
       });
+      // A Helper's edits now wait for approval: nothing is pending any more and
+      // the rows go back to the live values. The admin layout says so, and the
+      // waiting note reloads itself.
+      if (isSentForApproval(response)) {
+        handleDiscard();
+        return true;
+      }
       // The admin layout says why; the edits stay pending.
       if (isHelperRefusal(response)) return false;
       const { success, message } = response;
@@ -865,10 +873,7 @@ export default function UpdatePrices() {
       } else {
         setSnackbarOpen(true);
         setSnackbarMessage({
-          message:
-            message === 'salePriceInvalid' || message === 'emptyField'
-              ? message
-              : 'updatePricesError',
+          message: serverMessageKey(message) ?? 'updatePricesError',
           severity: 'error',
         });
       }
@@ -1627,29 +1632,40 @@ export default function UpdatePrices() {
                     path: `/api/prices?id=${selectedPrice}`,
                     method: 'DELETE',
                   });
-                  if (isHelperRefusal(response)) return;
-                  if (response.success) {
-                    setWaitingKey((key) => key + 1);
+                  const sent = isSentForApproval(response);
+                  // A refusal keeps the confirm dialog open.
+                  if (!sent && isHelperRefusal(response)) return;
+                  if (sent || response.success) {
                     // Forget its unsaved edit too, or the next save would
-                    // send a price that no longer exists.
+                    // send a price that no longer exists, or is refused while
+                    // its deletion waits.
                     setUpdatedPrices((prev) => {
                       const next = { ...prev };
                       delete next[selectedPrice];
                       updatedPricesRef.current = next;
                       return next;
                     });
-                    setAllPrices((prev) =>
-                      prev.filter((p) => p.id !== selectedPrice),
-                    );
-                    setSnackbarOpen(true);
-                    setSnackbarMessage({
-                      message: 'priceDeleteSuccess',
-                      severity: 'success',
-                    });
+                    if (sent) {
+                      // Still live: only its pending edit leaves the row.
+                      setAllPrices((prev) => [...prev]);
+                      setDiscardCount((n) => n + 1);
+                    } else {
+                      setWaitingKey((key) => key + 1);
+                      setAllPrices((prev) =>
+                        prev.filter((p) => p.id !== selectedPrice),
+                      );
+                      setSnackbarOpen(true);
+                      setSnackbarMessage({
+                        message: 'priceDeleteSuccess',
+                        severity: 'success',
+                      });
+                    }
                   } else {
                     setSnackbarOpen(true);
                     setSnackbarMessage({
-                      message: 'priceDeleteFailed',
+                      message:
+                        serverMessageKey(response.message) ??
+                        'priceDeleteFailed',
                       severity: 'error',
                     });
                   }
@@ -2046,9 +2062,11 @@ export default function UpdatePrices() {
                       dollarRateId,
                     },
                   });
+                  // Sent for approval closes the dialog, as a save would.
+                  if (isSentForApproval(response)) return true;
                   // The dialog stays open with what was typed.
                   if (isHelperRefusal(response)) return false;
-                  const { success, data } = response;
+                  const { success, data, message } = response;
 
                   if (success && data != null) {
                     setAllPrices((prev) => [data, ...prev]);
@@ -2061,7 +2079,7 @@ export default function UpdatePrices() {
                   }
                   setSnackbarOpen(true);
                   setSnackbarMessage({
-                    message: 'priceCreateFailed',
+                    message: serverMessageKey(message) ?? 'priceCreateFailed',
                     severity: 'error',
                   });
                   return false;

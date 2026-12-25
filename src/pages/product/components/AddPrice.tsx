@@ -1,3 +1,6 @@
+import useWaitingNewThings, {
+  mergeWaitingNewThings,
+} from '@/pages/components/admin/approvals/useWaitingNewThings';
 import {
   CategoryOption,
   categoryMenuItems,
@@ -65,6 +68,13 @@ export default function AddPrice({
   const rateValue = (id: number | null) =>
     rates.find((rate) => rate.id === id)?.rate ?? 0;
   const dollarRate = rateValue(rateId);
+  // A Helper may also file under a category that still waits for approval.
+  const waitingCategories = useWaitingNewThings('category');
+  const categoryChoices = mergeWaitingNewThings(
+    categoryOptions.map((option) => ({ ...option, level: option.depth })),
+    waitingCategories,
+    ({ id, label }, level) => ({ id, name: label, depth: level, level }),
+  );
   return (
     <Dialog open onClose={handleClose}>
       <DialogTitle>{t('addPrice')}</DialogTitle>
@@ -154,7 +164,7 @@ export default function AddPrice({
               }
             >
               <MenuItem value="">{t('noCategory')}</MenuItem>
-              {categoryMenuItems(categoryOptions)}
+              {categoryMenuItems(categoryChoices)}
             </Select>
           </FormControl>
         </Box>

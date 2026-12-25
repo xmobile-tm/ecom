@@ -13,7 +13,9 @@ import { useFetchWithCreds } from '@/pages/lib/fetch';
 import {
   HELPER_REFUSAL_MESSAGE_KEY,
   isHelperRefusal,
+  isSentForApproval,
 } from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import { SnackbarProps } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import PriceReview from '@/pages/admin/prices/bulkUpload/PriceReview';
@@ -82,6 +84,7 @@ export default function PricesBulkTab() {
   const [updatedCount, setUpdatedCount] = useState<number>();
   // The file of a Helper's refused upload, so it does not just vanish.
   const [refusedFile, setRefusedFile] = useState<string>();
+  const [sentForApproval, setSentForApproval] = useState(false);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
@@ -161,6 +164,7 @@ export default function PricesBulkTab() {
     setErrors([]);
     setUpdatedCount(undefined);
     setRefusedFile(undefined);
+    setSentForApproval(false);
     try {
       let parsed: ParsedPriceRow[];
       try {
@@ -193,9 +197,9 @@ export default function PricesBulkTab() {
         setRefusedFile(file.name);
         return;
       }
-      const { success, data } = response;
+      const { success, data, message } = response;
       if (!success || data == null) {
-        showSnackbar('uploadPricesError', 'error');
+        showSnackbar(serverMessageKey(message) ?? 'uploadPricesError', 'error');
         return;
       }
       // Any error blocks everything — show them, never offer to apply.
@@ -227,11 +231,17 @@ export default function PricesBulkTab() {
         rows: rows.map(({ row, id, usd, tmt }) => ({ row, id, usd, tmt })),
         expected: preview.changes.map(({ id, from }) => ({ id, ...from })),
       });
+      // A Helper's sheet now waits for approval: nothing left to review.
+      if (isSentForApproval(response)) {
+        clearReview();
+        setSentForApproval(true);
+        return;
+      }
       // The reviewed changes stay on screen.
       if (isHelperRefusal(response)) return;
-      const { success, data } = response;
+      const { success, data, message } = response;
       if (!success || data == null) {
-        showSnackbar('uploadPricesError', 'error');
+        showSnackbar(serverMessageKey(message) ?? 'uploadPricesError', 'error');
         return;
       }
       clearReview();
@@ -327,6 +337,12 @@ export default function PricesBulkTab() {
             {refusedFile}
           </Typography>
           {t(HELPER_REFUSAL_MESSAGE_KEY)}
+        </Alert>
+      )}
+
+      {sentForApproval && (
+        <Alert severity="info" sx={{ maxWidth: 720 }}>
+          {t('helperSentForApproval')}
         </Alert>
       )}
 

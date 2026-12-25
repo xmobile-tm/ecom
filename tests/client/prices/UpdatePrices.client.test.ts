@@ -2,6 +2,7 @@
 
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { PRICE_SEARCH_DELAY_MS } from '@/pages/product/components/PriceSearchBox';
 import UpdatePrices from '@/pages/admin/prices/update.page';
@@ -233,6 +234,131 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     });
     return held;
   };
+
+  // Writes answered as fetchWithCreds hands back a Helper's answer, the layout
+  // snackbar and the waiting note included.
+  const answerWrites = (code: string) => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request) =>
+      request.method === 'GET'
+        ? answer(request)
+        : reportHelperRefusal({ success: false, code }),
+    );
+  };
+
+  const typeDollars = async (value: string) => {
+    const cell = screen.getAllByText('10')[0];
+    cell.textContent = value;
+    fireEvent.input(cell);
+    fireEvent.blur(cell);
+    await screen.findByText(/unsaved changes/);
+  };
+
+  const waitingReads = () =>
+    fetchMock.mock.calls.filter(([{ path }]) =>
+      path.startsWith('/api/approvals/item?itemType=price'),
+    ).length;
+
+  it("clears a Helper's edits once they are sent for approval", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    await typeDollars('15');
+    const readsBefore = waitingReads();
+
+    await userEvent.setup().click(saveChangesButton());
+
+    await waitFor(() =>
+      expect(screen.queryByText(/unsaved changes/)).toBeNull(),
+    );
+    expect(screen.queryByText('15')).toBeNull();
+    expect(screen.getAllByText('10')).toHaveLength(2);
+    expect(screen.queryByText('Prices updated successfully!')).toBeNull();
+    expect(screen.queryByText('Failed to update prices.')).toBeNull();
+    expect(await leaveTo('/admin/orders')).toBe(false);
+    await waitFor(() => expect(waitingReads()).toBeGreaterThan(readsBefore));
+  });
+
+  it("closes a Helper's add dialog once the price is sent", async () => {
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    const dialog = await fillAddDialog();
+
+    await userEvent
+      .setup()
+      .click(within(dialog).getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Charger')).toBeNull();
+    // Only the layout's word: no "added", no error.
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Sent for approval. Not live yet.',
+    );
+  });
+
+  it("closes a Helper's delete confirmation and keeps the price", async () => {
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    await typeDollars('15');
+    const user = userEvent.setup();
+
+    fireEvent.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('iPhone')).toBeTruthy();
+    expect(screen.getByText('Cable')).toBeTruthy();
+    // Its unsaved edit went with it.
+    expect(screen.queryByText(/unsaved changes/)).toBeNull();
+    expect(screen.queryByText('15')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Sent for approval. Not live yet.',
+    );
+  });
+
+  it("keeps a Helper's edits while someone else's change waits", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    answerWrites('SUGGESTION_HELD');
+    await renderPage();
+    await typeDollars('15');
+
+    await userEvent.setup().click(saveChangesButton());
+
+    await waitFor(() => expect(sentWith('PUT')).toBeTruthy());
+    await waitFor(() =>
+      expect((saveChangesButton() as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(screen.getByText('15')).toBeTruthy();
+    // Only the layout's word on why, no error of the screen's own.
+    expect(screen.queryByText('Failed to update prices.')).toBeNull();
+    expect(await leaveTo('/admin/orders')).toBe(true);
+  });
+
+  it('says why a save was rejected, in the user’s language', async () => {
+    fetchMock.mockImplementation(
+      ((answer) => async (request: { method: string }) =>
+        request.method === 'PUT'
+          ? { success: false, message: 'Price not found' }
+          : answer(request))(fetchMock.getMockImplementation()!),
+    );
+    await renderPage();
+    await typeDollars('15');
+
+    await userEvent.setup().click(saveChangesButton());
+
+    expect(
+      await screen.findByText('Price not found. It may have been deleted.'),
+    ).toBeTruthy();
+    expect(screen.getByText('15')).toBeTruthy();
+  });
 
   it('offers a Helper no dollar rate controls', async () => {
     signInAsHelper();
