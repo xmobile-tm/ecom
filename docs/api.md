@@ -50,10 +50,13 @@ The `outdated` tab also holds failed cards until they are dismissed. The list (f
 
 Deciding (POST, Admin and Superuser only; a Helper gets 403 `HELPER_NEEDS_APPROVAL`):
 
-| Path                    | Body                                        | Does                                                                                     |
-| ----------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `api/approvals/approve` | `id`, `confirmed?`                          | Makes the change live. `CONFIRM_REQUIRED` (big price jump) until `confirmed: true`       |
-| `api/approvals/reject`  | `id`, `preset?`, `reason?`, `withChildren?` | Rejects. `HAS_WAITING_CHILDREN` (with `data.waitingChildren`) until `withChildren: true` |
-| `api/approvals/dismiss` | `id`                                        | Clears an outdated or failed card                                                        |
+| Path                    | Body                                                                          | Does                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `api/approvals/approve` | `id`, `confirmed?`                                                            | Makes the change live. `CONFIRM_REQUIRED` (big price jump) until `confirmed: true`               |
+| `api/approvals/reject`  | `id`, `preset?`, `reason?`, `withChildren?`                                   | Rejects. `HAS_WAITING_CHILDREN` (with `data.waitingChildren`) until `withChildren: true`         |
+| `api/approvals/dismiss` | `id`                                                                          | Clears an outdated or failed card                                                                |
+| `api/approvals/bulk`    | `ids` (1-20), `action=approve\|reject`, `preset?`, `reason?`, `withChildren?` | `ApprovalBulkData`: one result per id. Deletions and big price jumps stay waiting (`ONE_BY_ONE`) |
 
 A refusal has a `code` (`ApprovalCode`); any answer about an existing card carries it as `data.card`. `FAILED` (500) means the change may be half done and is not retried.
+
+`POST api/approvals/own` (`id`, `action=withdraw|correct`, `newValue?`) is the one approvals write a Helper may make: the author's own waiting card only, anyone else's is `NOT_FOUND`. `correct` needs `newValue`, shaped like the card's `wantedValue`; deletions and category order cannot be corrected.

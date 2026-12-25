@@ -13,22 +13,36 @@ const presets = Object.keys(REJECT_PRESETS) as [
   ...RejectPreset[],
 ];
 
+/** Shared with the bulk route. */
+export const rejectionFields = {
+  preset: z.enum(presets).optional(),
+  reason: z.string().trim().max(REJECT_REASON_MAX).optional(),
+  withChildren: z.boolean().optional(),
+};
+
+/** Typed text outranks a preset; neither means no reason. */
+export const rejectionReason = ({
+  preset,
+  reason,
+}: {
+  preset?: RejectPreset;
+  reason?: string;
+}): string | undefined => reason || (preset && REJECT_PRESETS[preset]);
+
 // `{ id, preset?, reason?, withChildren? }`
 export default approvalRoute({
   filepath: 'src/pages/api/approvals/reject.page.ts',
   auth: requireStaffBearerAuth,
   body: z.object({
     id: z.string().min(1),
-    preset: z.enum(presets).optional(),
-    reason: z.string().trim().max(REJECT_REASON_MAX).optional(),
-    withChildren: z.boolean().optional(),
+    ...rejectionFields,
   }),
-  run: async ({ id, preset, reason, withChildren }, actor) => {
+  run: async ({ id, withChildren, ...why }, actor) => {
     // The bulk call with one id: it asks before taking waiting children along.
     const results = await rejectSuggestions(
       [id],
       await readDecider(actor.userId),
-      reason || (preset && REJECT_PRESETS[preset]),
+      rejectionReason(why),
       { withChildren },
     );
     if (!Array.isArray(results)) throw new Error(results);

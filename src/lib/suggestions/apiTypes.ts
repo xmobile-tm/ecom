@@ -103,7 +103,8 @@ export type ApprovalCard = {
   reason: string | null;
   /**
    * Why applying was refused or failed (a waiting card can carry one). A code,
-   * an i18n key or an English sentence.
+   * an i18n key or an English sentence. On a FAILED card it is raw error text:
+   * show your own words instead.
    */
   failureReason: string | null;
   dismissed: boolean;
@@ -138,7 +139,7 @@ export type ApprovalItemList = {
 };
 
 /*
- * Writes: `POST /api/approvals/approve|reject|dismiss`.
+ * Writes: `POST /api/approvals/approve|reject|dismiss|bulk|own`.
  */
 
 /** `code` of an answer that is not a success. */
@@ -219,3 +220,34 @@ export type ApprovalAnswerData = {
   /** A correction that asked for what was already waiting. */
   unchanged?: boolean;
 };
+
+/** `POST /api/approvals/bulk`: at most 20 ids. */
+export type BulkRequest = {
+  ids: string[];
+  action: 'approve' | 'reject';
+  /** These three are for `reject` only, as in `RejectRequest`. */
+  preset?: RejectPreset;
+  reason?: string;
+  withChildren?: boolean;
+};
+
+/**
+ * One per id, in the order they were decided (not the order sent). Approving
+ * leaves deletions and big price jumps waiting, as ONE_BY_ONE.
+ */
+export type ApprovalBulkResult = ApprovalAnswerData & {
+  id: string;
+  ok: boolean;
+  code?: ApprovalCode;
+};
+
+export type ApprovalBulkData = { results: ApprovalBulkResult[] };
+
+/**
+ * `POST /api/approvals/own`: the author's own waiting card only (anyone else's
+ * is NOT_FOUND). `correct` needs `newValue`, shaped like the card's
+ * `wantedValue`; the answer's card is the new one, with `replaced`.
+ */
+export type OwnSuggestionRequest =
+  | { id: string; action: 'withdraw' }
+  | { id: string; action: 'correct'; newValue: ApprovalValue };

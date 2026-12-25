@@ -38,13 +38,16 @@ vi.mock('@/ws-server/lib/utils', () => ({
  *                  is in helper-approval-gate)
  *   superuserOnly  401/403 without the code
  *   staffOnly      401/403 without the code (Admin and Superuser, not Helper)
+ *   ownOnly        a Helper may write, to their own suggestions only: another
+ *                  author's is NOT_FOUND and nothing changes
  */
 type Rule =
   | 'read'
   | 'needsApproval'
   | 'forApproval'
   | 'superuserOnly'
-  | 'staffOnly';
+  | 'staffOnly'
+  | 'ownOnly';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Rules = Partial<Record<Method, Rule>>;
 
@@ -104,6 +107,8 @@ const ADMIN_ROUTES: Record<string, Rules> = {
   'approvals/approve': { POST: 'needsApproval' },
   'approvals/reject': { POST: 'needsApproval' },
   'approvals/dismiss': { POST: 'needsApproval' },
+  'approvals/bulk': { POST: 'needsApproval' },
+  'approvals/own': { POST: 'ownOnly' },
   // Connected AI apps: not for Helpers at all.
   'mcp/grants': {
     GET: 'staffOnly',
@@ -526,6 +531,38 @@ describe('Helper role across all API routes (integration)', () => {
     }
 
     expect(await snapshot()).toEqual(before);
+  });
+
+  it("lets a Helper act on their own suggestions, never another's", async () => {
+    const { suggestChange } = await import('@/lib/suggestions/engine');
+    const outcome = await suggestChange({
+      author: { id: admin.userId, name: 'Somebody else' },
+      action: 'brand.rename',
+      itemType: 'brand',
+      itemId: ids.brand,
+      field: 'name',
+      newValue: 'RoleTest Theirs',
+    });
+    if (outcome.ok === false) throw new Error(outcome.code);
+    const { id } = outcome.suggestion;
+    const before = await snapshot();
+
+    for (const { route, method } of casesWith('ownOnly')) {
+      for (const body of [
+        { id, action: 'withdraw' },
+        { id, action: 'correct', newValue: 'RoleTest Mine' },
+      ]) {
+        const answer = await call(route, helper, method, { body });
+        expect({ status: answer.status, code: answer.body.code }).toEqual({
+          status: 404,
+          code: 'NOT_FOUND',
+        });
+        expect(answer.body.data?.card).toBeUndefined();
+      }
+    }
+
+    expect(await snapshot()).toEqual(before);
+    await prisma.suggestion.deleteMany({ where: { id } });
   });
 
   // Catches a new method added to a route that is already listed.

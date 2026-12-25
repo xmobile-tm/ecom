@@ -831,15 +831,20 @@ export async function rejectSuggestions(
   await failStuckSuggestions();
   await expireSuggestions();
   for (const id of ordered) {
-    const waitingChildren = withChildren ? 0 : await countWaitingChildren(id);
-    const row = waitingChildren > 0 ? await find(id) : null;
-    results.push({
-      id,
-      outcome:
+    let outcome: SuggestionOutcome;
+    try {
+      const waitingChildren = withChildren ? 0 : await countWaitingChildren(id);
+      const row = waitingChildren > 0 ? await find(id) : null;
+      outcome =
         row?.status === 'WAITING'
           ? no('HAS_WAITING_CHILDREN', { waitingChildren, suggestion: row })
-          : await rejectSuggestion(id, decider, reason),
-    });
+          : await rejectSuggestion(id, decider, reason);
+    } catch (error) {
+      // As in bulk approval: the others' results must still come back.
+      console.error('[suggestions] bulk rejection failed for', id, error);
+      outcome = no('ERROR', { reason: message(error) });
+    }
+    results.push({ id, outcome });
   }
   return results;
 }
