@@ -221,6 +221,33 @@ describe('ActivityFeed', () => {
     ).toBeTruthy();
   });
 
+  it('names the approver and the Helper only on an approved suggestion', () => {
+    const approved: ActivityRow = {
+      ...rows[1],
+      id: 'r3',
+      userId: 'a1',
+      userName: 'Aman',
+      meta: {
+        name: 'Nokia',
+        suggestionId: 's1',
+        suggestedById: 'h1',
+        suggestedBy: 'Dowlet',
+        approvedBy: 'Aman',
+      },
+    };
+    renderWithProviders(
+      createElement(ActivityFeed, {
+        ...baseProps,
+        items: [...rows, approved],
+      }),
+    );
+
+    expect(screen.getAllByText(/Approved by .+, suggested by/)).toHaveLength(1);
+    expect(
+      screen.getByText('Approved by Aman, suggested by Dowlet'),
+    ).toBeTruthy();
+  });
+
   it('shows the empty state only when nothing is loading', () => {
     const { rerender } = renderWithProviders(
       createElement(ActivityFeed, { ...baseProps, items: [] }),

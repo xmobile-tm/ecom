@@ -193,6 +193,19 @@ export default function ActivityFeed({
               )}
               {` ${activitySentence(row, translate)}`}
             </Typography>
+            {row.meta?.suggestedBy && row.meta?.approvedBy && (
+              <Typography
+                fontSize={13}
+                color={muted}
+                className={fontClassName.className}
+                sx={{ overflowWrap: 'anywhere' }}
+              >
+                {t('activityApprovedSuggestion', {
+                  approvedBy: String(row.meta.approvedBy),
+                  suggestedBy: String(row.meta.suggestedBy),
+                })}
+              </Typography>
+            )}
           </Box>
         ))}
         {!loading && items.length === 0 && (
