@@ -31,6 +31,11 @@ import type {
   SuggestionKeys,
   SuggestionTarget,
 } from './types';
+import {
+  findWaitingRefs,
+  waitingImageExists,
+  waitingRefOwner,
+} from './waitingImageFiles';
 
 /**
  * The life of a Helper's suggestion. Rows start WAITING; every transition is a
@@ -512,6 +517,15 @@ async function prepare(
   if (live === undefined) return no('ITEM_NOT_FOUND');
   const oldValue = plain(live);
   if (equalBy(handler, oldValue, newValue)) return no('NOTHING_TO_SUGGEST');
+  // Only one's own uploads, and only while they are there.
+  for (const ref of findWaitingRefs(newValue)) {
+    if (
+      waitingRefOwner(ref) !== input.author.id ||
+      !(await waitingImageExists(ref))
+    ) {
+      return no('REFUSED', { reason: 'Picture not found' });
+    }
+  }
   const refusal = await handler.validate(
     target,
     newValue,
