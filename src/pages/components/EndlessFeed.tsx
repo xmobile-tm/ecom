@@ -4,11 +4,7 @@ import { ProductFeedRequest } from '@/pages/lib/apis';
 import { useEndlessFeed } from '@/pages/lib/hooks/useEndlessFeed';
 import { useGridColumns } from '@/pages/lib/hooks/useGridColumns';
 import { useLoadMoreSentinel } from '@/pages/lib/hooks/useLoadMoreSentinel';
-import {
-  type Platform,
-  usePlatform,
-  usePlatformSettled,
-} from '@/pages/lib/PlatformContext';
+import { usePlatform, usePlatformSettled } from '@/pages/lib/PlatformContext';
 import { ExtendedProduct } from '@/pages/lib/types';
 import { endlessFeedClasses } from '@/styles/classMaps/components/endlessFeed';
 import { fontClassName } from '@/styles/theme';
@@ -31,10 +27,10 @@ export const FEED_KEEP_MARGIN = '2500px 0px';
 
 const FeedChunk = memo(function FeedChunk({
   products,
-  platform,
+  gridClassName,
 }: {
   products: ExtendedProduct[];
-  platform: Platform;
+  gridClassName: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [collapsedHeight, setCollapsedHeight] = useState<number | null>(null);
@@ -69,7 +65,7 @@ const FeedChunk = memo(function FeedChunk({
       style={collapsedHeight != null ? { height: collapsedHeight } : undefined}
     >
       {collapsedHeight == null && (
-        <Box className={endlessFeedClasses.grid[platform]}>
+        <Box className={gridClassName}>
           {products.map((product) => (
             <ProductCard
               key={product.id}
@@ -117,6 +113,8 @@ interface EndlessFeedProps {
   hideWhenEmpty?: boolean;
   /** See useEndlessFeed. */
   restoreScroll?: boolean;
+  /** The grid of the list above, so the feed's cards line up with its own. */
+  gridClassName?: string;
 }
 
 /**
@@ -128,9 +126,11 @@ export default function EndlessFeed({
   endOfResultsText,
   hideWhenEmpty = false,
   restoreScroll = false,
+  gridClassName,
 }: EndlessFeedProps) {
   const t = useTranslations();
   const platform = usePlatform();
+  const grid = gridClassName ?? endlessFeedClasses.grid[platform];
   // A phone shows the web layout for a moment first; its feed must not load.
   const request = usePlatformSettled() ? wantedRequest : null;
   const { columns, probeRef } = useGridColumns(2);
@@ -194,26 +194,21 @@ export default function EndlessFeed({
           </Typography>
         </Box>
       )}
-      <div
-        key={platform}
-        ref={probeRef}
-        className={endlessFeedClasses.grid[platform]}
-        aria-hidden
-      />
+      <div key={platform} ref={probeRef} className={grid} aria-hidden />
       <Box className={endlessFeedClasses.chunks[platform]}>
         {/* A new column count makes new chunks: their saved heights are off */}
         {chunks.map((chunk) => (
           <FeedChunk
             key={`${columns}-${chunk[0].id}`}
             products={chunk}
-            platform={platform}
+            gridClassName={grid}
           />
         ))}
         {/* Inside the chunk column, so its gap spaces this like one more chunk */}
         {feed.isLoading && (
           <ProductGridSkeleton
             count={empty ? columns * 2 : columns}
-            className={endlessFeedClasses.grid[platform]}
+            className={grid}
           />
         )}
       </Box>
