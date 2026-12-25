@@ -1,7 +1,8 @@
 import dbClient from '@/lib/dbClient';
 import { BIG_CHANGE_RATIO } from '@/lib/priceSheetPlan';
 
-import type { SuggestionTarget } from '../types';
+import { CREATE_FIELD, waitingCreation } from '../placeholders';
+import type { Json, ProposedChange, SuggestionTarget } from '../types';
 
 /**
  * What the handlers share: action names and target shapes (the route gate
@@ -47,6 +48,53 @@ export const CATEGORY_REORDER = 'category.reorder';
 export const CATEGORY_ROOT = 'root';
 /** `itemType` "brand", field "name", string. */
 export const BRAND_RENAME = 'brand.rename';
+
+/**
+ * New things: `itemId` a placeholder, field CREATE_FIELD. A category's value is
+ * {name: stored locale map, predecessorId: string|null, popular: boolean}; a
+ * brand's is {name: string}.
+ */
+export const CATEGORY_CREATE = 'category.create';
+export const BRAND_CREATE = 'brand.create';
+
+export type CategoryCreateValue = {
+  name: string;
+  predecessorId: string | null;
+  popular: boolean;
+};
+export type BrandCreateValue = { name: string };
+
+/**
+ * The wanted value of a waiting creation of this kind of thing, from this Save
+ * (`alongside`) or stored; null when there is none. Whose it is, the engine
+ * checks.
+ */
+export async function waitingThing(
+  placeholderId: string,
+  itemType: 'category' | 'brand',
+  alongside: ProposedChange[] = [],
+): Promise<unknown> {
+  const unsaved = alongside.find(
+    (change) =>
+      change.itemId === placeholderId && change.field === CREATE_FIELD,
+  );
+  const found = unsaved ?? (await waitingCreation(placeholderId));
+  return found?.itemType === itemType ? found.newValue : null;
+}
+
+/** What each new thing was to be, waiting or not, for the cards. */
+export async function creationValues(
+  placeholderIds: string[],
+): Promise<Map<string, Json>> {
+  if (placeholderIds.length === 0) return new Map();
+  const rows = await dbClient.suggestion.findMany({
+    where: { itemId: { in: placeholderIds }, field: CREATE_FIELD },
+    orderBy: { createdAt: 'asc' },
+    select: { itemId: true, newValue: true },
+  });
+  // A corrected one comes last and wins.
+  return new Map(rows.map((row) => [row.itemId, row.newValue]));
+}
 
 /** i18n keys of the cards' labels, fixed words and warnings. */
 export const APPROVAL = {

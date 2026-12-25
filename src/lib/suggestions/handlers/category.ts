@@ -6,9 +6,14 @@ import {
 import {
   CATEGORY_NOT_FOUND,
   CATEGORY_ORDER_STALE,
+  CATEGORY_PARENT_CYCLE,
+  CATEGORY_SLUG_TAKEN,
   categoryParentRefusal,
   CategoryEdit,
+  checkNewCategory,
+  createCategory,
   editCategory,
+  PARENT_CATEGORY_NOT_FOUND,
   popularRootLimitReached,
   reorderCategories,
 } from '@/lib/categoryWrites';
@@ -21,9 +26,12 @@ import {
   parseLocaleText,
   storedLocaleText,
 } from '@/lib/mcp/catalogKit';
+import { trimLocaleName } from '@/lib/trimName';
 import { POPULAR_ROOT_LIMIT_CODE } from '@/pages/lib/popularCategoriesLayout';
+import { slugify } from '@/pages/lib/utils';
 import { Category, Prisma, Suggestion } from '@prisma/client';
 
+import { isPlaceholder } from '../placeholders';
 import type {
   ApplyContext,
   ApplyResult,
@@ -36,16 +44,20 @@ import type {
 } from '../types';
 import {
   APPROVAL,
+  CATEGORY_CREATE,
   CATEGORY_MOVE,
   CATEGORY_POPULAR,
   CATEGORY_RENAME,
   CATEGORY_REORDER,
   CATEGORY_ROOT,
+  CategoryCreateValue,
   categoryScopeKeys,
+  creationValues,
   fieldLock,
   isStringList,
   sameText,
   textOrNull,
+  waitingThing,
 } from './common';
 
 const NOT_TOP_LEVEL = 'Popular applies only to top-level categories';
@@ -68,6 +80,71 @@ const childIds = async (parentId: string | null): Promise<string[]> =>
       select: { id: true },
     })
   ).map((row) => row.id);
+
+/**
+ * Full paths ("Parent > Child") of real and not yet made categories, for the
+ * cards.
+ */
+export async function categoryNamer(
+  ids: (string | null | undefined)[],
+): Promise<(id: string) => string> {
+  const waiting = new Map<string, CategoryCreateValue>();
+  const real = new Set<string>();
+  let level = ids.filter((id): id is string => id != null);
+  while (level.length > 0) {
+    const placeholders = level.filter(
+      (id) => isPlaceholder(id) && !waiting.has(id),
+    );
+    level.filter((id) => !isPlaceholder(id)).forEach((id) => real.add(id));
+    // eslint-disable-next-line no-await-in-loop
+    const found = await creationValues(placeholders);
+    level = [...found].flatMap(([id, value]) => {
+      const wanted = value as CategoryCreateValue;
+      waiting.set(id, wanted);
+      return wanted.predecessorId ?? [];
+    });
+  }
+  const path = await categoryPaths([...real]);
+  const name = (id: string, depth = 0): string => {
+    if (!isPlaceholder(id)) return path(id) ?? APPROVAL.gone;
+    const wanted = waiting.get(id);
+    if (!wanted) return APPROVAL.gone;
+    const own = categoryLabel(wanted.name);
+    return wanted.predecessorId != null && depth < 20
+      ? `${name(wanted.predecessorId, depth + 1)} > ${own}`
+      : own;
+  };
+  return (id) => name(id);
+}
+
+/**
+ * Why `parentId`, real or waiting, can't be `categoryId`'s parent. Walks up the
+ * waiting categories to the first real one, then the live tree.
+ */
+async function parentRefusal(
+  categoryId: string,
+  parentId: string,
+  alongside: ProposedChange[] = [],
+): Promise<string | null> {
+  const seen = new Set<string>();
+  let current: string | null = parentId;
+  while (current != null && isPlaceholder(current)) {
+    if (current === categoryId || seen.has(current)) {
+      return CATEGORY_PARENT_CYCLE;
+    }
+    seen.add(current);
+    // eslint-disable-next-line no-await-in-loop
+    const wanted = (await waitingThing(
+      current,
+      'category',
+      alongside,
+    )) as CategoryCreateValue | null;
+    if (!wanted) return PARENT_CATEGORY_NOT_FOUND;
+    current = wanted.predecessorId;
+  }
+  if (current == null) return null;
+  return (await categoryParentRefusal(categoryId, current))?.message ?? null;
+}
 
 /** "name.ru" gives "ru"; null for any other field. */
 function nameLocale(field: string): Locale | null {
@@ -185,7 +262,7 @@ const move: SuggestionHandler = {
     };
   },
 
-  async validate(target, newValue) {
+  async validate(target, newValue, _stage, alongside) {
     if (target.itemType !== 'category' || target.field !== 'parentId') {
       return 'Unknown field';
     }
@@ -194,11 +271,7 @@ const move: SuggestionHandler = {
     }
     if (!(await activeCategory(target.itemId))) return CATEGORY_NOT_FOUND;
     if (newValue === null) return null;
-    const refusal = await categoryParentRefusal(
-      target.itemId,
-      String(newValue),
-    );
-    return refusal?.message ?? null;
+    return parentRefusal(target.itemId, String(newValue), alongside);
   },
 
   apply: (target, newValue, context) =>
@@ -206,9 +279,9 @@ const move: SuggestionHandler = {
 
   async describe(row) {
     const ids = [row.oldValue, row.newValue] as (string | null)[];
-    const path = await categoryPaths(ids);
+    const path = await categoryNamer(ids);
     const [from, to] = ids.map((id) =>
-      id == null ? APPROVAL.topLevel : path(id) ?? APPROVAL.gone,
+      id == null ? APPROVAL.topLevel : path(id),
     );
     return card(
       row,
@@ -418,7 +491,115 @@ export async function categoryOrderStep(
   return { ok: true, itemId, order, waitingId: waiting?.id };
 }
 
+const categorySlugOf = (name: string): string =>
+  slugify(parseLocaleText(trimLocaleName(name)).en ?? '');
+
+const create: SuggestionHandler = {
+  action: CATEGORY_CREATE,
+
+  // Never asked for a placeholder; nothing to compare with.
+  async readLive() {
+    return null;
+  },
+
+  async keys(target, newValue) {
+    const value = newValue as CategoryCreateValue;
+    const slugKey = `category-slug:${categorySlugOf(value.name)}`;
+    return {
+      lockKeys: [fieldLock(target), slugKey],
+      nameKeys: [slugKey],
+      scopeKeys: [
+        `category:${target.itemId}`,
+        ...(await categoryScopeKeys([value.predecessorId])),
+      ],
+    };
+  },
+
+  async validate(target, newValue, _stage, alongside) {
+    const value = newValue as CategoryCreateValue | null;
+    if (
+      target.itemType !== 'category' ||
+      typeof value?.name !== 'string' ||
+      typeof value.popular !== 'boolean' ||
+      (value.predecessorId !== null && textOrNull(value.predecessorId) == null)
+    ) {
+      return 'Unknown field';
+    }
+    const parentId = value.predecessorId;
+    const parentWaiting = parentId != null && isPlaceholder(parentId);
+    const checked = await checkNewCategory(
+      { ...value, name: JSON.stringify(parseLocaleText(value.name)) },
+      { parentWaiting },
+    );
+    if (checked.ok === false) return checked.refusal.message!;
+    if (parentId == null) return null;
+    if (parentWaiting) {
+      return parentRefusal(target.itemId, parentId, alongside);
+    }
+    // A live category waiting to move under this new one can't also hold it.
+    const movingIn = await dbClient.suggestion.findMany({
+      where: {
+        action: CATEGORY_MOVE,
+        status: 'WAITING',
+        newValue: { equals: target.itemId },
+      },
+      select: { itemId: true },
+    });
+    if (movingIn.length === 0) return null;
+    const above = await categoryScopeKeys([parentId]);
+    return movingIn.some((row) => above.includes(`category:${row.itemId}`))
+      ? CATEGORY_PARENT_CYCLE
+      : null;
+  },
+
+  async apply(_target, newValue, context) {
+    const result = await createCategory(
+      { userId: context.actor.id, activityMeta: context.activityMeta },
+      newValue as CategoryCreateValue,
+      context.revalidator,
+    );
+    if (result.success) return { ok: true, resultId: result.data!.id };
+    // Saved by somebody between the check and the write.
+    return { ok: false, reason: result.message ?? CATEGORY_SLUG_TAKEN };
+  },
+
+  async describe(row) {
+    const value = row.newValue as CategoryCreateValue;
+    const names = parseLocaleText(value.name);
+    const path = await categoryNamer([value.predecessorId]);
+    return {
+      itemName: categoryLabel(value.name),
+      lines: [
+        ...LOCALES.filter((locale) => names[locale]).map((locale) => ({
+          label: APPROVAL.name,
+          locale,
+          from: null,
+          to: names[locale]!,
+        })),
+        {
+          label: APPROVAL.parentCategory,
+          from: null,
+          to:
+            value.predecessorId == null
+              ? APPROVAL.topLevel
+              : path(value.predecessorId),
+        },
+        ...(value.predecessorId == null
+          ? [
+              {
+                label: APPROVAL.popular,
+                from: null,
+                to: popularWord(value.popular),
+              },
+            ]
+          : []),
+      ],
+    };
+  },
+};
+
 export const categoryHandlers: SuggestionHandler[] = [
+  create,
   rename,
   move,
   popular,

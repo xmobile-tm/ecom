@@ -59,17 +59,22 @@ export async function brandNameTaken(
   );
 }
 
+/** Why a brand of this name can't be created, or null when it can. */
+export async function newBrandRefusal(rawName: string): Promise<string | null> {
+  const name = trimName(rawName);
+  if (!name) return BRAND_NAME_REQUIRED;
+  return (await brandNameTaken(name)) ? BRAND_EXISTS : null;
+}
+
 /** A new brand goes last in the storefront brand filter. */
 export async function createBrand(
   actor: BrandWriteActor,
   rawName: string,
 ): Promise<BrandWriteResult> {
   const name = trimName(rawName);
-  if (!name) {
-    return { success: false, message: BRAND_NAME_REQUIRED, status: 400 };
-  }
-  if (await brandNameTaken(name)) {
-    return { success: false, message: BRAND_EXISTS, status: 400 };
+  const refusal = await newBrandRefusal(name);
+  if (refusal != null) {
+    return { success: false, message: refusal, status: 400 };
   }
 
   const last = await dbClient.brand.findFirst({

@@ -9,18 +9,26 @@
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
 import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
-import { LOCALES, parseLocaleText } from '@/lib/mcp/catalogKit';
 import { applyImageOrder, parseImageOrder } from '@/lib/productImageOrder';
 import { PRODUCT_NOT_FOUND } from '@/lib/productWrites';
-import { trimName } from '@/lib/trimName';
-import { BRAND_NOT_FOUND } from '@/lib/brandWrites';
+import { trimLocaleName, trimName } from '@/lib/trimName';
+import {
+  LOCALES,
+  parseLocaleText,
+  storedLocaleText,
+} from '@/lib/mcp/catalogKit';
+import { BRAND_NAME_REQUIRED, BRAND_NOT_FOUND } from '@/lib/brandWrites';
 import { rateForPrice } from '@/lib/dollarRates';
 import { pricesFromUsd, storedPrice } from '@/pages/lib/priceDisplay';
 import { basePriceIdOf } from '@/pages/lib/saleVariant';
 import type { Prices } from '@prisma/client';
 
 import {
+  BRAND_CREATE,
   BRAND_RENAME,
+  BrandCreateValue,
+  CATEGORY_CREATE,
+  CategoryCreateValue,
   CATEGORY_MOVE,
   CATEGORY_POPULAR,
   CATEGORY_RENAME,
@@ -35,6 +43,7 @@ import {
   textOrNull,
 } from './handlers/common';
 import { categoryOrderStep } from './handlers/category';
+import { CREATE_FIELD, isPlaceholder, newPlaceholderId } from './placeholders';
 import type { ProposedChange } from './types';
 
 export type HelperRequest =
@@ -384,16 +393,147 @@ export async function priceDeleteRequest(id: unknown): Promise<HelperRequest> {
 
 const CATEGORY_FIELDS = ['name', 'popular', 'predecessorId', 'imageUrl'];
 
+/** A locale map as it is stored, so equal names compare equal. */
+const storedName = (name: string): string =>
+  storedLocaleText(parseLocaleText(trimLocaleName(name)));
+
+const popularFlag = (fields: HelperForm['fields']): boolean | undefined => {
+  const flag = fields.popular?.[0]?.toLowerCase();
+  return flag == null ? undefined : ['true', '1', 'on', 'yes'].includes(flag);
+};
+
+const createChange = (
+  itemType: 'category' | 'brand',
+  itemId: string,
+  newValue: CategoryCreateValue | BrandCreateValue,
+): ProposedChange => ({
+  action: itemType === 'category' ? CATEGORY_CREATE : BRAND_CREATE,
+  itemType,
+  itemId,
+  field: CREATE_FIELD,
+  newValue,
+});
+
+type Thing =
+  /** A live one, which may have started as a placeholder. */
+  | { id: string }
+  /** The author's own, still waiting: changes fold into its creation. */
+  | { placeholder: string; wanted: unknown }
+  | { gone: true };
+
+async function thingOf(
+  id: string,
+  itemType: 'category' | 'brand',
+  authorId: string,
+): Promise<Thing> {
+  if (!isPlaceholder(id)) return { id };
+  const where = { itemType, itemId: id, field: CREATE_FIELD };
+  const made = await dbClient.suggestion.findFirst({
+    where: { ...where, status: 'APPROVED', resultId: { not: null } },
+  });
+  if (made) return { id: made.resultId! };
+  // One being approved right now is left to the engine to refuse.
+  const waiting = await dbClient.suggestion.findFirst({
+    where: {
+      ...where,
+      authorId,
+      status: { in: ['WAITING', 'APPLYING'] },
+      expiresAt: { gt: new Date() },
+    },
+  });
+  return waiting
+    ? { placeholder: id, wanted: waiting.newValue }
+    : { gone: true };
+}
+
+/** The waiting category as it should now be; no change when it already is. */
+function foldedCategory(
+  id: string,
+  before: CategoryCreateValue,
+  edit: Partial<CategoryCreateValue>,
+): HelperRequest {
+  const next = { ...before, ...edit };
+  // Only a top-level category can be popular.
+  if (next.predecessorId != null) next.popular = false;
+  const same =
+    next.name === before.name &&
+    next.predecessorId === before.predecessorId &&
+    next.popular === before.popular;
+  return { changes: same ? [] : [createChange('category', id, next)] };
+}
+
+/** `POST /api/category`: a new category or subcategory, without an image. */
+export async function categoryCreateRequest(
+  { fields, hasFiles }: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  if (hasFiles || !only(fields, CATEGORY_FIELDS) || fields.imageUrl?.[0]) {
+    return NOT_COVERED;
+  }
+  let predecessorId = fields.predecessorId?.[0] || null;
+  if (predecessorId != null) {
+    const parent = await thingOf(predecessorId, 'category', authorId);
+    if ('gone' in parent) return { status: 404, message: CATEGORY_NOT_FOUND };
+    if ('id' in parent) predecessorId = parent.id;
+  }
+  return {
+    changes: [
+      createChange('category', newPlaceholderId(), {
+        name: storedName(fields.name?.[0] ?? '{}'),
+        predecessorId,
+        popular: predecessorId == null && popularFlag(fields) === true,
+      }),
+    ],
+  };
+}
+
+/** `POST /api/brand` */
+export async function brandCreateRequest(
+  body: unknown,
+): Promise<HelperRequest> {
+  const { name } = (body ?? {}) as { name?: unknown };
+  if (typeof name !== 'string' || !name) {
+    return { status: 400, message: BRAND_NAME_REQUIRED };
+  }
+  if (!only(body as object, ['name'])) return NOT_COVERED;
+  return {
+    changes: [
+      createChange('brand', newPlaceholderId(), { name: trimName(name) }),
+    ],
+  };
+}
+
 /** `PUT /api/category`: name, parent and the popular flag; never the image. */
 export async function categoryEditRequest(
   categoryId: unknown,
   { fields, hasFiles }: HelperForm,
+  authorId: string,
 ): Promise<HelperRequest> {
   if (hasFiles || !only(fields, CATEGORY_FIELDS)) return NOT_COVERED;
-  const category =
+  const thing =
     typeof categoryId === 'string'
+      ? await thingOf(categoryId, 'category', authorId)
+      : null;
+  if (thing && 'placeholder' in thing) {
+    // It has no image yet, so only an empty value leaves that as it is.
+    if (fields.imageUrl?.[0]) return NOT_COVERED;
+    const name = fields.name?.[0];
+    const parent = fields.predecessorId?.[0];
+    const popular = popularFlag(fields);
+    return foldedCategory(
+      thing.placeholder,
+      thing.wanted as CategoryCreateValue,
+      {
+        ...(name == null ? {} : { name: storedName(name) }),
+        ...(parent == null ? {} : { predecessorId: parent || null }),
+        ...(popular == null ? {} : { popular }),
+      },
+    );
+  }
+  const category =
+    thing && 'id' in thing
       ? await dbClient.category.findFirst({
-          where: { id: categoryId, deletedAt: null },
+          where: { id: thing.id, deletedAt: null },
         })
       : null;
   if (category == null) return { status: 404, message: CATEGORY_NOT_FOUND };
@@ -428,9 +568,8 @@ export async function categoryEditRequest(
       newValue: parentId,
     });
   }
-  const flag = fields.popular?.[0]?.toLowerCase();
-  if (flag != null && !(moves && parentId != null)) {
-    const popular = ['true', '1', 'on', 'yes'].includes(flag);
+  const popular = popularFlag(fields);
+  if (popular != null && !(moves && parentId != null)) {
     if (popular !== category.popular) {
       changes.push({
         ...target,
@@ -450,14 +589,33 @@ export async function categoryHierarchyRequest(
 ): Promise<HelperRequest> {
   const body = parseCategoryHierarchyBody(raw);
   if (body == null) return BAD_REQUEST;
-  const target = { itemType: 'category', itemId: body.categoryId };
+  const thing = await thingOf(body.categoryId, 'category', authorId);
+  if ('gone' in thing) return { status: 404, message: CATEGORY_NOT_FOUND };
+  if ('placeholder' in thing) {
+    if (body.action === 'reorderSibling') {
+      return {
+        status: 400,
+        message: 'A new category can be reordered after approval',
+      };
+    }
+    const before = thing.wanted as CategoryCreateValue;
+    if (body.action === 'setParent') {
+      return foldedCategory(thing.placeholder, before, {
+        predecessorId: body.newPredecessorId || null,
+      });
+    }
+    if (body.popular && before.predecessorId != null) {
+      return {
+        status: 400,
+        message: 'Popular applies only to top-level categories',
+      };
+    }
+    return foldedCategory(thing.placeholder, before, { popular: body.popular });
+  }
+  const target = { itemType: 'category', itemId: thing.id };
 
   if (body.action === 'reorderSibling') {
-    const step = await categoryOrderStep(
-      body.categoryId,
-      body.direction,
-      authorId,
-    );
+    const step = await categoryOrderStep(thing.id, body.direction, authorId);
     if (step.ok === false) {
       return { status: step.status, message: step.message };
     }
@@ -501,16 +659,30 @@ export async function categoryHierarchyRequest(
 /** `PUT /api/brand` */
 export async function brandRenameRequest(
   body: unknown,
+  authorId: string,
 ): Promise<HelperRequest> {
   const { id, name } = (body ?? {}) as { id?: unknown; name?: unknown };
   if (typeof id !== 'string' || typeof name !== 'string' || !id || !name) {
     return { status: 400, message: 'ID and Name are required' };
   }
   if (!only(body as object, ['id', 'name'])) return NOT_COVERED;
-  const brand = await dbClient.brand.findUnique({
-    where: { id },
-    select: { id: true },
-  });
+  const thing = await thingOf(id, 'brand', authorId);
+  if ('placeholder' in thing) {
+    const next = trimName(name);
+    return {
+      changes:
+        next === (thing.wanted as BrandCreateValue).name
+          ? []
+          : [createChange('brand', thing.placeholder, { name: next })],
+    };
+  }
+  const brand =
+    'id' in thing
+      ? await dbClient.brand.findUnique({
+          where: { id: thing.id },
+          select: { id: true },
+        })
+      : null;
   if (brand == null) return { status: 404, message: BRAND_NOT_FOUND };
   return {
     changes: [

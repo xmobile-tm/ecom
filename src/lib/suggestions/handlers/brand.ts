@@ -3,6 +3,8 @@ import {
   BRAND_NAME_REQUIRED,
   BRAND_NOT_FOUND,
   brandNameTaken,
+  createBrand,
+  newBrandRefusal,
   renameBrand,
 } from '@/lib/brandWrites';
 import dbClient from '@/lib/dbClient';
@@ -11,7 +13,9 @@ import { trimName } from '@/lib/trimName';
 import type { SuggestionHandler } from '../types';
 import {
   APPROVAL,
+  BRAND_CREATE,
   BRAND_RENAME,
+  BrandCreateValue,
   fieldLock,
   sameText,
   textOrNull,
@@ -19,6 +23,54 @@ import {
 
 const findBrand = (id: string) =>
   dbClient.brand.findUnique({ where: { id }, select: { name: true } });
+
+/** The lock two brands of one name, new or renamed, would both need. */
+const brandNameKey = (name: string) =>
+  `brand-name:${trimName(name).toLowerCase()}`;
+
+const brandCreate: SuggestionHandler = {
+  action: BRAND_CREATE,
+
+  // Never asked for a placeholder; nothing to compare with.
+  async readLive() {
+    return null;
+  },
+
+  async keys(target, newValue) {
+    const nameKey = brandNameKey((newValue as BrandCreateValue).name);
+    return {
+      lockKeys: [fieldLock(target), nameKey],
+      nameKeys: [nameKey],
+      scopeKeys: [`brand:${target.itemId}`],
+    };
+  },
+
+  async validate(target, newValue) {
+    const value = newValue as BrandCreateValue | null;
+    if (target.itemType !== 'brand' || typeof value?.name !== 'string') {
+      return 'Unknown field';
+    }
+    return newBrandRefusal(value.name);
+  },
+
+  async apply(_target, newValue, context) {
+    const result = await createBrand(
+      { userId: context.actor.id, activityMeta: context.activityMeta },
+      (newValue as BrandCreateValue).name,
+    );
+    return result.success
+      ? { ok: true, resultId: result.data!.id }
+      : { ok: false, reason: result.message ?? 'Failed to save' };
+  },
+
+  async describe(row) {
+    const { name } = row.newValue as BrandCreateValue;
+    return {
+      itemName: name,
+      lines: [{ label: APPROVAL.name, from: null, to: name }],
+    };
+  },
+};
 
 const brandRename: SuggestionHandler = {
   action: BRAND_RENAME,
@@ -28,7 +80,7 @@ const brandRename: SuggestionHandler = {
   },
 
   async keys(target, newValue) {
-    const nameKey = `brand-name:${trimName(String(newValue)).toLowerCase()}`;
+    const nameKey = brandNameKey(String(newValue));
     return {
       lockKeys: [fieldLock(target), nameKey],
       nameKeys: [nameKey],
@@ -78,4 +130,4 @@ const brandRename: SuggestionHandler = {
   },
 };
 
-export const brandHandlers: SuggestionHandler[] = [brandRename];
+export const brandHandlers: SuggestionHandler[] = [brandCreate, brandRename];

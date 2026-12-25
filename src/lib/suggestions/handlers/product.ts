@@ -2,7 +2,6 @@ import { categoryLabel } from '@/lib/categoryActivity';
 import { CATEGORY_NOT_FOUND } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
 import {
-  categoryPaths,
   Locale,
   LOCALES,
   mergeLocaleText,
@@ -25,15 +24,19 @@ import { basePriceIdOf } from '@/pages/lib/saleVariant';
 import { parseVariantTag } from '@/pages/product/utils';
 import type { Product, Suggestion } from '@prisma/client';
 
+import { isPlaceholder } from '../placeholders';
 import type {
   Json,
+  ProposedChange,
   SuggestionDescription,
   SuggestionHandler,
   SuggestionTarget,
 } from '../types';
 import {
   APPROVAL,
+  BrandCreateValue,
   categoryScopeKeys,
+  creationValues,
   fieldLock,
   isBigChange,
   isNearZero,
@@ -46,7 +49,9 @@ import {
   priceStockLock,
   sameText,
   textOrNull,
+  waitingThing,
 } from './common';
+import { categoryNamer } from './category';
 
 type TextField = { key: 'name' | 'description'; locale: Locale };
 
@@ -179,6 +184,7 @@ async function validate(
   action: string,
   target: SuggestionTarget,
   value: Json,
+  alongside?: ProposedChange[],
 ): Promise<string | null> {
   const { field } = target;
   if (target.itemType !== 'product' || !FIELDS[action](field)) {
@@ -190,17 +196,21 @@ async function validate(
   if (product == null) return PRODUCT_NOT_FOUND;
 
   if (field === 'brandId') {
-    const brand = await dbClient.brand.findUnique({
-      where: { id: String(value) },
-      select: { id: true },
-    });
+    const brand = isPlaceholder(value)
+      ? await waitingThing(value, 'brand', alongside)
+      : await dbClient.brand.findUnique({
+          where: { id: String(value) },
+          select: { id: true },
+        });
     if (!brand) return 'brandNotFound';
   }
   if (field === 'categoryId') {
-    const category = await dbClient.category.findFirst({
-      where: { id: String(value), deletedAt: null },
-      select: { id: true },
-    });
+    const category = isPlaceholder(value)
+      ? await waitingThing(value, 'category', alongside)
+      : await dbClient.category.findFirst({
+          where: { id: String(value), deletedAt: null },
+          select: { id: true },
+        });
     if (!category) return CATEGORY_NOT_FOUND;
   }
   if (field === 'price' && value !== null) {
@@ -342,10 +352,16 @@ async function formatter(
       select: { id: true, name: true },
     });
     const names = new Map(brands.map((brand) => [brand.id, brand.name]));
+    const waiting = await creationValues(
+      present.map(String).filter(isPlaceholder),
+    );
+    waiting.forEach((wanted, id) =>
+      names.set(id, (wanted as BrandCreateValue).name),
+    );
     format = (value) => names.get(String(value)) ?? APPROVAL.gone;
   } else if (field === 'categoryId') {
-    const path = await categoryPaths(present.map(String));
-    format = (value) => path(String(value)) ?? APPROVAL.gone;
+    const path = await categoryNamer(present.map(String));
+    format = (value) => path(String(value));
   } else if (field === 'price') {
     const names = await priceNames(present.map(String));
     // A legacy hand-typed amount names no row: shown as it is. Anything else
@@ -431,7 +447,8 @@ function productHandler(action: string): SuggestionHandler {
       return product ? liveValue(product, target.field) : undefined;
     },
     keys,
-    validate: (target, value) => validate(action, target, value),
+    validate: (target, value, _stage, alongside) =>
+      validate(action, target, value, alongside),
     // Texts: outer spaces and "" against null are no change. Everything else:
     // strings, booleans and ordered lists of strings, so JSON text will do.
     equals: (a, b) =>

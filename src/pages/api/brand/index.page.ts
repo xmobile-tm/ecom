@@ -38,7 +38,7 @@ async function handler(
     // A HELPER's rename waits for approval.
     if (isHelperGrade(grade) && method === 'PUT') {
       return await sendForApproval(res, req.userId, () =>
-        brandRenameRequest(body),
+        brandRenameRequest(body, req.userId!),
       );
     }
 

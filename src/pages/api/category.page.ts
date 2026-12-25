@@ -320,7 +320,11 @@ export default async function handler(
     // A HELPER's edit waits for approval.
     if (isHelperGrade(actor.grade)) {
       return sendForApproval(res, actor.userId, async () =>
-        categoryEditRequest(categoryId, await readHelperForm(req)),
+        categoryEditRequest(
+          categoryId,
+          await readHelperForm(req),
+          actor.userId!,
+        ),
       );
     }
     try {
