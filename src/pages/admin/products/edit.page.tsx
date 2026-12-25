@@ -13,6 +13,7 @@ import { adminServerSideProps } from '@/pages/components/admin/adminServerSidePr
 import DeleteConfirmPanel, {
   deleteOutcome,
 } from '@/pages/components/admin/DeleteConfirmPanel';
+import MoveProductsBar from '@/pages/components/admin/MoveProductsBar';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
 import {
@@ -60,6 +61,7 @@ import {
   Checkbox,
   Chip,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputLabel,
   MenuItem,
@@ -83,6 +85,9 @@ import { useRouter } from 'next/router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export const getServerSideProps = adminServerSideProps();
+
+// As MAX_PRODUCTS_PER_MOVE of the move route, which is server code.
+const MAX_SELECTED = 50;
 
 // Admin view over products and the prices connected to each: browse, filter by
 // stock, add a product, edit one, and manage its price connections — without
@@ -119,6 +124,9 @@ export default function ProductsOverview() {
     name: string;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Ticked rows, to move into one category together.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionLimitHit, setSelectionLimitHit] = useState(false);
   // Counted up when the waiting suggestions may have changed.
   const [waitingKey, setWaitingKey] = useState(0);
   // A Helper's waiting brands; an Admin is not shown them here.
@@ -222,6 +230,64 @@ export default function ProductsOverview() {
     sortKey,
     router.locale,
   ]);
+
+  // Only rows on screen stay ticked: nothing is moved that can't be seen.
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const kept = prev.filter((id) =>
+        visibleProducts.some((product) => product.id === id),
+      );
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [visibleProducts]);
+
+  const selectableCount = Math.min(visibleProducts.length, MAX_SELECTED);
+  const allSelected =
+    selectableCount > 0 && selectedIds.length >= selectableCount;
+
+  const clearSelection = () => {
+    setSelectedIds([]);
+    setSelectionLimitHit(false);
+  };
+
+  const toggleSelected = (productId: string) => {
+    const ticked = selectedIds.includes(productId);
+    const full = !ticked && selectedIds.length >= MAX_SELECTED;
+    setSelectionLimitHit(full);
+    if (full) return;
+    setSelectedIds(
+      ticked
+        ? selectedIds.filter((id) => id !== productId)
+        : [...selectedIds, productId],
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      clearSelection();
+      return;
+    }
+    setSelectionLimitHit(visibleProducts.length > MAX_SELECTED);
+    setSelectedIds(
+      visibleProducts.slice(0, MAX_SELECTED).map((product) => product.id),
+    );
+  };
+
+  // A staged category pick of a moved row would undo the move on Save.
+  const handleMoved = (productIds: string[]) => {
+    setUpdatedProducts((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).flatMap(([productId, edit]) => {
+          if (!productIds.includes(productId)) return [[productId, edit]];
+          const rest = { ...edit };
+          delete rest.categoryId;
+          return Object.keys(rest).length > 0 ? [[productId, rest]] : [];
+        }),
+      ),
+    );
+    setWaitingKey((key) => key + 1);
+    loadProducts();
+  };
 
   // The row cells are memoized, so these have to keep a stable identity across
   // renders or every keystroke in the search box would re-render all of them.
@@ -624,6 +690,21 @@ export default function ProductsOverview() {
               )}
             </Box>
 
+            {visibleProducts.length > 0 && (
+              <FormControlLabel
+                sx={{ alignSelf: 'flex-start', ml: 0, minHeight: 44 }}
+                label={t('selectAllProducts')}
+                control={
+                  <Checkbox
+                    checked={allSelected}
+                    indeterminate={!allSelected && selectedIds.length > 0}
+                    onChange={toggleSelectAll}
+                    sx={{ width: 44, height: 44 }}
+                  />
+                }
+              />
+            )}
+
             <Table
               size="small"
               sx={{
@@ -673,31 +754,53 @@ export default function ProductsOverview() {
                 {visibleProducts.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
-                      {parseName(product.name, router.locale ?? 'tk')}
-                      {product.staleTier != null && (
-                        <Tooltip
-                          title={
-                            product.staleTier === 'red'
-                              ? t('staleRedHint')
-                              : t('staleOrangeHint')
-                          }
-                        >
-                          <Chip
-                            size="small"
-                            sx={{ ml: 1 }}
-                            color={
-                              product.staleTier === 'red' ? 'error' : 'warning'
-                            }
-                            label={t('daysShort', { days: product.staleDays })}
-                            tabIndex={0}
-                            aria-label={`${
-                              product.staleTier === 'red'
-                                ? t('staleRedHint')
-                                : t('staleOrangeHint')
-                            }: ${t('daysShort', { days: product.staleDays })}`}
-                          />
-                        </Tooltip>
-                      )}
+                      <Box className="flex flex-row items-center gap-1">
+                        <Checkbox
+                          size="small"
+                          checked={selectedIds.includes(product.id)}
+                          onChange={() => toggleSelected(product.id)}
+                          inputProps={{
+                            'aria-label': t('selectProductNamed', {
+                              name: parseName(
+                                product.name,
+                                router.locale ?? 'tk',
+                              ),
+                            }),
+                          }}
+                          sx={{ width: 44, height: 44, flexShrink: 0 }}
+                        />
+                        <span>
+                          {parseName(product.name, router.locale ?? 'tk')}
+                          {product.staleTier != null && (
+                            <Tooltip
+                              title={
+                                product.staleTier === 'red'
+                                  ? t('staleRedHint')
+                                  : t('staleOrangeHint')
+                              }
+                            >
+                              <Chip
+                                size="small"
+                                sx={{ ml: 1 }}
+                                color={
+                                  product.staleTier === 'red'
+                                    ? 'error'
+                                    : 'warning'
+                                }
+                                label={t('daysShort', {
+                                  days: product.staleDays,
+                                })}
+                                tabIndex={0}
+                                aria-label={`${
+                                  product.staleTier === 'red'
+                                    ? t('staleRedHint')
+                                    : t('staleOrangeHint')
+                                }: ${t('daysShort', { days: product.staleDays })}`}
+                              />
+                            </Tooltip>
+                          )}
+                        </span>
+                      </Box>
                     </TableCell>
                     <TableCell data-label={t('category')}>
                       <SelectCell
@@ -751,6 +854,7 @@ export default function ProductsOverview() {
                       <Checkbox
                         size="small"
                         checked={product.isOutOfStock}
+                        inputProps={{ 'aria-label': t('outOfStock') }}
                         onChange={(e) =>
                           handleOutOfStockChange(product.id, e.target.checked)
                         }
@@ -769,6 +873,7 @@ export default function ProductsOverview() {
                       <Checkbox
                         size="small"
                         checked={product.isRecommended}
+                        inputProps={{ 'aria-label': t('recommended') }}
                         // The recommended list is not a Helper's to change.
                         disabled={isHelper}
                         onChange={(e) =>
@@ -824,6 +929,23 @@ export default function ProductsOverview() {
                 ))}
               </TableBody>
             </Table>
+
+            <MoveProductsBar
+              selected={visibleProducts
+                .filter((product) => selectedIds.includes(product.id))
+                .map((product) => ({
+                  id: product.id,
+                  name: parseName(product.name, router.locale ?? 'tk'),
+                }))}
+              max={MAX_SELECTED}
+              limitHit={selectionLimitHit}
+              options={categoryCellOptions}
+              isHelper={isHelper}
+              accessToken={accessToken}
+              onClear={clearSelection}
+              onMoved={handleMoved}
+              onError={(message) => notify(message, 'error')}
+            />
           </Box>
         )}
 

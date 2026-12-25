@@ -176,7 +176,7 @@ describe('waiting suggestions on edit screens', { timeout: 30_000 }, () => {
     await screen.findByText('Phone');
     await shows('product all 0');
 
-    await user.click(screen.getAllByRole('checkbox')[0]);
+    await user.click(screen.getByRole('checkbox', { name: 'Out of stock' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     // Nothing came back as saved, so nothing is asked again.
     await shows('product all 0');

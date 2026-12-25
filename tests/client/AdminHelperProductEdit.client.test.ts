@@ -183,7 +183,8 @@ const open = async () => {
 describe('admin products as a Helper', { timeout: 20_000 }, () => {
   it('keeps a refused row edit staged and reports no success', async () => {
     const user = await open();
-    const [outOfStock, recommended] = screen.getAllByRole('checkbox');
+    const outOfStock = screen.getByRole('checkbox', { name: 'Out of stock' });
+    const recommended = screen.getByRole('checkbox', { name: 'Recommended' });
     expect((recommended as HTMLInputElement).disabled).toBe(true);
 
     await user.click(outOfStock);
@@ -242,7 +243,7 @@ describe('admin products as a Helper', { timeout: 20_000 }, () => {
   it('clears a row edit that was sent for approval', async () => {
     sent();
     const user = await open();
-    const [outOfStock] = screen.getAllByRole('checkbox');
+    const outOfStock = screen.getByRole('checkbox', { name: 'Out of stock' });
 
     await user.click(outOfStock);
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -258,7 +259,7 @@ describe('admin products as a Helper', { timeout: 20_000 }, () => {
   it('keeps an invalid row edit and says why in words', async () => {
     answer(404, { code: 'SUGGESTION_INVALID', message: 'Category not found' });
     const user = await open();
-    const [outOfStock] = screen.getAllByRole('checkbox');
+    const outOfStock = screen.getByRole('checkbox', { name: 'Out of stock' });
 
     await user.click(outOfStock);
     await user.click(screen.getByRole('button', { name: 'Save' }));
