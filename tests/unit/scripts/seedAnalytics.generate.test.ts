@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { events as eventSchemas } from '@/lib/analytics/events';
+import { ROUTE_PAGE_TYPES } from '@/lib/analytics/pageLoad';
 
 import {
   addDays,
@@ -14,6 +15,8 @@ import {
   SEED_ORDER_PREFIX,
   type SeedCatalog,
   type SeedDay,
+  type SeedEvent,
+  pageTypeOf,
   seedUuid,
   weekStart,
 } from '../../../scripts/analytics/generate';
@@ -336,6 +339,138 @@ describe('generateSeed', () => {
     const total = sorted.reduce((a, b) => a + b, 0);
     const top = sorted.slice(0, 4).reduce((a, b) => a + b, 0);
     expect(top / total).toBeGreaterThan(0.25);
+  });
+
+  describe('load times', () => {
+    const p75 = (values: number[]) =>
+      [...values].sort((a, b) => a - b)[Math.floor(values.length * 0.75)];
+    const loads = events.filter((e) => e.name === 'page_load');
+    const navs = events.filter(
+      (e) => e.name === 'page_view' && e.props!.navMs !== undefined,
+    );
+    const ms = (list: SeedEvent[], prop: string) =>
+      list
+        .map((e) => e.props![prop])
+        .filter((v) => v !== undefined) as number[];
+    const where = (list: SeedEvent[], prop: string, value: string) =>
+      list.filter((e) => e.props![prop] === value);
+
+    it('starts nearly every session with a full load, then navigates in-app', () => {
+      const sessions = new Map<string, SeedEvent[]>();
+      events.forEach((e) => {
+        const list = sessions.get(e.sessionId) ?? [];
+        list.push(e);
+        sessions.set(e.sessionId, list);
+      });
+      let measured = 0;
+      sessions.forEach((list) => {
+        const views = list.filter((e) => e.name === 'page_view');
+        // The first view is no in-app navigation.
+        expect(views[0].props!.navMs).toBeUndefined();
+        expect(views[0].props!.page).toBeUndefined();
+        const load = list.find((e) => e.name === 'page_load');
+        if (load) {
+          expect(load.occurredAt >= views[0].occurredAt).toBe(true);
+          measured += 1;
+        }
+      });
+      expect(measured / sessions.size).toBeGreaterThan(0.9);
+      expect(measured).toBeLessThan(sessions.size);
+
+      (['WEB', 'APP'] as const).forEach((platform) => {
+        const later =
+          events.filter(
+            (e) => e.name === 'page_view' && e.platform === platform,
+          ).length -
+          [...sessions.values()].filter((l) => l[0].platform === platform)
+            .length;
+        const inApp = navs.filter((e) => e.platform === platform).length;
+        expect(inApp / later).toBeGreaterThan(0.9);
+        expect(inApp / later).toBeLessThan(1);
+      });
+      navs.forEach((e) => {
+        expect(e.props!.page).toBe(pageTypeOf(e.props!.path as string));
+        expect(e.props!.site).toMatch(/^(main|relay)$/);
+      });
+    });
+
+    it('orders the moments of a load', () => {
+      loads.forEach(({ props }) => {
+        const { ttfb, fcp, lcp, appStart } = props as Record<string, number>;
+        expect(ttfb).toBeLessThanOrEqual(fcp);
+        if (lcp !== undefined) expect(fcp).toBeLessThanOrEqual(lcp);
+        if (appStart !== undefined) {
+          expect(fcp).toBeLessThanOrEqual(appStart);
+        }
+      });
+    });
+
+    it('leaves lcp out on some phones and reports some app starts', () => {
+      const withoutLcp = loads.filter((e) => e.props!.lcp === undefined);
+      expect(withoutLcp.length / loads.length).toBeGreaterThan(0.05);
+      expect(withoutLcp.length / loads.length).toBeLessThan(0.25);
+      expect(withoutLcp.every((e) => e.props!.device !== 'desktop')).toBe(true);
+
+      const starts = loads.filter((e) => e.props!.appStart !== undefined);
+      const appLoads = loads.filter((e) => e.platform === 'APP');
+      expect(starts.every((e) => e.platform === 'APP')).toBe(true);
+      expect(starts.length / appLoads.length).toBeGreaterThan(0.25);
+      expect(starts.length / appLoads.length).toBeLessThan(0.6);
+    });
+
+    it('is slower on the relay, on phones and on product pages', () => {
+      const fcp = (prop: string, value: string) =>
+        p75(ms(where(loads, prop, value), 'fcp'));
+      expect(fcp('site', 'relay')).toBeGreaterThan(fcp('site', 'main') * 1.2);
+      expect(fcp('device', 'mobile')).toBeGreaterThan(
+        fcp('device', 'desktop') * 1.2,
+      );
+      expect(fcp('page', 'product')).toBeGreaterThan(fcp('page', 'home'));
+      expect(p75(ms(where(navs, 'site', 'relay'), 'navMs'))).toBeGreaterThan(
+        p75(ms(where(navs, 'site', 'main'), 'navMs')),
+      );
+      // Believable numbers: seconds, not minutes.
+      expect(p75(ms(loads, 'lcp'))).toBeGreaterThan(1000);
+      expect(p75(ms(loads, 'lcp'))).toBeLessThan(6000);
+    });
+
+    it('improves over the period', () => {
+      const week = (days: SeedDay[]) =>
+        p75(
+          ms(
+            allEvents(days).filter((e) => e.name === 'page_load'),
+            'fcp',
+          ),
+        );
+      expect(week(generated.slice(-7))).toBeLessThan(
+        week(generated.slice(0, 7)) * 0.95,
+      );
+    });
+
+    it('names page types as the tracker does', () => {
+      const types = Object.entries({
+        '/': '/',
+        '/product/x': '/product/[slug]',
+        '/product': '/product',
+        '/category/x': '/category/[slug]',
+        '/product-category/x': '/product-category/[categorySlug]',
+        '/cart': '/cart',
+        '/cart/checkout': '/cart/checkout',
+        '/cart/checkout/success': '/cart/checkout/success',
+        '/sale': '/sale',
+        '/favorites': '/favorites',
+        '/orders': '/orders',
+        '/user': '/user',
+        '/user/signup': '/user/signup',
+        '/chat': '/chat',
+        '/support': '/support',
+        '/privacy-policy': '/privacy-policy',
+      });
+      types.forEach(([path, route]) => {
+        expect(ROUTE_PAGE_TYPES[route], route).toBeDefined();
+        expect(pageTypeOf(path), path).toBe(ROUTE_PAGE_TYPES[route]);
+      });
+    });
   });
 
   it('grows over the period', () => {

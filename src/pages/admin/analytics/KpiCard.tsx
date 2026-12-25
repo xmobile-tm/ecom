@@ -3,7 +3,7 @@ import { fontClassName, muted, navy, onlineGreen, red } from '@/styles/theme';
 import { Box, Typography } from '@mui/material';
 import { useTranslations } from 'next-intl';
 
-import { cardSx, InfoHint } from './WidgetCard';
+import { cardSx, InfoHint, NoValue } from './WidgetCard';
 import { formatValue, kpiDelta } from './format';
 
 type Props = {
@@ -17,6 +17,12 @@ type Props = {
 };
 
 const DELTA_COLORS = { up: onlineGreen, down: red, flat: muted } as const;
+/** For times, where less is better. */
+const DELTA_COLORS_LOWER_IS_BETTER = {
+  up: red,
+  down: onlineGreen,
+  flat: muted,
+} as const;
 const DELTA_ARROWS = { up: '▲', down: '▼', flat: '–' } as const;
 const DELTA_LABEL_KEYS = {
   up: 'analyticsDeltaUp',
@@ -43,7 +49,12 @@ function TitleWithHint({ title, hint }: { title: string; hint: string }) {
 /** A single number, with its change against the previous period. */
 export default function KpiCard({ title, hint, unit, data, locale }: Props) {
   const t = useTranslations();
-  const delta = data && kpiDelta(data.value, data.previous, unit, locale);
+  const delta =
+    data?.value == null
+      ? null
+      : kpiDelta(data.value, data.previous, unit, locale);
+  const deltaColors =
+    unit === 'ms' ? DELTA_COLORS_LOWER_IS_BETTER : DELTA_COLORS;
   const points = (value: string) =>
     delta?.points ? t('analyticsPercentPoints', { value }) : value;
   return (
@@ -68,7 +79,11 @@ export default function KpiCard({ title, hint, unit, data, locale }: Props) {
           className={fontClassName.className}
           sx={{ wordBreak: 'break-word', lineHeight: 1.2 }}
         >
-          {formatValue(data.value, unit, locale)}
+          {data.value == null ? (
+            <NoValue />
+          ) : (
+            formatValue(data.value, unit, locale)
+          )}
         </Typography>
       ) : (
         <Typography
@@ -91,7 +106,7 @@ export default function KpiCard({ title, hint, unit, data, locale }: Props) {
           >
             <Box
               component="span"
-              sx={{ color: DELTA_COLORS[delta.direction], fontWeight: 600 }}
+              sx={{ color: deltaColors[delta.direction], fontWeight: 600 }}
             >
               {`${DELTA_ARROWS[delta.direction]} ${points(delta.text)}`}
             </Box>

@@ -1,108 +1,22 @@
-import { expect, test, type Page, type Request } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { E2E_CATALOG } from './fixtures/catalog-slugs';
+import {
+  hidePage,
+  routerPush,
+  watchBeacons,
+  type EventsPayload,
+} from './helpers/beacons';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-interface WireEvent {
-  name: string;
-  props: Record<string, unknown>;
-  ts: number;
-}
-
-interface EventsPayload {
-  platform: 'WEB' | 'APP';
-  locale: string;
-  sentAt: number;
-  events: WireEvent[];
-}
-
-interface BeaconLog {
-  /** Number of POST /api/events requests seen on the network. */
-  requests: () => number;
-  /** Bodies of those requests, in order. */
-  payloads: () => Promise<EventsPayload[]>;
-}
-
-/**
- * Observes POST /api/events. Playwright doesn't expose the body of a
- * `sendBeacon` Blob, so an init script records what the page hands to
- * sendBeacon / fetch (and still sends it), while the network listener proves
- * the request actually went out.
- */
-async function watchBeacons(page: Page): Promise<BeaconLog> {
-  await page.addInitScript(() => {
-    const w = window as any;
-    w.xaBeaconBodies = [];
-    const isEvents = (url: unknown) =>
-      new URL(String(url), window.location.href).pathname === '/api/events';
-    const originalBeacon = navigator.sendBeacon?.bind(navigator);
-    if (originalBeacon) {
-      navigator.sendBeacon = (url, data) => {
-        if (isEvents(url) && data instanceof Blob) {
-          const slot = w.xaBeaconBodies.length;
-          w.xaBeaconBodies.push(null);
-          data.text().then((text: string) => {
-            w.xaBeaconBodies[slot] = text;
-          });
-        }
-        return originalBeacon(url, data);
-      };
-    }
-    const originalFetch = window.fetch.bind(window);
-    window.fetch = (input, init) => {
-      if (isEvents(input) && typeof init?.body === 'string') {
-        w.xaBeaconBodies.push(init.body);
-      }
-      return originalFetch(input, init);
-    };
-  });
-  let requests = 0;
-  page.on('request', (request: Request) => {
-    if (
-      request.method() === 'POST' &&
-      new URL(request.url()).pathname === '/api/events'
-    ) {
-      requests += 1;
-    }
-  });
-  return {
-    requests: () => requests,
-    payloads: async () =>
-      (
-        (await page.evaluate(() => (window as any).xaBeaconBodies)) as (
-          | string
-          | null
-        )[]
-      )
-        .filter((body): body is string => body != null)
-        .map((body) => JSON.parse(body)),
-  };
-}
-
-/** What the tracker does when the tab is backgrounded. */
-async function hidePage(page: Page) {
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      get: () => 'hidden',
-    });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-}
-
-/** A real client-side navigation through the Next router. */
-async function routerPush(page: Page, url: string) {
-  await page.evaluate(
-    (target) => (window as any).next.router.push(target),
-    url,
-  );
-}
-
+// Without page_load, which page-load-analytics.spec.ts covers: when it is sent
+// depends on how fast the page painted.
 const summarize = (payloads: EventsPayload[]) =>
   payloads
     .flatMap((payload) => payload.events)
+    .filter((event) => event.name !== 'page_load')
     .map(({ name, props }) =>
       name === 'page_view'
         ? `page_view ${props.path}`
@@ -206,7 +120,10 @@ test.describe('Analytics tracking', () => {
           async () =>
             (
               await prisma.analyticsEvent.findMany({
-                where: { visitorId: vid!.value },
+                where: {
+                  visitorId: vid!.value,
+                  name: { not: 'page_load' },
+                },
                 orderBy: { id: 'asc' },
                 select: {
                   name: true,

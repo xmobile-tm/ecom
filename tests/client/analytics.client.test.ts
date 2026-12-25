@@ -712,7 +712,17 @@ describe('automatic page views', () => {
     expect((await sentEvents()).map((e) => [e.name, e.props])).toEqual([
       ['page_view', { path: '/', device: 'desktop' }],
       ['product_view', { productId: 'p1' }],
-      ['page_view', { path: '/cart', device: 'desktop' }],
+      [
+        'page_view',
+        // An in-app navigation, so it's timed.
+        {
+          path: '/cart',
+          device: 'desktop',
+          navMs: expect.any(Number),
+          page: 'other',
+          site: 'main',
+        },
+      ],
       ['product_view', { productId: 'p1' }],
     ]);
   });

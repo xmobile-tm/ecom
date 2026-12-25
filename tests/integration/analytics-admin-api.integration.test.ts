@@ -134,6 +134,13 @@ describe('GET /api/admin/analytics (integration)', () => {
           value: 1,
         },
         // Fewer visitors in ru than in tk, despite more page views.
+        // 1000–1200 ms, on phones.
+        ...['bucket/1200', 'device_bucket/mobile|1200'].map((row) => ({
+          metric: 'load_fcp',
+          dimension: row.split('/')[0],
+          dimensionValue: row.split('/')[1],
+          value: 4,
+        })),
         ...(['pageview_visitors', 'pageview_sessions'] as const).flatMap(
           (metric) =>
             (
@@ -200,6 +207,10 @@ describe('GET /api/admin/analytics (integration)', () => {
       const { status, body } = await call(freeToken);
       expect(status).toBe(403);
       expect(body).toEqual({ success: false, message: 'Forbidden' });
+
+      const loads = await call(freeToken, { widgets: 'kpi_load_lcp' });
+      expect(loads.status).toBe(403);
+      expect(loads.body.data).toBeUndefined();
     });
 
     it.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)(
@@ -319,6 +330,64 @@ describe('GET /api/admin/analytics (integration)', () => {
       const contexts = queryWidget.mock.calls.map((args) => args[2]?.ctx);
       expect(new Set(contexts).size).toBe(1);
     });
+  });
+
+  it('gives staff the load times, null where nothing was measured', async () => {
+    const query = {
+      widgets: 'kpi_load_fcp,kpi_app_start,load_times,load_by_device',
+      from: SEED_DAYS[0],
+      to: SEED_DAYS[2],
+      granularity: 'month',
+    };
+    const admin = await call(adminToken, query);
+    expect(admin.status).toBe(200);
+    expect(admin.body.data!.widgets).toMatchObject([
+      {
+        id: 'kpi_load_fcp',
+        unit: 'ms',
+        data: { kind: 'kpi', value: 1150, previous: null },
+      },
+      {
+        id: 'kpi_app_start',
+        data: { kind: 'kpi', value: null, previous: null },
+      },
+      {
+        id: 'load_times',
+        data: {
+          kind: 'timeseries',
+          series: [
+            {
+              key: 'fcp',
+              points: [
+                {
+                  period: '2024-01-01',
+                  value: 1150,
+                  partial: { days: 3, of: 31 },
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        id: 'load_by_device',
+        data: {
+          kind: 'timing',
+          rows: [
+            {
+              key: 'mobile',
+              loads: 12,
+              ttfb: null,
+              fcp: 1150,
+              lcp: null,
+              nav: null,
+            },
+          ],
+        },
+      },
+    ]);
+    const superuser = await call(superToken, query);
+    expect(superuser.body.data!.widgets).toEqual(admin.body.data!.widgets);
   });
 
   describe('validation', () => {
