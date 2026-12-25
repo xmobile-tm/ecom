@@ -1,3 +1,4 @@
+import { getWsBaseUrl } from '@/lib/ApiEndpoints';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   createContext,
@@ -122,11 +123,7 @@ export const WebSocketContextProvider = ({
     if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
     if (!accessToken) return;
 
-    const wsBase =
-      process.env.NODE_ENV === 'production'
-        ? `wss://xmobile.com.tm`
-        : process.env.NEXT_PUBLIC_WS_URL;
-    const wsUrl = `${wsBase}/ws/?accessToken=${accessToken}`;
+    const wsUrl = `${getWsBaseUrl()}/ws/?accessToken=${accessToken}`;
 
     try {
       const socket = new WebSocket(wsUrl);

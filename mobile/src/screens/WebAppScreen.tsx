@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import CookieManager from '@react-native-cookies/cookies';
 import messaging from '@react-native-firebase/messaging';
-import { RefreshCw, ServerCrash, WifiOff } from 'lucide-react-native';
+import { RefreshCw, WifiOff } from 'lucide-react-native';
 import React, {
   useCallback,
   useEffect,
@@ -12,6 +12,7 @@ import React, {
 } from 'react';
 import {
   Animated,
+  AppState,
   BackHandler,
   DevSettings,
   Linking,
@@ -40,14 +41,27 @@ import {
   handleFilesRequest,
   NATIVE_FILES_FLAG_JS,
 } from '../lib/nativeFiles';
+import {
+  handleShareLinkRequest,
+  NATIVE_SHARE_FLAG_JS,
+} from '../lib/nativeShare';
+import {
+  cookieDomainFor,
+  decideOrigin,
+  DEV_ORIGINS,
+  initialOrigin,
+  pathOnOurSite,
+  probeAll,
+  probeOrigin,
+  PRODUCTION_ORIGINS,
+  redirectToActive,
+} from '../lib/origins';
 import OnboardingScreen, { ONBOARDING_SEEN_KEY } from './OnboardingScreen';
 
 const NAVY = '#20166E';
-const RED = '#E41E2B';
 const INK = '#17161D';
 const MUTED = '#8B8A98';
 const FILL = '#F5F5F8';
-const RED_TINT = '#FDECEE';
 const ICON_MUTED = '#B6B5C2';
 
 // XMobile support line — matches SUPPORT_PHONES[0] in src/pages/support.page.tsx
@@ -56,6 +70,23 @@ const SUPPORT_PHONE = '+99361004933';
 const NOTIF_DENIED_ONCE_KEY = 'NOTIF_PERMISSION_DENIED_ONCE';
 const NOTIF_BLOCKED_KEY = 'NOTIF_PERMISSION_BLOCKED';
 const INSTANT_ANSWER_MS = 400;
+
+// Where the site is loaded from: xmobile.com.tm, or the relay for people on a
+// VPN (lib/origins.ts). The last one that worked is opened at launch.
+const ORIGINS: readonly string[] = __DEV__ ? DEV_ORIGINS : PRODUCTION_ORIGINS;
+const ACTIVE_ORIGIN_KEY = 'ACTIVE_ORIGIN';
+// Links we send out (push notifications) name the production address.
+const LINK_ORIGINS: readonly string[] = [...ORIGINS, ...PRODUCTION_ORIGINS];
+// A network change (VPN on or off) comes as a burst of events, and the new
+// route takes a moment to work: check once it has settled.
+const NETWORK_SETTLE_MS = 1500;
+const COOKIE_LIFETIME_YEARS = 10;
+
+function cookieExpiry(): string {
+  const expiresAt = new Date();
+  expiresAt.setFullYear(expiresAt.getFullYear() + COOKIE_LIFETIME_YEARS);
+  return expiresAt.toISOString();
+}
 
 type NotificationPermissionStatus = 'GRANTED' | 'NOT_DETERMINED' | 'BLOCKED';
 
@@ -226,8 +257,11 @@ function WebAppScreen() {
   const [errorDetail, setErrorDetail] = useState<WebViewErrorDetail | null>(
     null,
   );
+  const [httpErrorDetail, setHttpErrorDetail] =
+    useState<WebViewErrorDetail | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const errorDetailRef = useRef<WebViewErrorDetail | null>(null);
+  const httpErrorDetailRef = useRef<WebViewErrorDetail | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const canGoBackRef = useRef(false);
   const [canGoBack, setCanGoBack] = useState(false);
@@ -264,7 +298,9 @@ function WebAppScreen() {
   if (!controllerRef.current) {
     controllerRef.current = createLoadRetryController({
       reload: hasCommitted => {
-        if (hasCommitted && webViewRef.current) {
+        const switching = switchingOriginRef.current;
+        switchingOriginRef.current = false;
+        if (hasCommitted && webViewRef.current && !switching) {
           webViewRef.current.reload();
         } else {
           setReloadKey(key => key + 1);
@@ -283,9 +319,18 @@ function WebAppScreen() {
   // Dev mode is determined automatically by React Native's __DEV__ flag.
   // __DEV__ = true in debug/Metro builds, false in release/production builds.
   const isDevMode = __DEV__;
-  const baseUrl = isDevMode
-    ? 'http://localhost:3003'
-    : 'https://xmobile.com.tm';
+  // The address in use. Set from storage before the WebView first mounts.
+  const [baseUrl, setBaseUrl] = useState<string>(ORIGINS[0]);
+  const baseUrlRef = useRef(baseUrl);
+  // The page the WebView is on, to reopen it after switching address.
+  const currentUrlRef = useRef<string | null>(null);
+  const initialPathRef = useRef('');
+  // Set while switching address, so the reload remounts the WebView on the
+  // new address instead of reloading the old page.
+  const switchingOriginRef = useRef(false);
+  const originCheckRef = useRef<Promise<void> | null>(null);
+  // Debug builds only: addresses the dev menu pretends are down.
+  const simulatedDownRef = useRef<Set<string>>(new Set());
 
   const persistGuestSessionFromCookie = useCallback(async () => {
     try {
@@ -318,7 +363,9 @@ function WebAppScreen() {
       typeof rawSessionId === 'string' ? rawSessionId : undefined;
     let targetPath: string | null = null;
     if (clickAction) {
-      targetPath = clickAction;
+      // An absolute https://xmobile.com.tm/... link: open its path on the
+      // address in use, which may be the relay.
+      targetPath = pathOnOurSite(clickAction, LINK_ORIGINS) ?? clickAction;
     } else if (orderId) {
       targetPath = `/orders/${orderId}`;
     } else if (sessionId) {
@@ -394,32 +441,34 @@ function WebAppScreen() {
     const unsubscribeOnMessage = messaging().onMessage(async remoteMessage => {
       console.log('[Native] Foreground FCM message received:', remoteMessage);
 
-      const title =
-        remoteMessage.notification?.title ||
-        (remoteMessage.data?.title as string) ||
-        'Täze bildiriş';
-      const body =
-        remoteMessage.notification?.body ||
-        (remoteMessage.data?.body as string) ||
-        'Täze bildiriş aldyňyz.';
+      if (remoteMessage.data?.type !== 'CHAT_ANSWERED') {
+        const title =
+          remoteMessage.notification?.title ||
+          (remoteMessage.data?.title as string) ||
+          'Täze bildiriş';
+        const body =
+          remoteMessage.notification?.body ||
+          (remoteMessage.data?.body as string) ||
+          'Täze bildiriş aldyňyz.';
 
-      // Use notificationId for deduplication in the queue
-      const notificationId =
-        (remoteMessage.data?.notificationId as string) ||
-        remoteMessage.messageId;
+        // Use notificationId for deduplication in the queue
+        const notificationId =
+          (remoteMessage.data?.notificationId as string) ||
+          remoteMessage.messageId;
 
-      setNotificationQueue(prev => {
-        // Prevent duplicate notifications in the queue
-        if (
-          prev.some(
-            notification =>
-              notification.data?.notificationId === notificationId,
-          )
-        ) {
-          return prev;
-        }
-        return [...prev, { title, body, data: remoteMessage.data || {} }];
-      });
+        setNotificationQueue(prev => {
+          // Prevent duplicate notifications in the queue
+          if (
+            prev.some(
+              notification =>
+                notification.data?.notificationId === notificationId,
+            )
+          ) {
+            return prev;
+          }
+          return [...prev, { title, body, data: remoteMessage.data || {} }];
+        });
+      }
 
       if (webViewRef.current && remoteMessage.data) {
         const payload = {
@@ -490,6 +539,10 @@ function WebAppScreen() {
   }, [errorDetail]);
 
   useEffect(() => {
+    httpErrorDetailRef.current = httpErrorDetail;
+  }, [httpErrorDetail]);
+
+  useEffect(() => {
     isWebAppReadyRef.current = isWebAppReady;
   }, [isWebAppReady]);
 
@@ -532,7 +585,7 @@ function WebAppScreen() {
       const offline = state.isConnected === false;
       setIsOffline(offline);
       // If internet comes back, clear the webview error so it can retry rendering
-      if (!offline && errorDetailRef.current) {
+      if (!offline && (errorDetailRef.current || httpErrorDetailRef.current)) {
         controller.retryOnReconnect();
       }
     });
@@ -546,22 +599,25 @@ function WebAppScreen() {
         const savedLocale = await AsyncStorage.getItem('NEXT_LOCALE');
         const guestSession = await AsyncStorage.getItem('GUEST_SESSION_ID');
         const seenOnboarding = await AsyncStorage.getItem(ONBOARDING_SEEN_KEY);
+        const origin = initialOrigin(
+          await AsyncStorage.getItem(ACTIVE_ORIGIN_KEY),
+          ORIGINS,
+        );
 
+        baseUrlRef.current = origin;
+        setBaseUrl(origin);
         setStoredToken(token);
         setStoredLocale(savedLocale);
         setStoredGuestSession(guestSession);
         setHasSeenOnboarding(!!seenOnboarding);
 
         if (guestSession) {
-          const domain = isDevMode ? 'localhost' : '.xmobile.com.tm';
-          const expiresAt = new Date();
-          expiresAt.setFullYear(expiresAt.getFullYear() + 10);
-          await CookieManager.set(baseUrl, {
+          await CookieManager.set(origin, {
             name: 'GUEST_SESSION_ID',
             value: guestSession,
             path: '/',
-            domain,
-            expires: expiresAt.toISOString(),
+            domain: cookieDomainFor(origin, isDevMode),
+            expires: cookieExpiry(),
             httpOnly: true,
             secure: !isDevMode,
           });
@@ -574,23 +630,20 @@ function WebAppScreen() {
     };
 
     loadStoredData();
-  }, [baseUrl, isDevMode]);
+  }, [isDevMode]);
 
-  const cookieDomain = isDevMode ? null : '.xmobile.com.tm';
+  const cookieDomain = isDevMode ? null : cookieDomainFor(baseUrl, false);
 
   useEffect(() => {
     const syncStoredGuestSessionCookie = async () => {
       if (!storedGuestSession) return;
       try {
-        const domain = isDevMode ? 'localhost' : '.xmobile.com.tm';
-        const expiresAt = new Date();
-        expiresAt.setFullYear(expiresAt.getFullYear() + 10);
         await CookieManager.set(baseUrl, {
           name: 'GUEST_SESSION_ID',
           value: storedGuestSession,
           path: '/',
-          domain,
-          expires: expiresAt.toISOString(),
+          domain: cookieDomainFor(baseUrl, isDevMode),
+          expires: cookieExpiry(),
           httpOnly: true,
           secure: !isDevMode,
         });
@@ -600,6 +653,176 @@ function WebAppScreen() {
     };
     syncStoredGuestSessionCookie();
   }, [storedGuestSession, baseUrl, isDevMode]);
+
+  useEffect(() => {
+    initialPathRef.current = initialPath;
+  }, [initialPath]);
+
+  // Moves the session to another address. Cookies are per host, so the login,
+  // guest cart and language are copied over first: the new address's very
+  // first request must already carry them, or the server would hand out a
+  // fresh guest session and nginx would pick the language from the phone.
+  const switchOrigin = useCallback(
+    async (next: string) => {
+      const domain = cookieDomainFor(next, isDevMode);
+      const secure = !isDevMode;
+      const expires = cookieExpiry();
+      try {
+        const [token, guestSession, savedLocale] = await Promise.all([
+          AsyncStorage.getItem('REFRESH_TOKEN'),
+          AsyncStorage.getItem('GUEST_SESSION_ID'),
+          AsyncStorage.getItem('NEXT_LOCALE'),
+        ]);
+        if (token) {
+          // As the injected script writes it: domain-wide in production,
+          // host-only locally.
+          await CookieManager.set(next, {
+            name: 'REFRESH_TOKEN',
+            value: token,
+            path: '/',
+            ...(isDevMode ? {} : { domain }),
+            expires,
+            secure,
+          });
+        }
+        if (guestSession) {
+          await CookieManager.set(next, {
+            name: 'GUEST_SESSION_ID',
+            value: guestSession,
+            path: '/',
+            domain,
+            expires,
+            httpOnly: true,
+            secure,
+          });
+        }
+        if (isSupportedLocale(savedLocale)) {
+          // Host-only, as the web app writes it.
+          await CookieManager.set(next, {
+            name: 'NEXT_LOCALE',
+            value: savedLocale,
+            path: '/',
+            expires,
+            secure,
+          });
+        }
+      } catch (error) {
+        console.warn('[Origins] Could not copy cookies to', next, error);
+      }
+
+      const current = currentUrlRef.current;
+      const path =
+        (current && pathOnOurSite(current, ORIGINS)) || initialPathRef.current;
+      console.log('[Origins] switching to', next, 'at', path || '/');
+      await AsyncStorage.setItem(ACTIVE_ORIGIN_KEY, next);
+      baseUrlRef.current = next;
+      switchingOriginRef.current = true;
+      setInitialPath(path === '/' ? '' : path);
+      setBaseUrl(next);
+      // Clears any error screen and shows the loader until the page is up.
+      controller.retry();
+    },
+    [controller, isDevMode],
+  );
+
+  // Asks every address for /api/ping. Switches only when the one in use is
+  // down (a switch reloads the page); a better one that answers is opened at
+  // the next launch. One in use that stays silent after another has answered
+  // counts as down (probeAll). One check at a time: callers share the one in
+  // flight.
+  const checkOrigins = useCallback(
+    (reason: string): Promise<void> => {
+      if (originCheckRef.current) return originCheckRef.current;
+      const run = (async () => {
+        const active = baseUrlRef.current;
+        const results = await probeAll(
+          ORIGINS,
+          origin =>
+            simulatedDownRef.current.has(origin)
+              ? Promise.resolve(false)
+              : probeOrigin(origin),
+          active,
+        );
+        const { preferred, switchNow } = decideOrigin(active, ORIGINS, results);
+        console.log('[Origins]', reason, JSON.stringify(results));
+        if (!preferred) return;
+        if (switchNow) {
+          await switchOrigin(preferred);
+        } else {
+          await AsyncStorage.setItem(ACTIVE_ORIGIN_KEY, preferred);
+        }
+      })()
+        .catch(error => console.warn('[Origins] check failed:', error))
+        .finally(() => {
+          originCheckRef.current = null;
+        });
+      originCheckRef.current = run;
+      return run;
+    },
+    [switchOrigin],
+  );
+
+  // Launch: the stored address is already loading; check in the background.
+  useEffect(() => {
+    if (isReady) {
+      checkOrigins('launch');
+    }
+  }, [isReady, checkOrigins]);
+
+  // VPN on or off, Wi-Fi to mobile data: the address that works may change.
+  useEffect(() => {
+    let isFirst = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = NetInfo.addEventListener(state => {
+      // The first event is the state at subscription, not a change.
+      if (isFirst) {
+        isFirst = false;
+        return;
+      }
+      if (timer) clearTimeout(timer);
+      if (state.isConnected === false) return;
+      timer = setTimeout(() => {
+        timer = null;
+        checkOrigins('network');
+      }, NETWORK_SETTLE_MS);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [checkOrigins]);
+
+  // Back from the background, perhaps after turning a VPN on or off.
+  useEffect(() => {
+    let previous = AppState.currentState;
+    const subscription = AppState.addEventListener('change', next => {
+      if (previous.match(/inactive|background/) && next === 'active') {
+        checkOrigins('foreground');
+      }
+      previous = next;
+    });
+    return () => subscription.remove();
+  }, [checkOrigins]);
+
+  // Debug builds: pretend an address is down, to exercise the fallback
+  // without a VPN. Toggling the one in use switches away from it.
+  useEffect(() => {
+    if (!__DEV__) {
+      return;
+    }
+    ORIGINS.forEach(origin => {
+      DevSettings.addMenuItem(`Toggle ${origin} down`, () => {
+        const down = simulatedDownRef.current;
+        if (down.has(origin)) {
+          down.delete(origin);
+        } else {
+          down.add(origin);
+        }
+        console.log('[Origins] simulated down:', [...down].join(', ') || '-');
+        checkOrigins('dev menu');
+      });
+    });
+  }, [checkOrigins]);
 
   useEffect(() => {
     const checkAndReload = async () => {
@@ -678,6 +901,7 @@ function WebAppScreen() {
         document.cookie = "REFRESH_TOKEN=${storedToken}; path=/${domainAttr}; max-age=315360000${secureAttr}; SameSite=Strict";
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
+        ${NATIVE_SHARE_FLAG_JS}
         true;
       `;
     } else {
@@ -690,6 +914,7 @@ function WebAppScreen() {
         }
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
+        ${NATIVE_SHARE_FLAG_JS}
         true;
       `;
     }
@@ -717,15 +942,12 @@ function WebAppScreen() {
   // fails unattended cannot paint an error screen behind the slides.
   const showOnboarding = !hasSeenOnboarding;
 
-  const isCertificateError =
-    errorDetail != null && classifyWebViewError(errorDetail) === 'certificate';
+  const displayedErrorDetail = errorDetail ?? httpErrorDetail;
   const overlay = showOnboarding
     ? null
-    : isOffline
-      ? 'offline'
-      : errorDetail
-        ? 'error'
-        : null;
+    : isOffline || displayedErrorDetail
+      ? 'error'
+      : null;
 
   return (
     <View style={styles.container}>
@@ -751,9 +973,13 @@ function WebAppScreen() {
         </TouchableOpacity>
       )}
       <WebView
-        key={`${isDevMode ? 'dev' : 'prod'}-${reloadKey}`}
+        key={`${baseUrl}-${reloadKey}`}
         ref={webViewRef}
         source={{ uri: `${baseUrl}${initialPath}` }}
+        // On iPad, WKWebView sends the desktop Safari UA ("Macintosh", no
+        // "iPad"), so the server can't tell app traffic from a Mac browser.
+        // detectPlatform() in src/lib/analytics/server/userAgent.ts keys on this.
+        applicationNameForUserAgent={`XMobileApp/${DeviceInfo.getVersion()}`}
         sharedCookiesEnabled={true}
         thirdPartyCookiesEnabled={true}
         cacheEnabled={true}
@@ -761,7 +987,31 @@ function WebAppScreen() {
         domStorageEnabled={true}
         onNavigationStateChange={navState => {
           setCanGoBack(navState.canGoBack);
+          if (navState.url) {
+            currentUrlRef.current = navState.url;
+          }
           persistGuestSessionFromCookie();
+        }}
+        onShouldStartLoadWithRequest={request => {
+          // iOS also asks for iframes; only the page itself moves.
+          if (request.isTopFrame === false) {
+            return true;
+          }
+          // A link to our other address (one written into a product
+          // description or a chat message): open it on the address in use,
+          // where the user is logged in and which their network can reach.
+          const target = redirectToActive(
+            request.url,
+            baseUrlRef.current,
+            ORIGINS,
+          );
+          if (!target) {
+            return true;
+          }
+          webViewRef.current?.injectJavaScript(
+            `window.location.assign(${JSON.stringify(target)}); true;`,
+          );
+          return false;
         }}
         style={styles.webview}
         startInLoadingState={true}
@@ -769,7 +1019,12 @@ function WebAppScreen() {
         renderLoading={() => <LoadingView />}
         allowsInlineMediaPlayback={true}
         mediaPlaybackRequiresUserAction={false}
-        onLoadStart={() => {
+        onLoadStart={syntheticEvent => {
+          if (syntheticEvent.nativeEvent.url) {
+            currentUrlRef.current = syntheticEvent.nativeEvent.url;
+          }
+          httpErrorDetailRef.current = null;
+          setHttpErrorDetail(null);
           controller.handleLoadStart();
         }}
         onLoad={() => {
@@ -784,10 +1039,25 @@ function WebAppScreen() {
             description: nativeEvent.description,
             url: nativeEvent.url,
           });
+          if (classifyWebViewError(nativeEvent) !== 'ignore') {
+            // Perhaps this address is blocked on the user's network now.
+            checkOrigins('load error');
+          }
         }}
         onHttpError={syntheticEvent => {
           const { nativeEvent } = syntheticEvent;
           console.warn('WebView HTTP error: ', nativeEvent);
+          const detail = {
+            code: nativeEvent.statusCode,
+            description: nativeEvent.description,
+            url: nativeEvent.url,
+          };
+          httpErrorDetailRef.current = detail;
+          setHttpErrorDetail(detail);
+          // 502/504: the relay can't reach the server, or the server is down.
+          if (nativeEvent.statusCode >= 500) {
+            checkOrigins('http error');
+          }
         }}
         onMessage={async event => {
           try {
@@ -941,6 +1211,8 @@ function WebAppScreen() {
               if (result && webViewRef.current) {
                 webViewRef.current.injectJavaScript(filesResultScript(result));
               }
+            } else if (data.type === 'SHARE_LINK') {
+              await handleShareLinkRequest(data.payload);
             } else if (data.type === 'LOGOUT') {
               await AsyncStorage.removeItem('REFRESH_TOKEN');
               await AsyncStorage.removeItem('FCM_TOKEN_CACHE');
@@ -960,48 +1232,29 @@ function WebAppScreen() {
         injectedJavaScriptBeforeContentLoaded={cookieInjectionJS}
       />
       {isRetrying && !overlay && !showOnboarding && <LoadingView />}
-      {overlay === 'offline' ? (
+      {overlay === 'error' ? (
         <View style={styles.stateContainer}>
           <View style={[styles.iconCircle, { backgroundColor: FILL }]}>
             <WifiOff width={52} height={52} color={ICON_MUTED} />
           </View>
-          <Text style={styles.stateTitle}>{t.offlineTitle}</Text>
-          <Text style={styles.stateBody}>{t.offlineBody}</Text>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={styles.stateButton}
-            onPress={() => {
-              // NetInfo addEventListener is sometimes lazy on VPNs — force a fresh fetch
-              NetInfo.fetch().then(state => {
-                setIsOffline(state.isConnected === false);
-              });
-            }}
-          >
-            <RefreshCw width={18} height={18} color="#ffffff" />
-            <Text style={styles.stateButtonText}>{t.retry}</Text>
-          </TouchableOpacity>
-        </View>
-      ) : overlay === 'error' && errorDetail ? (
-        <View style={styles.stateContainer}>
-          <View style={[styles.iconCircle, { backgroundColor: RED_TINT }]}>
-            <ServerCrash width={50} height={50} color={RED} />
-          </View>
-          <Text style={styles.stateTitle}>{t.errorTitle}</Text>
-          <Text
-            style={[
-              styles.stateBody,
-              isCertificateError && styles.stateBodyTight,
-            ]}
-          >
-            {isCertificateError ? t.certificateBody : t.errorBody}
-          </Text>
-          {isCertificateError && (
-            <Text style={styles.stateHint}>{t.vpnHint}</Text>
-          )}
+          <Text style={styles.stateTitle}>{t.connectionErrorTitle}</Text>
+          <Text style={styles.stateBody}>{t.connectionErrorBody}</Text>
           <TouchableOpacity
             activeOpacity={0.85}
             style={[styles.stateButton, styles.stateButtonSpaced]}
-            onPress={() => controller.retry()}
+            onPress={() => {
+              NetInfo.fetch().then(state => {
+                const offline = state.isConnected === false;
+                setIsOffline(offline);
+                if (!offline) {
+                  httpErrorDetailRef.current = null;
+                  setHttpErrorDetail(null);
+                  controller.retry();
+                  // Maybe the user just turned a VPN on or off.
+                  checkOrigins('retry');
+                }
+              });
+            }}
           >
             <RefreshCw width={18} height={18} color="#ffffff" />
             <Text style={styles.stateButtonText}>{t.retry}</Text>
@@ -1012,9 +1265,11 @@ function WebAppScreen() {
           >
             <Text style={styles.stateSupportText}>{t.supportLink}</Text>
           </TouchableOpacity>
-          <Text style={styles.stateDiagnostics}>
-            {formatDiagnostics(errorDetail, Platform.OS)}
-          </Text>
+          {displayedErrorDetail && (
+            <Text style={styles.stateDiagnostics}>
+              {formatDiagnostics(displayedErrorDetail, Platform.OS)}
+            </Text>
+          )}
         </View>
       ) : null}
       {showOnboarding && (
@@ -1120,16 +1375,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 34,
     borderRadius: 15,
     backgroundColor: NAVY,
-  },
-  stateBodyTight: {
-    marginBottom: 12,
-  },
-  stateHint: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: INK,
-    textAlign: 'center',
-    marginBottom: 24,
   },
   stateButtonSpaced: {
     marginBottom: 12,

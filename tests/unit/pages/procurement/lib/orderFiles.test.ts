@@ -17,14 +17,14 @@ import {
   sortByName,
   toXlsxFile,
   xlsxFilename,
-} from '@/pages/procurement/lib/orderFiles';
-import type { HistoryPrice } from '@/pages/procurement/lib/types';
+} from '@/pages/admin/procurement/lib/orderFiles';
+import type { HistoryPrice } from '@/pages/admin/procurement/lib/types';
 import {
   ExcelFileData,
   IDS_SHEET_NAME,
   ORDER_SHEET_NAME,
   priceHash,
-} from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/utils';
 
 const ORDER = 'order-1';
 const DATE = new Date(2026, 10, 2); // 02-11-2026

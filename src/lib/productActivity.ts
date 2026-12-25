@@ -5,6 +5,7 @@ import {
 } from '@/lib/adminActivity';
 import { categoryLabel, categoryNameById } from '@/lib/categoryActivity';
 import dbClient from '@/lib/dbClient';
+import type { RecommendedChange } from '@/lib/recommendedProducts';
 import type { AdminActivityAction, Prisma, Product } from '@prisma/client';
 
 type ProductSnapshot = Pick<
@@ -47,12 +48,16 @@ export function buildProductUpdateActivity(
   before: ProductSnapshot,
   after: ProductSnapshot,
   names: { category: NamePair; brand: NamePair },
+  recommended?: RecommendedChange,
 ): { action: AdminActivityAction; meta: Prisma.InputJsonObject } | null {
   const changes: Record<string, FieldChange> = changedFields(
     { name: categoryLabel(before.name) },
     { name: categoryLabel(after.name) },
     ['name'],
   );
+  // Positions rather than a yes/no, so the entry reads the same as one
+  // written by the recommended screen.
+  if (recommended != null) changes.recommended = recommended;
   if (before.categoryId !== after.categoryId) {
     changes.category = { from: names.category.from, to: names.category.to };
   }
@@ -114,6 +119,8 @@ async function brandNameById(
 export async function recordProductCreated(
   userId: string | undefined,
   product: Pick<Product, 'id' | 'name' | 'categoryId' | 'imgUrls'>,
+  /** Added to the entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const category = await categoryNameById(product.categoryId);
   logAdminActivity({
@@ -125,6 +132,7 @@ export async function recordProductCreated(
       name: categoryLabel(product.name),
       ...(category != null ? { category } : {}),
       images: product.imgUrls.length,
+      ...extraMeta,
     },
   });
 }
@@ -133,6 +141,8 @@ export async function recordProductUpdated(
   userId: string | undefined,
   before: ProductSnapshot,
   after: ProductSnapshot,
+  recommended?: RecommendedChange,
+  extraMeta?: Prisma.InputJsonObject,
 ): Promise<void> {
   const categoryMoved = before.categoryId !== after.categoryId;
   const brandMoved = before.brandId !== after.brandId;
@@ -142,29 +152,50 @@ export async function recordProductUpdated(
     brandMoved ? brandNameById(before.brandId) : null,
     brandMoved ? brandNameById(after.brandId) : null,
   ]);
-  const activity = buildProductUpdateActivity(before, after, {
-    category: { from: categoryFrom, to: categoryTo },
-    brand: { from: brandFrom, to: brandTo },
-  });
+  const activity = buildProductUpdateActivity(
+    before,
+    after,
+    {
+      category: { from: categoryFrom, to: categoryTo },
+      brand: { from: brandFrom, to: brandTo },
+    },
+    recommended,
+  );
   if (activity == null) return;
   logAdminActivity({
     userId,
     entity: 'PRODUCT',
     action: activity.action,
     entityId: after.id,
-    meta: activity.meta,
+    meta: { ...activity.meta, ...extraMeta },
   });
 }
 
 export function recordProductDeleted(
   userId: string | undefined,
   product: Pick<Product, 'id' | 'name'>,
+  /** Added to the entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): void {
   logAdminActivity({
     userId,
     entity: 'PRODUCT',
     action: 'DELETE',
     entityId: product.id,
-    meta: { name: categoryLabel(product.name) },
+    meta: { name: categoryLabel(product.name), ...extraMeta },
+  });
+}
+
+export function recordProductRestored(
+  userId: string | undefined,
+  product: Pick<Product, 'id' | 'name'>,
+  extraMeta?: Prisma.InputJsonObject,
+): void {
+  logAdminActivity({
+    userId,
+    entity: 'PRODUCT',
+    action: 'UPDATE',
+    entityId: product.id,
+    meta: { name: categoryLabel(product.name), kind: 'RESTORE', ...extraMeta },
   });
 }

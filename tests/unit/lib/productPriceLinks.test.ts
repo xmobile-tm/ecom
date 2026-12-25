@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import { ownedPriceIds, planPriceLinks } from '@/lib/productPriceLinks';
+import type { PriceSnapshot } from '@/lib/priceActivity';
+import {
+  mergePriceChanges,
+  ownedPriceIds,
+  planPriceLinks,
+} from '@/lib/productPriceLinks';
 
 describe('ownedPriceIds', () => {
   test('takes every variant tag price, deduped, and ignores the base price', () => {
@@ -99,5 +104,46 @@ describe('planPriceLinks', () => {
       rows: [{ id: 'mine', productId: 'A' }],
     });
     expect(plan).toEqual({ claim: [], release: [], conflicts: [] });
+  });
+});
+
+describe('mergePriceChanges', () => {
+  const snap = (
+    id: string,
+    productId: string | null,
+    categoryId: string | null,
+  ): PriceSnapshot => ({
+    id,
+    name: id,
+    price: '1',
+    priceInTmt: '20',
+    displayPriceTmt: null,
+    salePriceTmt: null,
+    productId,
+    categoryId,
+    dollarRateId: null,
+    outOfStockAt: null,
+  });
+
+  test('a price claimed and moved in one save is one change, end to end', () => {
+    const merged = mergePriceChanges(
+      [{ before: snap('p', null, 'old'), after: snap('p', 'A', 'old') }],
+      [{ before: snap('p', 'A', 'old'), after: snap('p', 'A', 'new') }],
+    );
+    expect(merged).toEqual([
+      { before: snap('p', null, 'old'), after: snap('p', 'A', 'new') },
+    ]);
+  });
+
+  test('keeps changes that only one batch carries', () => {
+    const released = {
+      before: snap('r', 'A', 'old'),
+      after: snap('r', null, 'old'),
+    };
+    const moved = {
+      before: snap('m', 'A', 'old'),
+      after: snap('m', 'A', 'new'),
+    };
+    expect(mergePriceChanges([released], [moved])).toEqual([released, moved]);
   });
 });

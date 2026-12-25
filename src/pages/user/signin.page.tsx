@@ -54,11 +54,24 @@ export default function Signin() {
   const t = useTranslations();
   const platform = usePlatform();
 
+  // Only the AI-app consent page may send people here to come back: a fixed
+  // path, so this can't be turned into a redirect to another site.
+  const next =
+    typeof router.query.next === 'string' &&
+    router.query.next.startsWith('/oauth/authorize?')
+      ? router.query.next
+      : null;
+
   useEffect(() => {
     if (!isLoading && user) {
-      router.push('/user');
+      // A full page load, not a client-side push: the consent page's
+      // anti-framing headers only come with its own document, so pushed to
+      // inside this one (which a page could have framed) it could be
+      // clickjacked.
+      if (next != null) window.location.assign(next);
+      else router.push('/user');
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, user, router, next]);
 
   if (isLoading) {
     return null;
@@ -83,17 +96,33 @@ export default function Signin() {
     <Box className={signinClasses.boxes.page[platform]}>
       {platform === 'web' && <AuthBrandPanel />}
       <Box className={signinClasses.boxes.formPane[platform]}>
-        <Link href="/user" className={signinClasses.backButton[platform]}>
-          <ArrowLeft size={20} color={navy} />
-        </Link>
+        {platform === 'web' && (
+          <Link href="/user" className={signinClasses.backButton.web}>
+            <ArrowLeft size={20} color={navy} />
+          </Link>
+        )}
         <Box className={signinClasses.boxes.main[platform]}>
           <CardMedia
             component="img"
             src="/logo/xmobile-processed-logo.png"
             className={signinClasses.boxes.logo[platform]}
           />
+          {platform === 'mobile' && (
+            <Box className={signinClasses.pageHeader.mobile}>
+              <Link href="/user" className={signinClasses.backButton.mobile}>
+                <ArrowLeft size={20} color={navy} />
+              </Link>
+              <Typography
+                className={`${signinClasses.pageTitle.mobile} ${fontClassName.className}`}
+              >
+                {t('signin')}
+              </Typography>
+            </Box>
+          )}
           <Typography
-            className={`${signinClasses.h3[platform]} ${fontClassName.className}`}
+            className={`${signinClasses.h3[platform]} ${fontClassName.className} ${
+              platform === 'mobile' ? 'hidden' : ''
+            }`}
             style={{ color: colors.blackText }}
           >
             {t('signin')}
@@ -166,7 +195,7 @@ export default function Signin() {
                     credentials: 'include',
                   });
                   refreshCartCount();
-                  router.push('/');
+                  router.push(next ?? '/');
                 }
               } catch (error) {
                 if (error.name === 'JsonWebTokenError') {

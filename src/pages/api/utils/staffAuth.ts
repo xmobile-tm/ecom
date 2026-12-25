@@ -7,16 +7,17 @@ import {
 } from '@/pages/api/utils/authMiddleware';
 import { ACCESS_SECRET } from '@/pages/api/utils/tokenUtils';
 import type { ResponseApi } from '@/pages/lib/types';
-import { UserRole } from '@prisma/client';
+import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
+import type { UserRole } from '@prisma/client';
 
 /** ADMIN or SUPERUSER (shop staff with catalog admin access). */
 export function isStaff(grade: UserRole | undefined): boolean {
-  return grade === UserRole.ADMIN || grade === UserRole.SUPERUSER;
+  return isStaffGrade(grade);
 }
 
 /** SUPERUSER only (destructive / catalog-wide operations). */
 export function isSuperuser(grade: UserRole | undefined): boolean {
-  return grade === UserRole.SUPERUSER;
+  return isSuperuserGrade(grade);
 }
 
 /** Who passed a bearer check, for routes that log or scope by actor. */
@@ -89,6 +90,27 @@ async function requireBearerGrade(
 }
 
 /**
+ * True when the request carries a live staff access token. It never responds
+ * and never renews an expired token (no cookie rotation on a public GET), so a
+ * public route can widen what staff see without side effects; an expired or
+ * missing token just gets the public view.
+ */
+export async function hasStaffBearer(req: NextApiRequest): Promise<boolean> {
+  const authHeader = req.headers.authorization;
+  if (authHeader == null || !authHeader.startsWith('Bearer ')) return false;
+  if (ACCESS_SECRET == null || ACCESS_SECRET === '') return false;
+  try {
+    const { userId } = await verifyToken(
+      authHeader.split(' ')[1],
+      ACCESS_SECRET,
+    );
+    return isStaff((await currentGrade(userId)) ?? undefined);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Requires `Authorization: Bearer <access JWT>` with ADMIN or SUPERUSER.
  * Rejects with 401 (its long-standing contract; clients treat it as "not staff").
  * Use for routes that cannot use `withAuth` (e.g. bodyParser: false / multipart).
@@ -98,6 +120,17 @@ export async function requireStaffBearerAuth(
   res: NextApiResponse<ResponseApi>,
 ): Promise<BearerActor | null> {
   return requireBearerGrade(req, res, isStaff, 401);
+}
+
+/**
+ * Requires `Authorization: Bearer <access JWT>` of any signed-in account
+ * that still exists, whatever its grade.
+ */
+export async function requireUserBearerAuth(
+  req: NextApiRequest,
+  res: NextApiResponse<ResponseApi>,
+): Promise<BearerActor | null> {
+  return requireBearerGrade(req, res, (grade) => grade != null, 401);
 }
 
 /**

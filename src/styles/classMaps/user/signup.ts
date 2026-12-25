@@ -50,7 +50,13 @@ export const signupClasses = {
   backButton: {
     web: 'absolute left-6 top-6 w-10 h-10 rounded-full bg-fill flex items-center justify-center no-underline',
     mobile:
-      'w-10 h-10 rounded-full bg-fill flex items-center justify-center no-underline mb-4',
+      'w-10 h-10 rounded-full bg-fill flex items-center justify-center no-underline shrink-0',
+  },
+  pageHeader: {
+    mobile: 'flex items-center gap-2.5 w-full mb-2',
+  },
+  pageTitle: {
+    mobile: 'text-[20px] leading-6 font-bold tracking-[-0.01em] text-ink',
   },
   paper: {
     web: 'flex flex-col w-full bg-transparent',

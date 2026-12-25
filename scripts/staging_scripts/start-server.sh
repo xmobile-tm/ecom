@@ -1,3 +1,3 @@
-cd /home/ubuntu/xmobile-staging
-yarn start:staging &> /home/ubuntu/xmobile-staging/logs/next-server.log &
-yarn start:ws &> /home/ubuntu/xmobile-staging/logs/websocket-server.log &
+#!/bin/bash
+# Starts staging's next (3001) and ws (4001) and waits until they answer.
+exec /usr/local/lib/xmobile/staging/services.sh staging start

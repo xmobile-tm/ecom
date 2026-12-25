@@ -111,17 +111,23 @@ function processPendingPushEvents() {
             'Новое уведомление';
           const notificationId =
             data.data?.notificationId || data.data?.id || 'fcm-pending';
-
-          self.registration.showNotification(title, {
+          const tag = data.data?.tag || notificationId;
+          const silent = data.data?.silent === '1';
+          const options = {
             body: body,
             icon: NOTIFICATION_ICON,
             badge: NOTIFICATION_BADGE,
-            tag: notificationId,
+            tag: tag,
             data: data.data || {},
             requireInteraction: false,
-            silent: false,
-            vibrate: [200, 100, 200],
-          });
+            silent: silent,
+            renotify: !silent,
+          };
+          if (!silent) {
+            options.vibrate = [200, 100, 200];
+          }
+
+          self.registration.showNotification(title, options);
         }
       } catch (e) {
         console.warn('[sw.js] Failed to process pending push event:', e);
@@ -192,6 +198,8 @@ function initializeFirebaseMessaging() {
           payload.data?.notificationId ||
           payload.data?.id ||
           'fcm-notification';
+        const tag = payload.data?.tag || notificationId;
+        const silent = payload.data?.silent === '1';
         const notificationData = {
           notificationId,
           type: payload.data?.type,
@@ -201,17 +209,22 @@ function initializeFirebaseMessaging() {
           ...payload.data,
         };
 
-        // Use notificationId as tag to prevent duplicate notifications
-        return self.registration.showNotification(notificationTitle, {
+        const options = {
           body: notificationBody,
           icon: payload.notification?.icon || NOTIFICATION_ICON,
           badge: payload.notification?.badge || NOTIFICATION_BADGE,
-          tag: notificationId, // Use notification ID as tag to prevent duplicates
+          tag: tag,
           data: notificationData,
           requireInteraction: false,
-          silent: false,
-          vibrate: [200, 100, 200],
-        });
+          silent: silent,
+          renotify: !silent,
+        };
+        if (!silent) {
+          options.vibrate = [200, 100, 200];
+        }
+
+        // Use tag when present (e.g. chat-<sessionId>), else notificationId to prevent duplicates
+        return self.registration.showNotification(notificationTitle, options);
       });
 
       firebaseInitialized = true;
@@ -267,20 +280,41 @@ self.addEventListener('push', (event) => {
     badge: NOTIFICATION_BADGE,
     tag: 'notification',
     data: {},
+    requireInteraction: false,
+    silent: false,
   };
 
   if (event.data) {
     try {
       const data = event.data.json();
+      // An FCM push that arrives before Firebase is set up in this worker lands
+      // here too. FCM nests the text under `notification` and our fields under
+      // `data`, so read those before falling back to the placeholder.
+      const fcmNotification = data.notification || {};
+      const fcmData = data.data || {};
       notificationData = {
-        title: data.title || notificationData.title,
-        body: data.body || data.content || notificationData.body,
+        title:
+          data.title ||
+          fcmNotification.title ||
+          fcmData.title ||
+          notificationData.title,
+        body:
+          data.body ||
+          data.content ||
+          fcmNotification.body ||
+          fcmData.body ||
+          notificationData.body,
         icon: data.icon || NOTIFICATION_ICON,
         badge: data.badge || NOTIFICATION_BADGE,
-        tag: data.tag || data.id || notificationData.tag,
-        data: data.data || {},
+        tag:
+          data.tag ||
+          data.id ||
+          fcmData.tag ||
+          fcmData.notificationId ||
+          notificationData.tag,
+        data: fcmData,
         requireInteraction: data.requireInteraction || false,
-        silent: data.silent || false,
+        silent: Boolean(data.silent || fcmData.silent === '1'),
       };
     } catch (e) {
       // If data is text, use it as body
@@ -288,17 +322,23 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const silent = Boolean(notificationData.silent);
+  const options = {
+    body: notificationData.body,
+    icon: notificationData.icon,
+    badge: notificationData.badge,
+    tag: notificationData.tag,
+    data: notificationData.data,
+    requireInteraction: notificationData.requireInteraction,
+    silent,
+    renotify: !silent,
+  };
+  if (!silent) {
+    options.vibrate = [200, 100, 200]; // Vibration pattern for mobile
+  }
+
   event.waitUntil(
-    self.registration.showNotification(notificationData.title, {
-      body: notificationData.body,
-      icon: notificationData.icon,
-      badge: notificationData.badge,
-      tag: notificationData.tag,
-      data: notificationData.data,
-      requireInteraction: notificationData.requireInteraction,
-      silent: notificationData.silent,
-      vibrate: [200, 100, 200], // Vibration pattern for mobile
-    }),
+    self.registration.showNotification(notificationData.title, options),
   );
 });
 
@@ -319,10 +359,25 @@ self.addEventListener('notificationclick', (event) => {
       .then((clientList) => {
         // Determine the URL to navigate to based on notification type
         let url = '/';
+        const isPriceStaleness = notificationData.type === 'PRICE_STALENESS';
         if (orderId) {
           url = `/orders/${orderId}`;
         } else if (sessionId) {
-          url = `/chat?sessionId=${sessionId}`;
+          // Staff pushes carry an /admin/chat link; customers get /chat
+          let clickPath = null;
+          try {
+            clickPath = notificationData.click_action
+              ? new URL(notificationData.click_action, self.location.origin)
+              : null;
+          } catch (e) {
+            clickPath = null;
+          }
+          url =
+            clickPath && clickPath.pathname.startsWith('/admin/chat')
+              ? clickPath.pathname + clickPath.search
+              : `/chat?sessionId=${sessionId}`;
+        } else if (isPriceStaleness) {
+          url = '/admin/prices/update';
         }
 
         // If there's an open window, focus it and navigate if needed
@@ -332,9 +387,8 @@ self.addEventListener('notificationclick', (event) => {
             // Check if we need to navigate to a different page
             const needsNavigation =
               (orderId && !client.url.includes(`/orders/${orderId}`)) ||
-              (sessionId &&
-                !orderId &&
-                !client.url.includes(`/chat?sessionId=${sessionId}`));
+              (sessionId && !orderId && !client.url.includes(url)) ||
+              (isPriceStaleness && !client.url.includes(url));
 
             if (needsNavigation) {
               // Try to navigate if supported (some browsers don't support navigate)

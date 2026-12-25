@@ -52,9 +52,7 @@ import {
   Box,
   Button,
   Dialog,
-  DialogActions,
   DialogContent,
-  DialogTitle,
   FormControlLabel,
   IconButton,
   ListSubheader,
@@ -67,7 +65,7 @@ import {
 import type { Color, Product } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 
 interface AddEditProductDialogProps {
   handleClose: () => void;
@@ -191,6 +189,36 @@ function PriceSelect({
   );
 }
 
+function FormCard({
+  title,
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Box
+      sx={{
+        bgcolor: 'background.paper',
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: 2,
+        p: 2,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.5,
+      }}
+    >
+      {title && (
+        <Typography variant="subtitle1" fontWeight={600}>
+          {title}
+        </Typography>
+      )}
+      {children}
+    </Box>
+  );
+}
+
 export default function AddEditProductDialog({
   handleClose,
   args: {
@@ -205,6 +233,7 @@ export default function AddEditProductDialog({
     categoryId: initCategoryId,
     brandId: initBrandId,
     isOutOfStock: initIsOutOfStock,
+    isRecommended: initIsRecommended,
   },
   snackbarErrorHandler,
   setProduct,
@@ -232,6 +261,9 @@ export default function AddEditProductDialog({
   >([]);
 
   const [isOutOfStock, setIsOutOfStock] = useState(initIsOutOfStock ?? false);
+  const [isRecommended, setIsRecommended] = useState(
+    initIsRecommended ?? false,
+  );
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const [brandId, setBrandId] = useState(initBrandId || '');
   const [brandSearch, setBrandSearch] = useState('');
@@ -280,19 +312,35 @@ export default function AddEditProductDialog({
     [colorOptions, brands, brandId],
   );
 
+  // Waits for the session: the price list is staff only. Keyed on having a token
+  // rather than its value, so a silent refresh does not reload the list.
+  const hasAccessToken = Boolean(accessToken);
+
   useEffect(() => {
+    if (!hasAccessToken) return;
     (async () => {
       // A product being created has no id yet, so it starts with nothing
       // connected; picks made below are staged and written after it is created.
-      if (id != null) setConnectedPrices(await fetchPrices({ productId: id }));
+      if (id != null) {
+        setConnectedPrices(
+          await fetchPrices({ accessToken, fetchWithCreds, productId: id }),
+        );
+      }
     })();
-  }, [id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, hasAccessToken]);
 
   useEffect(() => {
+    if (!hasAccessToken) return;
     (async () => {
-      setCategoryPrices(categoryId ? await fetchPrices({ categoryId }) : []);
+      setCategoryPrices(
+        categoryId
+          ? await fetchPrices({ accessToken, fetchWithCreds, categoryId })
+          : [],
+      );
     })();
-  }, [categoryId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryId, hasAccessToken]);
 
   // What the base-price and variant dropdowns offer.
   const priceOptions = useMemo(() => {
@@ -528,6 +576,12 @@ export default function AddEditProductDialog({
               videoUrls,
               selectedProductId: id,
               isOutOfStock,
+              // Only an actual flip is sent, so saving other fields can't
+              // undo a change made on the recommended screen meanwhile.
+              isRecommended:
+                isRecommended === (initIsRecommended ?? false)
+                  ? undefined
+                  : isRecommended,
               accessToken,
             });
             setSelectedProduct(updatedProduct);
@@ -551,472 +605,564 @@ export default function AddEditProductDialog({
           handleClose();
         }}
       >
-        <DialogTitle>
-          {dialogType === 'add' ? t('addNewProduct') : t('editProduct')}
-        </DialogTitle>
-        <DialogContent sx={{ padding: 0 }}>
-          <Box className={addEditProductDialogClasses.box.flex.gapP}>
-            {/* Always rendered: a product added from a page with no category
-                of its own (the products overview) has nothing to inherit, so
-                the category has to be pickable here. */}
-            <Box className={addEditProductDialogClasses.box.flex.gap}>
-              <Typography>
-                {t('category')}
-                <span style={{ color: 'red' }}>*</span>
-              </Typography>
-              <Select
-                value={categoryId}
-                displayEmpty
-                onChange={(e) => {
-                  setCategoryId(e.target.value);
-                }}
-              >
-                <MenuItem value="" disabled>
-                  {t('selectCategory')}
-                </MenuItem>
-                {flattenedCats.map((cat) => (
-                  <MenuItem value={cat.id} key={cat.id}>
-                    {parseName(cat.name, router.locale)}
-                  </MenuItem>
-                ))}
-              </Select>
-            </Box>
-
-            <Box className="w-full">
-              <Typography>
-                {t('productName')}
-                <span style={{ color: 'red' }}>*</span>
-              </Typography>
-              <TextField
-                label={t('inRussian')}
-                name="productNameInRussian"
-                className={
-                  addEditProductDialogClasses.textField.usual[platform]
-                }
-                defaultValue={parsedProductName.ru ?? ''}
-              />
-              <TextField
-                label={t('inTurkmen')}
-                name="productNameInTurkmen"
-                className={
-                  addEditProductDialogClasses.textField.usual[platform]
-                }
-                defaultValue={parsedProductName.tk ?? ''}
-              />
-              <TextField
-                label={t('inTurkish')}
-                name="productNameInTurkish"
-                className={
-                  addEditProductDialogClasses.textField.usual[platform]
-                }
-                defaultValue={parsedProductName.tr ?? ''}
-              />
-              <TextField
-                label={t('inCharjov')}
-                name="productNameInCharjov"
-                className={
-                  addEditProductDialogClasses.textField.usual[platform]
-                }
-                defaultValue={parsedProductName.ch ?? ''}
-              />
-              <TextField
-                label={`${t('inEnglish')} *`}
-                name="productNameInEnglish"
-                required
-                className={
-                  addEditProductDialogClasses.textField.usual[platform]
-                }
-                defaultValue={parsedProductName.en ?? ''}
-              />
-            </Box>
-            <Box className="w-full">
-              <Typography>{t('price')}</Typography>
-              <PriceSelect
-                value={basePriceId}
-                onChange={(selectedId) => {
-                  if (!ensurePriceConnected(selectedId)) return;
-                  setBasePrice(selectedId ? `[${selectedId}]` : '');
-                }}
-                priceOptions={priceOptions}
-                ownProductId={id}
-                locale={router.locale ?? 'tk'}
-                blocked={pricePickerBlocked}
-                onBlockedOpen={reportPickerBlocked}
-                sx={{ minWidth: 200 }}
-              />
-              {legacyLiteralPrice && (
-                <Typography
-                  variant="caption"
-                  color="textSecondary"
-                  sx={{ display: 'block', mt: 0.5 }}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            px: { xs: 1.5, md: 3 },
+            py: 1.5,
+            bgcolor: 'background.paper',
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+          }}
+        >
+          <Typography variant="h6" component="h2">
+            {dialogType === 'add' ? t('addNewProduct') : t('editProduct')}
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button variant="outlined" color="error" onClick={handleClose}>
+              {t('cancel')}
+            </Button>
+            <LoadingButton loading={loading} variant="contained" type="submit">
+              {t('submit')}
+            </LoadingButton>
+          </Box>
+        </Box>
+        <DialogContent sx={{ p: { xs: 1, md: 3 }, bgcolor: '#f4f5f7' }}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: {
+                xs: 'minmax(0, 1fr)',
+                lg: 'minmax(0, 1fr) 380px',
+              },
+              gap: 2,
+              alignItems: 'start',
+              maxWidth: 1400,
+              mx: 'auto',
+            }}
+          >
+            <Box
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                minWidth: 0,
+              }}
+            >
+              <FormCard title={`${t('productName')} *`}>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                    gap: 2,
+                  }}
                 >
-                  {t('price')}: {legacyLiteralPrice}
-                </Typography>
-              )}
-              {pricePickerBlocked && (
-                <Typography
-                  variant="caption"
-                  color="warning.main"
-                  sx={{ display: 'block', mt: 0.5 }}
-                >
-                  {t('selectCategoryFirst')}
-                </Typography>
-              )}
-              <input type="hidden" name="price" value={basePrice} />
-            </Box>
+                  <TextField
+                    label={t('inRussian')}
+                    name="productNameInRussian"
+                    className="w-full"
+                    defaultValue={parsedProductName.ru ?? ''}
+                  />
+                  <TextField
+                    label={t('inTurkmen')}
+                    name="productNameInTurkmen"
+                    className="w-full"
+                    defaultValue={parsedProductName.tk ?? ''}
+                  />
+                  <TextField
+                    label={t('inTurkish')}
+                    name="productNameInTurkish"
+                    className="w-full"
+                    defaultValue={parsedProductName.tr ?? ''}
+                  />
+                  <TextField
+                    label={t('inCharjov')}
+                    name="productNameInCharjov"
+                    className="w-full"
+                    defaultValue={parsedProductName.ch ?? ''}
+                  />
+                  <TextField
+                    label={`${t('inEnglish')} *`}
+                    name="productNameInEnglish"
+                    required
+                    className="w-full"
+                    defaultValue={parsedProductName.en ?? ''}
+                  />
+                </Box>
+              </FormCard>
 
-            {/* Prices are linked by saving the product, so there is no list
-                to manage here — only a picker that refused to open needs
-                saying out loud. */}
-            {connectError && (
-              <Typography variant="caption" color="error" className="w-full">
-                {connectError}
-              </Typography>
-            )}
-
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={isOutOfStock}
-                  onChange={(e) => setIsOutOfStock(e.target.checked)}
-                  color="error"
+              <FormCard>
+                <ProductImagesEditor
+                  images={productImages}
+                  onChange={setProductImages}
+                  onRemoveExisting={(stored) =>
+                    setDeletedImageUrls((prev) => [...prev, stored])
+                  }
                 />
-              }
-              label={t('outOfStock')}
-            />
+              </FormCard>
 
-            {/* Brand Section */}
-            <Box className="w-full" mt={2}>
-              <Typography>{t('brand')}</Typography>
-              <Box display="flex" gap={1} mb={1}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder={t('brandSearchPlaceholder')}
-                  value={brandSearch}
-                  onChange={(e) => setBrandSearch(e.target.value)}
-                />
-                <Button
-                  variant="contained"
-                  onClick={handleCreateBrand}
-                  disabled={!brandSearch}
+              <FormCard title={t('productDescription')}>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                    gap: 2,
+                  }}
                 >
-                  {t('add') || 'Add'}
-                </Button>
-              </Box>
-              <Box
-                sx={{
-                  border: '1px solid #ccc',
-                  borderRadius: 1,
-                  maxHeight: 200,
-                  overflowY: 'auto',
-                }}
-              >
-                {filteredBrands.length === 0 && (
-                  <Typography
-                    variant="body2"
-                    color="textSecondary"
-                    sx={{ p: 2, textAlign: 'center' }}
-                  >
-                    {t('noBrands')}
-                  </Typography>
-                )}
-                {filteredBrands.map((brand) => (
-                  <Box
-                    key={brand.id}
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="space-between"
-                    p={1}
-                    sx={{
-                      bgcolor:
-                        brandId === brand.id
-                          ? 'rgba(25, 118, 210, 0.08)'
-                          : 'transparent',
-                      '&:hover': {
-                        bgcolor: 'rgba(0, 0, 0, 0.04)',
-                      },
-                    }}
-                  >
-                    {editingBrandId === brand.id ? (
-                      // Edit Mode
-                      <Box display="flex" alignItems="center" gap={1} flex={1}>
+                  <TextField
+                    label={t('inRussian')}
+                    type="text"
+                    name="productDescriptionInRussian"
+                    multiline
+                    minRows={4}
+                    className={
+                      addEditProductDialogClasses.textField.description[
+                        platform
+                      ]
+                    }
+                    placeholder={defaultProductDescRu}
+                    InputLabelProps={{ shrink: true }}
+                    defaultValue={parsedProductDescription.ru}
+                  />
+                  <TextField
+                    label={t('inTurkmen')}
+                    type="text"
+                    name="productDescriptionInTurkmen"
+                    multiline
+                    minRows={4}
+                    className={
+                      addEditProductDialogClasses.textField.description[
+                        platform
+                      ]
+                    }
+                    placeholder={defaultProductDescTk}
+                    InputLabelProps={{ shrink: true }}
+                    defaultValue={parsedProductDescription.tk}
+                  />
+                  <TextField
+                    label={t('inTurkish')}
+                    type="text"
+                    name="productDescriptionInTurkish"
+                    multiline
+                    minRows={4}
+                    className={
+                      addEditProductDialogClasses.textField.description[
+                        platform
+                      ]
+                    }
+                    placeholder={defaultProductDescTr}
+                    InputLabelProps={{ shrink: true }}
+                    defaultValue={parsedProductDescription.tr}
+                  />
+                  <TextField
+                    label={t('inCharjov')}
+                    type="text"
+                    name="productDescriptionInCharjov"
+                    multiline
+                    minRows={4}
+                    className={
+                      addEditProductDialogClasses.textField.description[
+                        platform
+                      ]
+                    }
+                    placeholder={defaultProductDescCh}
+                    InputLabelProps={{ shrink: true }}
+                    defaultValue={parsedProductDescription.ch}
+                  />
+                  <TextField
+                    label={t('inEnglish')}
+                    type="text"
+                    name="productDescriptionInEnglish"
+                    multiline
+                    minRows={4}
+                    className={
+                      addEditProductDialogClasses.textField.description[
+                        platform
+                      ]
+                    }
+                    placeholder={defaultProductDescEn}
+                    InputLabelProps={{ shrink: true }}
+                    defaultValue={parsedProductDescription.en}
+                  />
+                </Box>
+              </FormCard>
+
+              <FormCard title={t('productVideo')}>
+                <Box className="flex flex-col gap-2">
+                  {/* TODO: consider adding videoUrls dynamically (not fixed amount) */}
+                  {videoUrls?.map((videoUrl, index) => (
+                    <Box className="flex" key={`video-${index}`}>
+                      <Box
+                        className={addEditProductDialogClasses.box.flex.inline}
+                      >
+                        {(() => {
+                          if (index === 0) return <TikTokIcon />;
+                          if (index === 1)
+                            return <Instagram className="text-black" />;
+                          return <YouTube className="text-black" />;
+                        })()}
+                      </Box>
+                      <TextField
+                        type="text"
+                        name={`videoUrl${index}`}
+                        className="w-full"
+                        value={videoUrl}
+                        onChange={(event) => {
+                          const newVideoUrls = [...videoUrls];
+                          newVideoUrls[index] = event.currentTarget.value;
+                          setVideoUrls(newVideoUrls);
+                        }}
+                      />
+                    </Box>
+                  ))}
+                </Box>
+              </FormCard>
+
+              <FormCard title={t('tags')}>
+                <Box className="flex flex-col gap-2">
+                  {tags.map((tag, index) => {
+                    const { spec, priceId, colorId } = splitTag(tag);
+                    return (
+                      <Box
+                        className="flex flex-row flex-wrap items-center gap-2"
+                        key={index}
+                      >
                         <TextField
-                          size="small"
-                          fullWidth
-                          value={editBrandName}
-                          onChange={(e) => setEditBrandName(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleUpdateBrand(brand.id);
-                            }
+                          type="text"
+                          name={`tag${index}`}
+                          placeholder={t('tags')}
+                          className={
+                            addEditProductDialogClasses.textField.usual[
+                              platform
+                            ]
+                          }
+                          value={spec}
+                          onChange={(event) => {
+                            const newTags = [...tags];
+                            newTags[index] = composeTag(
+                              event.currentTarget.value,
+                              priceId,
+                              colorId,
+                            );
+                            setTags(newTags);
                           }}
                         />
-                        <IconButton onClick={() => handleUpdateBrand(brand.id)}>
-                          <Check color="primary" />
-                        </IconButton>
-                        <IconButton onClick={() => setEditingBrandId(null)}>
-                          <Close />
+                        <PriceSelect
+                          value={priceId}
+                          onChange={(selectedId) => {
+                            if (!ensurePriceConnected(selectedId)) return;
+                            const newTags = [...tags];
+                            newTags[index] = composeTag(
+                              spec,
+                              selectedId,
+                              colorId,
+                            );
+                            setTags(newTags);
+                          }}
+                          priceOptions={priceOptions}
+                          ownProductId={id}
+                          locale={router.locale ?? 'tk'}
+                          blocked={pricePickerBlocked}
+                          onBlockedOpen={reportPickerBlocked}
+                          sx={{ minWidth: 150 }}
+                        />
+                        <Select
+                          size="small"
+                          displayEmpty
+                          value={colorId}
+                          sx={{ minWidth: 130 }}
+                          onChange={(event) => {
+                            const newTags = [...tags];
+                            newTags[index] = composeTag(
+                              spec,
+                              priceId,
+                              event.target.value,
+                            );
+                            setTags(newTags);
+                          }}
+                        >
+                          <MenuItem value="">
+                            <em>{t('color')}</em>
+                          </MenuItem>
+                          {colorGroups.flatMap((group) => [
+                            <ListSubheader key={`brand-${group.brandId ?? ''}`}>
+                              {group.brandName ?? t('noBrand')}
+                            </ListSubheader>,
+                            ...group.colors.map((color) => (
+                              <MenuItem value={color.id} key={color.id}>
+                                <Box className="flex flex-row items-center gap-2">
+                                  <Box
+                                    sx={{
+                                      width: 16,
+                                      height: 16,
+                                      borderRadius: '50%',
+                                      border: '1px solid #ccc',
+                                      backgroundColor: color.hex,
+                                    }}
+                                  />
+                                  {color.name}
+                                </Box>
+                              </MenuItem>
+                            )),
+                          ])}
+                        </Select>
+                        <IconButton
+                          onClick={() =>
+                            setTags(tags.filter((_, i) => i !== index))
+                          }
+                        >
+                          <CancelIcon fontSize="medium" color="error" />
                         </IconButton>
                       </Box>
-                    ) : (
-                      // Display Mode
-                      <>
+                    );
+                  })}
+                  <Box className={addEditProductDialogClasses.box.flex.rowEnd}>
+                    <Button
+                      variant="outlined"
+                      onClick={() => setTags([...tags, ''])}
+                    >
+                      {t('add')}
+                    </Button>
+                  </Box>
+                </Box>
+              </FormCard>
+            </Box>
+
+            <Box
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                minWidth: 0,
+              }}
+            >
+              <FormCard title={`${t('category')} *`}>
+                {/* Always rendered: a product added from a page with no category
+                of its own (the products overview) has nothing to inherit, so
+                the category has to be pickable here. */}
+                <Select
+                  value={categoryId}
+                  displayEmpty
+                  onChange={(e) => {
+                    setCategoryId(e.target.value);
+                  }}
+                >
+                  <MenuItem value="" disabled>
+                    {t('selectCategory')}
+                  </MenuItem>
+                  {flattenedCats.map((cat) => (
+                    <MenuItem value={cat.id} key={cat.id}>
+                      {parseName(cat.name, router.locale)}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormCard>
+
+              <FormCard title={t('price')}>
+                <PriceSelect
+                  value={basePriceId}
+                  onChange={(selectedId) => {
+                    if (!ensurePriceConnected(selectedId)) return;
+                    setBasePrice(selectedId ? `[${selectedId}]` : '');
+                  }}
+                  priceOptions={priceOptions}
+                  ownProductId={id}
+                  locale={router.locale ?? 'tk'}
+                  blocked={pricePickerBlocked}
+                  onBlockedOpen={reportPickerBlocked}
+                  sx={{ minWidth: 200 }}
+                />
+                {legacyLiteralPrice && (
+                  <Typography
+                    variant="caption"
+                    color="textSecondary"
+                    sx={{ display: 'block', mt: 0.5 }}
+                  >
+                    {t('price')}: {legacyLiteralPrice}
+                  </Typography>
+                )}
+                {pricePickerBlocked && (
+                  <Typography
+                    variant="caption"
+                    color="warning.main"
+                    sx={{ display: 'block', mt: 0.5 }}
+                  >
+                    {t('selectCategoryFirst')}
+                  </Typography>
+                )}
+                <input type="hidden" name="price" value={basePrice} />
+                {/* Prices are linked by saving the product, so there is no list
+                to manage here — only a picker that refused to open needs
+                saying out loud. */}
+                {connectError && (
+                  <Typography
+                    variant="caption"
+                    color="error"
+                    className="w-full"
+                  >
+                    {connectError}
+                  </Typography>
+                )}
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={isOutOfStock}
+                      onChange={(e) => setIsOutOfStock(e.target.checked)}
+                      color="error"
+                    />
+                  }
+                  label={t('outOfStock')}
+                />
+                {/* Turning it on adds the product to the end of the home page's
+                recommended row; the order is set on the recommended screen. */}
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={isRecommended}
+                      onChange={(e) => setIsRecommended(e.target.checked)}
+                    />
+                  }
+                  label={t('recommended')}
+                />
+              </FormCard>
+
+              <FormCard title={t('brand')}>
+                <Box display="flex" gap={1} mb={1}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    placeholder={t('brandSearchPlaceholder')}
+                    value={brandSearch}
+                    onChange={(e) => setBrandSearch(e.target.value)}
+                  />
+                  <Button
+                    variant="contained"
+                    onClick={handleCreateBrand}
+                    disabled={!brandSearch}
+                  >
+                    {t('add') || 'Add'}
+                  </Button>
+                </Box>
+                <Box
+                  sx={{
+                    border: '1px solid #ccc',
+                    borderRadius: 1,
+                    maxHeight: 200,
+                    overflowY: 'auto',
+                  }}
+                >
+                  {filteredBrands.length === 0 && (
+                    <Typography
+                      variant="body2"
+                      color="textSecondary"
+                      sx={{ p: 2, textAlign: 'center' }}
+                    >
+                      {t('noBrands')}
+                    </Typography>
+                  )}
+                  {filteredBrands.map((brand) => (
+                    <Box
+                      key={brand.id}
+                      display="flex"
+                      alignItems="center"
+                      justifyContent="space-between"
+                      p={1}
+                      sx={{
+                        bgcolor:
+                          brandId === brand.id
+                            ? 'rgba(25, 118, 210, 0.08)'
+                            : 'transparent',
+                        '&:hover': {
+                          bgcolor: 'rgba(0, 0, 0, 0.04)',
+                        },
+                      }}
+                    >
+                      {editingBrandId === brand.id ? (
+                        // Edit Mode
                         <Box
                           display="flex"
                           alignItems="center"
                           gap={1}
                           flex={1}
-                          onClick={() => setBrandId(brand.id)}
-                          sx={{ cursor: 'pointer' }}
                         >
-                          {brandId === brand.id ? (
-                            <RadioButtonCheckedIcon
-                              color="primary"
-                              fontSize="small"
-                            />
-                          ) : (
-                            <RadioButtonUncheckedIcon
-                              color="action"
-                              fontSize="small"
-                            />
-                          )}
-                          <Typography>{brand.name}</Typography>
-                        </Box>
-                        <Box>
-                          <IconButton
+                          <TextField
                             size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingBrandId(brand.id);
-                              setEditBrandName(brand.name);
+                            fullWidth
+                            value={editBrandName}
+                            onChange={(e) => setEditBrandName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleUpdateBrand(brand.id);
+                              }
                             }}
+                          />
+                          <IconButton
+                            onClick={() => handleUpdateBrand(brand.id)}
                           >
-                            <Edit fontSize="small" />
+                            <Check color="primary" />
                           </IconButton>
-                          <IconButton
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteBrand(brand);
-                            }}
-                          >
-                            <DeleteOutlined fontSize="small" color="error" />
+                          <IconButton onClick={() => setEditingBrandId(null)}>
+                            <Close />
                           </IconButton>
                         </Box>
-                      </>
-                    )}
-                  </Box>
-                ))}
-              </Box>
-            </Box>
-          </Box>
-
-          <Box className={addEditProductDialogClasses.box.flex.rowGap}>
-            <Typography>{t('productVideo')}:</Typography>
-            {/* TODO: consider adding videoUrls dynamically (not fixed amount) */}
-            {videoUrls?.map((videoUrl, index) => (
-              <Box className="flex" key={`video-${index}`}>
-                <Box className={addEditProductDialogClasses.box.flex.inline}>
-                  {(() => {
-                    if (index === 0) return <TikTokIcon />;
-                    if (index === 1)
-                      return <Instagram className="text-black" />;
-                    return <YouTube className="text-black" />;
-                  })()}
-                </Box>
-                <TextField
-                  type="text"
-                  name={`videoUrl${index}`}
-                  className="w-full"
-                  value={videoUrl}
-                  onChange={(event) => {
-                    const newVideoUrls = [...videoUrls];
-                    newVideoUrls[index] = event.currentTarget.value;
-                    setVideoUrls(newVideoUrls);
-                  }}
-                />
-              </Box>
-            ))}
-          </Box>
-
-          <Box
-            className={addEditProductDialogClasses.box.flex.colGapP[platform]}
-          >
-            <Typography>{t('tags')}:</Typography>
-            {tags.map((tag, index) => {
-              const { spec, priceId, colorId } = splitTag(tag);
-              return (
-                <Box
-                  className={addEditProductDialogClasses.box.flex.rowGap}
-                  key={index}
-                >
-                  <TextField
-                    type="text"
-                    name={`tag${index}`}
-                    placeholder={t('tags')}
-                    className={
-                      addEditProductDialogClasses.textField.usual[platform]
-                    }
-                    value={spec}
-                    onChange={(event) => {
-                      const newTags = [...tags];
-                      newTags[index] = composeTag(
-                        event.currentTarget.value,
-                        priceId,
-                        colorId,
-                      );
-                      setTags(newTags);
-                    }}
-                  />
-                  <PriceSelect
-                    value={priceId}
-                    onChange={(selectedId) => {
-                      if (!ensurePriceConnected(selectedId)) return;
-                      const newTags = [...tags];
-                      newTags[index] = composeTag(spec, selectedId, colorId);
-                      setTags(newTags);
-                    }}
-                    priceOptions={priceOptions}
-                    ownProductId={id}
-                    locale={router.locale ?? 'tk'}
-                    blocked={pricePickerBlocked}
-                    onBlockedOpen={reportPickerBlocked}
-                    sx={{ minWidth: 150 }}
-                  />
-                  <Select
-                    size="small"
-                    displayEmpty
-                    value={colorId}
-                    sx={{ minWidth: 130 }}
-                    onChange={(event) => {
-                      const newTags = [...tags];
-                      newTags[index] = composeTag(
-                        spec,
-                        priceId,
-                        event.target.value,
-                      );
-                      setTags(newTags);
-                    }}
-                  >
-                    <MenuItem value="">
-                      <em>{t('color')}</em>
-                    </MenuItem>
-                    {colorGroups.flatMap((group) => [
-                      <ListSubheader key={`brand-${group.brandId ?? ''}`}>
-                        {group.brandName ?? t('noBrand')}
-                      </ListSubheader>,
-                      ...group.colors.map((color) => (
-                        <MenuItem value={color.id} key={color.id}>
-                          <Box className="flex flex-row items-center gap-2">
-                            <Box
-                              sx={{
-                                width: 16,
-                                height: 16,
-                                borderRadius: '50%',
-                                border: '1px solid #ccc',
-                                backgroundColor: color.hex,
-                              }}
-                            />
-                            {color.name}
+                      ) : (
+                        // Display Mode
+                        <>
+                          <Box
+                            display="flex"
+                            alignItems="center"
+                            gap={1}
+                            flex={1}
+                            onClick={() => setBrandId(brand.id)}
+                            sx={{ cursor: 'pointer' }}
+                          >
+                            {brandId === brand.id ? (
+                              <RadioButtonCheckedIcon
+                                color="primary"
+                                fontSize="small"
+                              />
+                            ) : (
+                              <RadioButtonUncheckedIcon
+                                color="action"
+                                fontSize="small"
+                              />
+                            )}
+                            <Typography>{brand.name}</Typography>
                           </Box>
-                        </MenuItem>
-                      )),
-                    ])}
-                  </Select>
-                  <IconButton
-                    onClick={() => setTags(tags.filter((_, i) => i !== index))}
-                  >
-                    <CancelIcon fontSize="medium" color="error" />
-                  </IconButton>
+                          <Box>
+                            <IconButton
+                              size="small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingBrandId(brand.id);
+                                setEditBrandName(brand.name);
+                              }}
+                            >
+                              <Edit fontSize="small" />
+                            </IconButton>
+                            <IconButton
+                              size="small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteBrand(brand);
+                              }}
+                            >
+                              <DeleteOutlined fontSize="small" color="error" />
+                            </IconButton>
+                          </Box>
+                        </>
+                      )}
+                    </Box>
+                  ))}
                 </Box>
-              );
-            })}
-            <Box className={addEditProductDialogClasses.box.flex.rowEnd}>
-              <Button variant="outlined" onClick={() => setTags([...tags, ''])}>
-                {t('add')}
-              </Button>
+              </FormCard>
             </Box>
           </Box>
-          <Box
-            className={addEditProductDialogClasses.box.flex.descGrid[platform]}
-          >
-            <Typography className="col-span-full">
-              {t('productDescription')}
-            </Typography>
-            <TextField
-              label={t('inRussian')}
-              type="text"
-              name="productDescriptionInRussian"
-              multiline
-              minRows={4}
-              className={
-                addEditProductDialogClasses.textField.description[platform]
-              }
-              defaultValue={parsedProductDescription.ru ?? defaultProductDescRu}
-            />
-            <TextField
-              label={t('inTurkmen')}
-              type="text"
-              name="productDescriptionInTurkmen"
-              multiline
-              minRows={4}
-              className={
-                addEditProductDialogClasses.textField.description[platform]
-              }
-              defaultValue={parsedProductDescription.tk ?? defaultProductDescTk}
-            />
-            <TextField
-              label={t('inTurkish')}
-              type="text"
-              name="productDescriptionInTurkish"
-              multiline
-              minRows={4}
-              className={
-                addEditProductDialogClasses.textField.description[platform]
-              }
-              defaultValue={parsedProductDescription.tr ?? defaultProductDescTr}
-            />
-            <TextField
-              label={t('inCharjov')}
-              type="text"
-              name="productDescriptionInCharjov"
-              multiline
-              minRows={4}
-              className={
-                addEditProductDialogClasses.textField.description[platform]
-              }
-              defaultValue={parsedProductDescription.ch ?? defaultProductDescCh}
-            />
-            <TextField
-              label={t('inEnglish')}
-              type="text"
-              name="productDescriptionInEnglish"
-              multiline
-              minRows={4}
-              className={
-                addEditProductDialogClasses.textField.description[platform]
-              }
-              defaultValue={parsedProductDescription.en ?? defaultProductDescEn}
-            />
-          </Box>
-          <ProductImagesEditor
-            images={productImages}
-            onChange={setProductImages}
-            onRemoveExisting={(stored) =>
-              setDeletedImageUrls((prev) => [...prev, stored])
-            }
-          />
         </DialogContent>
-        <DialogActions>
-          <Button variant="contained" color="error" onClick={handleClose}>
-            {t('cancel')}
-          </Button>
-          <LoadingButton loading={loading} variant="contained" type="submit">
-            {t('submit')}
-          </LoadingButton>
-        </DialogActions>
       </Dialog>
     </>
   );

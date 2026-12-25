@@ -1,5 +1,7 @@
+import { isStaffGrade } from '@/lib/roles';
 import ActiveFilterChips from '@/pages/components/ActiveFilterChips';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
+import EndlessFeed, { FeedEndCard } from '@/pages/components/EndlessFeed';
 import { ProductGridSkeleton } from '@/pages/components/SkeletonLoader';
 import FilterSheet from '@/pages/components/FilterSheet';
 import FilterEmptyState from '@/pages/components/FilterEmptyState';
@@ -13,12 +15,17 @@ import {
   fetchCategoryFacets,
   fetchProducts,
   fetchProductsCount,
+  ProductFeedRequest,
 } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
-import { PRODUCTS_PER_PAGE } from '@/pages/lib/constants';
+import { PRODUCTS_PER_PAGE, SORT_OPTIONS } from '@/pages/lib/constants';
 import { useFilterOptions } from '@/pages/lib/hooks/useFilterOptions';
 import { useLoadMoreSentinel } from '@/pages/lib/hooks/useLoadMoreSentinel';
 import { useProductFilters } from '@/pages/lib/hooks/useProductFilters';
+import {
+  reportSaleAvailability,
+  useSaleAvailability,
+} from '@/pages/lib/hooks/useSaleAvailability';
 import {
   getListSnapshot,
   listKey,
@@ -44,9 +51,10 @@ import {
 } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { parseName } from '@/pages/lib/utils';
+import { saleClasses } from '@/styles/classMaps/components/sale';
 import { appbarClasses } from '@/styles/classMaps/components/appbar';
 import { productIndexPageClasses } from '@/styles/classMaps/product';
-import { fontClassName } from '@/styles/theme';
+import { fontClassName, red } from '@/styles/theme';
 import {
   Alert,
   Box,
@@ -56,9 +64,16 @@ import {
   Snackbar,
   Typography,
 } from '@mui/material';
-import { ArrowLeft, ChevronLeft, ChevronRight, SearchX } from 'lucide-react';
-import { Product } from '@prisma/client';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  SearchX,
+  Tag,
+} from 'lucide-react';
+import { Product, UserRole } from '@prisma/client';
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -68,6 +83,8 @@ interface ProductGridContentProps {
   categoryPath?: ExtendedCategory[];
   // Server-fetched first page so product links are in the SSR HTML, not the skeleton.
   initialProducts?: Product[];
+  // The /sale page: only products on sale, biggest discount first.
+  saleOnly?: boolean;
 }
 
 export default function ProductGridContent({
@@ -75,6 +92,7 @@ export default function ProductGridContent({
   category,
   categoryPath = [],
   initialProducts,
+  saleOnly = false,
 }: ProductGridContentProps) {
   const hasInitialProducts = (initialProducts?.length ?? 0) > 0;
   // Snapshot read once at mount so a back-nav restores the loaded list + scroll.
@@ -111,7 +129,23 @@ export default function ProductGridContent({
     usePrevProductContext();
   const [addEditProductDialog, setAddEditProductDialog] =
     useState<AddEditProductProps>({ open: false, imageUrls: [] });
-  const { user } = useUserContext();
+  const { user, accessToken, isLoading: isUserLoading } = useUserContext();
+  // Staff also see products without images, so they can find and fix them.
+  // The token goes through a ref: its silent refreshes mustn't reset the list,
+  // only the switch to a staff view (once the session has loaded) does.
+  const isStaffViewer =
+    (user?.grade === UserRole.ADMIN || user?.grade === UserRole.SUPERUSER) &&
+    accessToken != null;
+  const staffTokenRef = useRef<string>();
+  staffTokenRef.current = isStaffViewer ? accessToken : undefined;
+  // Home's "view all" for products without photos or a price. Kept in the URL like the
+  // search term, so rail filters narrow it. Staff only: the API answers
+  // anyone else with nothing, so the query waits until the session is known.
+  const imagelessOnly = router.query.imageless === '1';
+  const pricelessOnly = router.query.priceless === '1';
+  const waitForStaff = (imagelessOnly || pricelessOnly) && isUserLoading;
+  // Home's recommended "view all": only the admin's picks, rail filters on top.
+  const recommendedOnly = router.query.recommended === '1';
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
@@ -125,7 +159,24 @@ export default function ProductGridContent({
   const t = useTranslations();
   const platform = usePlatform();
 
-  const { filters, ready: filtersReady, setFilters } = useProductFilters();
+  const {
+    filters,
+    ready: filtersReady,
+    setFilters,
+  } = useProductFilters(
+    saleOnly ? SORT_OPTIONS.DISCOUNT : SORT_OPTIONS.DEFAULT,
+  );
+  // Whether the query is limited to products on sale, by the page or the rail.
+  const saleScope = saleOnly || filters.sale || undefined;
+  // The discount sort also limits the list to products on sale, so only the
+  // sale page may use it; elsewhere a hand-made URL falls back to the default.
+  const sortBy =
+    !saleOnly && filters.sortBy === SORT_OPTIONS.DISCOUNT
+      ? SORT_OPTIONS.DEFAULT
+      : filters.sortBy;
+  // The toggle hides when nothing is on sale, but stays while it is applied.
+  const saleAvailable = useSaleAvailability();
+  const showSaleFilter = !saleOnly && (saleAvailable || filters.sale);
 
   const { restoringRef } = useListRestoration(
     { products, page, hasMore, totalCount },
@@ -225,6 +276,8 @@ export default function ProductGridContent({
       maxPrice: filters.maxPrice,
       searchKeyword,
       inStock: filters.inStock,
+      sale: saleScope,
+      staffToken: staffTokenRef.current,
     })
       .then((data) => {
         if (!cancelled) setCategoryFacets(data);
@@ -243,6 +296,7 @@ export default function ProductGridContent({
     filters.minPrice,
     filters.maxPrice,
     filters.inStock,
+    saleScope,
   ]);
 
   // The API groups by the product's own (leaf) category; the pills show root
@@ -319,8 +373,25 @@ export default function ProductGridContent({
   );
 
   const filterScope = useMemo(
-    () => ({ categoryIds: baseCategoryIds, searchKeyword }),
-    [baseCategoryIds, searchKeyword],
+    () => ({
+      categoryIds: baseCategoryIds,
+      searchKeyword,
+      recommended: recommendedOnly || undefined,
+      imageless: imagelessOnly || undefined,
+      priceless: pricelessOnly || undefined,
+      sale: saleOnly || undefined,
+      staffToken: isStaffViewer ? accessToken : undefined,
+    }),
+    [
+      baseCategoryIds,
+      searchKeyword,
+      recommendedOnly,
+      imagelessOnly,
+      pricelessOnly,
+      saleOnly,
+      isStaffViewer,
+      accessToken,
+    ],
   );
   // Web's rail needs these always. Mobile asks from inside its sheet, for the
   // choices not yet applied, so here it only wants them to explain an empty
@@ -330,7 +401,7 @@ export default function ProductGridContent({
     useFilterOptions(
       filterScope,
       filters,
-      filtersReady && (platform === 'web' || resultIsEmpty),
+      filtersReady && !waitForStaff && (platform === 'web' || resultIsEmpty),
     );
 
   // Monotonic token identifying the newest product query. Quick filter changes
@@ -353,6 +424,7 @@ export default function ProductGridContent({
     if (restoringRef.current) return;
     // A shared link would otherwise load the unfiltered list first.
     if (!filtersReady) return;
+    if (waitForStaff) return;
     loadMorePausedRef.current = false;
     requestGenerationRef.current += 1;
     const generation = requestGenerationRef.current;
@@ -376,9 +448,14 @@ export default function ProductGridContent({
           colors: filters.colors,
           minPrice: filters.minPrice,
           maxPrice: filters.maxPrice,
-          sortBy: filters.sortBy,
+          sortBy,
           locale: router.locale,
           inStock: filters.inStock,
+          sale: saleScope,
+          recommended: recommendedOnly || undefined,
+          imageless: imagelessOnly || undefined,
+          priceless: pricelessOnly || undefined,
+          staffToken: staffTokenRef.current,
         };
 
         if (searchKeyword) {
@@ -388,7 +465,17 @@ export default function ProductGridContent({
         // Total match count for the header (independent of pagination).
         fetchProductsCount(fetchProductsParams)
           .then((total) => {
-            if (isCurrent()) setTotalCount(total);
+            if (!isCurrent()) return;
+            setTotalCount(total);
+            // An unfiltered sale page knows the answer the header link needs.
+            const unfiltered =
+              !searchKeyword &&
+              effectiveCategoryIds.length === 0 &&
+              filters.brandIds.length === 0 &&
+              filters.colors.length === 0 &&
+              !filters.minPrice &&
+              !filters.maxPrice;
+            if (saleOnly && unfiltered) reportSaleAvailability(total > 0);
           })
           .catch(() => {
             if (isCurrent()) setTotalCount(null);
@@ -428,6 +515,12 @@ export default function ProductGridContent({
     effectiveCategoryIds,
     platform,
     webPage,
+    isStaffViewer,
+    recommendedOnly,
+    imagelessOnly,
+    pricelessOnly,
+    saleOnly,
+    waitForStaff,
     setProducts,
     setPrevProducts,
     setPrevCategory,
@@ -453,9 +546,14 @@ export default function ProductGridContent({
         colors: filters.colors,
         minPrice: filters.minPrice,
         maxPrice: filters.maxPrice,
-        sortBy: filters.sortBy,
+        sortBy,
         locale: router.locale,
         inStock: filters.inStock,
+        sale: saleScope,
+        recommended: recommendedOnly || undefined,
+        imageless: imagelessOnly || undefined,
+        priceless: pricelessOnly || undefined,
+        staffToken: staffTokenRef.current,
       };
 
       if (searchKeyword) {
@@ -481,7 +579,15 @@ export default function ProductGridContent({
       if (isCurrent()) setIsLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading, hasMore, page, searchKeyword, filters, effectiveCategoryIds]);
+  }, [
+    isLoading,
+    hasMore,
+    page,
+    searchKeyword,
+    filters,
+    effectiveCategoryIds,
+    saleOnly,
+  ]);
 
   useLoadMoreSentinel({
     sentinelRef: loadMoreTriggerRef,
@@ -490,6 +596,81 @@ export default function ProductGridContent({
     // Web uses numbered pagination instead of infinite scroll.
     enabled: platform !== 'web',
   });
+
+  // --- Endless feed (issue #533) ---------------------------------------
+  // Mobile only: once the list has ended, "You might also like" carries on
+  // with the products around it. Like the marketplaces' feeds it ignores the
+  // shopper's filters (they shaped the list above) and never repeats a card
+  // the list showed. Staff work lists (without photos / price) end there.
+  const listEnded =
+    platform === 'mobile' &&
+    hasAnswered &&
+    !hasMore &&
+    !isLoading &&
+    !imagelessOnly &&
+    !pricelessOnly;
+  const filtersApplied =
+    filters.brandIds.length > 0 ||
+    filters.colors.length > 0 ||
+    !!filters.minPrice ||
+    !!filters.maxPrice ||
+    !!filters.sale;
+  // Without a category, search, filter or page scope the list already was
+  // the whole catalog: there is nothing left to suggest.
+  const listHasScope =
+    effectiveCategoryIds.length > 0 ||
+    !!searchKeyword ||
+    saleOnly ||
+    recommendedOnly ||
+    filtersApplied;
+  const feedAnchorCategoryId =
+    landingCategoryId ??
+    effectiveCategoryIds[0] ??
+    // A search has no category of its own: the top result's stands in.
+    (products[0]?.categoryId as string | undefined);
+  const feedRequest = useMemo<ProductFeedRequest | null>(
+    () =>
+      listEnded && listHasScope
+        ? {
+            anchorCategoryId: feedAnchorCategoryId,
+            continues: {
+              categoryIds:
+                effectiveCategoryIds.length > 0
+                  ? effectiveCategoryIds
+                  : undefined,
+              searchKeyword: searchKeyword || undefined,
+              sale: saleOnly || filters.sale || undefined,
+              recommended: recommendedOnly || undefined,
+              brandIds:
+                filters.brandIds.length > 0 ? filters.brandIds : undefined,
+              colors: filters.colors.length > 0 ? filters.colors : undefined,
+              minPrice: filters.minPrice || undefined,
+              maxPrice: filters.maxPrice || undefined,
+            },
+          }
+        : null,
+    [
+      listEnded,
+      listHasScope,
+      feedAnchorCategoryId,
+      filters.brandIds,
+      filters.colors,
+      filters.minPrice,
+      filters.maxPrice,
+      filters.sale,
+      saleOnly,
+      effectiveCategoryIds,
+      searchKeyword,
+      recommendedOnly,
+    ],
+  );
+  // Where the list ends: say why when filters cut it short.
+  let endOfResultsText: string | undefined;
+  if (products.length > 0) {
+    endOfResultsText = filtersApplied
+      ? t('feedEndOfFilteredResults')
+      : t('feedEndOfResults');
+  }
 
   const handleBackButton = () => {
     if (categoryPath.length > 1) {
@@ -510,6 +691,14 @@ export default function ProductGridContent({
     titleText = parseName(category.name, router.locale ?? 'ru');
   } else if (searchKeyword) {
     titleText = t('searchResultsFor', { keyword: searchKeyword });
+  } else if (imagelessOnly) {
+    titleText = t('imagelessProducts');
+  } else if (pricelessOnly) {
+    titleText = t('pricelessProducts');
+  } else if (recommendedOnly) {
+    titleText = t('recommendedProducts');
+  } else if (saleOnly) {
+    titleText = t('onSaleProducts');
   }
 
   // The seeded first page keeps links in the SSR HTML until the first client
@@ -521,6 +710,18 @@ export default function ProductGridContent({
   // Real total for the current query (all pages); fall back to the loaded
   // count until the count request resolves.
   const displayCount = totalCount != null ? totalCount : products.length;
+
+  // The sale page with nothing narrowing it and a real count of zero: there is
+  // no filter to blame, so point at the catalog instead.
+  const nothingOnSale =
+    saleOnly &&
+    totalCount === 0 &&
+    !searchKeyword &&
+    effectiveCategoryIds.length === 0 &&
+    filters.brandIds.length === 0 &&
+    filters.colors.length === 0 &&
+    !filters.minPrice &&
+    !filters.maxPrice;
 
   // --- Pagination (spec 1473) ------------------------------------------
   const totalPages =
@@ -536,38 +737,41 @@ export default function ProductGridContent({
   };
 
   return (
-    <Box>
-      <Box className={productIndexPageClasses.boxes.appbar[platform]}>
-        {/* Back button — matches the product detail page */}
-        <IconButton
-          aria-label="Back"
-          className={appbarClasses.backButtonCircle[platform]}
-          onClick={handleBackButton}
-        >
-          <ArrowLeft className={appbarClasses.backIconCircle[platform]} />
-        </IconButton>
+    <Layout handleHeaderBackButton={handleBackButton}>
+      <Box>
+        <Box className={productIndexPageClasses.boxes.searchAppbar[platform]}>
+          {/* Back button — matches the product detail page */}
+          <IconButton
+            aria-label="Back"
+            className={appbarClasses.backButtonCircle[platform]}
+            onClick={handleBackButton}
+          >
+            <ArrowLeft className={appbarClasses.backIconCircle[platform]} />
+          </IconButton>
 
-        {platform === 'mobile' && (
-          <Box className="flex-1">
-            <SearchBar
-              searchKeyword={localSearchKeyword}
-              searchPlaceholder={t('search')}
-              setSearchKeyword={setLocalSearchKeyword}
-              showFilter
-              onFilterClick={() => setMobileFilterOpen(true)}
-              formClassName="flex flex-1 items-center gap-2.5"
-            />
-          </Box>
-        )}
-      </Box>
-      <Layout handleHeaderBackButton={handleBackButton}>
+          {platform === 'mobile' && (
+            <Box className="flex-1">
+              <SearchBar
+                searchKeyword={localSearchKeyword}
+                searchPlaceholder={t('search')}
+                setSearchKeyword={setLocalSearchKeyword}
+                showFilter
+                onFilterClick={() => setMobileFilterOpen(true)}
+                formClassName="flex flex-1 items-center gap-2.5"
+              />
+            </Box>
+          )}
+        </Box>
         <FilterSheet
           open={mobileFilterOpen}
           onClose={() => setMobileFilterOpen(false)}
+          showSaleFilter={showSaleFilter}
+          saleScope={saleOnly}
           filters={filters}
           onApply={applyFilters}
           hideSections={hideSections}
           optionsScope={filterScope}
+          showRecommendedSort
         />
         <Box className={productIndexPageClasses.boxes.products[platform]}>
           {isLandingMode && categoryPath.length > 0 && (
@@ -601,6 +805,9 @@ export default function ProductGridContent({
                 minPrice={filters.minPrice}
                 maxPrice={filters.maxPrice}
                 inStock={filters.inStock}
+                sale={filters.sale}
+                showSaleFilter={showSaleFilter}
+                saleScope={saleOnly}
                 onFilterChange={applyFilters}
                 hideSections={hideSections}
                 options={filterOptions}
@@ -613,9 +820,12 @@ export default function ProductGridContent({
                   <ActiveFilterChips
                     filters={filters}
                     onChange={applyFilters}
+                    showSale={!saleOnly}
                   />
                   <SortDropdown
-                    value={filters.sortBy}
+                    showRecommended
+                    showDiscount={saleOnly}
+                    value={sortBy}
                     onChange={(val) => applyFilters({ sortBy: val })}
                   />
                 </Box>
@@ -688,12 +898,44 @@ export default function ProductGridContent({
               )}
               {(() => {
                 if (isLoading && displayProducts.length === 0) {
-                  return <ProductGridSkeleton count={8} />;
+                  return (
+                    <ProductGridSkeleton
+                      count={8}
+                      className={
+                        productIndexPageClasses.boxes.productsGrid[platform]
+                      }
+                    />
+                  );
                 }
-                const isAdmin = ['SUPERUSER', 'ADMIN'].includes(
-                  user?.grade || '',
-                );
-                if (displayProducts.length === 0 && !isAdmin) {
+                const isAdmin = isStaffGrade(user?.grade);
+                // A new product isn't on sale, so the sale page has no
+                // "add product" card.
+                const showAddCard = isAdmin && !saleOnly;
+                if (displayProducts.length === 0 && !showAddCard) {
+                  if (nothingOnSale) {
+                    return (
+                      <Box className={productIndexPageClasses.emptyState.wrap}>
+                        <Box
+                          className={
+                            productIndexPageClasses.emptyState.iconWrap
+                          }
+                        >
+                          <Tag size={28} color={red} />
+                        </Box>
+                        <Typography
+                          className={`${fontClassName.className} ${productIndexPageClasses.emptyState.title}`}
+                        >
+                          {t('noSaleProducts')}
+                        </Typography>
+                        <Link
+                          href="/product"
+                          className={`${fontClassName.className} ${saleClasses.catalogLink}`}
+                        >
+                          {t('allProducts')}
+                        </Link>
+                      </Box>
+                    );
+                  }
                   return (
                     <Box className={productIndexPageClasses.emptyState.wrap}>
                       <Box
@@ -726,7 +968,7 @@ export default function ProductGridContent({
                       productIndexPageClasses.boxes.productsGrid[platform]
                     }
                   >
-                    {isAdmin && (
+                    {showAddCard && (
                       <ProductCard
                         handleClickAddProduct={() =>
                           setAddEditProductDialog({
@@ -753,6 +995,16 @@ export default function ProductGridContent({
                   <CircularProgress />
                 </Box>
               )}
+
+              {listEnded &&
+                (listHasScope ? (
+                  <EndlessFeed
+                    request={feedRequest}
+                    endOfResultsText={endOfResultsText}
+                  />
+                ) : (
+                  products.length > 0 && <FeedEndCard />
+                ))}
 
               {/* Numbered pagination, spec 1473 — web only; mobile keeps the
                   infinite-scroll list it already had. */}
@@ -857,7 +1109,7 @@ export default function ProductGridContent({
             {snackbarMessage?.message && t(snackbarMessage.message)}
           </Alert>
         </Snackbar>
-      </Layout>
-    </Box>
+      </Box>
+    </Layout>
   );
 }

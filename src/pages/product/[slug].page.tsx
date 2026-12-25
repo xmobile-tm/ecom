@@ -1,23 +1,30 @@
-import BASE_URL from '@/lib/ApiEndpoints';
+import { isStaffGrade } from '@/lib/roles';
+import { productCardClasses } from '@/styles/classMaps/components/productCard';
+import { useProductView } from '@/lib/analytics/client';
+import BASE_URL, { SITE_URL } from '@/lib/ApiEndpoints';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import FavoriteButton from '@/pages/components/FavoriteButton';
 import Layout from '@/pages/components/Layout';
 import ProductImageGallery from '@/pages/components/ProductImageGallery';
 import ProductImageLightbox from '@/pages/components/ProductImageLightbox';
+import SaleBadge from '@/pages/components/sale/SaleBadge';
+import SalePrice from '@/pages/components/sale/SalePrice';
 import SimpleBreadcrumbs from '@/pages/components/SimpleBreadcrumbs';
 import { ProductDetailSkeleton } from '@/pages/components/SkeletonLoader';
 import TikTokIcon from '@/pages/components/TikTokIcon';
+import EndlessFeed from '@/pages/components/EndlessFeed';
 import {
   fetchAllProductSlugs,
   fetchColors,
   fetchProducts,
+  ProductFeedRequest,
 } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { displayPriceOrNull } from '@/pages/lib/priceDisplay';
 import { buildCategoryPath } from '@/pages/lib/categoryPathUtils';
 import {
-  curlyBracketRegex,
+  DEFAULT_LOCALE,
   LOCALE_TO_OG_LOCALE,
   mobileBottomNavHeight,
   squareBracketRegex,
@@ -30,8 +37,15 @@ import {
 } from '@/pages/lib/mediaUrls';
 import { useNetworkContext } from '@/pages/lib/NetworkContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
+import { shareLink } from '@/pages/lib/shareLink';
 import { usePrevProductContext } from '@/pages/lib/PrevProductContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
+import {
+  basePriceIdOf,
+  pickDefaultVariant,
+  VariantSale,
+  variantSaleOf,
+} from '@/pages/lib/saleVariant';
 import {
   generateBreadcrumbJsonLd,
   generateHreflangLinks,
@@ -54,6 +68,7 @@ import { isUUID, parseName } from '@/pages/lib/utils';
 import {
   fetchPriceRow,
   computeProductPrice,
+  extractPriceValue,
   parseVariantTag,
   pickVariantColorForSpec,
 } from '@/pages/product/utils';
@@ -63,13 +78,21 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import InstagramIcon from '@mui/icons-material/Instagram';
 import YouTubeIcon from '@mui/icons-material/YouTube';
-import { Alert, Box, IconButton, Snackbar, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  ButtonBase,
+  IconButton,
+  Snackbar,
+  Typography,
+} from '@mui/material';
 import CircularProgress from '@mui/material/CircularProgress';
 import type { Color, Prices, Product } from '@prisma/client';
 import {
   ArrowLeft,
   Banknote,
   CheckCircle2,
+  Share2,
   ShieldCheck,
   Truck,
   XCircle,
@@ -79,7 +102,7 @@ import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'slick-carousel/slick/slick-theme.css';
 import 'slick-carousel/slick/slick.css';
 
@@ -115,8 +138,10 @@ async function resolveJsonLdVariants(tags: string[]) {
     const { priceId } = parseVariantTag(tag);
     const row = priceId ? rows.get(priceId) ?? null : null;
     return {
+      priceId,
       priceTmt: displayPriceOrNull(row),
       isOutOfStock: row == null || row.outOfStockAt != null,
+      sale: variantSaleOf(row),
     };
   });
 }
@@ -197,12 +222,7 @@ export const getStaticProps: GetStaticProps = async ({
 
       const productName = parseName(product.name, locale);
 
-      let priceValue = product.price;
-      const priceMatch = product.price?.match(curlyBracketRegex);
-      if (priceMatch) {
-        priceValue = priceMatch[1];
-      }
-      priceValue = priceValue?.replace(/[^\d.]/g, '');
+      const priceValue = extractPriceValue(product.price);
 
       const productPath = `product/${product.slug}`;
 
@@ -220,15 +240,20 @@ export const getStaticProps: GetStaticProps = async ({
       const imageUrls = rawImages.map((img) => {
         if (img.startsWith('http')) return img;
         return (
-          getAbsoluteProductMediaUrl(BASE_URL, 'good', img) ??
-          `${BASE_URL}/api/localImage?imgUrl=${encodeURIComponent(img)}`
+          getAbsoluteProductMediaUrl(SITE_URL, 'good', img) ??
+          `${SITE_URL}/api/localImage?imgUrl=${encodeURIComponent(img)}`
         );
       });
 
+      // The Offer describes the variant the page opens on.
+      const openedVariant = pickDefaultVariant(
+        await resolveJsonLdVariants(product.tags ?? []),
+        basePriceIdOf(product.price),
+      );
       const offer = pickJsonLdOffer({
         basePrice: priceValue,
         productOutOfStock: product.outOfStockAt != null,
-        variants: await resolveJsonLdVariants(product.tags ?? []),
+        variants: openedVariant ? [openedVariant] : [],
       });
 
       const productJsonLd = generateProductJsonLd({
@@ -316,12 +341,26 @@ function buildEditProductDialogProps(source: Product): AddEditProductProps {
     brandId: source.brandId,
     categoryId: source.categoryId,
     isOutOfStock: source.outOfStockAt != null,
+    isRecommended: source.recommendedOrder != null,
   };
 }
 
 export default function Product({ product: initialProduct }: ProductPageProps) {
   const [product, setProduct] = useState<Product | null>(initialProduct);
+  useProductView(initialProduct?.id);
   const router = useRouter();
+  // "You might also like" under the product: its own category first, then
+  // outward (issue #533). Mobile only; it loads once scrolled near.
+  const feedRequest = useMemo<ProductFeedRequest | null>(
+    () =>
+      initialProduct
+        ? {
+            anchorCategoryId: initialProduct.categoryId,
+            excludeIds: [initialProduct.id],
+          }
+        : null,
+    [initialProduct],
+  );
   const t = useTranslations();
   const { user, accessToken } = useUserContext();
   const { setPrevCategory, setPrevProducts } = usePrevProductContext();
@@ -354,25 +393,48 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   );
   const fetchWithCreds = useFetchWithCreds();
   const platform = usePlatform();
+
+  const handleShare = async () => {
+    const locale = router.locale ?? DEFAULT_LOCALE;
+    // Always the official host, even when browsing through the relay
+    // (xmobiletm.com): most recipients are in TM without a VPN, and TM DNS
+    // may not resolve the relay domain (docs/vpn-access-relay.md).
+    const result = await shareLink(
+      getCanonicalUrl(locale, `product/${product.slug}`),
+      parseName(product.name ?? '{}', locale),
+    );
+    if (result === 'copied') {
+      setSnackbarOpen(true);
+      setSnackbarMessage({ message: 'copied', severity: 'success' });
+    } else if (result === 'failed') {
+      setSnackbarOpen(true);
+      setSnackbarMessage({ message: 'shareFailed', severity: 'error' });
+    }
+  };
   // One index for both the inline gallery and the fullscreen viewer, so moving
   // through images in either keeps the other in step.
   const [imageIndex, setImageIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Selectable variants derived from the product's tags ("<spec> [priceId]{colorId}")
-  const [variants, setVariants] = useState<
+  const [allVariants, setVariants] = useState<
     {
       raw: string;
       specText: string;
       colorId?: string;
       priceTmt?: string;
       isOutOfStock: boolean;
+      priceId?: string;
+      sale: VariantSale | null;
     }[]
   >([]);
   // Selection is two-dimensional: a spec (e.g. "128GB 12GB RAM") and a color
   const [selectedSpec, setSelectedSpec] = useState<string>();
   const [selectedColorId, setSelectedColorId] = useState<string | undefined>();
   const [colorsMap, setColorsMap] = useState<Map<string, Color>>(new Map());
+  // The product whose spec or colour the shopper picked by hand, so reloading
+  // its prices doesn't move them back to the default.
+  const pickedProductId = useRef<string>();
 
   useEffect(() => {
     (async () => {
@@ -382,7 +444,12 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   }, []);
 
   useEffect(() => {
-    if (initialProduct == null) return;
+    if (initialProduct == null) return undefined;
+    // A slower load for the previous product must not land on this one.
+    let cancelled = false;
+    if (pickedProductId.current !== initialProduct.id) {
+      pickedProductId.current = undefined;
+    }
     (async () => {
       const tags = (initialProduct.tags ?? []).map((raw) => ({
         raw,
@@ -424,20 +491,72 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
           // deleted and a tag that never carried a reference at all. The
           // server reaches the same verdict in unavailableVariantTags.
           isOutOfStock: price == null || price.outOfStockAt != null,
+          priceId,
+          sale: variantSaleOf(price),
         };
       });
+      if (cancelled) return;
       // Set together so the base price never shows before the variant's.
       setProduct(pricedProduct);
       setVariants(resolved);
-      // Open on something the user can actually buy; fall back to the first
-      // variant when every one of them is sold out.
-      const firstAvailable =
-        resolved.find((variant) => !variant.isOutOfStock) ?? resolved[0];
-      setSelectedSpec(firstAvailable?.specText);
-      setSelectedColorId(firstAvailable?.colorId);
+      // Open on a discounted variant if one can be bought, else on the first
+      // buyable one, else on the first. The shopper's own pick wins for as long
+      // as it still exists.
+      const priced = resolved.filter((v) => v.priceTmt != null);
+      const opened = pickDefaultVariant(
+        priced.length > 0 ? priced : resolved,
+        basePriceIdOf(initialProduct.price),
+      );
+      const keepPick = pickedProductId.current === initialProduct.id;
+      setSelectedSpec((current) =>
+        keepPick && resolved.some((variant) => variant.specText === current)
+          ? current
+          : opened?.specText,
+      );
+      setSelectedColorId((current) =>
+        keepPick && resolved.some((variant) => variant.colorId === current)
+          ? current
+          : opened?.colorId,
+      );
     })();
+    return () => {
+      cancelled = true;
+    };
     // accessToken intentionally omitted: prices are public
   }, [initialProduct]);
+
+  // Staff see every variant; shoppers only those with a price.
+  const isStaff = isStaffGrade(user?.grade);
+  const variants = useMemo(
+    () =>
+      isStaff ? allVariants : allVariants.filter((v) => v.priceTmt != null),
+    [allVariants, isStaff],
+  );
+
+  // Staff only (shoppers never get these): what has no price to sell at.
+  const unpricedSpecs = new Set(
+    variants
+      .map((v) => v.specText)
+      .filter((spec) =>
+        variants
+          .filter((v) => v.specText === spec)
+          .every((v) => v.priceTmt == null),
+      ),
+  );
+  const unpricedColorIds = new Set(
+    variants
+      .filter((v) => v.specText === selectedSpec && v.priceTmt == null)
+      .map((v) => v.colorId),
+  );
+  const brokenPriceNote = isStaff &&
+    (product as ExtendedProduct | null)?.mainPriceBroken && (
+      <Typography
+        role="alert"
+        className={`${fontClassName.className} ${productCardClasses.brokenPriceHint}`}
+      >
+        {t('mainPriceBrokenHint')}
+      </Typography>
+    );
 
   // Distinct spec options (variant chips), in first-seen order
   const specOptions = useMemo(
@@ -498,10 +617,16 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   // actually buyable, which is why this cannot just check "does the new spec
   // have this colour".
   const handleSelectSpec = (spec: string) => {
+    pickedProductId.current = product?.id;
     setSelectedSpec(spec);
     setSelectedColorId(
       pickVariantColorForSpec(variants, spec, selectedColorId),
     );
+  };
+
+  const handleSelectColor = (colorId: string) => {
+    pickedProductId.current = product?.id;
+    setSelectedColorId(colorId);
   };
 
   // The product's own flag still wins — it covers products with no variants at
@@ -513,6 +638,26 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   // otherwise the product's base resolved price.
   const displayPrice =
     variants.length > 0 ? selectedVariant?.priceTmt ?? '' : product?.price;
+
+  // The sale on that price: the selected variant's, or the base price's.
+  const selectedSale =
+    variants.length > 0
+      ? selectedVariant?.sale
+      : (product as ExtendedProduct | null)?.sale?.base;
+
+  // Biggest discount per spec among its buyable colours, to mark the option.
+  const specSalePercents = useMemo(() => {
+    const percents = new Map<string, number>();
+    if (product?.outOfStockAt != null) return percents;
+    variants.forEach(({ specText, sale, isOutOfStock }) => {
+      if (sale == null || isOutOfStock) return;
+      percents.set(
+        specText,
+        Math.max(sale.percent, percents.get(specText) ?? 0),
+      );
+    });
+    return percents;
+  }, [variants, product?.outOfStockAt]);
 
   // Brand name (real data — included by getStaticProps, not on the base type)
   const brandName = (product as ExtendedProduct | null)?.brand?.name;
@@ -727,7 +872,8 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
 
           {/* info — spec 1517 */}
           <Box className={detailPageClasses.boxes.sideInfo.web}>
-            {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+            {brokenPriceNote}
+            {isStaffGrade(user?.grade) && (
               <Box className="flex flex-row justify-end -mt-2">
                 <IconButton onClick={openEditProductDialog}>
                   <EditIcon color="primary" fontSize="medium" />
@@ -759,7 +905,18 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                 >
                   {parseName(product?.name ?? '{}', router.locale ?? 'tk')}
                 </Typography>
-                <FavoriteButton productId={product.id} variant="detail" />
+                <Box className={detailPageClasses.titleActions}>
+                  <ButtonBase
+                    disableRipple
+                    aria-label={t('share')}
+                    title={t('share')}
+                    className={detailPageClasses.webShareButton}
+                    onClick={handleShare}
+                  >
+                    <Share2 className={detailPageClasses.webShareIcon} />
+                  </ButtonBase>
+                  <FavoriteButton productId={product.id} variant="detail" />
+                </Box>
               </Box>
             </Box>
 
@@ -783,7 +940,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                       !soldOutColorIds.has(colorId);
                     const isSel = colorId === selectedColorId && available;
                     const select = () =>
-                      available && setSelectedColorId(colorId);
+                      available && handleSelectColor(colorId);
                     return canUseSwatches ? (
                       <Box
                         key={colorId}
@@ -803,6 +960,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                         sx={chipSx(isSel, !available)}
                       >
                         {color?.name ?? colorId}
+                        {unpricedColorIds.has(colorId) && ` · ${t('noPrice')}`}
                       </Box>
                     );
                   })}
@@ -822,6 +980,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                   {specOptions.map((spec) => {
                     const delta = specPriceDelta(spec);
                     const soldOut = soldOutSpecs.has(spec);
+                    const salePercent = specSalePercents.get(spec);
                     return (
                       <Box
                         key={spec}
@@ -830,6 +989,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                         sx={chipSx(spec === selectedSpec && !soldOut, soldOut)}
                       >
                         {spec}
+                        {unpricedSpecs.has(spec) && ` · ${t('noPrice')}`}
                         {delta != null && (
                           <Box
                             component="span"
@@ -837,6 +997,9 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                           >
                             {`+${delta}`}
                           </Box>
+                        )}
+                        {salePercent != null && (
+                          <SaleBadge percent={salePercent} size="chip" />
                         )}
                       </Box>
                     );
@@ -852,9 +1015,17 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                 carries the state instead. */}
             {!selectionOutOfStock && (
               <Box className={detailPageClasses.buyBox.priceRow}>
+                {/* eslint-disable-next-line no-nested-ternary */}
                 {priceIsLoading ? (
                   <CircularProgress
                     className={detailPageClasses.circProgress.web}
+                  />
+                ) : selectedSale != null && !priceIsNull ? (
+                  <SalePrice
+                    price={displayPrice}
+                    oldPrice={selectedSale.oldPrice}
+                    percent={selectedSale.percent}
+                    size="detailWeb"
                   />
                 ) : (
                   <>
@@ -983,7 +1154,8 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
       ) : (
         <>
           <Box className={detailPageClasses.boxes.main.mobile}>
-            {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+            {brokenPriceNote}
+            {isStaffGrade(user?.grade) && (
               <Box>
                 <IconButton onClick={openEditProductDialog}>
                   <EditIcon color="primary" fontSize="medium" />
@@ -1000,13 +1172,24 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                 </IconButton>
               </Box>
             )}
-            <IconButton
-              aria-label="Back"
-              className={detailPageClasses.backButton[platform]}
-              onClick={() => router.back()}
-            >
-              <ArrowLeft className={detailPageClasses.backIcon[platform]} />
-            </IconButton>
+            <Box className={detailPageClasses.topRow[platform]}>
+              <IconButton
+                aria-label="Back"
+                className={detailPageClasses.floatingButton[platform]}
+                onClick={() => router.back()}
+              >
+                <ArrowLeft
+                  className={detailPageClasses.floatingIcon[platform]}
+                />
+              </IconButton>
+              <IconButton
+                aria-label={t('share')}
+                className={detailPageClasses.floatingButton[platform]}
+                onClick={handleShare}
+              >
+                <Share2 className={detailPageClasses.floatingIcon[platform]} />
+              </IconButton>
+            </Box>
             {/* images */}
             <Box className={detailPageClasses.boxes.images[platform]}>
               {displayImgUrls.length > 0 && (
@@ -1067,9 +1250,17 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                 {/* Out-of-stock products never show a price. */}
                 {!selectionOutOfStock && (
                   <Box className="flex items-baseline gap-2 mt-[10px]">
-                    {displayPrice == null || displayPrice?.includes('[') ? (
+                    {/* eslint-disable-next-line no-nested-ternary */}
+                    {priceIsLoading ? (
                       <CircularProgress
                         className={detailPageClasses.circProgress.mobile}
+                      />
+                    ) : selectedSale != null && !priceIsNull ? (
+                      <SalePrice
+                        price={displayPrice}
+                        oldPrice={selectedSale.oldPrice}
+                        percent={selectedSale.percent}
+                        size="detailMobile"
                       />
                     ) : (
                       <>
@@ -1107,6 +1298,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                     <Box className="flex flex-col items-start gap-2">
                       {specOptions.map((spec) => {
                         const soldOut = soldOutSpecs.has(spec);
+                        const salePercent = specSalePercents.get(spec);
                         return (
                           <Box
                             key={spec}
@@ -1118,6 +1310,10 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                             )}
                           >
                             {spec}
+                            {unpricedSpecs.has(spec) && ` · ${t('noPrice')}`}
+                            {salePercent != null && (
+                              <SaleBadge percent={salePercent} size="chip" />
+                            )}
                           </Box>
                         );
                       })}
@@ -1147,7 +1343,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                             <Box
                               key={colorId}
                               onClick={() =>
-                                available && setSelectedColorId(colorId)
+                                available && handleSelectColor(colorId)
                               }
                               className={fontClassName.className}
                               sx={chipSx(isSel, !available)}
@@ -1166,6 +1362,8 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                                 />
                               )}
                               {color?.name ?? colorId}
+                              {unpricedColorIds.has(colorId) &&
+                                ` · ${t('noPrice')}`}
                             </Box>
                           );
                         })}
@@ -1177,7 +1375,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
             </Box>
           </Box>
           {description && Object.keys(description).length > 0 && (
-            <Box className="w-full px-4 mt-4 mb-[120px]">
+            <Box className="w-full px-4 mt-4">
               {shortSpecKeys.length > 0 && (
                 <>
                   <Typography
@@ -1225,6 +1423,10 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
               ))}
             </Box>
           )}
+          {/* Clears the fixed add-to-cart bar, feed or not. */}
+          <Box className="w-full px-4 mb-[120px]">
+            <EndlessFeed request={feedRequest} hideWhenEmpty restoreScroll />
+          </Box>
           {selectionOutOfStock ? (
             <Box className="w-full fixed bottom-0 left-0 right-0 z-10">
               <Box
@@ -1301,6 +1503,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
               if (refreshCategoryId != null) {
                 const prods = await fetchProducts({
                   categoryIds: [refreshCategoryId],
+                  staffToken: accessToken,
                 });
                 setProducts(prods);
                 setPrevCategory(refreshCategoryId);

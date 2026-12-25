@@ -1,4 +1,6 @@
 import dbClient from '@/lib/dbClient';
+import { sendChatAnsweredPush } from '@/lib/fcm/fcmService';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
 import {
   ACCESS_SECRET,
@@ -14,21 +16,28 @@ import {
   adminUserIdsOnline,
   touchAdminLastSeen,
 } from '@/ws-server/lib/adminPresence';
+import {
+  attachMessageRefs,
+  resolveMessageRefs,
+} from '@/ws-server/lib/chatRefs';
 import { AuthenticatedConnection } from '@/ws-server/lib/types';
 import {
   createNotificationsForSession,
   getUnreadNotificationsForUser,
+  resolveStaffChatNotifications,
   sendMessage,
   sendNotificationsToUser,
   sendNotificationWithFCMFallback,
   verifySessionParticipant,
   broadcastToSession,
+  broadcastToStaffGroup,
   broadcastPresenceToAdmins,
   broadcastSupportPresence,
   getOnlineUserIds,
   isAdminGrade,
   isUserOnline,
 } from '@/ws-server/lib/utils';
+import { UserRole } from '@prisma/client';
 import cookie from 'cookie';
 import { createServer, IncomingMessage } from 'http';
 import { parse } from 'url';
@@ -172,6 +181,34 @@ const authenticateConnection = async (
   }
 };
 
+const getStaffNameMapping = async (
+  extraUserIds: string[] = [],
+): Promise<Record<string, string>> => {
+  const uniqueExtraIds = Array.from(new Set(extraUserIds));
+  const where =
+    uniqueExtraIds.length > 0
+      ? {
+          OR: [
+            { grade: { in: [UserRole.ADMIN, UserRole.SUPERUSER] } },
+            { id: { in: uniqueExtraIds } },
+          ],
+        }
+      : { grade: { in: [UserRole.ADMIN, UserRole.SUPERUSER] } };
+
+  const staffMembers = await dbClient.user.findMany({
+    where,
+    select: { id: true, name: true },
+  });
+
+  return staffMembers.reduce(
+    (mapping, staffMember) => {
+      mapping[staffMember.id] = staffMember.name;
+      return mapping;
+    },
+    {} as Record<string, string>,
+  );
+};
+
 const handleMessage = async (
   incomingMessage: RawData,
   safeConnection: AuthenticatedConnection,
@@ -180,8 +217,17 @@ const handleMessage = async (
   try {
     const parsedMessage = JSON.parse(incomingMessage.toString());
 
-    const { senderId, senderRole, content, sessionId, timestamp, tempId } =
-      MessageSchema.parse(parsedMessage);
+    const {
+      senderId,
+      senderRole,
+      content,
+      sessionId,
+      timestamp,
+      tempId,
+      replyToId,
+      orderId,
+      productId,
+    } = MessageSchema.parse(parsedMessage);
     parsedTimestamp = timestamp;
 
     if (!tempId) {
@@ -259,6 +305,14 @@ const handleMessage = async (
         where: { tempId },
       });
       if (existing) {
+        const staffNames = existing.replyToId
+          ? await getStaffNameMapping()
+          : {};
+        const [existingWithRefs] = await attachMessageRefs(
+          [existing],
+          session,
+          staffNames,
+        );
         sendMessage(safeConnection, {
           type: 'ack',
           tempId,
@@ -266,10 +320,39 @@ const handleMessage = async (
           timestamp,
           date: existing.updatedAt,
           success: true,
+          replyToId: existingWithRefs.replyToId,
+          orderId: existingWithRefs.orderId,
+          productId: existingWithRefs.productId,
+          replyTo: existingWithRefs.replyTo,
+          order: existingWithRefs.order,
+          product: existingWithRefs.product,
         });
         return;
       }
     }
+
+    const resolvedRefs = await resolveMessageRefs(session, {
+      replyToId,
+      orderId,
+      productId,
+    });
+    if (resolvedRefs.ok === false) {
+      sendMessage(safeConnection, {
+        type: 'ack',
+        success: false,
+        tempId,
+        error: resolvedRefs.error,
+      });
+      return;
+    }
+
+    const resolvedReplyToId = resolvedRefs.replyTo
+      ? resolvedRefs.replyTo.messageId
+      : null;
+    const resolvedOrderId = resolvedRefs.order ? resolvedRefs.order.id : null;
+    const resolvedProductId = resolvedRefs.product
+      ? resolvedRefs.product.id
+      : null;
 
     const message = await dbClient.chatMessage.create({
       data: {
@@ -278,6 +361,9 @@ const handleMessage = async (
         content,
         senderRole,
         sessionId,
+        replyToId: resolvedReplyToId,
+        orderId: resolvedOrderId,
+        productId: resolvedProductId,
       },
     });
 
@@ -298,6 +384,12 @@ const handleMessage = async (
       timestamp,
       date: message.updatedAt,
       success: true,
+      replyToId: resolvedReplyToId,
+      orderId: resolvedOrderId,
+      productId: resolvedProductId,
+      replyTo: resolvedRefs.replyTo,
+      order: resolvedRefs.order,
+      product: resolvedRefs.product,
     });
 
     const outgoingMessage: ChatMessage = {
@@ -310,9 +402,25 @@ const handleMessage = async (
       content,
       isRead: message.isRead,
       date: message.updatedAt,
+      replyToId: resolvedReplyToId,
+      orderId: resolvedOrderId,
+      productId: resolvedProductId,
+      replyTo: resolvedRefs.replyTo,
+      order: resolvedRefs.order,
+      product: resolvedRefs.product,
     };
 
-    broadcastToSession(connections, adminConnections, session, outgoingMessage);
+    const isStaffGroup = isStaffGroupSession(sessionId);
+    if (isStaffGroup) {
+      await broadcastToStaffGroup(adminConnections, outgoingMessage);
+    } else {
+      broadcastToSession(
+        connections,
+        adminConnections,
+        session,
+        outgoingMessage,
+      );
+    }
 
     // Bump session's updatedAt so admin chat lists sort by last message, not
     // session start. Done after broadcast so a failure here can't drop the
@@ -357,6 +465,48 @@ const handleMessage = async (
         'Failed to create/send notifications:',
         notificationError,
       );
+    }
+
+    if (senderRole !== 'FREE' && !isStaffGroup) {
+      try {
+        const resolvedGroups = await resolveStaffChatNotifications(sessionId);
+        const customerName =
+          session.users.find((u) => u.grade === 'FREE')?.name || 'Гость';
+        const staffName = senderName || 'Поддержка';
+
+        resolvedGroups.forEach(({ userId, notificationIds }) => {
+          connections.get(userId)?.forEach((conn) => {
+            sendMessage(conn, {
+              type: 'notifications_resolved',
+              sessionId,
+              notificationIds,
+            });
+          });
+
+          if (userId === senderId) {
+            return;
+          }
+
+          sendChatAnsweredPush(userId, {
+            sessionId,
+            customerName,
+            staffName,
+            replyText: content,
+          }).catch((err) => {
+            console.error(
+              filepath,
+              `Failed to send chat answered push to user ${userId}:`,
+              err,
+            );
+          });
+        });
+      } catch (resolveError) {
+        console.error(
+          filepath,
+          'Failed to resolve staff chat notifications:',
+          resolveError,
+        );
+      }
     }
   } catch (error) {
     if (error instanceof ZodError) {
@@ -410,24 +560,22 @@ const handleGetMessages = async (
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 
-    // Fetch all admins and superusers at once to create a complete name mapping for staff
-    const staffMembers = await dbClient.user.findMany({
-      where: { grade: { in: ['ADMIN', 'SUPERUSER'] } },
-      select: { id: true, name: true },
-    });
-
-    const staffNameMapping = staffMembers.reduce(
-      (mapping, staffMember) => {
-        mapping[staffMember.id] = staffMember.name;
-        return mapping;
-      },
-      {} as Record<string, string>,
+    // Fetch all admins and superusers at once; for the staff group also include
+    // page senderIds so former staff keep their names in history.
+    const extraUserIds = isStaffGroupSession(sessionId)
+      ? messages.map((message) => message.senderId)
+      : [];
+    const staffNameMapping = await getStaffNameMapping(extraUserIds);
+    const messagesWithRefs = await attachMessageRefs(
+      messages,
+      session,
+      staffNameMapping,
     );
 
     sendMessage(safeConnection, {
       type: 'history',
       sessionId,
-      messages: messages.map((message) => ({
+      messages: messagesWithRefs.map((message) => ({
         ...message,
         type: 'message',
         messageId: message.id,
@@ -456,6 +604,10 @@ const handleSessionRelay = async (
 
     if (!sessionId) {
       console.error(filepath, 'Relay message missing sessionId');
+      return;
+    }
+
+    if (isStaffGroupSession(sessionId)) {
       return;
     }
 

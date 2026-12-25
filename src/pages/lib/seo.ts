@@ -1,4 +1,4 @@
-import BASE_URL from '@/lib/ApiEndpoints';
+import { SITE_URL } from '@/lib/ApiEndpoints';
 import {
   BUSINESS_NAME,
   DEFAULT_LOCALE,
@@ -32,7 +32,17 @@ export function getCanonicalUrl(locale: string, path: string): string {
 
   const localePath = cleanPath ? `${targetLocale}/${cleanPath}` : targetLocale;
 
-  return `${BASE_URL}/${localePath}`;
+  return `${SITE_URL}/${localePath}`;
+}
+
+/**
+ * og:image for a page, falling back to the Xmobile logo. Without an og:image,
+ * chat apps preview the first <img> in the HTML, which is the TikTok icon in
+ * the header. The logo is a JPEG because transparent PNGs render on black in
+ * some previews.
+ */
+export function getOgImageUrl(ogImage?: string | null): string {
+  return ogImage || `${SITE_URL}/logo/xmobile-original-logo.jpeg`;
 }
 
 /**
@@ -189,7 +199,7 @@ export function generateSearchTitle(template: string, keyword: string): string {
   return `${template.replace('{keyword}', keyword)} - ${BUSINESS_NAME}`;
 }
 
-const ORGANIZATION_ID = `${BASE_URL}/#organization`;
+const ORGANIZATION_ID = `${SITE_URL}/#organization`;
 
 // Prices follow the dollar rate, so this is no real guarantee. It only has to
 // stay in the future: Google hides prices whose date has passed.
@@ -295,7 +305,7 @@ export function generateProductJsonLd(params: {
         '@type': 'Organization',
         '@id': ORGANIZATION_ID,
         name: BUSINESS_NAME,
-        url: BASE_URL,
+        url: SITE_URL,
       },
       shippingDetails: {
         '@type': 'OfferShippingDetails',
@@ -394,8 +404,8 @@ export function generateOrganizationSchema() {
     '@type': 'Organization',
     '@id': ORGANIZATION_ID,
     name: BUSINESS_NAME, // Xmobile
-    url: BASE_URL,
-    logo: `${BASE_URL}/logo/xmobile-processed-logo.png`,
+    url: SITE_URL,
+    logo: `${SITE_URL}/logo/xmobile-processed-logo.png`,
     sameAs: [
       'https://www.instagram.com/xmobiletm/',
       'https://www.tiktok.com/@xmobiletm',
@@ -412,6 +422,22 @@ export function generateOrganizationSchema() {
 }
 
 /**
+ * Generate WebSite Schema (JSON-LD). Google reads its name and alternateName
+ * to pick the site name shown above results instead of the bare domain.
+ */
+export function generateWebSiteSchema() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': `${SITE_URL}/#website`,
+    name: BUSINESS_NAME,
+    alternateName: ['XMobile', 'xmobile.com.tm'],
+    url: `${SITE_URL}/`,
+    publisher: { '@id': ORGANIZATION_ID },
+  };
+}
+
+/**
  * Generate LocalBusiness Schema (JSON-LD)
  * Defines physical store locations for Google Maps integration.
  * Supports multiple locations dynamically.
@@ -421,9 +447,9 @@ export function generateLocalBusinessSchema() {
     '@context': 'https://schema.org',
     '@type': 'MobilePhoneStore',
     name: store.name,
-    image: `${BASE_URL}/logo/xmobile-processed-logo.png`,
-    '@id': `${BASE_URL}/#store-${store.id}`,
-    url: BASE_URL,
+    image: `${SITE_URL}/logo/xmobile-processed-logo.png`,
+    '@id': `${SITE_URL}/#store-${store.id}`,
+    url: SITE_URL,
     telephone: store.telephone,
     priceRange: '$$',
     address: {

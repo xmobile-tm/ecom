@@ -1,11 +1,14 @@
+import { initAnalytics, setStaffOptOut } from '@/lib/analytics/client';
+import { recordNavigation } from '@/pages/lib/inAppHistory';
+import ChatPopup from '@/pages/components/chat/ChatPopup';
 import Loader from '@/pages/components/Loader';
 import NotificationPromptProvider from '@/pages/components/NotificationPrompt';
 import UpdateModal from '@/pages/components/UpdateModal';
+import { APP_STORE_ID } from '@/pages/lib/appDownload';
 import AbortControllerContextProvider from '@/pages/lib/AbortControllerContext';
 import CartContextProvider from '@/pages/lib/CartContext';
 import CategoryContextProvider from '@/pages/lib/CategoryContext';
 import { ChatContextProvider } from '@/pages/lib/ChatContext';
-import DollarRateContextProvider from '@/pages/lib/DollarRateContext';
 import FavoritesContextProvider from '@/pages/lib/FavoritesContext';
 import NetworkContextProvider from '@/pages/lib/NetworkContext';
 import { parseBridgeMessage } from '@/pages/lib/nativeBridge';
@@ -13,14 +16,17 @@ import { NotificationContextProvider } from '@/pages/lib/NotificationContext';
 import PlatformContextProvider from '@/pages/lib/PlatformContext';
 import PrevProductContextProvider from '@/pages/lib/PrevProductContext';
 import ProductContextProvider from '@/pages/lib/ProductContext';
+import { BUSINESS_NAME } from '@/pages/lib/constants';
+import { getOgImageUrl } from '@/pages/lib/seo';
 import {
   isServiceWorkerSupported,
   isWebView,
   registerServiceWorker,
 } from '@/pages/lib/serviceWorker';
 import { HreflangLink, PageSeoData } from '@/pages/lib/types';
-import UserContextProvider from '@/pages/lib/UserContext';
-import { theme } from '@/pages/lib/utils';
+import StalePricesContextProvider from '@/pages/lib/StalePricesContext';
+import UserContextProvider, { useUserContext } from '@/pages/lib/UserContext';
+import { ownSitePath, theme } from '@/pages/lib/utils';
 import { WebSocketContextProvider } from '@/pages/lib/WebSocketContext';
 import '@/styles/globals.css';
 import { ThemeProvider } from '@mui/material';
@@ -40,6 +46,20 @@ const handleIntlError = (error: IntlError) => {
   }
   console.error(error);
 };
+
+/**
+ * Staff (ADMIN, SUPERUSER) browsing the shop aren't tracked, so their clicks
+ * don't skew the numbers: once the session has loaded, the tracker stops
+ * sending for them (and resumes after they sign out).
+ */
+function AnalyticsStaffOptOut(): null {
+  const { user, isLoading } = useUserContext();
+  const staff = user?.grade === 'ADMIN' || user?.grade === 'SUPERUSER';
+  useEffect(() => {
+    if (!isLoading) setStaffOptOut(staff);
+  }, [isLoading, staff]);
+  return null;
+}
 
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
@@ -61,6 +81,22 @@ export default function App({ Component, pageProps }: AppProps) {
     return true;
   };
   const seoData: PageSeoData = pageProps?.seoData;
+  // Pages with nothing to rank (cart, user, admin, chat…) pass no seoData at
+  // all. Catalog pages pass null when building their SEO data failed; those
+  // stay indexable so a transient fetch error can't drop them from search.
+  const noIndex = pageProps?.seoData === undefined || seoData?.noIndex === true;
+  const siteVerificationKey =
+    process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION_KEY;
+
+  // First-party analytics: automatic page views, batched beacons.
+  useEffect(() => initAnalytics(), []);
+
+  useEffect(() => {
+    const onDone = (_url: string, opts: { shallow?: boolean }) =>
+      recordNavigation(opts);
+    router.events.on('routeChangeComplete', onDone);
+    return () => router.events.off('routeChangeComplete', onDone);
+  }, [router.events]);
 
   // Register Service Worker for notifications (skip in WebView)
   useEffect(() => {
@@ -96,7 +132,9 @@ export default function App({ Component, pageProps }: AppProps) {
                 ? data.payload
                 : data.payload.target;
             if (target) {
-              router.push(target);
+              // Notifications carry absolute xmobile.com.tm links; open them
+              // on this page's host, which may be the relay's.
+              router.push(ownSitePath(target) ?? target);
             }
           }
         } catch (error) {
@@ -183,15 +221,22 @@ export default function App({ Component, pageProps }: AppProps) {
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="XMobile" />
-        <meta
-          name="google-site-verification"
-          content={process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION_KEY}
+        {siteVerificationKey && (
+          <meta name="google-site-verification" content={siteVerificationKey} />
+        )}
+        <link
+          rel="apple-touch-icon"
+          sizes="180x180"
+          href="/icons/apple-touch-icon.png"
         />
-        <link rel="apple-touch-icon" href="/logo/xm-logo.png" />
+        {/* Safari's own "open in the app" banner; WebViews ignore it. */}
+        <meta name="apple-itunes-app" content={`app-id=${APP_STORE_ID}`} />
 
-        <title>{seoData?.title || 'Xmobile'}</title>
+        <title>{seoData?.title || BUSINESS_NAME}</title>
+        <meta property="og:site_name" content={BUSINESS_NAME} />
+        <meta property="og:image" content={getOgImageUrl(seoData?.ogImage)} />
 
-        {seoData?.noIndex === true ? (
+        {noIndex ? (
           <meta name="robots" content="noindex, follow" />
         ) : (
           <meta name="robots" content="index, follow" />
@@ -219,9 +264,6 @@ export default function App({ Component, pageProps }: AppProps) {
               property="og:description"
               content={seoData.ogDescription || seoData.description}
             />
-            {seoData.ogImage && (
-              <meta property="og:image" content={seoData.ogImage} />
-            )}
             <meta property="og:url" content={seoData.canonicalUrl} />
             <meta property="og:type" content={seoData.ogType || 'website'} />
             <meta property="og:locale" content={seoData.ogLocale} />
@@ -251,6 +293,14 @@ export default function App({ Component, pageProps }: AppProps) {
                 }}
               />
             )}
+            {seoData.websiteJsonLd && (
+              <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{
+                  __html: JSON.stringify(seoData.websiteJsonLd),
+                }}
+              />
+            )}
             {seoData.localBusinessJsonLd && (
               <script
                 type="application/ld+json"
@@ -265,6 +315,7 @@ export default function App({ Component, pageProps }: AppProps) {
       <NetworkContextProvider>
         <AbortControllerContextProvider>
           <UserContextProvider>
+            <AnalyticsStaffOptOut />
             <CartContextProvider>
               <WebSocketContextProvider>
                 <NotificationContextProvider>
@@ -272,29 +323,30 @@ export default function App({ Component, pageProps }: AppProps) {
                     <CategoryContextProvider>
                       <ProductContextProvider>
                         <PrevProductContextProvider>
-                          <DollarRateContextProvider>
-                            <PlatformContextProvider>
-                              <NextIntlClientProvider
-                                locale={
-                                  router.locale || router.defaultLocale || 'ru'
-                                }
-                                timeZone="Asia/Ashgabat"
-                                messages={pageProps.messages}
-                                onError={handleIntlError}
-                              >
-                                {showHardUpdateModal ? (
-                                  <UpdateModal type="hard" />
-                                ) : (
-                                  <NotificationPromptProvider>
+                          <PlatformContextProvider>
+                            <NextIntlClientProvider
+                              locale={
+                                router.locale || router.defaultLocale || 'ru'
+                              }
+                              timeZone="Asia/Ashgabat"
+                              messages={pageProps.messages}
+                              onError={handleIntlError}
+                            >
+                              {showHardUpdateModal ? (
+                                <UpdateModal type="hard" />
+                              ) : (
+                                <NotificationPromptProvider>
+                                  <StalePricesContextProvider>
                                     <FavoritesContextProvider>
                                       <Component {...pageProps} />
+                                      <ChatPopup />
                                     </FavoritesContextProvider>
-                                    {isLoading && <Loader />}
-                                  </NotificationPromptProvider>
-                                )}
-                              </NextIntlClientProvider>
-                            </PlatformContextProvider>
-                          </DollarRateContextProvider>
+                                  </StalePricesContextProvider>
+                                  {isLoading && <Loader />}
+                                </NotificationPromptProvider>
+                              )}
+                            </NextIntlClientProvider>
+                          </PlatformContextProvider>
                         </PrevProductContextProvider>
                       </ProductContextProvider>
                     </CategoryContextProvider>

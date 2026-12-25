@@ -1,7 +1,12 @@
 import { categorySiblingOrderBy } from '@/lib/categoryHierarchy';
+import { productsWithoutMainPrice } from '@/lib/cachedPriceSync';
 import dbClient from '@/lib/dbClient';
-import { whereActiveProduct } from '@/lib/prismaActiveScope';
+import {
+  whereActiveProduct,
+  whereListableProduct,
+} from '@/lib/prismaActiveScope';
 import { productSearchWhere } from '@/lib/productSearchWhere';
+import { getOnSaleProducts } from '@/lib/saleProducts';
 import { colorFamilyOf, isColorFamily } from '@/pages/lib/colorFamilies';
 import { Prisma } from '@prisma/client';
 
@@ -18,6 +23,13 @@ export interface ProductFilterQuery {
   minPrice?: string;
   maxPrice?: string;
   inStock?: string;
+  recommended?: string;
+  /** '1': only products on sale, which implies in stock. */
+  sale?: string;
+  /** '1': only products without images. Staff only, see buildProductWhere. */
+  imageless?: string;
+  /** '1': only products without a usable main price. Staff only, like `imageless`. */
+  priceless?: string;
 }
 
 export function toArray(value?: QueryValue): string[] | undefined {
@@ -54,12 +66,26 @@ async function getRecursiveCategoryIds(
   return ids;
 }
 
+export interface ProductWhereOptions {
+  /**
+   * Also match products without images or a price. Only for staff: shoppers
+   * never see them as cards, but an admin has to find one to fix it.
+   */
+  includeImageless?: boolean;
+  /**
+   * The on-sale product ids, when the caller already has them: saves repeating
+   * the lookup. Only used with `sale=1`.
+   */
+  saleProductIds?: string[];
+}
+
 /**
  * Builds the Prisma filter for a storefront query. Returns null when the
  * query can match nothing (its categories no longer exist).
  */
 export async function buildProductWhere(
   query: ProductFilterQuery,
+  { includeImageless = false, saleProductIds }: ProductWhereOptions = {},
 ): Promise<Prisma.ProductWhereInput | null> {
   const {
     searchKeyword,
@@ -71,8 +97,19 @@ export async function buildProductWhere(
     minPrice,
     maxPrice,
     inStock,
+    recommended,
+    imageless,
+    priceless,
+    sale,
   } = query;
-  const where: Prisma.ProductWhereInput = { ...whereActiveProduct };
+  // Asked for by staff only (home's "without photos / price" sections). Anyone
+  // else gets nothing rather than a hint of which products those are.
+  if ((imageless === '1' || priceless === '1') && !includeImageless) {
+    return null;
+  }
+  const where: Prisma.ProductWhereInput = includeImageless
+    ? { ...whereActiveProduct }
+    : { ...whereListableProduct };
 
   const categories = [
     ...(toArray(categoryId) ?? []),
@@ -110,12 +147,41 @@ export async function buildProductWhere(
       : undefined;
   if (colorFilter) where.colors = { some: { id: { in: colorFilter } } };
 
-  if (searchKeyword) {
-    where.AND = productSearchWhere(searchKeyword);
+  // Conditions that must all hold, collected so that none overwrites another.
+  const and: Prisma.ProductWhereInput[] = searchKeyword
+    ? productSearchWhere(searchKeyword)
+    : [];
+
+  // In `AND` rather than on `id`/`outOfStockAt` directly, so it cannot be
+  // undone by another filter on the same field.
+  if (sale === '1') {
+    const ids =
+      saleProductIds ?? (await getOnSaleProducts()).map(({ id }) => id);
+    and.push({ id: { in: ids }, outOfStockAt: null });
+  }
+
+  // Includes those still sold at a variant price: their main one needs fixing.
+  if (priceless === '1') {
+    const unpriced = await productsWithoutMainPrice();
+    and.push({ id: { in: unpriced.map(({ id }) => id) } });
+  }
+
+  if (searchKeyword || and.length > 0) where.AND = and;
+
+  if (imageless === '1') {
+    where.imgUrls = { isEmpty: true };
   }
 
   if (inStock === '1') {
     where.outOfStockAt = null;
+  }
+
+  // '0' is home's newest row, which leaves the picks to the recommended row
+  // so a product never shows twice there.
+  if (recommended === '1') {
+    where.recommendedOrder = { not: null };
+  } else if (recommended === '0') {
+    where.recommendedOrder = null;
   }
 
   // Both bounds and cachedPrice are the shown manat, so they compare directly.
@@ -123,6 +189,8 @@ export async function buildProductWhere(
   const maxTmt = maxPrice ? parseFloat(maxPrice) : NaN;
   if (!Number.isNaN(minTmt) || !Number.isNaN(maxTmt)) {
     where.cachedPrice = {
+      // Keeps an upper bound alone from letting unpriced (0) products back in.
+      ...(includeImageless ? {} : { gt: 0 }),
       ...(Number.isNaN(minTmt) ? {} : { gte: minTmt }),
       ...(Number.isNaN(maxTmt) ? {} : { lte: maxTmt }),
     };

@@ -1,0 +1,205 @@
+import AnalyticsOutlinedIcon from '@mui/icons-material/BarChartOutlined';
+import BrandingWatermarkOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
+import CategoryOutlinedIcon from '@mui/icons-material/GridViewOutlined';
+import ChatOutlinedIcon from '@mui/icons-material/ChatBubbleOutlineOutlined';
+import DnsOutlinedIcon from '@mui/icons-material/ArticleOutlined';
+import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
+import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined';
+import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
+import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
+import StarBorderOutlinedIcon from '@mui/icons-material/StarBorderOutlined';
+import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
+import { SvgIconComponent } from '@mui/icons-material';
+
+export type AdminBadgeKey = 'orders' | 'chat' | 'prices';
+
+export interface AdminNavChild {
+  /** i18n key of the label. */
+  labelKey: string;
+  href: string;
+  /** Only SUPERUSER sees (and may open) this sub-page. */
+  superuserOnly?: boolean;
+  /** Repeats the parent's counter on the sub-page it comes from. */
+  badge?: AdminBadgeKey;
+}
+
+export interface AdminNavItem {
+  /** i18n key of the label (a key that already exists in the locale files). */
+  labelKey: string;
+  href: string;
+  icon: SvgIconComponent;
+  /** Which shared counter (useAdminBadges) shows next to this item. */
+  badge?: AdminBadgeKey;
+  /**
+   * Sub-pages. The parent only expands/collapses (it has no page of its own)
+   * and starts open, highlighted, while one of its sub-pages is the current
+   * page. A sub-page may live outside the parent's URL prefix.
+   */
+  children?: AdminNavChild[];
+}
+
+export interface AdminNavGroup {
+  /** i18n key of the group heading. */
+  titleKey: string;
+  /** Only SUPERUSER sees (and may open) this group. */
+  superuserOnly?: boolean;
+  items: AdminNavItem[];
+}
+
+/** Whether `pathname` is the item's own page or inside its section. */
+export function isNavPathActive(href: string, pathname: string): boolean {
+  if (href === '/admin') return pathname === '/admin';
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Whether the item, or one of its sub-pages, is the current page. */
+export function isNavItemActive(item: AdminNavItem, pathname: string): boolean {
+  return (
+    isNavPathActive(item.href, pathname) ||
+    (item.children ?? []).some((c) => isNavPathActive(c.href, pathname))
+  );
+}
+
+// To add a menu item: add it here (and a label key in all 5 locale files).
+export const adminNav: AdminNavGroup[] = [
+  {
+    titleKey: 'adminNavMain',
+    items: [
+      { labelKey: 'adminNavOverview', href: '/admin', icon: HomeOutlinedIcon },
+      {
+        labelKey: 'adminNavOrders',
+        href: '/admin/orders',
+        icon: ShoppingCartOutlinedIcon,
+        badge: 'orders',
+      },
+      {
+        labelKey: 'adminNavChat',
+        href: '/admin/chat',
+        icon: ChatOutlinedIcon,
+        badge: 'chat',
+      },
+      {
+        labelKey: 'prices',
+        href: '/admin/prices',
+        icon: PaidOutlinedIcon,
+        badge: 'prices',
+        children: [
+          {
+            labelKey: 'updatePrices',
+            href: '/admin/prices/update',
+            badge: 'prices',
+          },
+          { labelKey: 'bulkUpload', href: '/admin/prices/bulk-upload' },
+          { labelKey: 'adminNavPriceList', href: '/admin/prices/list' },
+        ],
+      },
+      {
+        labelKey: 'products',
+        href: '/admin/products',
+        icon: Inventory2OutlinedIcon,
+        children: [
+          { labelKey: 'adminNavEditProducts', href: '/admin/products/edit' },
+          {
+            labelKey: 'adminNavHiddenProducts',
+            href: '/admin/products/hidden',
+          },
+          {
+            labelKey: 'adminNavBulkEdit',
+            href: '/admin/bulk-edit',
+            superuserOnly: true,
+          },
+        ],
+      },
+      {
+        labelKey: 'categories',
+        href: '/admin/categories',
+        icon: CategoryOutlinedIcon,
+      },
+      {
+        labelKey: 'brands',
+        href: '/admin/brands',
+        icon: BrandingWatermarkOutlinedIcon,
+      },
+      {
+        labelKey: 'adminNavColors',
+        href: '/admin/colors',
+        icon: PaletteOutlinedIcon,
+      },
+      {
+        labelKey: 'recommended',
+        href: '/admin/recommended',
+        icon: StarBorderOutlinedIcon,
+      },
+      {
+        labelKey: 'promoBanners',
+        href: '/admin/banners',
+        icon: ImageOutlinedIcon,
+      },
+      {
+        labelKey: 'analytics',
+        href: '/admin/analytics',
+        icon: AnalyticsOutlinedIcon,
+      },
+    ],
+  },
+  {
+    titleKey: 'adminNavSystem',
+    superuserOnly: true,
+    items: [
+      {
+        labelKey: 'adminActivity',
+        href: '/admin/activity',
+        icon: ShieldOutlinedIcon,
+      },
+      {
+        labelKey: 'aiApps',
+        href: '/admin/ai-apps',
+        icon: SmartToyOutlinedIcon,
+      },
+      {
+        labelKey: 'procurement',
+        href: '/admin/procurement',
+        icon: LocalShippingOutlinedIcon,
+      },
+      {
+        labelKey: 'appVersions',
+        href: '/admin/app-version',
+        icon: PhoneAndroidOutlinedIcon,
+      },
+      {
+        labelKey: 'pushRetryConfig',
+        href: '/admin/push-retry-config',
+        icon: NotificationsActiveOutlinedIcon,
+      },
+      {
+        labelKey: 'serverLogs',
+        href: '/admin/server-logs',
+        icon: DnsOutlinedIcon,
+      },
+    ],
+  },
+];
+
+/** The menu a given grade sees, without the SUPERUSER-only entries. */
+export function visibleAdminNav(isSuperuser: boolean): AdminNavGroup[] {
+  if (isSuperuser) return adminNav;
+  return adminNav
+    .filter((group) => !group.superuserOnly)
+    .map((group) => ({
+      ...group,
+      items: group.items.map((item) =>
+        item.children
+          ? {
+              ...item,
+              children: item.children.filter((c) => !c.superuserOnly),
+            }
+          : item,
+      ),
+    }));
+}

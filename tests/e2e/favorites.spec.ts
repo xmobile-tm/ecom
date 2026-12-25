@@ -1,4 +1,10 @@
-import { test, expect, type Page } from '@playwright/test';
+import {
+  test,
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 
 import { E2E_CATALOG, E2E_VARIANT_PRODUCT } from './fixtures/catalog-slugs';
 import { signInAs } from './helpers/auth';
@@ -9,6 +15,20 @@ import { signInAs } from './helpers/auth';
  */
 test.describe.configure({ mode: 'serial' });
 
+/**
+ * Signs in the shared free user and clears its favorites, so a retry doesn't
+ * start from whatever a failed attempt left saved.
+ */
+async function signInWithNoFavorites(context: BrowserContext) {
+  await signInAs(context, 'free');
+  for (const productId of [E2E_CATALOG.productUuid, E2E_VARIANT_PRODUCT.uuid]) {
+    const res = await context.request.delete('/api/favorites', {
+      data: { productId },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+  }
+}
+
 const MOBILE = {
   viewport: { width: 390, height: 844 },
   isMobile: true,
@@ -17,10 +37,13 @@ const MOBILE = {
 };
 
 const productPath = `/product/${E2E_CATALOG.productSlug}`;
-const addHeart = (page: Page) =>
-  page.getByRole('button', { name: 'Добавить в избранное' });
-const removeHeart = (page: Page) =>
-  page.getByRole('button', { name: 'Удалить из избранного' });
+// Ignore hearts on "You might also like" cards inside the mobile endless feed.
+const heartButton = (page: Page, name: string) =>
+  page
+    .getByRole('button', { name })
+    .and(page.locator('button:not([data-testid="endless-feed"] *)'));
+const addHeart = (page: Page) => heartButton(page, 'Добавить в избранное');
+const removeHeart = (page: Page) => heartButton(page, 'Удалить из избранного');
 
 /** Opens a page and waits for UserContext, which ignores taps until then. */
 async function openSignedIn(page: Page, path: string) {
@@ -38,6 +61,20 @@ async function tapAndSave(page: Page, heart: ReturnType<typeof addHeart>) {
   );
   await heart.click();
   expect((await saved).ok()).toBe(true);
+}
+
+/**
+ * Follows a link to `/favorites` and waits for the page's own list request.
+ * The URL changes before the new page renders, so until then the product
+ * page, which shows the product's name twice, is still on screen.
+ */
+async function goToFavorites(page: Page, link: Locator) {
+  const list = page.waitForResponse((res) =>
+    res.url().includes('/api/favorites?locale='),
+  );
+  await link.click();
+  await list;
+  await expect(page).toHaveURL(/\/favorites$/);
 }
 
 /** Favorites both seeded products; only the variant phone has a color. */
@@ -61,7 +98,7 @@ test.describe('Favorites on desktop', () => {
     page,
     context,
   }) => {
-    await signInAs(context, 'free');
+    await signInWithNoFavorites(context);
     await saveBothProducts(page);
     await openSignedIn(page, '/favorites');
     await expect(page.getByText(E2E_CATALOG.productName)).toBeVisible();
@@ -70,9 +107,9 @@ test.describe('Favorites on desktop', () => {
 
     await expect(page).toHaveURL(/colors=red/);
     await expect(page.getByText(E2E_CATALOG.productName)).toHaveCount(0);
-    await expect(
-      page.getByRole('link', { name: E2E_VARIANT_PRODUCT.name }),
-    ).toBeVisible();
+    // By text, not link name: the card's image link is named by its alt too,
+    // so a seeded product with an image has two links with this name.
+    await expect(page.getByText(E2E_VARIANT_PRODUCT.name)).toBeVisible();
 
     await page
       .getByRole('button', { name: E2E_VARIANT_PRODUCT.colorFamilyLabel })
@@ -86,7 +123,7 @@ test.describe('Favorites on desktop', () => {
     page,
     context,
   }) => {
-    await signInAs(context, 'free');
+    await signInWithNoFavorites(context);
     await openSignedIn(page, productPath);
 
     await tapAndSave(page, addHeart(page));
@@ -95,11 +132,10 @@ test.describe('Favorites on desktop', () => {
     await openSignedIn(page, productPath);
     await expect(removeHeart(page)).toBeVisible();
 
-    await page
-      .getByRole('banner')
-      .getByRole('button', { name: 'Избранное' })
-      .click();
-    await expect(page).toHaveURL(/\/favorites$/);
+    await goToFavorites(
+      page,
+      page.getByRole('banner').getByRole('button', { name: 'Избранное' }),
+    );
     await expect(page.getByText(E2E_CATALOG.productName)).toBeVisible();
 
     await tapAndSave(page, removeHeart(page));
@@ -132,19 +168,26 @@ test.describe('Favorites as a guest', () => {
 test.describe('Favorites on a phone', () => {
   test.use(MOBILE);
 
-  test('the bottom bar has favorites in place of search', async ({
+  test('the home header leads to favorites, and the bottom bar has chat instead', async ({
     page,
     context,
   }) => {
-    await signInAs(context, 'free');
+    await signInWithNoFavorites(context);
     await openSignedIn(page, productPath);
     await tapAndSave(page, addHeart(page));
 
     const bar = page.getByRole('navigation').last();
+    await expect(bar.getByRole('button', { name: 'Чат' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Избранное' })).toHaveCount(0);
     await expect(bar.getByRole('button', { name: 'Поиск' })).toHaveCount(0);
-    await bar.getByRole('button', { name: 'Избранное' }).click();
 
-    await expect(page).toHaveURL(/\/favorites$/);
+    await bar.getByRole('button', { name: 'Главная' }).click();
+    await expect(page).toHaveURL((url) => url.pathname === '/');
+    await goToFavorites(
+      page,
+      page.getByRole('button', { name: 'Избранное', exact: true }),
+    );
+
     await expect(page.getByText(E2E_CATALOG.productName)).toBeVisible();
 
     await tapAndSave(page, removeHeart(page));
@@ -152,7 +195,7 @@ test.describe('Favorites on a phone', () => {
   });
 
   test('the sheet filters the list once applied', async ({ page, context }) => {
-    await signInAs(context, 'free');
+    await signInWithNoFavorites(context);
     await saveBothProducts(page);
     await openSignedIn(page, '/favorites');
     await expect(page.getByText(E2E_CATALOG.productName)).toBeVisible();

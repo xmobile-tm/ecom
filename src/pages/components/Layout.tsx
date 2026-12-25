@@ -1,10 +1,12 @@
 import BASE_URL from '@/lib/ApiEndpoints';
 import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog';
+import AppInstallBar from '@/pages/components/AppInstallBar';
 import CustomAppBar from '@/pages/components/Appbar';
 import ChatWidget from '@/pages/components/chat/ChatWidget';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import Footer from '@/pages/components/Footer';
 import FcmManager from '@/pages/components/FcmManager';
+import HomeSnowfall from '@/pages/components/seasonal/HomeSnowfall';
 import { fetchCategories, fetchProducts } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { MAIN_BG_COLOR, mobileBottomNavHeight } from '@/pages/lib/constants';
@@ -22,8 +24,9 @@ import { deleteCategory } from '@/pages/lib/utils';
 import { layoutClasses } from '@/styles/classMaps/components/layout';
 import { snackbarClasses } from '@/styles/classMaps/components/snackbar';
 import { fontClassName } from '@/styles/theme';
-import { Box, Snackbar, Typography } from '@mui/material';
-import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import { appbarClasses } from '@/styles/classMaps/components/appbar';
+import { Box, IconButton, Snackbar, Typography } from '@mui/material';
+import { AlertTriangle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { ReactNode, useEffect, useState } from 'react';
 
@@ -38,17 +41,24 @@ type SnackbarSeverity = 'success' | 'error' | 'warning';
 interface LayoutProps {
   children: ReactNode;
   handleHeaderBackButton?: () => void;
+  /**
+   * Also show handleHeaderBackButton on mobile, where the Appbar renders
+   * nothing off the home screen. `mobilePageTitle` places the existing page
+   * title beside it when that screen has one.
+   */
+  mobileBackButton?: boolean;
+  mobilePageTitle?: string;
   showHomeHeader?: boolean;
   onHomeFilterClick?: () => void;
-  mobileChatFabBottom?: number;
 }
 
 export default function Layout({
   children,
   handleHeaderBackButton,
+  mobileBackButton = false,
+  mobilePageTitle,
   showHomeHeader = false,
   onHomeFilterClick,
-  mobileChatFabBottom,
 }: LayoutProps) {
   const [editCategoriesModal, setEditCategoriesModal] =
     useState<EditCategoriesProps>({ open: false });
@@ -80,7 +90,15 @@ export default function Layout({
   }, []);
 
   return (
-    <Box className={layoutClasses.main[platform]}>
+    <Box
+      className={
+        platform === 'mobile' && showHomeHeader
+          ? layoutClasses.main.mobileHome
+          : layoutClasses.main[platform]
+      }
+    >
+      {/* Home has its own app card mid-page (AppDownloadBanner). */}
+      {platform === 'mobile' && !showHomeHeader && <AppInstallBar />}
       <CustomAppBar
         handleBackButton={handleHeaderBackButton}
         showHomeHeader={showHomeHeader}
@@ -89,10 +107,35 @@ export default function Layout({
         setEditCategoriesModal={setEditCategoriesModal}
       />
       <FcmManager />
+      {showHomeHeader && <HomeSnowfall />}
       <Box
         component="main"
         className={`bg-[${MAIN_BG_COLOR}] min-h-screen w-full relative flex flex-col`}
       >
+        {platform === 'mobile' &&
+          mobileBackButton &&
+          handleHeaderBackButton && (
+            <Box
+              className={layoutClasses.mobileBackButton}
+              data-mobile-page-header
+            >
+              <IconButton
+                aria-label={t('back')}
+                className={appbarClasses.backButtonCircle.mobile}
+                onClick={handleHeaderBackButton}
+              >
+                <ArrowLeft className={appbarClasses.backIconCircle.mobile} />
+              </IconButton>
+              {mobilePageTitle && (
+                <Typography
+                  component="h1"
+                  className={`${fontClassName.className} ${layoutClasses.mobilePageTitle}`}
+                >
+                  {mobilePageTitle}
+                </Typography>
+              )}
+            </Box>
+          )}
         <Box
           className="flex-1 flex flex-col w-full"
           // clearance for the fixed mobile bottom nav (Footer.tsx) so page
@@ -169,6 +212,7 @@ export default function Layout({
                   setSelectedCategoryId(updatedCategories[0].id);
                   const prods = await fetchProducts({
                     categoryIds: [updatedCategories[0].id],
+                    staffToken: accessToken,
                   });
                   setProducts(prods);
                   setPrevProducts(prods);
@@ -223,7 +267,7 @@ export default function Layout({
           </Typography>
         </Box>
       </Snackbar>
-      <ChatWidget mobileFabBottom={mobileChatFabBottom} />
+      <ChatWidget />
     </Box>
   );
 }

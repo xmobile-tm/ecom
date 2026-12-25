@@ -1,11 +1,23 @@
-import { RateLike } from '@/lib/dollarRates';
+import {
+  ExtendedProduct,
+  ExtendedCategory,
+  FetchWithCredsType,
+} from '@/pages/lib/types';
+import { priceAmountsChanged, saleSetOrChanged } from '@/lib/priceCheckedAt';
+import {
+  RateLike,
+  rateForPrice,
+  recomputedPriceFields,
+} from '@/lib/dollarRates';
 import { curlyBracketRegex, squareBracketRegex } from '@/pages/lib/constants';
 import {
   displayPriceOf,
   displayPriceOrNull,
   parsePrice,
+  regularPriceOf,
+  salePercentOf,
+  salePriceOf,
 } from '@/pages/lib/priceDisplay';
-import { ExtendedCategory, FetchWithCredsType } from '@/pages/lib/types';
 import { Color, Prices, Product } from '@prisma/client';
 import Papa, { ParseResult } from 'papaparse';
 import { ChangeEvent, Dispatch, SetStateAction } from 'react';
@@ -14,7 +26,7 @@ import * as XLSX from 'xlsx';
 const regex = /(".*?"|[^",]+|(?<=,)(?=,)|(?<=,)$|^,)/g;
 export type TableData = (string | number | boolean | null)[][];
 // Column order for the update-prices table: the name and the rate it converts
-// at lead, then the three figures being edited, then the row's category, stock
+// at lead, then the four figures being edited, then the row's category, stock
 // state and how stale it is.
 // The id
 // trails every data row as the stable edit key but is never drawn — the table
@@ -25,10 +37,11 @@ export const PRICE_RATE_IDX = 1;
 export const PRICE_DOLLAR_IDX = 2;
 export const PRICE_MANAT_IDX = 3;
 export const PRICE_DISPLAY_IDX = 4;
-export const PRICE_CATEGORY_IDX = 5;
-export const PRICE_OUT_OF_STOCK_IDX = 6;
-export const PRICE_UPDATED_IDX = 7;
-export const PRICE_ID_IDX = 8;
+export const PRICE_SALE_IDX = 5;
+export const PRICE_CATEGORY_IDX = 6;
+export const PRICE_OUT_OF_STOCK_IDX = 7;
+export const PRICE_UPDATED_IDX = 8;
+export const PRICE_ID_IDX = 9;
 
 export const handleFileUpload = (
   event: ChangeEvent<HTMLInputElement>,
@@ -138,12 +151,12 @@ export const parseOrderVariant = (raw: string): VariantDisplay => {
 
 // The category cell holds the raw categoryId, not a display name: resolving the
 // localized name needs the category tree, which lives in the page's context.
-// `updatedAt` is normalized to an ISO string because it arrives as a Date from
+// Dates are normalized to an ISO string because they arrive as a Date from
 // Prisma but as a string once it has been through JSON.
 /**
  * Whether a price-table column accepts typed text.
  *
- * The row's `onInput` handler is bound to every cell, but only these four are
+ * The row's `onInput` handler is bound to every cell, but only these five are
  * `contentEditable`. The rest render widgets — a category select, an
  * out-of-stock checkbox — whose own native events bubble up to that same
  * handler, so the two have to agree on one definition of "editable".
@@ -152,7 +165,8 @@ export const isEditablePriceCell = (cellIndex: number): boolean =>
   cellIndex === PRICE_NAME_IDX ||
   cellIndex === PRICE_DOLLAR_IDX ||
   cellIndex === PRICE_MANAT_IDX ||
-  cellIndex === PRICE_DISPLAY_IDX;
+  cellIndex === PRICE_DISPLAY_IDX ||
+  cellIndex === PRICE_SALE_IDX;
 
 export interface VariantStockChoice {
   specText: string;
@@ -194,10 +208,13 @@ export const processPrices = (prices: Prices[]): TableData => {
     row.dollarRateId ?? null,
     row.price,
     parsePrice(row.priceInTmt),
-    parsePrice(displayPriceOf(row)),
+    parsePrice(regularPriceOf(row)),
+    row.salePriceTmt ?? null,
     row.categoryId,
     row.outOfStockAt != null,
-    row.updatedAt != null ? new Date(row.updatedAt).toISOString() : null,
+    row.priceCheckedAt != null
+      ? new Date(row.priceCheckedAt).toISOString()
+      : null,
     row.id,
   ]) as TableData;
 
@@ -208,9 +225,10 @@ export const processPrices = (prices: Prices[]): TableData => {
       'Dollars',
       'Manat',
       'Display',
+      'Sale price',
       'Category',
       'Out of stock',
-      'Updated',
+      'Checked',
     ],
     ...processedPrices,
   ];
@@ -223,7 +241,11 @@ export const isPriceValid = (price: string): boolean => {
 // A pending edit is column-shaped apart from stock, which stays a boolean all
 // the way from the checkbox to the PUT body: `outOfStockAt` is the server's to
 // stamp, and a client inventing one would overwrite the retention deadline.
-export type PriceEdit = Partial<Prices> & { isOutOfStock?: boolean };
+// `markChecked` is likewise edit-only: "set priceCheckedAt to now" on save.
+export type PriceEdit = Partial<Prices> & {
+  isOutOfStock?: boolean;
+  markChecked?: boolean;
+};
 
 // Overlays typed-but-unsaved edits onto derived table rows. Edits are keyed by
 // price id (not row index) so re-sorting/filtering/searching can never merge one
@@ -243,6 +265,9 @@ export const applyPendingEdits = (
       next[PRICE_MANAT_IDX] = parsePrice(edit.priceInTmt);
     if (edit.displayPriceTmt != null)
       next[PRICE_DISPLAY_IDX] = parsePrice(edit.displayPriceTmt);
+    // Presence-keyed: a null sale price is the admin ending the sale.
+    if ('salePriceTmt' in edit)
+      next[PRICE_SALE_IDX] = edit.salePriceTmt ?? null;
     // Keyed on presence, not null-ness: clearing a category is a legitimate
     // edit whose value is null, which a `!= null` guard would silently drop.
     if ('categoryId' in edit)
@@ -258,14 +283,167 @@ export const applyPendingEdits = (
 // sets is local only, since the PUT body is built from the edits themselves: the
 // table and the out-of-stock filter just need it non-null until the next load
 // brings the server's own.
-export const foldSavedEdit = (price: Prices, edit: PriceEdit): Prices => {
-  const { isOutOfStock, ...columns } = edit;
+// The manat figure the edit's newly chosen rate yields, worked out exactly as
+// PUT /api/prices does. Without the rates loaded it falls back to treating the
+// sent manat figure as rate-derived, so a rate move never reads as a re-check.
+const rateDerivedTmt = (
+  price: Prices,
+  edit: PriceEdit,
+  rates: RateLike[],
+): string | null | undefined => {
+  if (!('dollarRateId' in edit)) return null;
+  const target = rateForPrice(
+    { dollarRateId: edit.dollarRateId ?? null },
+    rates,
+  );
+  if (target == null) return edit.priceInTmt;
+  const derived = recomputedPriceFields(edit.price ?? price.price, target.rate);
+  return derived == null ? null : derived.priceInTmt;
+};
+
+// Whether saving `edit` will count as the admin re-checking `price`, which
+// clears its stale warning. Mirrors the server: the refresh icon, a changed
+// dollar or manat figure, or a new or changed sale price. A manat figure that
+// merely follows a rate change does not count.
+export const editChecksPrice = (
+  price: Prices,
+  edit: PriceEdit,
+  rates: RateLike[] = [],
+): boolean => {
+  if (edit.markChecked === true) return true;
+  if (
+    'salePriceTmt' in edit &&
+    saleSetOrChanged(price, { ...price, ...edit })
+  ) {
+    return true;
+  }
+  return priceAmountsChanged(edit, price, rateDerivedTmt(price, edit, rates));
+};
+
+export const foldSavedEdit = (
+  price: Prices,
+  edit: PriceEdit,
+  rates: RateLike[] = [],
+): Prices => {
+  // `markChecked` is pulled out only so the edit-only flag never lands on the row.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { isOutOfStock, markChecked, ...columns } = edit;
   const folded = { ...price, ...columns };
+  if (editChecksPrice(price, edit, rates)) folded.priceCheckedAt = new Date();
   if (isOutOfStock == null) return folded;
   return {
     ...folded,
     outOfStockAt: isOutOfStock ? price.outOfStockAt ?? new Date() : null,
   };
+};
+
+// Whether the text typed into the dollar or manat box is the saved value again,
+// compared as numbers so "25" and "25.00" match.
+export const isMoneyRevert = (
+  saved: Prices,
+  cellIndex: number,
+  value: string,
+): boolean => {
+  if (cellIndex === PRICE_DOLLAR_IDX) {
+    return Number(value) === Number(saved.price);
+  }
+  if (cellIndex === PRICE_MANAT_IDX) {
+    return Number(value) === parsePrice(saved.priceInTmt);
+  }
+  return false;
+};
+
+// Whether two sale prices mean the same thing, compared as numbers like the
+// other money cells. Null is "no sale".
+const isSameSale = (a: string | null, b: string | null): boolean =>
+  a === b || (a != null && b != null && Number(a) === Number(b));
+
+/**
+ * What the sale cell of a table row should say: the percent off the row's
+ * current (pending included) normal price, or a null percent when the sale
+ * price typed or stored there is not an active sale. Null for an empty cell.
+ */
+export const saleFeedbackOf = (
+  row: TableData[number],
+): { percent: number | null } | null => {
+  const sale = row[PRICE_SALE_IDX];
+  if (sale == null || sale === '') return null;
+  return {
+    percent: salePercentOf({
+      priceInTmt: String(row[PRICE_MANAT_IDX]),
+      displayPriceTmt: String(row[PRICE_DISPLAY_IDX]),
+      salePriceTmt: String(sale),
+    }),
+  };
+};
+
+// Whether any pending sale price would be refused by the server: not above zero
+// and below what the row will show after the save. An edit whose price is not in
+// the list (searched away) is left for the server to judge.
+export const hasInvalidSaleEdit = (
+  prices: Prices[],
+  edits: Record<string, PriceEdit>,
+): boolean =>
+  prices.some((price) => {
+    const edit = edits[price.id];
+    if (edit?.salePriceTmt == null) return false;
+    return salePriceOf(foldSavedEdit(price, edit)) == null;
+  });
+
+// Adds a change to a price's pending edit, then drops whatever now matches the
+// saved price. Returns null when nothing is left to save.
+export const mergePriceEdit = (
+  saved: Prices,
+  pending: PriceEdit | undefined,
+  change: PriceEdit,
+  moneyReverted = false,
+): PriceEdit | null => {
+  const next: PriceEdit = { ...pending, ...change };
+
+  // Dollars, manat and display move together, so they are reverted together.
+  if (moneyReverted) {
+    delete next.price;
+    delete next.priceInTmt;
+    delete next.displayPriceTmt;
+  }
+  // A rate change carries manat figures re-derived from the dollars. Switching
+  // back to the saved rate restores the saved manat, which is no change while
+  // the dollar price itself is not changing.
+  if (
+    next.price == null &&
+    next.priceInTmt != null &&
+    Number(next.priceInTmt) === parsePrice(saved.priceInTmt)
+  ) {
+    delete next.priceInTmt;
+  }
+  // While the price itself is changing, typing the old display value is a real
+  // edit: it keeps the old shown price on a new dollar price.
+  if (
+    next.price == null &&
+    next.displayPriceTmt != null &&
+    Number(next.displayPriceTmt) === parsePrice(regularPriceOf(saved))
+  ) {
+    delete next.displayPriceTmt;
+  }
+  if (
+    'salePriceTmt' in next &&
+    isSameSale(next.salePriceTmt ?? null, saved.salePriceTmt ?? null)
+  ) {
+    delete next.salePriceTmt;
+  }
+  if (next.markChecked !== true) delete next.markChecked;
+  if (next.name === saved.name) delete next.name;
+  if ('categoryId' in next && next.categoryId === saved.categoryId) {
+    delete next.categoryId;
+  }
+  if ('dollarRateId' in next && next.dollarRateId === saved.dollarRateId) {
+    delete next.dollarRateId;
+  }
+  if (next.isOutOfStock === (saved.outOfStockAt != null)) {
+    delete next.isOutOfStock;
+  }
+
+  return Object.keys(next).some((key) => key !== 'id') ? next : null;
 };
 
 // Sort/filter helpers for the update-prices page. Pure functions over Prices[]
@@ -283,10 +461,15 @@ export type PriceSortKey =
   | 'editedRecent'
   | 'editedStale';
 
-const editedTime = (p: Prices) => new Date(p.updatedAt).getTime();
+// Rows with no check date sort as the oldest possible.
+const editedTime = (p: Prices) =>
+  p.priceCheckedAt == null ? 0 : new Date(p.priceCheckedAt).getTime();
+
+const byCheckedThenName = (a: Prices, b: Prices, direction: 1 | -1) =>
+  direction * (editedTime(a) - editedTime(b)) || a.name.localeCompare(b.name);
 
 // Returns a sorted copy; '' (or unknown key) keeps the original order.
-export const sortPrices = (prices: Prices[], key: PriceSortKey): Prices[] => {
+const sortByKey = (prices: Prices[], key: PriceSortKey): Prices[] => {
   const sorted = [...prices];
   switch (key) {
     case 'nameAsc':
@@ -307,19 +490,31 @@ export const sortPrices = (prices: Prices[], key: PriceSortKey): Prices[] => {
       );
     case 'displayAsc':
       return sorted.sort(
-        (a, b) => parsePrice(displayPriceOf(a)) - parsePrice(displayPriceOf(b)),
+        (a, b) => parsePrice(regularPriceOf(a)) - parsePrice(regularPriceOf(b)),
       );
     case 'displayDesc':
       return sorted.sort(
-        (a, b) => parsePrice(displayPriceOf(b)) - parsePrice(displayPriceOf(a)),
+        (a, b) => parsePrice(regularPriceOf(b)) - parsePrice(regularPriceOf(a)),
       );
     case 'editedRecent':
-      return sorted.sort((a, b) => editedTime(b) - editedTime(a));
+      return sorted.sort((a, b) => byCheckedThenName(a, b, -1));
     case 'editedStale':
-      return sorted.sort((a, b) => editedTime(a) - editedTime(b));
+      return sorted.sort((a, b) => byCheckedThenName(a, b, 1));
     default:
       return sorted;
   }
+};
+
+// Sorts by `key`, then moves every out-of-stock price below the in-stock ones,
+// whatever the sort. Nobody sells at a sold-out price, so its age or amount
+// must not push it in between the rows that still need work. Each group keeps
+// the sort order.
+export const sortPrices = (prices: Prices[], key: PriceSortKey): Prices[] => {
+  const sorted = sortByKey(prices, key);
+  return [
+    ...sorted.filter((p) => p.outOfStockAt == null),
+    ...sorted.filter((p) => p.outOfStockAt != null),
+  ];
 };
 
 // Keeps prices whose own category relation is in categoryIds. Matches on
@@ -373,6 +568,11 @@ export const filterPricesWithoutProduct = (prices: Prices[]): Prices[] =>
 export const filterPricesOutOfStock = (prices: Prices[]): Prices[] =>
   prices.filter((p) => p.outOfStockAt != null);
 
+// Prices with a stored sale price, active or not, so one the normal price has
+// dropped under can still be found and fixed. Backs the "on sale" toggle.
+export const filterPricesOnSale = (prices: Prices[]): Prices[] =>
+  prices.filter((p) => Boolean(p.salePriceTmt));
+
 // Collects a category id plus all descendant ids from the nested category tree
 // (as returned by /api/category). Used to make a category filter include the
 // prices of products in its subcategories, not just the exact category.
@@ -404,7 +604,7 @@ export const collectCategorySubtreeIds = (
 
 // Fetches the price's TMT value from the db. Deliberately uncached: this used
 // to memoize into sessionStorage with nothing to invalidate it, so any price
-// edit (bulk upload, /product/update-prices, the product dialog) stayed
+// edit (bulk upload, /admin/prices/update, the product dialog) stayed
 // invisible for the rest of the tab's session — including in the cart.
 export const fetchPriceRow = async ({
   accessToken,
@@ -481,6 +681,37 @@ const cheapestSellableVariantPrice = async ({
   );
 };
 
+// Turns a stored product price ("[id]{value}", "{value}" or a bare "value")
+// into a digits-and-dot string for SEO/JSON-LD. Not parsePrice, which returns
+// a number.
+export const extractPriceValue = (
+  price: string | null | undefined,
+): string | undefined => {
+  if (price == null) return undefined;
+  const braced = price.match(curlyBracketRegex);
+  return (braced ? braced[1] : price).replace(/[^\d.]/g, '');
+};
+
+/**
+ * The product with its shown price, when the price reference already carries
+ * its value ("[id]{value}", as listings serve it); null when it has to be
+ * looked up (see computeProductPrice). Synchronous, so a card can render the
+ * price on its first paint.
+ */
+export const listedPriceNow = <T extends Product>(product: T): T | null => {
+  const priceMatchId = product.price?.match(squareBracketRegex);
+  const priceMatchValue = product.price?.match(curlyBracketRegex);
+  if (
+    priceMatchId == null ||
+    priceMatchValue == null ||
+    // A dangling reference arrives as "[id]{undefined}": that is no value.
+    priceMatchValue[1] === 'undefined'
+  ) {
+    return null;
+  }
+  return { ...product, price: priceMatchValue[1] };
+};
+
 // ProductPrice has product.price = [id]{value} format. So only {value} extracted and returned.
 // If {value} doesn't exist, computePrice function is used for safety.
 //
@@ -498,17 +729,30 @@ export const computeProductPrice = async ({
   accessToken: string;
   fetchWithCreds: FetchWithCredsType;
 }) => {
+  const listed = listedPriceNow(product);
+  if (listed != null) return listed as ExtendedProduct;
   const priceMatchId = product.price?.match(squareBracketRegex);
-  const priceMatchValue = product.price?.match(curlyBracketRegex);
-  const processedProduct = { ...product };
+  const processedProduct: ExtendedProduct = { ...product };
+  const variantFallback = () =>
+    cheapestSellableVariantPrice({
+      tags: product.tags,
+      accessToken,
+      fetchWithCreds,
+    });
 
-  if (priceMatchValue != null && priceMatchId != null) {
-    processedProduct.price = priceMatchValue[1];
-    return processedProduct;
-  }
+  // A dangling reference arrives as "[id]{undefined}" from the single-product
+  // API; that is no value, so the id is resolved below like a bare one.
 
   // A legacy literal price is a usable value, so it is left exactly as stored.
-  if (priceMatchId == null) return processedProduct;
+  if (priceMatchId == null) {
+    // None picked, or junk such as "null{undefined}" that holds no amount.
+    if (!/\d/.test(product.price ?? '')) {
+      const cheapest = await variantFallback();
+      processedProduct.price = cheapest ?? '';
+      if (cheapest != null) processedProduct.mainPriceBroken = true;
+    }
+    return processedProduct;
+  }
 
   const resolved = await computePrice({
     priceId: priceMatchId[1],
@@ -520,11 +764,8 @@ export const computeProductPrice = async ({
     return processedProduct;
   }
 
-  const fallback = await cheapestSellableVariantPrice({
-    tags: product.tags,
-    accessToken,
-    fetchWithCreds,
-  });
+  const fallback = await variantFallback();
+  if (fallback != null) processedProduct.mainPriceBroken = true;
   processedProduct.price = fallback ?? '';
   // Stamped on the copy only, never persisted: consumers read this column for
   // null-ness alone, so the value just has to be a date, not the real one.
@@ -535,14 +776,23 @@ export const computeProductPrice = async ({
 
 // Use this function inside useCallBack to retain timeoutId across renders.
 // Without it, a new debounce is created each time, defining a new timeoutId to undefined
+// `flush()` runs the waiting call right away (if there is one) instead of
+// letting it wait out the delay.
 export const debounce = (func: (...args: any[]) => void, delay: number) => {
-  let timeoutId: NodeJS.Timeout;
-  return (...args: any[]) => {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-    }
-    timeoutId = setTimeout(() => {
-      func(...args);
-    }, delay);
+  let timeoutId: NodeJS.Timeout | undefined;
+  let pendingArgs: any[] | undefined;
+  const run = () => {
+    const args = pendingArgs;
+    clearTimeout(timeoutId);
+    timeoutId = undefined;
+    pendingArgs = undefined;
+    if (args != null) func(...args);
   };
+  const debounced = (...args: any[]) => {
+    clearTimeout(timeoutId);
+    pendingArgs = args;
+    timeoutId = setTimeout(run, delay);
+  };
+  debounced.flush = run;
+  return debounced;
 };

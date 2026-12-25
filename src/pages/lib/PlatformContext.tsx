@@ -19,7 +19,9 @@ export default function PlatformContextProvider({
 }) {
   const theme = useTheme();
   // Most visitors are on phones, so the server renders the mobile layout and
-  // desktops switch once hydration has read the real media query.
+  // desktops switch once hydration has read the real media query. Not in a
+  // transition: the switch must land in the commit that removes the _app
+  // splash, or a desktop shows the mobile layout in between.
   const isMobile = useMediaQuery(theme.breakpoints.down('md'), {
     defaultMatches: true,
   });

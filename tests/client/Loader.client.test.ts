@@ -20,7 +20,7 @@ describe('Loader', () => {
       .map((style) => style.textContent)
       .join('');
     expect(css).toMatch(
-      /@media \(min-width:900px\)\{[^}]*display:block;[^}]*url\('\/logo\/xmobile-original-logo\.jpeg'\)/,
+      /@media \(min-width:900px\)\{[^}]*display:block;[^}]*url\('\/logo\/xmobile-original-logo\.webp'\)/,
     );
   });
 });

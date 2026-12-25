@@ -3,6 +3,7 @@ import {
   BrandProps,
   ExtendedCategory,
   ExtendedProduct,
+  FetchWithCredsType,
   PriceWithOwner,
   PromoBannerData,
   ResponseApi,
@@ -26,6 +27,16 @@ export interface ProductFilterOptions {
   price: PriceFacet | null;
 }
 
+/**
+ * A staff access token makes the product list also include products without
+ * images, which shoppers never see. Pass it from admin flows only: any other
+ * caller leaves it unset, so the API skips the role lookup for them.
+ */
+const staffInit = (staffToken?: string): RequestInit | undefined =>
+  staffToken
+    ? { headers: { Authorization: `Bearer ${staffToken}` } }
+    : undefined;
+
 export const fetchProducts = async ({
   categoryIds,
   brandIds,
@@ -39,6 +50,12 @@ export const fetchProducts = async ({
   page,
   locale,
   inStock,
+  sale,
+  recommended,
+  limit,
+  imageless,
+  priceless,
+  staffToken,
 }: {
   categoryIds?: string[];
   brandIds?: string[];
@@ -48,10 +65,25 @@ export const fetchProducts = async ({
   maxPrice?: string;
   sortBy?: string;
   inStock?: boolean;
+  /** Only products on sale, which implies in stock. */
+  sale?: boolean;
   searchKeyword?: string;
   productId?: string;
   productSlug?: string;
   page?: number;
+  /**
+   * true: only the products an admin picked for home's recommended row.
+   * false: only products that aren't picks. Unset: both.
+   */
+  recommended?: boolean;
+  /** Page size, capped at PRODUCTS_PER_PAGE by the API. */
+  limit?: number;
+  /** Only products without images; needs a staff `staffToken`. */
+  imageless?: boolean;
+  /** Only products without a price; needs a staff `staffToken`. */
+  priceless?: boolean;
+  /** See {@link staffInit}. */
+  staffToken?: string;
   /**
    * When set, the API strips names/descriptions down to this locale.
    * Leave unset for admin flows that need the raw multi-locale JSON
@@ -84,9 +116,14 @@ export const fetchProducts = async ({
   appendParam('sortBy', sortBy);
   appendParam('locale', locale);
   appendParam('inStock', inStock ? '1' : undefined);
+  appendParam('sale', sale ? '1' : undefined);
+  if (recommended != null) appendParam('recommended', recommended ? '1' : '0');
+  appendParam('limit', limit);
+  appendParam('imageless', imageless ? '1' : undefined);
+  appendParam('priceless', priceless ? '1' : undefined);
 
   const { success, data, message }: ResponseApi<ExtendedProduct[]> = await (
-    await fetch(url)
+    await fetch(url, staffInit(staffToken))
   ).json();
   if (!success || data == null) {
     throw new Error(message);
@@ -103,6 +140,11 @@ export const fetchProductsCount = async ({
   maxPrice,
   searchKeyword,
   inStock,
+  sale,
+  recommended,
+  imageless,
+  priceless,
+  staffToken,
 }: {
   categoryIds?: string[];
   brandIds?: string[];
@@ -112,6 +154,16 @@ export const fetchProductsCount = async ({
   maxPrice?: string;
   searchKeyword?: string;
   inStock?: boolean;
+  /** Only products on sale, which implies in stock. */
+  sale?: boolean;
+  /** Only the admin's recommended picks. */
+  recommended?: boolean;
+  /** Only products without images; needs a staff `staffToken`. */
+  imageless?: boolean;
+  /** Only products without a price; needs a staff `staffToken`. */
+  priceless?: boolean;
+  /** See {@link staffInit}. */
+  staffToken?: string;
 }): Promise<number> => {
   let url = `${BASE_URL}/api/product?count=true`;
   const appendParam = (key: string, val: any) => {
@@ -124,9 +176,13 @@ export const fetchProductsCount = async ({
   appendParam('minPrice', minPrice);
   appendParam('searchKeyword', searchKeyword);
   appendParam('inStock', inStock ? '1' : undefined);
+  appendParam('sale', sale ? '1' : undefined);
+  appendParam('recommended', recommended ? '1' : undefined);
+  appendParam('imageless', imageless ? '1' : undefined);
+  appendParam('priceless', priceless ? '1' : undefined);
 
   const { success, data }: ResponseApi<number> = await (
-    await fetch(url)
+    await fetch(url, staffInit(staffToken))
   ).json();
   if (!success || typeof data !== 'number') {
     throw new Error('Failed to fetch product count');
@@ -151,6 +207,8 @@ export const fetchCategoryFacets = async ({
   maxPrice,
   searchKeyword,
   inStock,
+  sale,
+  staffToken,
 }: {
   brandIds?: string[];
   /** Colour family names, e.g. `black`; the API resolves them to colours. */
@@ -159,6 +217,10 @@ export const fetchCategoryFacets = async ({
   maxPrice?: string;
   searchKeyword?: string;
   inStock?: boolean;
+  /** Only products on sale, which implies in stock. */
+  sale?: boolean;
+  /** See {@link staffInit}. */
+  staffToken?: string;
 }): Promise<CategoryFacet[]> => {
   let url = `${BASE_URL}/api/product?facets=categories`;
   const appendParam = (key: string, val: any) => {
@@ -170,9 +232,10 @@ export const fetchCategoryFacets = async ({
   appendParam('minPrice', minPrice);
   appendParam('searchKeyword', searchKeyword);
   appendParam('inStock', inStock ? '1' : undefined);
+  appendParam('sale', sale ? '1' : undefined);
 
   const { success, data }: ResponseApi<CategoryFacet[]> = await (
-    await fetch(url)
+    await fetch(url, staffInit(staffToken))
   ).json();
   if (!success || !Array.isArray(data)) {
     throw new Error('Failed to fetch category facets');
@@ -240,29 +303,36 @@ const loadColors = async (): Promise<Color[]> => {
 export const fetchColors = () => shareInFlight('colors', loadColors);
 
 /**
- * Prices, optionally narrowed. `productId` returns just that product's
- * connected prices; `unassigned` returns prices no product owns yet (what the
- * connect-price search offers); `categoryId` returns every price in one
- * category, taken ones included, which is what the product form's picker shows.
- * No options -> the whole price list, as before.
+ * Prices, optionally narrowed. Staff only, so it takes the caller's session.
+ * `productId` returns just that product's connected prices; `unassigned`
+ * returns prices no product owns yet (what the connect-price search offers);
+ * `categoryId` returns every price in one category, taken ones included, which
+ * is what the product form's picker shows. No options -> the whole price list.
  */
-export const fetchPrices = async (options?: {
+export const fetchPrices = async ({
+  accessToken,
+  fetchWithCreds,
+  ...options
+}: {
+  accessToken: string;
+  fetchWithCreds: FetchWithCredsType;
   productId?: string;
   unassigned?: boolean;
   searchKeyword?: string;
   categoryId?: string;
 }): Promise<PriceWithOwner[]> => {
   const params = new URLSearchParams();
-  if (options?.productId != null) params.set('productId', options.productId);
-  if (options?.unassigned) params.set('unassigned', 'true');
-  if (options?.searchKeyword)
-    params.set('searchKeyword', options.searchKeyword);
-  if (options?.categoryId != null) params.set('categoryId', options.categoryId);
+  if (options.productId != null) params.set('productId', options.productId);
+  if (options.unassigned) params.set('unassigned', 'true');
+  if (options.searchKeyword) params.set('searchKeyword', options.searchKeyword);
+  if (options.categoryId != null) params.set('categoryId', options.categoryId);
   const query = params.toString();
 
-  const { success, data, message }: ResponseApi<PriceWithOwner[]> = await (
-    await fetch(`${BASE_URL}/api/prices${query ? `?${query}` : ''}`)
-  ).json();
+  const { success, data, message } = await fetchWithCreds<PriceWithOwner[]>({
+    accessToken,
+    path: `/api/prices${query ? `?${query}` : ''}`,
+    method: 'GET',
+  });
 
   if (!success || data == null) {
     console.error('Failed to fetch prices:', message);
@@ -333,6 +403,11 @@ export const fetchProductFilterOptions = async ({
   maxPrice,
   searchKeyword,
   inStock,
+  sale,
+  recommended,
+  imageless,
+  priceless,
+  staffToken,
 }: {
   categoryIds?: string[];
   brandIds?: string[];
@@ -341,6 +416,16 @@ export const fetchProductFilterOptions = async ({
   maxPrice?: string;
   searchKeyword?: string;
   inStock?: boolean;
+  /** Only products on sale, which implies in stock. */
+  sale?: boolean;
+  /** Only the admin's recommended picks. */
+  recommended?: boolean;
+  /** Only products without images; needs a staff `staffToken`. */
+  imageless?: boolean;
+  /** Only products without a price; needs a staff `staffToken`. */
+  priceless?: boolean;
+  /** See {@link staffInit}. */
+  staffToken?: string;
 }): Promise<ProductFilterOptions> => {
   const params = new URLSearchParams();
   categoryIds?.forEach((cid) => params.append('categoryIds', cid));
@@ -350,12 +435,87 @@ export const fetchProductFilterOptions = async ({
   if (maxPrice) params.set('maxPrice', maxPrice);
   if (searchKeyword) params.set('searchKeyword', searchKeyword);
   if (inStock) params.set('inStock', '1');
+  if (sale) params.set('sale', '1');
+  if (recommended) params.set('recommended', '1');
+  if (imageless) params.set('imageless', '1');
+  if (priceless) params.set('priceless', '1');
 
   const { success, data, message }: ResponseApi<ProductFilterOptions> = await (
-    await fetch(`${BASE_URL}/api/product/filters?${params}`)
+    await fetch(
+      `${BASE_URL}/api/product/filters?${params}`,
+      staffInit(staffToken),
+    )
   ).json();
   if (!success || data == null) {
     throw new Error(message || 'Failed to fetch product filter options');
   }
+  return data;
+};
+
+/**
+ * What the endless feed continues. The feed ignores the shopper's filters, so
+ * they are part of `continues`: whatever the list matched is left out.
+ */
+export interface ProductFeedRequest {
+  /** The feed walks outward from this category (none: the whole catalog). */
+  anchorCategoryId?: string;
+  /** The list the feed continues; whatever it matched is left out. */
+  continues?: {
+    categoryIds?: string[];
+    searchKeyword?: string;
+    sale?: boolean;
+    recommended?: boolean;
+    brandIds?: string[];
+    colors?: string[];
+    minPrice?: string;
+    maxPrice?: string;
+  };
+  /** Products already shown some other way. */
+  excludeIds?: string[];
+}
+
+export interface ProductFeedPage {
+  products: ExtendedProduct[];
+  nextCursor: string | null;
+}
+
+/** One page of `GET /api/product/feed`; `cursor` from the previous page. */
+export const fetchProductFeed = async (
+  request: ProductFeedRequest,
+  {
+    cursor,
+    locale,
+    staffToken,
+    signal,
+  }: {
+    cursor?: string | null;
+    locale?: string;
+    staffToken?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ProductFeedPage> => {
+  const params = new URLSearchParams();
+  const add = (key: string, value: string | undefined | null) => {
+    if (value) params.append(key, value);
+  };
+  add('cursor', cursor);
+  add('locale', locale);
+  add('anchorCategoryId', request.anchorCategoryId);
+  const { continues } = request;
+  continues?.categoryIds?.forEach((id) => add('x.categoryIds', id));
+  add('x.searchKeyword', continues?.searchKeyword);
+  add('x.sale', continues?.sale ? '1' : undefined);
+  add('x.recommended', continues?.recommended ? '1' : undefined);
+  continues?.brandIds?.forEach((id) => add('x.brandIds', id));
+  continues?.colors?.forEach((family) => add('x.colors', family));
+  add('x.minPrice', continues?.minPrice);
+  add('x.maxPrice', continues?.maxPrice);
+  request.excludeIds?.forEach((id) => add('excludeIds', id));
+
+  const init = staffInit(staffToken);
+  const { success, data, message }: ResponseApi<ProductFeedPage> = await (
+    await fetch(`${BASE_URL}/api/product/feed?${params}`, { ...init, signal })
+  ).json();
+  if (!success || data == null) throw new Error(message);
   return data;
 };

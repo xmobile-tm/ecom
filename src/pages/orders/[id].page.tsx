@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import Layout from '@/pages/components/Layout';
 import { OrderDetailSkeleton } from '@/pages/components/SkeletonLoader';
 import VariantBadge from '@/pages/components/VariantBadge';
@@ -114,9 +115,9 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     // Redirect admins to admin order detail page
-    if (user && (user.grade === 'ADMIN' || user.grade === 'SUPERUSER')) {
+    if (user && isStaffGrade(user.grade)) {
       if (id && typeof id === 'string') {
-        router.push(`/orders/admin/${id}`);
+        router.push(`/admin/orders/${id}`);
       }
       return;
     }
@@ -237,8 +238,11 @@ export default function OrderDetailPage() {
             <OrderDetailSkeleton />
           </Box>
         ) : (
-          <Box sx={{ mt: `${appBarHeight}px` }}>
-            <OrderDetailSkeleton />
+          <Box className={ordersDetailClasses.web.grid}>
+            <AccountNav active="orders" />
+            <Box className={ordersDetailClasses.web.col}>
+              <OrderDetailSkeleton />
+            </Box>
           </Box>
         )}
       </Layout>

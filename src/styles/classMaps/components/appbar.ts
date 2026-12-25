@@ -9,10 +9,8 @@ export const appbarClasses = {
       mobile: 'h-[40px] w-auto flex-shrink-0',
     },
     header: {
-      mobile: 'flex items-center justify-between px-5 pt-2 pb-[14px] bg-white',
-    },
-    guestGreeting: {
-      mobile: 'flex flex-col',
+      mobile:
+        'seasonal-lights-host-mobile relative flex items-center justify-between px-5 pt-5 pb-1.5 bg-white',
     },
     search: 'flex w-fit h-full items-center justify-center',
     lang: {
@@ -64,7 +62,10 @@ export const appbarClasses = {
   },
   appbar: {
     web: 'bg-white top-0 z-50 shadow-none',
-    mobile: 'sticky top-0 z-40 bg-white border-b border-[#ECECF1] pt-3',
+    // Only the search row is pinned; the logo and bell above it scroll away.
+    // Rendered as siblings of Layout's page box so the sticky row stays put
+    // for the whole page, not just the height of the header.
+    mobile: 'sticky top-0 z-40 bg-white border-b border-[#ECECF1] pt-2',
   },
   // ---- Web header (spec 1281-1315): navy utility bar / main header / category bar.
   // Each row bleeds past Layout's px-[2vw] container so backgrounds and
@@ -88,7 +89,7 @@ export const appbarClasses = {
       'w-[26px] h-[26px] flex items-center justify-center rounded-full text-white/[0.86] hover:bg-white/[0.12] hover:text-white transition-colors',
 
     mainBar:
-      'h-[84px] bg-white border-b border-[#F0EFF4] flex flex-row items-center gap-[36px]',
+      'seasonal-lights-host-web relative h-[84px] bg-white border-b border-[#F0EFF4] flex flex-row items-center gap-[36px]',
     backButton:
       'w-[38px] h-[38px] rounded-full bg-fill flex items-center justify-center flex-shrink-0 hover:bg-hairline transition-colors',
     backIcon: 'w-5 h-5 text-navy',
@@ -135,6 +136,10 @@ export const appbarClasses = {
       'px-[14px] py-2 rounded-[8px] text-[14px] whitespace-nowrap transition-colors',
     categoryChipActive: 'text-navy font-semibold bg-[#F3F2F8]',
     categoryChipInactive: 'text-[#4A4959] font-medium hover:bg-fill',
+    saleLink:
+      'flex flex-row items-center gap-1.5 h-[36px] px-4 ml-2 rounded-[10px] border text-[14px] font-bold whitespace-nowrap flex-shrink-0 transition-colors',
+    saleLinkIdle: 'bg-[#FDECEE] border-[#FBD0D4] text-red hover:bg-[#FBDDE0]',
+    saleLinkActive: 'bg-red border-red text-white',
   },
   backButton: {
     web: 'hidden',
@@ -158,8 +163,8 @@ export const appbarClasses = {
     mobile:
       'relative w-11 h-11 rounded-full bg-[#F5F5F8] flex items-center justify-center',
   },
-  guestSignInButton: {
+  searchSubmit: {
     mobile:
-      'flex-shrink-0 rounded-full bg-[#20166E] text-white text-[14px] font-bold px-5 h-10 flex items-center justify-center active:scale-95 transition-transform',
+      'flex-shrink-0 rounded-full bg-navy text-white text-[14px] font-bold px-4 h-9 flex items-center justify-center active:scale-95 transition-transform',
   },
 };

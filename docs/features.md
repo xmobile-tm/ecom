@@ -13,6 +13,7 @@ Short reference to major features and where they live.
 - **Categories:** Tree structure (hierarchy). Includes `slug` for SEO-friendly URLs and a `popular` flag (managed in Admin UI) to control display on the homepage.
 - **Popular Categories:** A prominent homepage section that automatically fetches and displays high-priority categories.
 - **Products:** Core product data including prices, brands, dimensions, and tags.
+- **Endless feed (mobile, issue #533):** product lists never just stop. When a category, search or sale listing ends, a "That's all that matched" line is followed by "You might also like", which keeps loading until the whole catalog has been shown, then shows an end card. The product page and home page carry the same feed under their content. `GET /api/product/feed` walks the catalog outward from an anchor category (its subtree, its siblings, the parent itself, the parent's siblings, up to the roots; see `src/lib/productFeed.ts`), in-stock products only, in the default order. Like the marketplaces' "you may also like" feeds it ignores the shopper's filters: when they cut the list short, the line reads "No more products match your filters" and the feed carries on with everything else. It leaves out whatever the continued list matched (`x.*` params, filters included) or `excludeIds` already showed. Pages are cursor-based (`cursor` = `segment.offset`). Far-off chunks of cards are swapped for empty boxes of the same height so long sessions stay light; their products stay in memory, so scrolling back needs no request. A card opened from the feed tags its `product_view` with `source: 'feed'`.
 
 ## Cart & checkout
 
@@ -26,11 +27,11 @@ Short reference to major features and where they live.
 ## Orders
 
 - **Customer:** List/detail in `pages/orders/`; create via API from checkout.
-- **Admin:** `pages/orders/admin/`, `api/order/admin` — list, update status/notes.
+- **Admin:** `pages/admin/orders/`, `api/order/admin` — list, update status/notes.
 
 ## Procurement
 
-- **Suppliers/products:** `api/procurement/supplier`, `api/procurement/product`; UI in `pages/procurement/`.
+- **Suppliers/products:** `api/procurement/supplier`, `api/procurement/product`; UI in `pages/admin/procurement/`.
 - **Orders:** `api/procurement/order/*` (prices, quantities, etc.); procurement orders and history in schema.
 
 ## Chat
@@ -52,8 +53,21 @@ Short reference to major features and where they live.
 - **Backend:** `AppVersion` model; `api/app-version` returns min versions per platform.
 - **Admin UI:** `pages/admin/app-version.page.tsx`.
 
+## Admin panel (`/admin`)
+
+One shell for all staff tools, in `src/pages/admin/` (every page is wrapped in `AdminLayout`, `src/pages/components/admin/`).
+
+- **Access**: each page exports `getServerSideProps = adminServerSideProps()` (ADMIN + SUPERUSER) or `adminServerSideProps(true)` (SUPERUSER only). Customers and guests are redirected home. API routes check the role again (`api/utils/staffAuth.ts`); client code uses `isStaffGrade` / `isSuperuserGrade` from `src/lib/roles.ts` instead of inline grade lists.
+- **Menu**: `src/pages/components/admin/adminNav.ts`. "Main" group for staff, "System" group (`superuserOnly`, incl. Connected AI apps) for SUPERUSER only. Prices (3 tools) and Products (Edit products `/admin/products/edit`, Not shown to customers `/admin/products/hidden`, Bulk edit for SUPERUSER only) are expand/collapse-only parents; `/admin/prices` and `/admin/products` redirect (307, `next.config.mjs`) to their first sub-page. Colors (`/admin/colors`) is its own item below Brands; the old `/admin/prices/colors` redirects there. The Store/Admin switch sits right before the profile in both headers.
+- **Overview** (`/admin`): one call to `/api/admin/overview` (chats waiting, orders needing action, stale prices and rate, hidden products); analytics load separately and lazily.
+- **Chat**: `/admin/chat` (two columns). Staff have no floating chat bubble.
+- **Shop entry points**: "Admin panel" button in the shop header (staff only) and a single "Admin panel" row on the profile page.
+- **Old addresses** (`/orders` for staff, `/analytics`, `/products` tools, etc.) redirect permanently to `/admin/...` (see `next.config.mjs`).
+
+To add a menu item: create `src/pages/admin/<name>.page.tsx` wrapped in `AdminLayout` with the right `getServerSideProps`, add an entry to `adminNav.ts`, and add the label key to all 5 locale files (`ch` must be Chärjew, not copied from `tk`). `tests/unit/pages/lib/adminPageAccess.test.ts` fails if a page lacks a guard.
+
 ## Other
 
-- **Analytics:** `pages/analytics/`.
-- **Server logs:** `api/server-logs`, `pages/server-logs/` (admin).
-- **Slack:** Order bot and health/telekom alerts use `lib/slack/`; batch-runner sends health/balance alerts.
+- **Analytics:** `pages/admin/analytics/`.
+- **Server logs:** `api/server-logs`, `pages/admin/server-logs.page.tsx` (admin).
+- **Slack:** Order bot and health/telekom alerts use `lib/slack/`; batch-runner sends health/balance alerts (the balance is pushed to `POST /api/telekom/balance` by a laptop script, `tools/telekom-balance-pusher/`).

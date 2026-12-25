@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createOAuth2GoogleapisCredential,
@@ -33,6 +33,12 @@ function makeCredential(transport: TokenTransport) {
 describe('createOAuth2GoogleapisCredential', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Only the clock: the retry path still needs real timers.
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('mints a token and reuses it instead of re-minting', async () => {
@@ -45,6 +51,41 @@ describe('createOAuth2GoogleapisCredential', () => {
     expect(first).toEqual({ access_token: 'at-1', expires_in: 3600 });
     expect(second).toEqual(first);
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the time a reused token has left, not its full lifetime', async () => {
+    const transport = vi.fn().mockResolvedValue({ status: 200, body: okBody });
+    const cred = makeCredential(transport);
+    await cred.getAccessToken();
+
+    // firebase-admin asks again 5 minutes before the expiry it was told, and
+    // then trusts `expires_in` from that moment on.
+    vi.setSystemTime(Date.now() + 57 * 60_000);
+
+    await expect(cred.getAccessToken()).resolves.toEqual({
+      access_token: 'at-1',
+      expires_in: 180,
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('mints a new token in the last minute of the old one', async () => {
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 200, body: okBody })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: JSON.stringify({ access_token: 'at-2', expires_in: 3600 }),
+      });
+    const cred = makeCredential(transport);
+    await cred.getAccessToken();
+
+    vi.setSystemTime(Date.now() + 59 * 60_000);
+
+    await expect(cred.getAccessToken()).resolves.toEqual({
+      access_token: 'at-2',
+      expires_in: 3600,
+    });
   });
 
   it('retries a transient network failure instead of failing the send', async () => {

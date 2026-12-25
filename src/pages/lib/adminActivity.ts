@@ -91,7 +91,9 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   price: 'activityFieldPrice',
   priceInTmt: 'activityFieldPriceInTmt',
   displayPriceTmt: 'activityFieldDisplayPriceTmt',
+  salePriceTmt: 'activityFieldSalePriceTmt',
   outOfStock: 'activityFieldOutOfStock',
+  checked: 'activityFieldChecked',
   category: 'activityFieldCategory',
   brand: 'activityFieldBrand',
   product: 'activityFieldProduct',
@@ -108,11 +110,14 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   description: 'activityFieldDescription',
   tags: 'activityFieldTags',
   videos: 'activityFieldVideos',
+  recommended: 'activityFieldRecommended',
+  listingRank: 'activityFieldListingRank',
 };
 
 const ORDER_STATUS_KEYS: Record<string, string> = {
   PENDING: 'pending',
   IN_PROGRESS: 'inProgress',
+  ON_THE_WAY: 'onTheWay',
   COMPLETED: 'completed',
   USER_CANCELLED: 'userCancelled',
   ADMIN_CANCELLED: 'adminCancelled',
@@ -180,10 +185,14 @@ function formatValue(field: string, value: unknown, t: Translate): string {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'boolean') return t(value ? 'yes' : 'no');
   if (field === 'price') return `$${value}`;
-  if (['priceInTmt', 'displayPriceTmt', 'deliveryPrice'].includes(field)) {
-    return `${value} TMT`;
-  }
-  if (field === 'startsAt' || field === 'endsAt') {
+  const manatFields = [
+    'priceInTmt',
+    'displayPriceTmt',
+    'salePriceTmt',
+    'deliveryPrice',
+  ];
+  if (manatFields.includes(field)) return `${value} TMT`;
+  if (field === 'startsAt' || field === 'endsAt' || field === 'checked') {
     return formatDate(value as string);
   }
   if (field === 'status') {
@@ -216,6 +225,17 @@ function headFor(row: ActivityRow, t: Translate): string {
         : 'activityCategoryMovedDown',
       { name },
     );
+  }
+  if (row.entity === 'CATEGORY' && meta.kind === 'REORDER_CHILDREN') {
+    return row.entityId == null
+      ? t('activityTopCategoriesReordered')
+      : t('activitySubcategoriesReordered', { name });
+  }
+  if (row.entity === 'PRODUCT' && meta.kind === 'RESTORE') {
+    return t('activityProductRestored', { name });
+  }
+  if (row.entity === 'BRAND' && meta.kind === 'REORDER') {
+    return t('activityBrandsReordered');
   }
   if (row.entity === 'BANNER') {
     return t(HEAD_KEYS[`BANNER:${row.action}`], {

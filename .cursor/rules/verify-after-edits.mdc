@@ -1,31 +1,25 @@
 ---
-description: After editing code, run TypeScript and ESLint checks before finishing
+description: After editing code, run TypeScript and Prettier checks before finishing
 alwaysApply: true
 ---
 
-# Verify changes (match pre-commit / lint-staged)
+# Verify changes
 
-**Before considering the task done**, run the same checks from the repo root:
+**Before considering the task done**, run these checks from the repo root:
 
-1. **ESLint** (same as lint-staged; fixes auto-fixable issues):
-
-   ```bash
-   npx eslint --fix .
-   ```
-
-2. **Typecheck** (same intent as lint-staged; this repo uses `yarn` to invoke `tsc`):
+1. **Typecheck** (this repo uses `yarn` to invoke `tsc`):
 
    ```bash
    yarn tsc --noEmit
    ```
 
-3. **Optional** (lint-staged also formats staged files with Prettier — run if you touched formatting-sensitive files):
+2. **Optional** (lint-staged also formats staged files with Prettier — run if you touched formatting-sensitive files):
 
    ```bash
    npx prettier --write --ignore-unknown path/to/file1.ts path/to/file2.tsx
    ```
 
-If you only changed a few files and want a faster loop, you may run ESLint on those paths instead of `.`, but **`npx eslint --fix .`** is what pre-commit applies and is the sure match.
+ESLint (`npx eslint --fix .`) is not needed here: the pre-commit hook runs it on every commit that includes `.ts`, `.tsx` or `.js` files.
 
 Fix any reported issues in the same pass. Do not skip these checks when you have made substantive edits.
 

@@ -165,21 +165,55 @@ export const DUMMY_DUBAI_IP = '94.200.200.200';
 export const DUMMY_TR_IP = '88.240.128.0';
 
 export const X_MOBILE_DOMAIN = 'xmobile.com.tm';
+/** The relay's domain, for people on a VPN (docs/vpn-access-relay.md). */
+export const X_MOBILE_RELAY_DOMAIN = 'xmobiletm.com';
 
 export const ALL_PRODUCTS_CATEGORY_CARD = 'ALL_PRODUCTS_CATEGORY_CARD';
 
 export const SORT_OPTIONS = {
+  DEFAULT: 'default',
   PRICE_ASC: 'price_asc',
   PRICE_DESC: 'price_desc',
   NEWEST: 'newest',
   A_Z: 'a_z',
+  RECOMMENDED: 'recommended',
+  // Biggest discount first. The API lists only on-sale products for it.
+  DISCOUNT: 'discount',
 } as const;
 
 export const FILTER_MAX_PRICE = 100000;
 
+// Filter lists longer than this collapse behind a "Show more" link.
+export const FILTER_COLLAPSED_ROWS = 7;
+
 // Page size for the product grid. Shared so the web pagination control derives
 // the same page count the API pages by — see api/product/index.page.ts.
 export const PRODUCTS_PER_PAGE = 20;
+export const RECOMMENDED_PRODUCTS_MAX = 50;
+// Product save refused because the recommended list is already at the max.
+// Doubles as the i18n key the admin forms show.
+export const RECOMMENDED_FULL_MESSAGE = 'recommendedListFull';
+// Cards per home section before its "view all". New products: two rows at
+// the usual five-column laptop width. Recommended gets more room since admins
+// curate it; 20 is also the API's page-size cap, so it stays one request.
+export const HOME_NEW_PRODUCTS = 10;
+// New products take turns between home's popular categories, this many from
+// each (issue #529), so one busy category can't fill the row.
+export const HOME_NEW_PER_CATEGORY = 2;
+export const HOME_RECOMMENDED_PRODUCTS = 20;
+// Sale cards on home: three five-column rows on desktop, fewer on phones.
+export const HOME_SALE_PRODUCTS_WEB = 15;
+export const HOME_SALE_PRODUCTS_MOBILE = 10;
+// Home's selected brand chip lives in the URL under this key.
+export const HOME_BRAND_QUERY_KEY = 'brand';
+// A brand needs this many in-stock products to get a home chip, so a tap
+// never opens a near-empty section.
+export const HOME_BRAND_MIN_PRODUCTS = 10;
+// Staff-only home section of products still missing a photo. The heading
+// carries the full count and "view all" lists the rest.
+export const HOME_IMAGELESS_PRODUCTS = 10;
+/** Same, for the products without a price. */
+export const HOME_PRICELESS_PRODUCTS = 10;
 
 /**
  * Thrown by the order service and matched by the checkout page when the cart

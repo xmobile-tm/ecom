@@ -93,13 +93,13 @@ describe('Infra, FX, server logs, misc handlers (integration)', () => {
     await prisma.user.delete({ where: { id: su.userId } });
   });
 
-  it('ADMIN lists server log files and reads one entry', async () => {
-    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+  it('SUPERUSER lists server log files and reads one entry', async () => {
+    const su = await createStaffPrincipal(prisma, UserRole.SUPERUSER);
     const index = (await import('@/pages/api/server-logs/index.page')).default;
     const list = createMocks({
       method: 'GET',
       url: '/api/server-logs',
-      headers: { authorization: `Bearer ${admin.accessToken}` },
+      headers: { authorization: `Bearer ${su.accessToken}` },
     });
     await index(
       list.req as unknown as NextApiRequest,
@@ -115,7 +115,7 @@ describe('Infra, FX, server logs, misc handlers (integration)', () => {
     const get = createMocks({
       method: 'GET',
       url: '/api/server-logs/x',
-      headers: { authorization: `Bearer ${admin.accessToken}` },
+      headers: { authorization: `Bearer ${su.accessToken}` },
       query: { filename: 'integration-test.log' },
     });
     await fileHandler(
@@ -129,7 +129,7 @@ describe('Infra, FX, server logs, misc handlers (integration)', () => {
     const bad = createMocks({
       method: 'GET',
       url: '/api/server-logs/x',
-      headers: { authorization: `Bearer ${admin.accessToken}` },
+      headers: { authorization: `Bearer ${su.accessToken}` },
       query: { filename: '../../../etc/passwd' },
     });
     await fileHandler(
@@ -137,6 +137,38 @@ describe('Infra, FX, server logs, misc handlers (integration)', () => {
       bad.res as unknown as NextApiResponse,
     );
     expect(bad.res._getStatusCode()).toBe(400);
+
+    await prisma.user.delete({ where: { id: su.userId } });
+  });
+
+  it('server logs reject an ADMIN with 403', async () => {
+    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const index = (await import('@/pages/api/server-logs/index.page')).default;
+    const list = createMocks({
+      method: 'GET',
+      url: '/api/server-logs',
+      headers: { authorization: `Bearer ${admin.accessToken}` },
+    });
+    await index(
+      list.req as unknown as NextApiRequest,
+      list.res as unknown as NextApiResponse,
+    );
+    expect(list.res._getStatusCode()).toBe(403);
+
+    const fileHandler = (
+      await import('@/pages/api/server-logs/[filename].page')
+    ).default;
+    const get = createMocks({
+      method: 'GET',
+      url: '/api/server-logs/x',
+      headers: { authorization: `Bearer ${admin.accessToken}` },
+      query: { filename: 'integration-test.log' },
+    });
+    await fileHandler(
+      get.req as unknown as NextApiRequest,
+      get.res as unknown as NextApiResponse,
+    );
+    expect(get.res._getStatusCode()).toBe(403);
 
     await prisma.user.delete({ where: { id: admin.userId } });
   });

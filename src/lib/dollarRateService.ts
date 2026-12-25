@@ -1,3 +1,4 @@
+import { syncFallbackPrices } from '@/lib/cachedPriceSync';
 import { DollarRate, Prisma, PrismaClient } from '@prisma/client';
 
 import { cachedPriceFrom } from '@/pages/lib/priceDisplay';
@@ -63,12 +64,12 @@ const repriceMatching = async (
 ): Promise<number> => {
   const prices = await db.prices.findMany({
     where,
-    select: { id: true, price: true },
+    select: { id: true, price: true, salePriceTmt: true, outOfStockAt: true },
   });
 
-  const repriced = prices.flatMap(({ id, price }) => {
+  const repriced = prices.flatMap(({ id, price, ...kept }) => {
     const fields = recomputedPriceFields(price, rate);
-    return fields == null ? [] : [{ id, fields }];
+    return fields == null ? [] : [{ id, fields, kept }];
   });
 
   if (repriced.length === 0) return 0;
@@ -83,8 +84,10 @@ const repriceMatching = async (
   // has to move with the price it mirrors or products fall out of the ranges
   // they belong in.
   await Promise.all(
-    repriced.map(({ id, fields }) => {
-      const shown = cachedPriceFrom(fields);
+    repriced.map(({ id, fields, kept }) => {
+      // The sale price survives a rate change, and may start or stop applying
+      // because of it.
+      const shown = cachedPriceFrom({ ...fields, ...kept });
       if (shown == null) return null;
       return db.product.updateMany({
         where: {
@@ -95,6 +98,7 @@ const repriceMatching = async (
       });
     }),
   );
+  await syncFallbackPrices(db);
 
   return repriced.length;
 };
@@ -159,6 +163,27 @@ export const updateRate = async (
   );
 
   return { rate: updated, updatedCount };
+};
+
+// Only the label changes, so no price is touched. Price rates are always manat
+// rates; the procurement rows of other currencies are not renamed here.
+export const renameRate = async (
+  db: PrismaClient,
+  { id, name }: { id: number; name: string },
+): Promise<DollarRate> => {
+  const existing = await db.dollarRate.findUnique({ where: { id } });
+  if (existing == null || existing.currency !== PRICE_CURRENCY) {
+    throw new RateError('Rate not found', 404);
+  }
+
+  const cleanedName = cleanName(name);
+  if (cleanedName === existing.name) return existing;
+  await assertNameFree(db, cleanedName, id);
+
+  return db.dollarRate.update({
+    where: { id },
+    data: { name: cleanedName },
+  });
 };
 
 export const deleteRate = async (

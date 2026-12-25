@@ -12,8 +12,48 @@ This is the React Native mobile app for XMobile ecommerce platform. The app wrap
 ## Architecture
 
 The app uses:
+
 - `react-native-webview` to render the web application
 - `react-native-safe-area-context` to handle device safe areas (notches, status bars, navigation bars)
+
+## Main address and relay
+
+Release builds load `https://xmobile.com.tm`, and fall back to the relay `https://xmobiletm.com`
+for people on a VPN, who can't reach the main address (`src/lib/origins.ts`,
+`docs/vpn-access-relay.md`). The app:
+
+- opens the last address that worked, and checks both (`GET /api/ping`, 3 s) in the background at
+  launch, on a network change (VPN on or off), on return to the foreground, and when a page fails;
+- switches only when the address in use is down, copying the login, guest session and language
+  cookies to the other host and reopening the same page; if the main address works again while on
+  the relay, it is used from the next launch;
+- opens links to either domain (push notifications, product descriptions, chat) on the address in
+  use;
+- shows the error screen with the VPN hint when neither answers.
+
+To try it in a debug build, which uses `http://localhost:3003` and a stand-in relay at
+`http://127.0.0.1:8090`:
+
+```bash
+# a stand-in relay: nginx forwarding :8090 to the dev server
+cat > /tmp/relay-sim.conf <<'CONF'
+server {
+    listen 8090;
+    client_max_body_size 10M;
+    location / {
+        proxy_pass http://host.docker.internal:3003;
+        proxy_set_header Host localhost:3003;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
+    }
+}
+CONF
+docker run -d --name relay-sim -p 8090:8090 -v /tmp/relay-sim.conf:/etc/nginx/conf.d/default.conf:ro nginx:alpine
+adb reverse tcp:3003 tcp:3003 && adb reverse tcp:8090 tcp:8090 && adb reverse tcp:4000 tcp:4000  # Android
+```
+
+Then use the dev menu (Cmd+D / Cmd+M): **Toggle <address> down** makes the app treat that address
+as unreachable. Watch Metro's log for `[Origins]` lines.
 
 # Getting Started
 
@@ -82,6 +122,7 @@ cd android && ./gradlew clean
 **Note**: You can also build manually from Android Studio by opening the `android/` directory as a project.
 
 The built APK will be located at:
+
 - Debug: `android/app/build/outputs/apk/debug/app-debug.apk`
 - Release: `android/app/build/outputs/apk/release/app-release.apk`
 - AAB: `android/app/build/outputs/bundle/release/app-release.aab`

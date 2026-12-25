@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import Layout from '@/pages/components/Layout';
 import NotificationResultSnackbar from '@/pages/components/NotificationResultSnackbar';
 import { ProfileSkeleton } from '@/pages/components/SkeletonLoader';
@@ -16,7 +17,8 @@ import { useUserContext } from '@/pages/lib/UserContext';
 import { getCookie, setCookie } from '@/pages/lib/utils';
 import { switchLocale } from '@/pages/lib/switchLocale';
 import AccountNav from '@/pages/user/components/AccountNav';
-import { cartIndexClasses } from '@/styles/classMaps/cart';
+import AttentionDot from '@/pages/components/AttentionDot';
+import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { profileClasses } from '@/styles/classMaps/user/profile';
 import { fontClassName, navy } from '@/styles/theme';
 import {
@@ -28,29 +30,17 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  Activity,
-  BarChart3,
   Bell,
-  Boxes,
   Check,
   ChevronRight,
-  Download,
-  FileDown,
-  FileSpreadsheet,
-  FolderTree,
   Headphones,
   Heart,
-  Images,
   Languages,
+  LayoutDashboard,
   LogOut,
   Package,
-  Palette,
-  RotateCcw,
-  ScrollText,
   ShieldCheck,
   Trash2,
-  Truck,
-  Upload,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -73,6 +63,8 @@ type MenuRow = {
   onClick?: () => void;
   tone?: 'primary' | 'muted';
   value?: string;
+  /** A red dot on the icon's corner, for something that needs attention. */
+  dot?: { show: boolean; label: string };
   toggle?: { checked: boolean; onChange: () => void; disabled?: boolean };
 };
 
@@ -102,13 +94,18 @@ function MenuCard({
         const rowCls = `${isWeb ? profileClasses.web.row : profileClasses.row} ${borderCls}`;
         const inner = (
           <>
-            {isWeb ? (
-              row.icon
-            ) : (
-              <span className={profileClasses.rowIcon[row.tone ?? 'primary']}>
-                {row.icon}
-              </span>
-            )}
+            <AttentionDot
+              show={row.dot?.show ?? false}
+              label={row.dot?.label ?? ''}
+            >
+              {isWeb ? (
+                row.icon
+              ) : (
+                <span className={profileClasses.rowIcon[row.tone ?? 'primary']}>
+                  {row.icon}
+                </span>
+              )}
+            </AttentionDot>
             <span
               className={`${
                 isWeb ? profileClasses.web.rowLabel : profileClasses.rowLabel
@@ -158,6 +155,7 @@ function MenuCard({
 export default function Profile() {
   const { user, setUser, accessToken, setAccessToken, isLoading } =
     useUserContext();
+  const { staleCount } = useStalePrices();
   const [open, setOpen] = useState(false);
   const [openLang, setOpenLang] = useState(false);
   const [openDeleteAccount, setOpenDeleteAccount] = useState(false);
@@ -181,10 +179,7 @@ export default function Profile() {
     { val: 'ch', name: 'Çärjowça', img: '/flags/Turkmenistan.png' },
     { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
   ];
-  const isAdmin = user && ['SUPERUSER', 'ADMIN'].includes(user.grade);
-  // Bulk import/export rewrites the whole catalog, so its link is superuser-only.
-  // Staff get the read-only price list export instead.
-  const isSuperuser = user?.grade === 'SUPERUSER';
+  const isAdmin = isStaffGrade(user?.grade);
 
   useEffect(() => {
     if (router.locale && router.locale !== router.defaultLocale) {
@@ -245,8 +240,7 @@ export default function Profile() {
     setOpenLang(false);
   };
   const handleToggle = () => setOpen(!open);
-  const handleToggleMyOrders = () =>
-    router.push(isAdmin ? '/orders/admin' : '/orders');
+  const handleToggleMyOrders = () => router.push('/orders');
 
   const signOut = async () => {
     try {
@@ -290,9 +284,21 @@ export default function Profile() {
   if (isLoading) {
     return (
       <Layout handleHeaderBackButton={() => router.push('/')}>
-        <Box className={cartIndexClasses.box[platform]}>
-          <ProfileSkeleton />
-        </Box>
+        {platform === 'web' ? (
+          <Box className={profileClasses.web.grid}>
+            <AccountNav active="account" />
+            <Box className={profileClasses.web.col}>
+              <Typography
+                className={`${profileClasses.web.title} ${fontClassName.className}`}
+              >
+                {t('account')}
+              </Typography>
+              <ProfileSkeleton title={t('account')} />
+            </Box>
+          </Box>
+        ) : (
+          <ProfileSkeleton title={t('account')} />
+        )}
       </Layout>
     );
   }
@@ -311,91 +317,29 @@ export default function Profile() {
           .toUpperCase()
       : '';
 
+  // Staff get one entry point; the panel's own menu holds every tool.
   const adminRows: MenuRow[] = [
     {
-      icon: <Boxes className={profileClasses.icon.primary} />,
-      label: t('productsOverview'),
-      onClick: () => router.push('/product/overview'),
+      icon: <LayoutDashboard className={profileClasses.icon.primary} />,
+      label: t('adminPanel'),
+      onClick: () => router.push('/admin'),
+      dot: { show: staleCount > 0, label: t('stalePricesAttention') },
     },
-    {
-      icon: <Upload className={profileClasses.icon.primary} />,
-      label: t('updatePrices'),
-      onClick: () => router.push('/product/update-prices'),
-    },
-    {
-      icon: <Palette className={profileClasses.icon.primary} />,
-      label: t('updateColors'),
-      onClick: () => router.push('/product/update-colors'),
-    },
-    {
-      icon: <FileDown className={profileClasses.icon.primary} />,
-      label: t('downloadPriceList'),
-      onClick: () => router.push('/product/price-list'),
-    },
-    // Bulk import/export rewrites the whole catalog — superusers only.
-    ...(isSuperuser
-      ? [
-          {
-            icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
-            label: t('bulkEditProducts'),
-            onClick: () => router.push('/product/bulk-edit'),
-          },
-        ]
-      : []),
-    {
-      icon: <FolderTree className={profileClasses.icon.primary} />,
-      label: t('categoryHierarchy'),
-      onClick: () => router.push('/user/category-hierarchy'),
-    },
-    {
-      icon: <Images className={profileClasses.icon.primary} />,
-      label: t('promoBanners'),
-      onClick: () => router.push('/admin/banners'),
-    },
-    {
-      icon: <BarChart3 className={profileClasses.icon.primary} />,
-      label: t('analytics'),
-      onClick: () => router.push('/analytics'),
-    },
-    {
-      icon: <ScrollText className={profileClasses.icon.primary} />,
-      label: t('serverLogs'),
-      onClick: () => router.push('/server-logs'),
-    },
-    ...(user?.grade === 'SUPERUSER'
-      ? [
-          {
-            icon: <Truck className={profileClasses.icon.primary} />,
-            label: t('procurement'),
-            onClick: () => router.push('/procurement'),
-          },
-          {
-            icon: <Download className={profileClasses.icon.primary} />,
-            label: t('appVersions'),
-            onClick: () => router.push('/admin/app-version'),
-          },
-          {
-            icon: <RotateCcw className={profileClasses.icon.primary} />,
-            label: t('pushRetryConfig'),
-            onClick: () => router.push('/admin/push-retry-config'),
-          },
-          {
-            icon: <Activity className={profileClasses.icon.primary} />,
-            label: t('adminActivity'),
-            onClick: () => router.push('/admin/activity'),
-          },
-        ]
-      : []),
   ];
 
   const currentLangName = lang.find((l) => l.val === selectedLocale)?.name;
 
   const accountRows: MenuRow[] = [
-    {
-      icon: <Package className={profileClasses.icon.primary} />,
-      label: isAdmin ? t('userOrders') : t('myOrders'),
-      onClick: handleToggleMyOrders,
-    },
+    // Staff manage orders inside the admin panel.
+    ...(isAdmin
+      ? []
+      : [
+          {
+            icon: <Package className={profileClasses.icon.primary} />,
+            label: t('myOrders'),
+            onClick: handleToggleMyOrders,
+          },
+        ]),
     {
       icon: <Heart className={profileClasses.icon.primary} />,
       label: t('favorites'),
@@ -643,7 +587,7 @@ export default function Profile() {
   // preferences, the admin tools and the destructive action.
   if (platform === 'web') {
     const webPreferenceRows = accountRows.filter(
-      (row) => row.label !== t('myOrders') && row.label !== t('userOrders'),
+      (row) => row.label !== t('myOrders'),
     );
     const webGuestRows = guestRows.filter((row) => row.label !== t('myOrders'));
 

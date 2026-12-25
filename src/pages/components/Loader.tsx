@@ -16,7 +16,7 @@ export default function Loader() {
         [theme.breakpoints.up('md')]: {
           display: 'block',
           backgroundColor: '#fff',
-          backgroundImage: "url('/logo/xmobile-original-logo.jpeg')",
+          backgroundImage: "url('/logo/xmobile-original-logo.webp')",
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
           backgroundSize: '420px auto',

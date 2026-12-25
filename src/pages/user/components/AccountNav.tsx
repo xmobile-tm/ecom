@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { accountNavClasses } from '@/styles/classMaps/user/accountNav';
@@ -7,6 +8,7 @@ import { Box, ButtonBase, Dialog, Typography } from '@mui/material';
 import {
   Headphones,
   Heart,
+  LayoutDashboard,
   LogIn,
   LogOut,
   Package,
@@ -42,7 +44,7 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
   const { user, accessToken, setUser, setAccessToken } = useUserContext();
   const [signOutOpen, setSignOutOpen] = useState(false);
 
-  const isAdmin = user != null && ['SUPERUSER', 'ADMIN'].includes(user.grade);
+  const isAdmin = isStaffGrade(user?.grade);
   const displayName =
     user && user.name.trim() !== '' ? user.name.trim() : t('guest');
   const contact = user?.phoneNumber || user?.email;
@@ -65,9 +67,13 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
   const rows: NavRow[] = [
     {
       key: 'orders',
-      icon: <Package className={iconCls(active === 'orders')} />,
-      label: isAdmin ? t('userOrders') : t('myOrders'),
-      onClick: () => router.push(isAdmin ? '/orders/admin' : '/orders'),
+      icon: isAdmin ? (
+        <LayoutDashboard className={iconCls(active === 'orders')} />
+      ) : (
+        <Package className={iconCls(active === 'orders')} />
+      ),
+      label: isAdmin ? t('adminPanel') : t('myOrders'),
+      onClick: () => router.push(isAdmin ? '/admin' : '/orders'),
     },
     {
       key: 'favorites',

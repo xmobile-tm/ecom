@@ -100,17 +100,33 @@ export default function Signup() {
   return (
     <Box className={signupClasses.boxes.page[platform]}>
       <Box className={signupClasses.boxes.formPane[platform]}>
-        <Link href="/user" className={signupClasses.backButton[platform]}>
-          <ArrowLeft size={20} color={navy} />
-        </Link>
+        {platform === 'web' && (
+          <Link href="/user" className={signupClasses.backButton.web}>
+            <ArrowLeft size={20} color={navy} />
+          </Link>
+        )}
         <Box className={signupClasses.boxes.main[platform]}>
           <CardMedia
             component="img"
             src="/logo/xmobile-processed-logo.png"
             className={signupClasses.boxes.logo[platform]}
           />
+          {platform === 'mobile' && (
+            <Box className={signupClasses.pageHeader.mobile}>
+              <Link href="/user" className={signupClasses.backButton.mobile}>
+                <ArrowLeft size={20} color={navy} />
+              </Link>
+              <Typography
+                className={`${signupClasses.pageTitle.mobile} ${fontClassName.className}`}
+              >
+                {t('signup')}
+              </Typography>
+            </Box>
+          )}
           <Typography
-            className={`${signupClasses.h3[platform]} ${fontClassName.className}`}
+            className={`${signupClasses.h3[platform]} ${fontClassName.className} ${
+              platform === 'mobile' ? 'hidden' : ''
+            }`}
             style={{ color: colors.blackText }}
           >
             {platform === 'web' ? t('createAccount') : t('signup')}

@@ -8,6 +8,7 @@ import {
   PRODUCT_IMAGE_WIDTH,
   RED_COLOR,
   X_MOBILE_DOMAIN,
+  X_MOBILE_RELAY_DOMAIN,
   HIGHEST_LEVEL_CATEGORY_ID,
 } from '@/pages/lib/constants';
 import {
@@ -455,6 +456,7 @@ export async function addEditProduct({
   selectedProductId,
   brandId,
   isOutOfStock,
+  isRecommended,
   accessToken,
 }: {
   type: AddEditProductProps['dialogType'];
@@ -473,6 +475,8 @@ export async function addEditProduct({
   videoUrls: string[];
   selectedProductId?: string;
   isOutOfStock?: boolean;
+  /** Omit to leave the product's place on the recommended list alone. */
+  isRecommended?: boolean;
   accessToken: string | undefined;
 }): Promise<Product> {
   const {
@@ -517,8 +521,13 @@ export async function addEditProduct({
   newFormData.append('categoryId', categoryId);
   if (brandId) newFormData.append('brandId', brandId);
 
-  if (Object.keys(productDescriptions).length > 0)
-    newFormData.append('description', JSON.stringify(productDescriptions));
+  // Sent even when empty, so that erasing every box clears the description.
+  newFormData.append(
+    'description',
+    Object.keys(productDescriptions).length > 0
+      ? JSON.stringify(productDescriptions)
+      : '',
+  );
   // Sent even when empty, like `tags` below: the server takes an omitted field
   // as "leave it alone", so a cleared base price would otherwise never save,
   // and these two fields are what decides which prices the product owns.
@@ -549,6 +558,9 @@ export async function addEditProduct({
   }
 
   newFormData.append('isOutOfStock', String(isOutOfStock ?? false));
+  if (isRecommended != null) {
+    newFormData.append('isRecommended', String(isRecommended));
+  }
 
   const authHeaders = accessToken
     ? { Authorization: `Bearer ${accessToken}` }
@@ -579,8 +591,10 @@ export async function addEditProduct({
     product = data;
   }
 
+  // Staff view, so a product saved without a photo shows up in the grid.
   const prods = await fetchProducts({
     categoryIds: [categoryId],
+    staffToken: accessToken,
   });
   setProducts(prods as Product[]);
   setPrevProducts(prods as Product[]);
@@ -665,7 +679,18 @@ export const deleteCookie = (name: string) => {
     document.cookie = cookie.serialize(name, '', commonOptions);
 
     if (isProduction) {
-      const domains = ['xmobile.com.tm', '.xmobile.com.tm'];
+      // Domain-scoped copies (the mobile app writes REFRESH_TOKEN with
+      // `domain=.<host>`), for whichever host the page is on: the main one or
+      // the relay's.
+      const { hostname } = window.location;
+      const domains = [
+        ...new Set([
+          X_MOBILE_DOMAIN,
+          `.${X_MOBILE_DOMAIN}`,
+          hostname,
+          `.${hostname}`,
+        ]),
+      ];
       domains.forEach((domain) => {
         document.cookie = cookie.serialize(name, '', {
           ...commonOptions,
@@ -705,18 +730,46 @@ export const hideTextfieldSpinButtons: InputProps = {
   },
 };
 
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// A link to our own site, on the main domain or the relay's, with or without
+// www. Group 1 is the path, query and fragment.
+const OWN_SITE_LINK = new RegExp(
+  `^https?://(?:www\\.)?(?:${[X_MOBILE_DOMAIN, X_MOBILE_RELAY_DOMAIN]
+    .map(escapeRegExp)
+    .join('|')})((?:[/?#]\\S*)?)$`,
+  'i',
+);
+
+/**
+ * The path (with query and fragment) of a link to our own site, on the main
+ * domain or the relay's, or null for any other text. Links we send out (chat,
+ * push notifications) name xmobile.com.tm; opened as a path they work on
+ * whichever host the visitor reached us on.
+ */
+export const ownSitePath = (url: string): string | null => {
+  const match = OWN_SITE_LINK.exec(url.trim());
+  if (!match) return null;
+  // One leading slash only: `//host` or `/\host` as an href leaves the site.
+  return `/${match[1].replace(/^[/\\]+/, '')}`;
+};
+
+/**
+ * Turns links to our own site in chat text into links. They open on the host
+ * the page is on (a relative href), so a link to xmobile.com.tm still works for
+ * someone who reached us through the relay, and vice versa.
+ */
 export const linkify = (text: string): React.ReactNode[] => {
   return text.split(/(\s+)/).map((part, i) => {
     // use regex to preserve the spaces, returns ["hello", "", "world"]
-    if (
-      part === `https://${X_MOBILE_DOMAIN}` ||
-      part.startsWith(`https://${X_MOBILE_DOMAIN}/`)
-    ) {
+    const href = ownSitePath(part);
+    if (href) {
       return React.createElement(
         'a',
         {
           key: i,
-          href: part,
+          href,
           target: '_blank',
           rel: 'noopener noreferrer',
           style: { textDecoration: 'underline', color: 'inherit' },

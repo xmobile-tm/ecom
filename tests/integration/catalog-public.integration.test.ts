@@ -272,20 +272,6 @@ describe('Public catalog & health API (integration)', () => {
     expect(Array.isArray(json.data)).toBe(true);
   });
 
-  it('GET /api/prices lists all prices without auth (bypass)', async () => {
-    const prices = (await import('@/pages/api/prices/index.page')).default;
-    const { req, res } = createMocks({ method: 'GET', url: '/api/prices' });
-    await prices(
-      req as unknown as NextApiRequest,
-      res as unknown as NextApiResponse,
-    );
-    expect(res._getStatusCode()).toBe(200);
-    const json = JSON.parse(res._getData() as string);
-    expect(json.success).toBe(true);
-    const rows = json.data as { id: string }[];
-    expect(rows.some((r) => r.id === priceId)).toBe(true);
-  });
-
   it('GET /api/prices?id resolves bracket price id', async () => {
     const prices = (await import('@/pages/api/prices/index.page')).default;
     const { req, res } = createMocks({
@@ -300,35 +286,5 @@ describe('Public catalog & health API (integration)', () => {
     expect(res._getStatusCode()).toBe(200);
     const json = JSON.parse(res._getData() as string);
     expect(json.data?.id).toBe(priceId);
-  });
-
-  it('GET /api/prices/rate returns rate list or empty', async () => {
-    const rate = (await import('@/pages/api/prices/rate.page')).default;
-    const { req, res } = createMocks({
-      method: 'GET',
-      url: '/api/prices/rate',
-    });
-    await rate(
-      req as unknown as NextApiRequest,
-      res as unknown as NextApiResponse,
-    );
-    expect(res._getStatusCode()).toBe(200);
-    const json = JSON.parse(res._getData() as string);
-    expect(json.success).toBe(true);
-    expect(Array.isArray(json.data)).toBe(true);
-  });
-
-  it('GET /api/prices/rate rejects unknown currency', async () => {
-    const rate = (await import('@/pages/api/prices/rate.page')).default;
-    const { req, res } = createMocks({
-      method: 'GET',
-      url: '/api/prices/rate',
-      query: { currency: 'INVALID' },
-    });
-    await rate(
-      req as unknown as NextApiRequest,
-      res as unknown as NextApiResponse,
-    );
-    expect(res._getStatusCode()).toBe(400);
   });
 });

@@ -1,11 +1,6 @@
-import { verifyToken } from '@/pages/api/utils/authMiddleware';
-import { REFRESH_SECRET } from '@/pages/api/utils/tokenUtils';
-import Layout from '@/pages/components/Layout';
-import {
-  appBarHeight,
-  AUTH_REFRESH_COOKIE_NAME,
-  mobileAppBarHeight,
-} from '@/pages/lib/constants';
+import { isSuperuserGrade } from '@/lib/roles';
+import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import {
   ActivityRow,
   HeatmapDay,
@@ -14,8 +9,7 @@ import {
 } from '@/pages/lib/adminActivity';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { colors, fontClassName } from '@/styles/theme';
-import ActivityIcon from '@mui/icons-material/Timeline';
+import { fontClassName } from '@/styles/theme';
 import {
   Alert,
   Box,
@@ -24,11 +18,7 @@ import {
   Tab,
   Tabs,
   Typography,
-  useMediaQuery,
-  useTheme,
 } from '@mui/material';
-import { UserRole } from '@prisma/client';
-import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -44,26 +34,7 @@ type Heatmap = { from: string; to: string; days: HeatmapDay[] };
 type LoadErrors = { staff: boolean; feed: boolean; heatmap: boolean };
 type PageTab = 'feed' | 'roles';
 
-export const getServerSideProps: GetServerSideProps = async (ctx) => {
-  const home = {
-    redirect: { destination: `/${ctx.locale || 'ru'}/`, permanent: false },
-  };
-  const refreshToken = ctx.req.cookies[AUTH_REFRESH_COOKIE_NAME];
-  if (!refreshToken) return home;
-
-  try {
-    const decoded = await verifyToken(refreshToken, REFRESH_SECRET);
-    if (decoded.grade !== UserRole.SUPERUSER) return home;
-  } catch {
-    return home;
-  }
-
-  return {
-    props: {
-      messages: (await import(`../../../i18n/${ctx.locale}.json`)).default,
-    },
-  };
-};
+export const getServerSideProps = adminServerSideProps(true);
 
 const toQuery = (filters: ActivityFilters, cursor?: string) => {
   const params = new URLSearchParams();
@@ -76,8 +47,6 @@ const toQuery = (filters: ActivityFilters, cursor?: string) => {
 
 export default function AdminActivityPage() {
   const router = useRouter();
-  const theme = useTheme();
-  const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
   const t = useTranslations();
   const { user, accessToken, isLoading: isUserLoading } = useUserContext();
   const fetchWithCreds = useFetchWithCreds();
@@ -95,7 +64,7 @@ export default function AdminActivityPage() {
     heatmap: false,
   });
 
-  const isAuthorized = user != null && user.grade === UserRole.SUPERUSER;
+  const isAuthorized = isSuperuserGrade(user?.grade);
 
   // Loaders read the token through a ref. fetchWithCreds stores a silently
   // refreshed token, and depending on the value itself would re-run the feed
@@ -258,30 +227,13 @@ export default function AdminActivityPage() {
     filters.from && filters.from === filters.to ? filters.from : undefined;
 
   return (
-    <Layout handleHeaderBackButton={() => router.push('/user')}>
+    <AdminLayout titleKey="adminActivity">
       <Box
         sx={{
-          mt: isMdUp
-            ? `${appBarHeight * 1.25}px`
-            : `${mobileAppBarHeight * 1.25}px`,
-          px: isMdUp ? 4 : 2,
           pb: 6,
         }}
         className="flex flex-col gap-6 w-full"
       >
-        <Box className="flex flex-row items-center gap-2">
-          <ActivityIcon
-            sx={{ fontSize: isMdUp ? 28 : 24, color: colors.main }}
-          />
-          <Typography
-            fontWeight={700}
-            fontSize={isMdUp ? 22 : 18}
-            className={fontClassName.className}
-          >
-            {t('adminActivity')}
-          </Typography>
-        </Box>
-
         <Tabs
           value={tab}
           onChange={(_event, value: PageTab) => setTab(value)}
@@ -373,6 +325,6 @@ export default function AdminActivityPage() {
           </>
         )}
       </Box>
-    </Layout>
+    </AdminLayout>
   );
 }
