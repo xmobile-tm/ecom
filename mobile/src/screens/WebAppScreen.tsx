@@ -27,6 +27,7 @@ import DeviceInfo from 'react-native-device-info';
 import { WebView } from 'react-native-webview';
 import { isSupportedLocale, resolveLocale } from '../i18n/locale';
 import { getStrings } from '../i18n/strings';
+import { takeAppStartScript } from '../lib/appStart';
 import {
   createLoadRetryController,
   LoadRetryController,
@@ -240,6 +241,7 @@ function WebAppScreen() {
   );
   const [isReady, setIsReady] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState(false);
+  const [appStartJS, setAppStartJS] = useState('');
 
   // Language for the native screens (onboarding, offline, error). A stored
   // NEXT_LOCALE -- an explicit pick in the web app's language switcher -- always
@@ -610,6 +612,7 @@ function WebAppScreen() {
         setStoredLocale(savedLocale);
         setStoredGuestSession(guestSession);
         setHasSeenOnboarding(!!seenOnboarding);
+        setAppStartJS(takeAppStartScript(!seenOnboarding));
 
         if (guestSession) {
           await CookieManager.set(origin, {
@@ -1229,7 +1232,12 @@ function WebAppScreen() {
             console.error('Failed to parse WebView message:', err);
           }
         }}
-        injectedJavaScriptBeforeContentLoaded={cookieInjectionJS}
+        // The app's start time goes to the launch's first WebView only. The key
+        // above includes reloadKey, so this never changes the script of a
+        // WebView that is already open.
+        injectedJavaScriptBeforeContentLoaded={
+          reloadKey === 0 ? appStartJS + cookieInjectionJS : cookieInjectionJS
+        }
       />
       {isRetrying && !overlay && !showOnboarding && <LoadingView />}
       {overlay === 'error' ? (
