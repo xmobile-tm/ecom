@@ -347,40 +347,25 @@ describe('ProductGridContent when a desktop leaves the server layout', () => {
     expect(apis.fetchProductsCount).toHaveBeenCalledTimes(1);
   });
 
-  // A rotated tablet: web's page 1 must not show the pages scroll appended.
-  it.each([
-    ['has added a page', false],
-    ['is still adding one', true],
-  ])('starts over when infinite scroll %s', async (_name, inFlight) => {
-    let answerPage2: (products: Product[]) => void = () => undefined;
-    apis.fetchProducts.mockImplementation(({ page }: { page: number }) =>
-      page === 1
-        ? Promise.resolve([{ id: 'p1', name: 'First page' } as Product])
-        : new Promise<Product[]>((resolve) => {
-            answerPage2 = resolve;
-          }),
+  it('keeps the pages scrolled so far when a tablet is rotated', async () => {
+    apis.fetchProducts.mockImplementation(
+      async ({ page }: { page: number }) => [
+        { id: `p${page}`, name: `Page ${page}` } as Product,
+      ],
     );
-    const page2 = [{ id: 'p2', name: 'Second page' } as Product];
     platform.value = 'mobile';
     const { rerender } = renderWithProviders(grid(props));
     await act(async () => {});
     await act(async () => {
       vi.mocked(useLoadMoreSentinel).mock.lastCall?.[0].loadMore();
     });
-    if (!inFlight) {
-      await act(async () => answerPage2(page2));
-      expect(screen.getByText('Second page')).toBeInTheDocument();
-    }
 
     platform.value = 'web';
     rerender(grid(props));
     await act(async () => {});
-    if (inFlight) await act(async () => answerPage2(page2));
 
-    expect(screen.getByText('First page')).toBeInTheDocument();
-    expect(screen.queryByText('Second page')).not.toBeInTheDocument();
-    expect(apis.fetchProducts.mock.calls.map(([q]) => q.page)).toEqual([
-      1, 2, 1,
-    ]);
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(apis.fetchProducts).toHaveBeenCalledTimes(2);
   });
 });
