@@ -33,6 +33,15 @@ tried live.
   `/admin/chat` already opens for them, but its list stays empty because of the
   403 above). For example: GET with `adminPanel=1` returns every session to a
   Helper; without it, only their own. Replying as support stays staff only.
+  Reading a conversation needs more than the list:
+  - `verifySessionParticipant` (`src/ws-server/lib/utils.ts`) lets a Helper join
+    only their own chats. Letting them into others for reading also needs the
+    send and `session_relay` paths in `ws-server/index.ts` to refuse a Helper
+    there, since both rely on the same check.
+  - `AdminChatPanel` shows the "End chat" button and `ChatWindow` the message
+    box to whoever opens a chat, so both must be hidden from a Helper there.
+    `ChatSessionList` shows closed chats to staff only.
+  - New messages reach only staff sockets (`adminConnections`).
 - Same file, PATCH: only `FREE` is refused. A Helper is already turned away
   before the route, in `src/pages/api/utils/authMiddleware.ts`
   (`isHelperChatStatusWrite`, coded 403), so nothing is open today. When the
