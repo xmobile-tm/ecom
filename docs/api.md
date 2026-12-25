@@ -46,7 +46,7 @@ Reading: signed-in Helper, Admin or Superuser (by the grade in the database); ev
 | `api/approvals/counts` |                                                                                                       | `ApprovalCounts`, for the red badge and the Overview box                                        |
 | `api/approvals/item`   | `itemType`, `id` (optional, comma separated)                                                          | `ApprovalItemList`: the waiting cards for one edit screen; `product` includes its prices        |
 
-The `outdated` tab also holds failed cards until they are dismissed. The list (first page) and `item` first bring waiting cards up to date (expired, stuck, outdated).
+The `outdated` tab also holds failed cards until they are dismissed. The list (first page) and `item` first bring waiting cards up to date (expired, stuck, outdated). The batch job `suggestions-cleanup` also expires and fails stuck cards hourly, and deletes history 13 months after it was decided.
 
 Deciding (POST, Admin and Superuser only; a Helper gets 403 `HELPER_NEEDS_APPROVAL`):
 

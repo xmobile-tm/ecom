@@ -14,6 +14,7 @@ Central process that runs all periodic (cron/interval) jobs. Deploy once; it run
 | analytics-rollup         | Every 10 min (and at start-up) | Recomputes today's analytics rollups (`AnalyticsDaily`); also yesterday during the first hour after Ashgabat midnight                                                                                                                    |
 | analytics-rollup-nightly | Daily 01:30 (Asia/Ashgabat)    | Finalizes yesterday, computes week/month unique visitors, and refreshes order-based metrics (revenue, completed orders, funnel) for the raw window                                                                                       |
 | analytics-retention      | Daily 04:30 (Asia/Ashgabat)    | Deletes raw `AnalyticsEvent` rows older than 90 days, in batches                                                                                                                                                                         |
+| suggestions-cleanup      | Hourly, at :20                 | Helper suggestions: expires ones waiting for 14 days, marks approvals stuck for 5+ minutes as failed, deletes history decided more than 13 months ago (never waiting ones), in batches                                                   |
 
 ## Adding a job
 
