@@ -91,6 +91,8 @@ export type PriceCreateValue = {
   categoryId: string | null;
   productId: string | null;
   dollarRateId: number | null;
+  /** Set on the waiting price later; a new one is otherwise in stock. */
+  isOutOfStock?: boolean;
 };
 
 export type CategoryCreateValue = {

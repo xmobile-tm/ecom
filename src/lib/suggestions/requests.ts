@@ -641,14 +641,12 @@ async function foldedPrice(
   authorId: string,
 ): Promise<ProposedChange[] | HelperRequest> {
   if (pair.markChecked) return NOT_COVERED;
-  if (pair.isOutOfStock === true) {
-    return {
-      status: 400,
-      message: 'A new price can be marked out of stock after approval',
-    };
-  }
   const before = thing.wanted as PriceCreateValue;
   const next = { ...before };
+  if ('isOutOfStock' in pair) {
+    const out = pair.isOutOfStock === true;
+    if (out !== (before.isOutOfStock === true)) next.isOutOfStock = out;
+  }
   if (typeof pair.name === 'string') next.name = trimName(pair.name);
   if ('salePriceTmt' in pair) {
     const sale = String(pair.salePriceTmt ?? '').trim() || null;

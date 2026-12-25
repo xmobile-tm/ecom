@@ -4,6 +4,7 @@ import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
 import {
   markProductsWithMissingPriceOutOfStock,
   productIdsWithPriceInTags,
+  initialOutOfStockFields,
   syncProductOutOfStockFromPrices,
 } from '@/lib/outOfStock';
 import {
@@ -208,6 +209,8 @@ export async function createPrice(
   body: Partial<Prices> | null | undefined,
   res: Revalidatable,
   activityMeta?: Prisma.InputJsonObject,
+  /** Only an approved suggestion starts a price sold out; the routes don't. */
+  { outOfStock = false }: { outOfStock?: boolean } = {},
 ): Promise<PriceWriteResult> {
   if (body == null) {
     return reply(400, {
@@ -229,13 +232,14 @@ export async function createPrice(
       categoryId: categoryId ?? null,
       dollarRateId: dollarRateId ?? null,
       productId: productId ?? null,
+      ...initialOutOfStockFields(outOfStock),
     },
   });
 
   recordPriceCreated(userId, newPrice, activityMeta).catch(() => undefined);
 
-  // A new price starts in stock, so attaching one to an out-of-stock
-  // product brings that product back — same rule as any other price edit.
+  // The product follows its prices: an in-stock one brings an out-of-stock
+  // product back, same rule as any other price edit.
   if (newPrice.productId != null) {
     await syncProductOutOfStockFromPrices(newPrice.productId);
     revalidateInBackground(res, () =>

@@ -285,22 +285,35 @@ function rootCreationOf(
 const creationKey = (row: Suggestion): string =>
   `${row.itemType}:${row.resultId ?? row.itemId}`;
 
-/** The product or category each card belongs under. */
-async function groupsOf(rows: Suggestion[]) {
+/**
+ * The product each price card's price belongs to, by suggestion id. A new price
+ * not made yet says so in its wanted value, a deleted one only in the delete's
+ * own snapshot.
+ */
+async function priceOwners(
+  rows: Suggestion[],
+): Promise<Map<string, string | null>> {
   const priceRows = rows.filter((row) => row.itemType === 'price');
+  const priceIdOf = (row: Suggestion) => row.resultId ?? row.itemId;
   const prices = await dbClient.prices.findMany({
-    where: { id: { in: priceRows.map((row) => row.itemId) } },
+    where: { id: { in: priceRows.map(priceIdOf) } },
     select: { id: true, productId: true },
   });
-  const owner = new Map(prices.map((price) => [price.id, price.productId]));
-  // A deleted price is only remembered by the delete's own snapshot.
-  priceRows
-    .filter((row) => row.field === 'delete' && !owner.get(row.itemId))
-    .forEach((row) => {
-      const snapshot = row.oldValue as { productId?: string | null } | null;
-      owner.set(row.itemId, snapshot?.productId ?? null);
-    });
+  const live = new Map(prices.map((price) => [price.id, price.productId]));
+  return new Map(
+    priceRows.map((row) => {
+      const stored = (row.field === 'delete' ? row.oldValue : row.newValue) as {
+        productId?: string | null;
+      } | null;
+      const id = priceIdOf(row);
+      return [row.id, live.has(id) ? live.get(id)! : stored?.productId ?? null];
+    }),
+  );
+}
 
+/** The product or category each card belongs under. */
+async function groupsOf(rows: Suggestion[]) {
+  const owner = await priceOwners(rows);
   const products = await dbClient.product.findMany({
     where: {
       id: { in: [...owner.values()].filter((id): id is string => !!id) },
@@ -310,8 +323,7 @@ async function groupsOf(rows: Suggestion[]) {
   const productById = new Map(products.map((p) => [p.id, p]));
 
   return (row: Suggestion, card: { name: string; picture: string | null }) => {
-    const productId =
-      row.itemType === 'price' ? owner.get(row.itemId) : undefined;
+    const productId = owner.get(row.id);
     const product = productId ? productById.get(productId) : undefined;
     if (product) {
       return {
@@ -347,20 +359,20 @@ export async function approvalCards(
 ): Promise<ApprovalCard[]> {
   if (rows.length === 0) return [];
   const state = await authorStates(rows.map((row) => row.authorId));
-  const groupOf = await groupsOf(rows);
   const recorded = await withLiveValue(rows);
   const waitingChildren = await waitingChildrenCounter();
   const parents = await ancestryOf(rows);
+  // Those above too: a new price of a product is shown under that product.
+  const groupOf = await groupsOf([...rows, ...[...parents.values()].flat()]);
   const rootGroups = new Map<string, ApprovalCard['group']>();
   const rootGroup = async (root: Suggestion) => {
     let group = rootGroups.get(root.id);
     if (!group) {
       const description = await describe(root);
-      group = {
-        key: creationKey(root),
+      group = groupOf(root, {
         name: description.itemName,
-        pictureUrl: pictureOf(root, description.pictureUrl),
-      };
+        picture: pictureOf(root, description.pictureUrl),
+      });
       rootGroups.set(root.id, group);
     }
     return group;

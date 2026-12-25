@@ -574,6 +574,7 @@ const CREATE_SHAPE: Record<
   categoryId: orNull(isText),
   productId: orNull(isText),
   dollarRateId: orNull(Number.isInteger),
+  isOutOfStock: (value) => value === undefined || typeof value === 'boolean',
 };
 
 const hasCreateShape = (value: unknown): value is PriceCreateValue =>
@@ -716,6 +717,7 @@ async function describeNewPrice(
         APPROVAL.product,
         productId == null ? null : await thingName('product', productId),
       ),
+      ...line(APPROVAL.stock, value.isOutOfStock ? APPROVAL.outOfStock : null),
     ],
     warnings,
   };
@@ -773,6 +775,7 @@ const priceCreate: SuggestionHandler = {
       { ...body, dollarRateId: rate?.id ?? null },
       context.revalidator,
       context.activityMeta,
+      { outOfStock: body.isOutOfStock },
     );
     return result.status === 200
       ? { ok: true, resultId: (result.body.data as Prices).id }

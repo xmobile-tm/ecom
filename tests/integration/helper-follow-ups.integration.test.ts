@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { PrismaClient, UserRole } from '@prisma/client';
 import { createMocks, RequestMethod } from 'node-mocks-http';
+import type { ApprovalCard } from '@/lib/suggestions/apiTypes';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { resetPrismaGlobalSingleton } from './helpers/reset-prisma-global';
@@ -278,10 +279,10 @@ describe('Helper follow-ups on waiting things (integration)', () => {
 
     const same = await editPrices([{ id: price.placeholder, price: '12.00' }]);
     expect(same.body.code).toBe('SUGGESTION_NOTHING_CHANGED');
-    const stock = await editPrices([
-      { id: price.placeholder, isOutOfStock: true },
+    const unchanged = await editPrices([
+      { id: price.placeholder, isOutOfStock: false },
     ]);
-    expect(stock.status).toBe(400);
+    expect(unchanged.body.code).toBe('SUGGESTION_NOTHING_CHANGED');
     const badSale = await editPrices([
       { id: price.placeholder, salePriceTmt: '900' },
     ]);
@@ -447,6 +448,127 @@ describe('Helper follow-ups on waiting things (integration)', () => {
     ]);
     expect(taken.body.message).toBe('priceTakenByAnotherProduct');
     await approveAll([product.id, price.id]);
+  });
+
+  const allCards = async () => {
+    const { approvalCards } = await import('@/lib/suggestions/view');
+    return approvalCards(
+      { userId: admin.userId, canDecide: true },
+      await prisma.suggestion.findMany({ orderBy: { createdAt: 'asc' } }),
+    );
+  };
+
+  const cardsFor = async (itemType: string, id = '') => {
+    const { body } = await call('approvals/item', {
+      who: admin,
+      method: 'GET',
+      query: { itemType, ...(id ? { id } : {}) },
+    });
+    return body.data.items as ApprovalCard[];
+  };
+
+  /** Everything a card says, without the ids that are only for requests. */
+  const textOf = (cards: ApprovalCard[]) =>
+    JSON.stringify(
+      cards.map(({ itemName, lines, warnings, group }) => ({
+        itemName,
+        lines,
+        warnings,
+        group: group.name,
+      })),
+    );
+
+  it('sets the stock of a waiting price and applies it on approval', async () => {
+    const owner = await prisma.product.create({
+      data: {
+        name: JSON.stringify({ en: `${PREFIX} Owner` }),
+        slug: 'followup-owner',
+        categoryId,
+      },
+    });
+    const sold = sent(await newPrice('Sold', { productId: owner.id }));
+    const back = sent(await newPrice('Back again'));
+    const marked = sent(
+      await editPrices([{ id: sold.placeholder, isOutOfStock: true }]),
+    );
+    sent(await editPrices([{ id: back.placeholder, isOutOfStock: true }]));
+    sent(await editPrices([{ id: back.placeholder, isOutOfStock: false }]));
+
+    const card = (await cardsFor('price')).find((c) => c.id === marked.id);
+    expect(card?.lines).toContainEqual({
+      label: 'approvalFieldStock',
+      from: null,
+      to: 'approvalOutOfStock',
+    });
+
+    await approveAll((await waiting()).map(({ id }) => id));
+    expect((await madePrice('Sold')).outOfStockAt).not.toBeNull();
+    expect((await madePrice('Back again')).outOfStockAt).toBeNull();
+    // Its only price is sold out, so the product is too.
+    expect(
+      (await prisma.product.findUniqueOrThrow({ where: { id: owner.id } }))
+        .outOfStockAt,
+    ).not.toBeNull();
+  });
+
+  it('groups a new price under its product, without raw ids', async () => {
+    const owner = await prisma.product.create({
+      data: {
+        name: JSON.stringify({ en: `${PREFIX} Grouped` }),
+        slug: 'followup-grouped',
+        categoryId,
+        imgUrls: ['grouped.jpg'],
+      },
+    });
+    const price = sent(await newPrice('Extra', { productId: owner.id }));
+    sent(
+      await editProduct(owner.id, {
+        tags: JSON.stringify([`XL [${price.placeholder}]`]),
+      }),
+    );
+    const group = {
+      key: `product:${owner.id}`,
+      name: `${PREFIX} Grouped`,
+      pictureUrl: expect.stringContaining('grouped'),
+    };
+
+    const cards = await cardsFor('product', owner.id);
+    expect(cards.map((card) => card.action).sort()).toEqual([
+      'price.create',
+      'product.edit',
+    ]);
+    cards.forEach((card) => expect(card.group).toEqual(group));
+    expect(textOf(cards)).not.toMatch(/new-[0-9a-f]{8}/);
+    expect((await cardsFor('price')).map((card) => card.id)).toContain(
+      price.id,
+    );
+
+    await approveAll(cards.map((card) => card.id));
+    const history = await allCards();
+    history.forEach((card) => expect(card.group).toEqual(group));
+    expect(textOf(history)).not.toMatch(/new-[0-9a-f]{8}/);
+  });
+
+  it('keeps cards of rejected new things free of placeholders', async () => {
+    const product = sent(await newProduct('Refused'));
+    const price = sent(
+      await newPrice('Refused price', { productId: product.placeholder }),
+    );
+    sent(
+      await editProduct(product.placeholder, {
+        price: `[${price.placeholder}]`,
+      }),
+    );
+    await call('approvals/reject', {
+      who: admin,
+      body: { id: product.id, withChildren: true },
+    });
+    const cards = await allCards();
+    expect(cards).toHaveLength(3);
+    cards.forEach((card) =>
+      expect(card.group).toMatchObject({ name: `${PREFIX} Refused` }),
+    );
+    expect(textOf(cards)).not.toMatch(/new-[0-9a-f]{8}/);
   });
 
   it('lets live things use waiting prices and products', async () => {
