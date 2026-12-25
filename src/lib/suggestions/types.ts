@@ -12,7 +12,7 @@ export type Json = Prisma.JsonValue;
 /**
  * What a suggestion changes. One suggestion per thing and field: each
  * description language, a price's amount, a product's stock are separate.
- * For a new thing, `itemId` is a placeholder id chosen by the caller.
+ * For a new thing, `itemId` is a placeholder id (`placeholders.ts`).
  */
 export type SuggestionTarget = {
   itemType: string;
@@ -61,7 +61,10 @@ export type ApplyContext = {
   activityMeta: Prisma.InputJsonObject;
   /** The request's `res`, to refresh shop pages. */
   revalidator: Revalidatable;
-  /** For a child: the `resultId` of its approved parent. */
+  /**
+   * For a child: the `resultId` of an approved parent. Placeholders in the
+   * target and the value are already replaced by the real ids.
+   */
   parentResultId: string | null;
 };
 
@@ -93,6 +96,8 @@ export type SuggestionHandler = {
    * The live value now, in the same shape as the wanted value. `null` is "empty"
    * (also the live value of a thing that is to be created, including a child of
    * a parent that does not exist yet). `undefined` means the thing is gone.
+   * Never called for a placeholder `itemId`; the wanted value may still hold
+   * placeholders, as may what `keys` and `validate` are given.
    */
   readLive(target: SuggestionTarget, newValue: Json): Promise<Json | undefined>;
 

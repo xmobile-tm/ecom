@@ -415,7 +415,12 @@ describe('Suggestion engine (integration)', () => {
     // Correcting the parent keeps the children attached to it.
     const corrected = await engine.correctSuggestion(parent.id, ann, 660);
     if (corrected.ok === false) throw new Error(corrected.code);
-    expect((await row(child.id)).parentId).toBe(corrected.suggestion.id);
+    expect(
+      await prisma.suggestion.findUniqueOrThrow({
+        where: { id: child.id },
+        select: { parents: { select: { id: true } } },
+      }),
+    ).toEqual({ parents: [{ id: corrected.suggestion.id }] });
 
     await engine.rejectSuggestion(corrected.suggestion.id, boss, 'Not needed');
     for (const id of [corrected.suggestion.id, child.id, grandchild.id]) {

@@ -14,7 +14,14 @@ import {
   expireSuggestions,
   failStuckSuggestions,
   move,
+  waitingDependents,
 } from './lifecycle';
+import {
+  CREATE_FIELD,
+  findPlaceholders,
+  isPlaceholder,
+  replacePlaceholders,
+} from './placeholders';
 import { getSuggestionHandler } from './registry';
 import type {
   Json,
@@ -39,7 +46,7 @@ export const MAX_WAITING_PER_AUTHOR = 300;
 export const MAX_BULK = 20;
 const CHECK_FAILED = 'approvalCheckFailed';
 
-export { expireSuggestions, failStuckSuggestions };
+export { expireSuggestions, failStuckSuggestions, waitingDependents };
 export { STUCK_APPLY_MS } from './lifecycle';
 export type SuggestionCode =
   | 'UNKNOWN_ACTION'
@@ -84,6 +91,8 @@ export type SuggestionOutcome =
       heldBy?: string;
       /** How many go with it, for HAS_WAITING_CHILDREN. */
       waitingChildren?: number;
+      /** Which ones, parents before their children. */
+      dependents?: Suggestion[];
       suggestion?: Suggestion;
     };
 
@@ -132,15 +141,131 @@ const targetOf = (row: Suggestion): SuggestionTarget => ({
 
 const find = (id: string) => dbClient.suggestion.findUnique({ where: { id } });
 
+const createsThing = (change: SuggestionTarget): boolean =>
+  change.field === CREATE_FIELD && isPlaceholder(change.itemId);
+
+/** The not yet made things a change needs, apart from the one it creates. */
+const neededBy = (
+  change: SuggestionTarget & { newValue: unknown },
+): string[] => {
+  const own = createsThing(change);
+  return findPlaceholders([own ? null : change.itemId, change.newValue]).filter(
+    (id) => !own || id !== change.itemId,
+  );
+};
+
+/** A thing not made yet has no live value, so no handler is asked for it. */
+const readNow = async (
+  handler: SuggestionHandler,
+  target: SuggestionTarget,
+  newValue: Json,
+): Promise<Json | undefined> =>
+  findPlaceholders(target.itemId).length > 0
+    ? null
+    : handler.readLive(target, newValue);
+
+/** Placeholder -> real id, for the given ones that have been approved. */
+async function madeIds(placeholders: string[]): Promise<Map<string, string>> {
+  if (placeholders.length === 0) return new Map();
+  const rows = await dbClient.suggestion.findMany({
+    where: {
+      itemId: { in: placeholders },
+      field: CREATE_FIELD,
+      status: 'APPROVED',
+      resultId: { not: null },
+    },
+    select: { itemId: true, resultId: true },
+  });
+  return new Map(rows.map((row) => [row.itemId, row.resultId!]));
+}
+
+const parentsOf = async (id: string): Promise<Suggestion[]> =>
+  (
+    await dbClient.suggestion.findUnique({
+      where: { id },
+      select: { parents: true },
+    })
+  )?.parents ?? [];
+
 export type SuggestInput = SuggestionTarget & {
   author: Person;
   action: string;
   newValue: unknown;
   /** Suggestions saved together share one; a new one is made otherwise. */
   groupId?: string;
-  /** A waiting suggestion of the same author this one depends on. */
+  /**
+   * A waiting suggestion of the same author this one depends on, on top of
+   * those its placeholders name.
+   */
   parentId?: string;
 };
+
+/**
+ * Children of a replaced row move to the new one, and everything below takes
+ * over the change of what contains it.
+ */
+async function relinkChildren(
+  tx: Prisma.TransactionClient,
+  replaced: Suggestion[],
+  created: Suggestion,
+): Promise<void> {
+  const replacedIds = replaced.map((row) => row.id);
+  const children = await tx.suggestion.findMany({
+    where: {
+      parents: { some: { id: { in: replacedIds } } },
+      status: 'WAITING',
+      id: { notIn: replacedIds },
+    },
+    select: { id: true },
+  });
+  if (children.length === 0) return;
+  for (const { id } of children) {
+    await tx.suggestion.update({
+      where: { id },
+      data: {
+        parents: {
+          disconnect: replacedIds.map((old) => ({ id: old })),
+          connect: { id: created.id },
+        },
+        groupId: created.groupId,
+      },
+    });
+  }
+
+  const before = new Set(replaced.flatMap((row) => row.scopeKeys));
+  const gone = [...before].filter((key) => !created.scopeKeys.includes(key));
+  const added = created.scopeKeys.filter((key) => !before.has(key));
+  if (gone.length === 0 && added.length === 0) return;
+  const seen = new Set<string>();
+  let level = children.map((child) => child.id);
+  while (level.length > 0) {
+    const rows = await tx.suggestion.findMany({
+      where: { id: { in: level } },
+      select: {
+        id: true,
+        scopeKeys: true,
+        children: { where: { status: 'WAITING' }, select: { id: true } },
+      },
+    });
+    for (const row of rows) {
+      seen.add(row.id);
+      await tx.suggestion.update({
+        where: { id: row.id },
+        data: {
+          scopeKeys: [
+            ...new Set([
+              ...row.scopeKeys.filter((key) => !gone.includes(key)),
+              ...added,
+            ]),
+          ],
+        },
+      });
+    }
+    level = rows
+      .flatMap((row) => row.children.map((child) => child.id))
+      .filter((id) => !seen.has(id));
+  }
+}
 
 async function insertSuggestion(
   tx: Prisma.TransactionClient,
@@ -151,7 +276,7 @@ async function insertSuggestion(
 ): Promise<SuggestionOutcome> {
   const { author, action, itemType, itemId, field } = input;
   let lockKeys = [...new Set(keys.lockKeys)];
-  const scopeKeys = [...new Set(keys.scopeKeys)];
+  let scopeKeys = [...new Set(keys.scopeKeys)];
   const deletesKeys = [...new Set(keys.deletesKeys ?? [])];
 
   const locks = await tx.suggestionLock.findMany({
@@ -164,8 +289,13 @@ async function insertSuggestion(
       l.suggestionId !== input.replacesId &&
       (l.suggestion.itemType !== itemType || l.suggestion.itemId !== itemId),
   );
-  if (nameClash) {
-    return no('HELD_BY_OTHER', { heldBy: nameClash.suggestion.authorName });
+  // Nor is the creation of another thing: its children would be left behind.
+  const otherCreation = locks.find(
+    (l) => createsThing(l.suggestion) && l.suggestion.itemId !== itemId,
+  );
+  const clash = nameClash ?? otherCreation;
+  if (clash) {
+    return no('HELD_BY_OTHER', { heldBy: clash.suggestion.authorName });
   }
   const byId = new Map(locks.map((l) => [l.suggestion.id, l.suggestion]));
   if (input.replacesId != null) {
@@ -211,6 +341,65 @@ async function insertSuggestion(
     return { ok: true, suggestion: same, unchanged: true };
   }
   const replacedIds = holders.map((row) => row.id);
+  const original =
+    holders.find((row) => row.id === input.replacesId) ?? holders[0];
+
+  // A correction keeps the parents its own content did not name.
+  let asked = input.parentId != null ? [input.parentId] : [];
+  if (input.parentId == null && original) {
+    const named = neededBy(original);
+    const linked = await tx.suggestion.findUnique({
+      where: { id: original.id },
+      select: { parents: true },
+    });
+    asked = (linked?.parents ?? [])
+      .filter((p) => !createsThing(p) || !named.includes(p.itemId))
+      .map((p) => p.id);
+  }
+  const parents = new Map<string, Suggestion>();
+  const usable = {
+    authorId: author.id,
+    status: 'WAITING' as const,
+    expiresAt: { gt: new Date() },
+  };
+  for (const id of asked) {
+    const parent = await tx.suggestion.findUnique({ where: { id } });
+    // Only a named parent is insisted on; a kept one may have been approved.
+    if (
+      input.parentId != null &&
+      (parent?.status !== 'WAITING' || parent.authorId !== author.id)
+    ) {
+      return no('PARENT_NOT_WAITING');
+    }
+    if (parent) parents.set(parent.id, parent);
+  }
+  for (const placeholder of neededBy({ ...input, newValue })) {
+    const parent = await tx.suggestion.findFirst({
+      where: { ...usable, itemId: placeholder, field: CREATE_FIELD },
+    });
+    if (!parent) return no('PARENT_NOT_WAITING');
+    parents.set(parent.id, parent);
+  }
+
+  if (replacedIds.length > 0 && parents.size > 0) {
+    // Nothing may come to depend on itself.
+    const below = new Set(replacedIds);
+    for (const id of replacedIds) {
+      (await waitingDependents(id)).forEach((row) => below.add(row.id));
+    }
+    const circle = [...parents.keys()].filter((id) => below.has(id));
+    if (input.parentId != null && replacedIds.includes(input.parentId)) {
+      parents.delete(input.parentId);
+    } else if (circle.length > 0) {
+      return no('REFUSED', { reason: 'Conflicting changes' });
+    }
+  }
+  scopeKeys = [
+    ...new Set([
+      ...scopeKeys,
+      ...[...parents.values()].flatMap((parent) => parent.scopeKeys),
+    ]),
+  ];
 
   const unfinished: Prisma.SuggestionWhereInput = {
     status: { in: UNFINISHED },
@@ -238,20 +427,19 @@ async function insertSuggestion(
   });
   if (waiting >= MAX_WAITING_PER_AUTHOR) return no('TOO_MANY_WAITING');
 
-  let { parentId } = input;
-  let { groupId } = input;
-  if (parentId != null) {
-    const parent = await tx.suggestion.findUnique({ where: { id: parentId } });
-    if (parent?.status !== 'WAITING' || parent.authorId !== author.id) {
-      return no('PARENT_NOT_WAITING');
-    }
-    groupId = parent.groupId;
-  } else if (holders.length > 0) {
-    // A correction stays where the original was.
-    const original =
-      holders.find((row) => row.id === input.replacesId) ?? holders[0];
-    parentId = original.parentId ?? undefined;
-    groupId = original.groupId;
+  // A child joins its parents; a correction stays where the original was.
+  const parentGroups = [...parents.values()].map((parent) => parent.groupId);
+  const groupId =
+    parentGroups[0] ?? original?.groupId ?? input.groupId ?? randomUUID();
+  if (parentGroups.length > 0) {
+    // One group: the other parents', and what this Save already stored.
+    const others = [...parentGroups, input.groupId, original?.groupId].filter(
+      (id): id is string => id != null && id !== groupId,
+    );
+    await tx.suggestion.updateMany({
+      where: { groupId: { in: others } },
+      data: { groupId },
+    });
   }
 
   if (replacedIds.length > 0) {
@@ -278,8 +466,8 @@ async function insertSuggestion(
       field,
       oldValue: toJson(oldValue),
       newValue: toJson(newValue),
-      groupId: groupId ?? randomUUID(),
-      parentId,
+      groupId,
+      parents: { connect: [...parents.keys()].map((id) => ({ id })) },
       scopeKeys,
       deletesKeys,
       expiresAt: new Date(Date.now() + SUGGESTION_TTL_MS),
@@ -287,10 +475,7 @@ async function insertSuggestion(
     },
   });
   if (replacedIds.length > 0) {
-    await tx.suggestion.updateMany({
-      where: { parentId: { in: replacedIds }, status: 'WAITING' },
-      data: { parentId: created.id },
-    });
+    await relinkChildren(tx, holders, created);
   }
   return { ok: true, suggestion: created, replaced: replacedIds };
 }
@@ -309,14 +494,21 @@ async function prepare(
 ): Promise<Prepared | Refused> {
   const handler = getSuggestionHandler(input.action);
   if (!handler) return no('UNKNOWN_ACTION');
+  // A thing approved in the meantime goes by its real id.
+  const made = await madeIds(
+    neededBy({ ...input, newValue: plain(input.newValue) }),
+  );
+  if (createsThing(input) && (await madeIds([input.itemId])).size > 0) {
+    return no('NOT_WAITING');
+  }
   const target: SuggestionTarget = {
     itemType: input.itemType,
-    itemId: input.itemId,
+    itemId: replacePlaceholders(input.itemId, made),
     field: input.field,
   };
-  const newValue = plain(input.newValue);
+  const newValue = replacePlaceholders(plain(input.newValue), made);
 
-  const live = await handler.readLive(target, newValue);
+  const live = await readNow(handler, target, newValue);
   if (live === undefined) return no('ITEM_NOT_FOUND');
   const oldValue = plain(live);
   if (equalBy(handler, oldValue, newValue)) return no('NOTHING_TO_SUGGEST');
@@ -331,7 +523,7 @@ async function prepare(
   if (keys.lockKeys.length === 0) {
     throw new Error(`Suggestion handler ${input.action} returned no lock key`);
   }
-  return { input, keys, oldValue, newValue };
+  return { input: { ...input, ...target }, keys, oldValue, newValue };
 }
 
 /** So an expired holder does not keep the field until the job runs. */
@@ -385,7 +577,7 @@ async function submit(
   const { keys, oldValue, newValue } = prepared;
   await expireHolders(keys.lockKeys);
   return writeLocked<SuggestionOutcome>((tx) =>
-    insertSuggestion(tx, input, keys, oldValue, newValue),
+    insertSuggestion(tx, prepared.input, keys, oldValue, newValue),
   );
 }
 
@@ -401,7 +593,7 @@ export async function suggestChanges(
   inputs: Omit<SuggestInput, 'groupId' | 'parentId'>[],
 ): Promise<BatchOutcome> {
   if (inputs.length > MAX_WAITING_PER_AUTHOR) return no('TOO_MANY_WAITING');
-  const groupId = randomUUID();
+  let groupId: string = randomUUID();
   const prepared: Prepared[] = [];
   for (const [index, input] of inputs.entries()) {
     const one = await prepare({ ...input, groupId }, inputs.slice(0, index));
@@ -419,7 +611,7 @@ export async function suggestChanges(
     for (const { input, keys, oldValue, newValue } of prepared) {
       const outcome = await insertSuggestion(
         tx,
-        input,
+        { ...input, groupId },
         keys,
         oldValue,
         newValue,
@@ -430,10 +622,24 @@ export async function suggestChanges(
       if (outcome.replaced?.some((id) => created.has(id))) {
         throw new Refusal(no('REFUSED', { reason: 'Conflicting changes' }));
       }
+      // A child of an older suggestion moves the Save into that group.
+      if (neededBy(outcome.suggestion).length > 0) {
+        groupId = outcome.suggestion.groupId;
+      }
       suggestions.push(outcome.suggestion);
       replaced.push(...(outcome.replaced ?? []));
     }
-    return { ok: true, suggestions, replaced };
+    // Read again: a later change may have merged an earlier one's group.
+    const now = await tx.suggestion.findMany({
+      where: { id: { in: suggestions.map((row) => row.id) } },
+    });
+    return {
+      ok: true,
+      suggestions: suggestions.map(
+        (row) => now.find((one) => one.id === row.id)!,
+      ),
+      replaced,
+    };
   }, 60_000);
 }
 
@@ -479,15 +685,111 @@ export async function withdrawSuggestion(
 
 /** For the "this also rejects N others" warning: children of children too. */
 export async function countWaitingChildren(id: string): Promise<number> {
-  const children = await dbClient.suggestion.findMany({
-    where: { parentId: id, status: 'WAITING' },
-    select: { id: true },
-  });
-  const below = await Promise.all(
-    children.map((child) => countWaitingChildren(child.id)),
-  );
-  return below.reduce((sum, count) => sum + count, children.length);
+  return (await waitingDependents(id)).length;
 }
+
+async function ancestorsOf(id: string): Promise<Suggestion[]> {
+  const found = new Map<string, Suggestion>();
+  let level = [id];
+  while (level.length > 0) {
+    const next: string[] = [];
+    for (const child of level) {
+      for (const parent of await parentsOf(child)) {
+        if (!found.has(parent.id)) {
+          found.set(parent.id, parent);
+          next.push(parent.id);
+        }
+      }
+    }
+    level = next;
+  }
+  return [...found.values()];
+}
+
+/**
+ * Puts the real ids of approved things into a row that still names them by
+ * placeholder, and reads the old value once its own thing exists. Safe to call
+ * any number of times; returns the row as it is afterwards.
+ */
+async function rebase(row: Suggestion): Promise<Suggestion> {
+  const ids = new Map(
+    (await ancestorsOf(row.id))
+      .filter(
+        (p) => createsThing(p) && p.status === 'APPROVED' && p.resultId != null,
+      )
+      .map((p) => [p.itemId, p.resultId!]),
+  );
+  // Its own placeholder is never an ancestor's, so a creation keeps it.
+  const itemId = replacePlaceholders(row.itemId, ids);
+  const newValue = replacePlaceholders(row.newValue, ids);
+  const scopeKeys = replacePlaceholders(row.scopeKeys, ids);
+  const deletesKeys = replacePlaceholders(row.deletesKeys, ids);
+  const locks = await dbClient.suggestionLock.findMany({
+    where: { suggestionId: row.id },
+  });
+  const oldKeys = locks.map((lock) => lock.key);
+  const lockKeys = replacePlaceholders(oldKeys, ids);
+  const before = [row.itemId, row.newValue, row.scopeKeys, row.deletesKeys];
+  if (
+    canonical(plain([...before, oldKeys])) ===
+    canonical(plain([itemId, newValue, scopeKeys, deletesKeys, lockKeys]))
+  ) {
+    return row;
+  }
+
+  let oldValue: Json | undefined;
+  const handler = getSuggestionHandler(row.action);
+  if (
+    handler &&
+    findPlaceholders(row.itemId).length > 0 &&
+    findPlaceholders(itemId).length === 0 &&
+    !createsThing(row)
+  ) {
+    const live = await handler.readLive({ ...targetOf(row), itemId }, newValue);
+    // A thing already gone is found again by the approval, as outdated.
+    if (live !== undefined) oldValue = plain(live);
+  }
+
+  await writeLocked(async (tx) => {
+    const { count } = await tx.suggestion.updateMany({
+      where: { id: row.id, status: { in: UNFINISHED } },
+      data: {
+        itemId,
+        newValue: toJson(newValue),
+        scopeKeys,
+        deletesKeys,
+        ...(oldValue === undefined ? {} : { oldValue: toJson(oldValue) }),
+      },
+    });
+    if (count === 0) return;
+    await tx.suggestionLock.deleteMany({ where: { suggestionId: row.id } });
+    // A key taken meanwhile under the real id stays with whoever took it.
+    await tx.suggestionLock.createMany({
+      data: lockKeys.map((key) => ({ key, suggestionId: row.id })),
+      skipDuplicates: true,
+    });
+  });
+  return (await find(row.id))!;
+}
+
+/** After a creation is approved, everything waiting below it. */
+async function rebaseDependents(id: string): Promise<void> {
+  for (const row of await waitingDependents(id)) {
+    try {
+      await rebase(row);
+    } catch (error) {
+      // Done again when the row is refreshed or approved.
+      console.warn('[suggestions] could not rebase', row.id, error);
+    }
+  }
+}
+
+/** How a child is closed when a parent of it can no longer be applied. */
+const closedBy = (parent: Suggestion): SuggestionStatus =>
+  parent.status === 'FAILED' ? 'OUTDATED' : parent.status;
+
+const notApproved = (parent: Suggestion): boolean =>
+  !['APPROVED', 'ALREADY_DONE'].includes(parent.status);
 
 /** Rejecting a parent rejects its children. */
 export async function rejectSuggestion(
@@ -541,7 +843,7 @@ export async function approveSuggestion(
   { revalidator, confirmed = false }: ApproveOptions,
 ): Promise<SuggestionOutcome> {
   await failStuckSuggestions();
-  const row = await find(id);
+  let row = await find(id);
   if (!row) return no('NOT_FOUND');
   if (row.status !== 'WAITING') return no('NOT_WAITING', { suggestion: row });
   if (row.expiresAt <= new Date()) {
@@ -562,14 +864,14 @@ export async function approveSuggestion(
 
   const answer = async (code: SuggestionCode, reason?: string) =>
     no(code, { reason, suggestion: (await find(id))! });
+  const before = row.failureReason;
   const release = async (code: SuggestionCode, reason?: string) => {
     await move(id, ['APPLYING'], {
       status: 'WAITING',
       applyingSince: null,
       deciderId: null,
       deciderName: null,
-      failureReason:
-        code === 'CONFIRM_REQUIRED' ? row.failureReason : reason ?? null,
+      failureReason: code === 'CONFIRM_REQUIRED' ? before : reason ?? null,
     });
     return answer(code, reason);
   };
@@ -590,28 +892,28 @@ export async function approveSuggestion(
 
   let handler: SuggestionHandler;
   let parentResultId: string | null = null;
-  const target = targetOf(row);
+  let target: SuggestionTarget;
   // Everything up to `apply` only reads, so an error leaves the card waiting.
   try {
-    if (row.parentId != null) {
-      const parent = await find(row.parentId);
-      if (parent && DEAD_PARENT.includes(parent.status)) {
-        return await close(
-          parent.status === 'FAILED' ? 'OUTDATED' : parent.status,
-          'PARENT_CLOSED',
-        );
-      }
-      if (parent && [...UNFINISHED, 'REPLACED'].includes(parent.status)) {
-        return await release('PARENT_NOT_APPROVED');
-      }
-      parentResultId = parent?.resultId ?? null;
+    const parents = await parentsOf(id);
+    const dead = parents.find((p) => DEAD_PARENT.includes(p.status));
+    if (dead) return await close(closedBy(dead), 'PARENT_CLOSED');
+    if (parents.some(notApproved)) {
+      return await release('PARENT_NOT_APPROVED');
+    }
+    parentResultId = parents.find((p) => p.resultId)?.resultId ?? null;
+    row = await rebase(row);
+    target = targetOf(row);
+    // A creation that gave no id leaves nothing to apply this to.
+    if (neededBy(row).length > 0) {
+      return await release('APPLY_REFUSED', CHECK_FAILED);
     }
 
     const found = getSuggestionHandler(row.action);
     if (!found) return await release('UNKNOWN_ACTION');
     handler = found;
 
-    const current = await handler.readLive(target, row.newValue);
+    const current = await readNow(handler, target, row.newValue);
     if (current === undefined) return await close('OUTDATED', 'OUTDATED');
     const live = plain(current);
     if (equalBy(handler, live, row.newValue)) {
@@ -650,6 +952,7 @@ export async function approveSuggestion(
     });
     if (result.ok === false)
       return await release('APPLY_REFUSED', result.reason);
+    const made = result.resultId != null && createsThing(target);
     // Also from FAILED: a very slow apply may have been written off as stuck.
     await move(id, ['APPLYING', 'FAILED'], {
       status: 'APPROVED',
@@ -659,6 +962,12 @@ export async function approveSuggestion(
       deciderName: decider.name,
       decidedAt: new Date(),
     });
+    // Never throws, so it cannot turn an applied change into a failed one.
+    if (made) {
+      await rebaseDependents(id).catch((error) =>
+        console.warn('[suggestions] could not rebase below', id, error),
+      );
+    }
     return { ok: true, suggestion: (await find(id))! };
   } catch (error) {
     console.error('[suggestions] applying failed:', error);
@@ -672,6 +981,24 @@ export async function approveSuggestion(
 }
 
 export type BulkResult = { id: string; outcome: SuggestionOutcome };
+
+/** The longest chain of parents above each row, selected or not. */
+async function chainDepths(ids: string[]): Promise<Map<string, number>> {
+  const known = new Map<string, number>();
+  const depth = async (id: string): Promise<number> => {
+    let found = known.get(id);
+    if (found === undefined) {
+      found = 0;
+      for (const parent of await parentsOf(id)) {
+        found = Math.max(found, (await depth(parent.id)) + 1);
+      }
+      known.set(id, found);
+    }
+    return found;
+  };
+  for (const id of ids) await depth(id);
+  return known;
+}
 
 /**
  * Up to 20 at once, parents before their children and sale prices after the
@@ -689,13 +1016,10 @@ export async function approveSuggestions(
     where: { id: { in: unique } },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const depth = (id: string): number => {
-    const parentId = byId.get(id)?.parentId;
-    return parentId != null && byId.has(parentId) ? depth(parentId) + 1 : 0;
-  };
+  const depths = await chainDepths(unique);
   const ordered = [...unique].sort(
     (a, b) =>
-      depth(a) - depth(b) ||
+      depths.get(a)! - depths.get(b)! ||
       Number(byId.get(a)?.field === 'salePriceTmt') -
         Number(byId.get(b)?.field === 'salePriceTmt') ||
       (byId.get(a)?.createdAt.getTime() ?? 0) -
@@ -724,12 +1048,6 @@ export async function approveSuggestions(
   return results;
 }
 
-/** How many selected-or-not ancestors are above a row. */
-async function ancestorCount(id: string): Promise<number> {
-  const parentId = (await find(id))?.parentId;
-  return parentId != null ? 1 + (await ancestorCount(parentId)) : 0;
-}
-
 /**
  * The deepest go first, so a parent selected with all its children needs no
  * `withChildren`, and every selected row gets its own result.
@@ -743,8 +1061,7 @@ export async function rejectSuggestions(
   const unique = [...new Set(ids)];
   if (unique.length > MAX_BULK) return 'TOO_MANY_AT_ONCE';
   const results: BulkResult[] = [];
-  const depths = new Map<string, number>();
-  for (const id of unique) depths.set(id, await ancestorCount(id));
+  const depths = await chainDepths(unique);
   const ordered = [...unique].sort((a, b) => depths.get(b)! - depths.get(a)!);
   // So that an expired child does not count as waiting.
   await failStuckSuggestions();
@@ -752,11 +1069,15 @@ export async function rejectSuggestions(
   for (const id of ordered) {
     let outcome: SuggestionOutcome;
     try {
-      const waitingChildren = withChildren ? 0 : await countWaitingChildren(id);
-      const row = waitingChildren > 0 ? await find(id) : null;
+      const dependents = withChildren ? [] : await waitingDependents(id);
+      const row = dependents.length > 0 ? await find(id) : null;
       outcome =
         row?.status === 'WAITING'
-          ? no('HAS_WAITING_CHILDREN', { waitingChildren, suggestion: row })
+          ? no('HAS_WAITING_CHILDREN', {
+              waitingChildren: dependents.length,
+              dependents,
+              suggestion: row,
+            })
           : await rejectSuggestion(id, decider, reason);
     } catch (error) {
       // As in bulk approval: the others' results must still come back.
@@ -779,18 +1100,27 @@ export async function refreshSuggestions(
   await expireSuggestions();
   const rows = await dbClient.suggestion.findMany({
     where: { AND: [where, { status: 'WAITING' }] },
-    include: { parent: { select: { status: true } } },
+    include: { parents: true },
     orderBy: { createdAt: 'asc' },
   });
-  for (const row of rows) {
-    const handler = getSuggestionHandler(row.action);
-    // A child of a not yet approved parent has nothing live to compare with.
-    const childWaits =
-      row.parent != null &&
-      !['APPROVED', 'ALREADY_DONE'].includes(row.parent.status);
-    if (handler && !childWaits) {
+  for (const { parents, ...found } of rows) {
+    const handler = getSuggestionHandler(found.action);
+    const dead = parents.find((p) => DEAD_PARENT.includes(p.status));
+    // Saved just as its parent was being closed.
+    if (dead) {
+      await move(found.id, ['WAITING'], {
+        status: closedBy(dead),
+        decidedAt: new Date(),
+      });
+    } else if (handler && !parents.some(notApproved)) {
+      // A child of a not yet approved parent has nothing live to compare with.
       try {
-        const current = await handler.readLive(targetOf(row), row.newValue);
+        const row = await rebase(found);
+        // Still naming a thing that was never made: left for the approval.
+        const current =
+          neededBy(row).length > 0
+            ? row.oldValue
+            : await readNow(handler, targetOf(row), row.newValue);
         const live = current === undefined ? undefined : plain(current);
         const decidedAt = new Date();
         if (live !== undefined && equalBy(handler, live, row.newValue)) {
@@ -809,7 +1139,7 @@ export async function refreshSuggestions(
           });
         }
       } catch (error) {
-        console.warn('[suggestions] could not refresh', row.id, error);
+        console.warn('[suggestions] could not refresh', found.id, error);
       }
     }
   }

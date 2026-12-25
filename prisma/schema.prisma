@@ -737,9 +737,9 @@ model Suggestion {
   liveValue     Json? // live value that made it outdated
 
   groupId       String
-  parentId      String?
-  parent        Suggestion?      @relation("SuggestionParent", fields: [parentId], references: [id], onDelete: SetNull)
-  children      Suggestion[]     @relation("SuggestionParent")
+  // What must be approved first (src/lib/suggestions/placeholders.ts).
+  parents       Suggestion[]     @relation("SuggestionDependency")
+  children      Suggestion[]     @relation("SuggestionDependency")
   resultId      String? // id of the thing approval created, for children
 
   scopeKeys     String[] // the thing and everything that contains it
@@ -763,7 +763,6 @@ model Suggestion {
   @@index([status, createdAt])
   @@index([authorId, status])
   @@index([groupId])
-  @@index([parentId])
   @@index([itemType, itemId])
   @@index([scopeKeys], type: Gin)
   @@index([deletesKeys], type: Gin)

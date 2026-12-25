@@ -32,6 +32,7 @@ describe('Suggestion clean-up (integration)', () => {
     } = {},
   ) => {
     const { lock, ...data } = extra;
+    const { parentId, ...rest } = data;
     return prisma.suggestion.create({
       data: {
         id,
@@ -49,7 +50,8 @@ describe('Suggestion clean-up (integration)', () => {
         status,
         createdAt: longAgo,
         expiresAt: new Date(now.getTime() + 60_000),
-        ...data,
+        ...rest,
+        parents: parentId ? { connect: { id: parentId } } : undefined,
         locks: lock ? { create: [{ key: id }] } : undefined,
       },
     });
@@ -129,11 +131,14 @@ describe('Suggestion clean-up (integration)', () => {
 
     await retention.pruneSuggestionHistory({ now });
 
-    const left = await prisma.suggestion.findMany({ orderBy: { id: 'asc' } });
-    expect(left.map((row) => [row.id, row.parentId])).toEqual([
-      ['child-done', null],
-      ['child-waiting', 'needed'],
-      ['needed', null],
+    const left = await prisma.suggestion.findMany({
+      orderBy: { id: 'asc' },
+      include: { parents: true },
+    });
+    expect(left.map((row) => [row.id, row.parents.map((p) => p.id)])).toEqual([
+      ['child-done', []],
+      ['child-waiting', ['needed']],
+      ['needed', []],
     ]);
   });
 

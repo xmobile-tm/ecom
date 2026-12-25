@@ -197,16 +197,40 @@ async function withLiveValue(rows: Suggestion[]): Promise<Set<string>> {
 /** How many waiting cards hang under each card, children of children too. */
 async function waitingChildrenCounter(): Promise<(id: string) => number> {
   const rows = await dbClient.suggestion.findMany({
-    where: { status: 'WAITING', parentId: { not: null } },
-    select: { id: true, parentId: true },
+    where: { status: 'WAITING', parents: { some: {} } },
+    select: { id: true, parents: { select: { id: true } } },
   });
   const children = new Map<string, string[]>();
-  rows.forEach(({ id, parentId }) => {
-    children.set(parentId!, [...(children.get(parentId!) ?? []), id]);
+  rows.forEach(({ id, parents }) => {
+    parents.forEach((parent) => {
+      children.set(parent.id, [...(children.get(parent.id) ?? []), id]);
+    });
   });
-  const count = (id: string): number =>
-    (children.get(id) ?? []).reduce((sum, child) => sum + 1 + count(child), 0);
-  return count;
+  return (id: string): number => {
+    // One card under two parents is counted once.
+    const below = new Set<string>();
+    const walk = (parent: string) => {
+      (children.get(parent) ?? []).forEach((child) => {
+        if (below.has(child)) return;
+        below.add(child);
+        walk(child);
+      });
+    };
+    walk(id);
+    return below.size;
+  };
+}
+
+/** The first parent of each card that has one. */
+async function parentIds(rows: Suggestion[]): Promise<Map<string, string>> {
+  const linked = await dbClient.suggestion.findMany({
+    where: { id: { in: rows.map((row) => row.id) }, parents: { some: {} } },
+    select: {
+      id: true,
+      parents: { select: { id: true }, orderBy: { createdAt: 'asc' } },
+    },
+  });
+  return new Map(linked.map((row) => [row.id, row.parents[0].id]));
 }
 
 /** The product or category each card belongs under. */
@@ -272,6 +296,7 @@ export async function approvalCards(
   const groupOf = await groupsOf(rows);
   const recorded = await withLiveValue(rows);
   const waitingChildren = await waitingChildrenCounter();
+  const parentOf = await parentIds(rows);
 
   const cards: ApprovalCard[] = [];
   for (const row of rows) {
@@ -304,7 +329,7 @@ export async function approvalCards(
       itemId: row.itemId,
       field: row.field,
       groupId: row.groupId,
-      parentId: row.parentId,
+      parentId: parentOf.get(row.id) ?? null,
       itemName: description.itemName,
       pictureUrl: picture,
       group: groupOf(row, { name: description.itemName, picture }),

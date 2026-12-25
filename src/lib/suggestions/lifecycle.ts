@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-syntax, no-await-in-loop -- rows are decided
    one at a time on purpose: order matters and the VM is small. */
 import dbClient from '@/lib/dbClient';
-import type { Prisma, SuggestionStatus } from '@prisma/client';
+import type { Prisma, Suggestion, SuggestionStatus } from '@prisma/client';
 
 /**
  * The status changes that need no handler. Kept apart from the engine so the
@@ -20,6 +20,38 @@ export const DEAD_PARENT: SuggestionStatus[] = [
   'EXPIRED',
   'FAILED',
 ];
+
+/** Every waiting suggestion that depends on this one, parents before children. */
+export async function waitingDependents(id: string): Promise<Suggestion[]> {
+  const rows = await dbClient.suggestion.findMany({
+    where: { status: 'WAITING', parents: { some: {} } },
+    include: { parents: { select: { id: true } } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const childrenOf = new Map<string, Suggestion[]>();
+  rows.forEach(({ parents, ...row }) =>
+    parents.forEach((parent) => {
+      childrenOf.set(parent.id, [...(childrenOf.get(parent.id) ?? []), row]);
+    }),
+  );
+  // The longest chain from `id`, so no row comes before any of its parents.
+  const depths = new Map<string, number>();
+  const found = new Map<string, Suggestion>();
+  const walk = (parentId: string, depth: number) => {
+    (childrenOf.get(parentId) ?? []).forEach((row) => {
+      if ((depths.get(row.id) ?? 0) >= depth) return;
+      depths.set(row.id, depth);
+      found.set(row.id, row);
+      walk(row.id, depth + 1);
+    });
+  };
+  walk(id, 1);
+  return [...found.values()].sort(
+    (a, b) =>
+      depths.get(a.id)! - depths.get(b.id)! ||
+      a.createdAt.getTime() - b.createdAt.getTime(),
+  );
+}
 
 /**
  * Moves a row out of `from` and, unless it goes on waiting or applying, frees
@@ -47,7 +79,7 @@ export async function move(
 
   if (moved && DEAD_PARENT.includes(data.status)) {
     const children = await dbClient.suggestion.findMany({
-      where: { parentId: id, status: 'WAITING' },
+      where: { parents: { some: { id } }, status: 'WAITING' },
       select: { id: true },
     });
     // A failed parent leaves its children outdated: they did not fail.
