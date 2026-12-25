@@ -38,6 +38,14 @@ Shared auth types: `AuthenticatedRequest` (req with `userId`, `grade`). Admin ch
 
 ## Approvals (Helper changes waiting)
 
+### Waiting pictures
+
+A picture a Helper uploads is not public until approved. It lives in a private folder ([environment.md](environment.md), `WAITING_IMAGES_DIR`), and a suggestion's payload names it as `waiting:<ownerUserId>_<uuid>.<ext>` (`ext`: `jpg`, `png` or `webp`). Approval copies it among the live images; the hourly `suggestions-cleanup` job deletes pictures no suggestion needs any more.
+
+`GET api/approvals/image?ref=<waiting ref>[&preview=1]` returns the picture; `preview=1` returns a WebP at most 600 px wide, for lists. Admin, Superuser and the Helper who uploaded it only: guests and customers get 401, another Helper 404, a malformed `ref` 400. The answer is `Cache-Control: private`.
+
+It needs `Authorization: Bearer`, which an `<img src>` cannot send (the refresh cookie alone is refused). The UI fetches it with the signed-in fetch helper, shows `URL.createObjectURL(blob)` and revokes that URL when the picture goes away. Ask for the preview unless the picture is opened full size.
+
 ### What a Helper's write answers
 
 A covered change is not made: the answer is `202` with `success: false`, `code: SENT_FOR_APPROVAL` and `data` (`SentForApprovalData`, `src/lib/approvalCodes.ts`): `suggestionIds`, `replaced` (the Helper's earlier waiting changes these took the place of) and, when the request suggests new things, `placeholderIds`. Covered for categories and brands: `POST` and `PUT` on `api/category` and `api/brand`, and `POST api/category/hierarchy`. For prices: `POST`, `PUT` and `DELETE` on `api/prices`. For products: `POST` and `PUT` on `api/product` (images not yet).

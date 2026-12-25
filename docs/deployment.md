@@ -98,6 +98,16 @@ These checks can't report the VM itself being off. The relay does that: it check
 
 Required env (in `.env` on the VM): `SLACK_HEALTH_BOT_WEBHOOK`, and for telekom alerts: `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (number in TMT; alert is sent when balance is below this). The Next app also needs `TELEKOM_BALANCE_PUSH_SECRET`.
 
+## Pictures waiting for approval
+
+Helper uploads wait in `/home/ubuntu/xmobile-v1/waiting-images/` (`/home/ubuntu/xmobile-staging/waiting-images/` on staging); see `WAITING_IMAGES_DIR` in [environment.md](environment.md).
+
+- Nothing to set up: the app creates the folder as `ubuntu`, the user both `xmobile-next` and `xmobile-batch` run as, and the units do not sandbox the file system. A unit that later gets `ProtectSystem` needs it in `ReadWritePaths`.
+- Deploys keep it: they replace only the folders they name.
+- nginx needs no change and must not serve it. The app does, to signed-in staff and the uploader only.
+- It is not backed up. The pictures are short-lived; if the VM is rebuilt, the waiting picture changes cannot be approved and the Helper uploads again.
+- The batch runner deletes unused pictures hourly. A changed job reaches the VM with **Deploy Batch Runner**, not with Build and Deploy.
+
 ## nginx
 
 The VM's nginx config (TLS, `/media`, chat, the language redirect and the MCP rate limit) lives in the private [`xmobile-tm/infra`](https://github.com/xmobile-tm/infra) repo, under `ecom/nginx`. That repo also holds the VPN relay's config. Change it there: a merge to its `main` tests the config, deploys it, and rolls back automatically if `nginx -t` or the smoke test fails. Don't edit `/etc/nginx` on the VM by hand, because the next deploy overwrites it.

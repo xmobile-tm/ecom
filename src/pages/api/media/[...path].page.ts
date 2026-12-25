@@ -15,6 +15,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).end();
 
   const segments = req.query.path as string[];
+  // Only plain names are served from the image folders.
+  if (segments.some((part) => part === '..' || /[\\/]/.test(part))) {
+    return res.status(404).end();
+  }
   let filePath: string | null = null;
 
   if (segments[0] === 'category' && segments.length === 2) {

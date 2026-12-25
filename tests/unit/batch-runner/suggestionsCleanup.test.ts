@@ -7,10 +7,15 @@ import {
   suggestionsCleanupJob,
 } from '../../../scripts/batch-runner/jobs/suggestions-cleanup';
 
-const { expire, failStuck, prune } = vi.hoisted(() => ({
+const { expire, failStuck, prune, sweep } = vi.hoisted(() => ({
   expire: vi.fn(),
   failStuck: vi.fn(),
   prune: vi.fn(),
+  sweep: vi.fn(),
+}));
+
+vi.mock('../../../src/lib/suggestions/waitingImageFiles', () => ({
+  sweepWaitingImages: sweep,
 }));
 
 vi.mock('../../../src/lib/suggestions/lifecycle', () => ({
@@ -31,6 +36,7 @@ beforeEach(() => {
   expire.mockResolvedValue(0);
   failStuck.mockResolvedValue(0);
   prune.mockResolvedValue({ deleted: 0, batches: 0 });
+  sweep.mockResolvedValue(0);
 });
 
 describe('suggestions-cleanup', () => {
@@ -42,11 +48,12 @@ describe('suggestions-cleanup', () => {
     });
   });
 
-  it('expires, fails stuck ones, then trims, with one clock', async () => {
+  it('expires, fails stuck, trims, then sweeps pictures, with one clock', async () => {
     expect(suggestionCleanupSteps.map((step) => step.name)).toEqual([
       'expired',
       'failed as stuck',
       'trimmed',
+      'deleted as no longer needed',
     ]);
     await runSuggestionsCleanup(now);
 
@@ -55,6 +62,10 @@ describe('suggestions-cleanup', () => {
     expect(prune).toHaveBeenCalledWith({ now });
     expect(expire.mock.invocationCallOrder[0]).toBeLessThan(
       prune.mock.invocationCallOrder[0],
+    );
+    expect(sweep).toHaveBeenCalledWith({ now });
+    expect(prune.mock.invocationCallOrder[0]).toBeLessThan(
+      sweep.mock.invocationCallOrder[0],
     );
   });
 
@@ -66,5 +77,6 @@ describe('suggestions-cleanup', () => {
     );
     expect(failStuck).toHaveBeenCalled();
     expect(prune).toHaveBeenCalled();
+    expect(sweep).toHaveBeenCalled();
   });
 });

@@ -19,11 +19,20 @@ Copy `.env.example` to `.env.local` for local dev. Below: purpose and whether th
 | `NEXT_PUBLIC_WEBSOCKET_PORT`, `NEXT_PUBLIC_WS_URL` | WebSocket server (chat)                                       |
 | `CATEGORY_IMAGES_DIR`, `PRODUCT_IMAGES_DIR`        | Paths for category/product images                             |
 | `COMPRESSED_PRODUCT_IMAGES_DIR`                    | Compressed product images                                     |
+| `WAITING_IMAGES_DIR`                               | Private folder for Helper pictures (see below)                |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`                    | First-time admin creation (if used)                           |
 | `TELEKOM_BALANCE_PUSH_SECRET`                      | Bearer secret for `POST /api/telekom/balance` (laptop pusher) |
 | `SLACK_ORDER_BOT_WEBHOOK`                          | Slack order notifications                                     |
 | `SLACK_HEALTH_BOT_WEBHOOK`                         | Slack health/alert (batch-runner)                             |
 | `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT`              | Alert when balance below this (batch-runner)                  |
+
+## Pictures waiting for approval
+
+`WAITING_IMAGES_DIR` holds the pictures Helpers upload until an Admin decides (about 500 MB at most). Unset or empty, it is `waiting-images/` in the folder the process starts in. Leave it that way unless there is a reason not to.
+
+- The web app and the batch runner must get the same folder. On the VM both start in `/home/ubuntu/xmobile-v1`, so the default matches. To move it, set an absolute path in `.env` (the batch runner reads no other env file) and restart both.
+- Never put it under `public/` or inside an image folder: those are served to everyone.
+- Never share it between two databases (production and staging): the clean-up deletes files its own database does not name.
 
 ## MCP server (AI apps)
 
