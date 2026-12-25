@@ -201,7 +201,7 @@ describe('Suggested new categories and brands (integration)', () => {
     ]);
   });
 
-  it('refuses taken names, a full popular list, images and lost parents', async () => {
+  it('refuses taken names, a full popular list, bad picture links and lost parents', async () => {
     expect(
       await send(
         ann,
@@ -223,14 +223,19 @@ describe('Suggested new categories and brands (integration)', () => {
       ),
     ).toMatchObject({ ok: false, code: 'HELD_BY_OTHER', heldBy: 'Ann' });
 
-    for (const fields of [
-      form({ name: names(unique('Pic')) }, true),
-      form({ name: names(unique('Pic')), imageUrl: 'https://x.test/a.png' }),
-    ]) {
-      expect(await requests.categoryCreateRequest(fields, ann.id)).toEqual({
-        needsApproval: true,
-      });
-    }
+    // A file that was not kept is never dropped silently.
+    expect(
+      await requests.categoryCreateRequest(
+        form({ name: names(unique('Pic')) }, true),
+        ann.id,
+      ),
+    ).toEqual({ needsApproval: true });
+    expect(
+      await requests.categoryCreateRequest(
+        form({ name: names(unique('Pic')), imageUrl: '/etc/passwd' }),
+        ann.id,
+      ),
+    ).toMatchObject({ status: 400 });
     expect(
       await requests.categoryCreateRequest(
         form({ name: names(unique('Sub')), predecessorId: first.itemId }),
@@ -355,7 +360,9 @@ describe('Suggested new categories and brands (integration)', () => {
         form({ imageUrl: 'https://x.test/a.png' }),
         ann.id,
       ),
-    ).toEqual({ needsApproval: true });
+    ).toMatchObject({
+      changes: [{ action: 'category.images', itemId: parent.itemId }],
+    });
 
     // The child moves to a live category: it no longer depends.
     const moved = await sent(

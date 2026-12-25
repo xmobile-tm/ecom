@@ -75,14 +75,17 @@ describe('Helper category picture changes (integration)', () => {
   let old: string;
   let n = 0;
 
-  const save = async (
-    fields: Record<string, string> = {},
-    { uploads = [], who = ann }: Options = {},
+  const send = async (
+    method: 'POST' | 'PUT',
+    query: Record<string, string>,
+    fields: Record<string, string>,
+    options: Options | undefined,
   ) => {
+    const { uploads = [], who = ann } = options ?? {};
     const { req: mock, res } = createMocks({
-      method: 'PUT',
+      method,
       url: '/api/category',
-      query: { categoryId },
+      query,
       cookies: {},
       headers: {
         authorization: `Bearer ${who.accessToken}`,
@@ -91,7 +94,7 @@ describe('Helper category picture changes (integration)', () => {
     });
     const req = Object.assign(Readable.from(multipart(fields, uploads)), {
       url: mock.url,
-      method: 'PUT',
+      method,
       headers: mock.headers,
       query: mock.query,
       cookies: {},
@@ -104,8 +107,27 @@ describe('Helper category picture changes (integration)', () => {
     return { status: res._getStatusCode(), body: JSON.parse(raw) };
   };
 
-  const upload = (field = 'imageUrl', bytes = jpeg) => ({ field, bytes });
   const json = (value: unknown) => JSON.stringify(value);
+  const save = (fields?: Record<string, string>, options?: Options) =>
+    send('PUT', { categoryId }, fields ?? {}, options);
+  const create = (fields?: Record<string, string>, options?: Options) =>
+    send(
+      'POST',
+      {},
+      { name: json({ en: `${RUN} New ${n}` }), ...fields },
+      options,
+    );
+  const newCategories = () =>
+    prisma.category.findMany({
+      where: { slug: { startsWith: `${RUN}-new-` } },
+    });
+  const rowOf = (id: string) =>
+    prisma.suggestion.findUniqueOrThrow({
+      where: { id },
+      include: { parents: true },
+    });
+
+  const upload = (field = 'imageUrl', bytes = jpeg) => ({ field, bytes });
 
   const category = () =>
     prisma.category.findUniqueOrThrow({ where: { id: categoryId } });
@@ -339,6 +361,182 @@ describe('Helper category picture changes (integration)', () => {
 
     expect(await approve(id)).toMatchObject({ ok: false, code: 'OUTDATED' });
     expect((await category()).imgUrl).toBe(PASTED);
+  });
+
+  describe('on a category that is not made yet', () => {
+    const newOne = async (withImage = true) => {
+      const { status, body } = await create(
+        {},
+        { uploads: withImage ? [upload()] : [] },
+      );
+      expect([status, body.code]).toEqual([202, 'SENT_FOR_APPROVAL']);
+      const [parent, child] = body.data.suggestionIds as string[];
+      const placeholder = body.data.placeholderIds[0] as string;
+      return { parent, child, placeholder };
+    };
+    const edit = (
+      placeholder: string,
+      fields: Record<string, string>,
+      options?: Options,
+    ) => send('PUT', { categoryId: placeholder }, fields, options);
+    const parentsOf = async (id: string) =>
+      (await rowOf(id)).parents.map((row) => row.action);
+
+    beforeEach(async () => {
+      await prisma.category.deleteMany({
+        where: { slug: { startsWith: `${RUN}-new-` } },
+      });
+    });
+
+    it.each(['one by one', 'in bulk'])(
+      'suggests the category and its picture, approved %s',
+      async (how) => {
+        const onDisk = shopFiles();
+        const { parent, child, placeholder } = await newOne();
+
+        expect(await rowOf(child)).toMatchObject({
+          action: 'category.images',
+          itemId: placeholder,
+          groupId: (await rowOf(parent)).groupId,
+        });
+        expect(await newCategories()).toEqual([]);
+        expect(shopFiles()).toEqual(onDisk);
+        const cards = (
+          await view.approvalItemList(
+            { userId: admin.userId, canDecide: true },
+            'category',
+            [placeholder],
+          )
+        ).items;
+        const shown = cards.find((item) => item.id === child)!;
+        expect(shown).toMatchObject({
+          itemName: `${RUN} New ${n}`,
+          parentIds: [parent],
+          pictures: {
+            before: [],
+            after: [{ change: 'added', needsAuth: true }],
+          },
+        });
+        expect(shown.group).toEqual(
+          cards.find((item) => item.id === parent)!.group,
+        );
+
+        expect(await approve(child)).toMatchObject({
+          ok: false,
+          code: 'PARENT_NOT_APPROVED',
+        });
+        if (how === 'in bulk') {
+          const results = await engine.approveSuggestions(
+            [child, parent],
+            decider(),
+            { revalidator: { revalidate: async () => undefined } },
+          );
+          expect(results).toMatchObject([
+            { outcome: { ok: true } },
+            { outcome: { ok: true } },
+          ]);
+        } else {
+          expect((await approve(parent)).ok).toBe(true);
+          expect((await approve(child)).ok).toBe(true);
+        }
+
+        const [made] = await newCategories();
+        expect(path.dirname(made.imgUrl!)).toBe(categoriesDir);
+        expect(fs.existsSync(made.imgUrl!)).toBe(true);
+        expect(await rowOf(child)).toMatchObject({
+          itemId: made.id,
+          oldValue: [],
+          newValue: [made.imgUrl],
+        });
+      },
+    );
+
+    it.each(['rejecting', 'withdrawing'])(
+      '%s the category closes the picture and frees its file',
+      async (how) => {
+        const { parent, child } = await newOne();
+
+        if (how === 'rejecting') {
+          await engine.rejectSuggestion(parent, decider(), 'No');
+        } else {
+          await engine.withdrawSuggestion(parent, ann.userId);
+        }
+        await sweep();
+
+        expect(await waiting()).toEqual([]);
+        expect((await rowOf(child)).status).toBe(
+          how === 'rejecting' ? 'REJECTED' : 'WITHDRAWN',
+        );
+        expect(waitingFiles()).toEqual([]);
+      },
+    );
+
+    it('adds, replaces and removes the one waiting picture', async () => {
+      const { placeholder } = await newOne(false);
+      expect(await waiting()).toHaveLength(1);
+
+      const added = await edit(
+        placeholder,
+        { name: json({ en: `${RUN} New renamed ${n}` }) },
+        { uploads: [upload()] },
+      );
+      expect(added.status).toBe(202);
+      expect(added.body.data.placeholderIds).toEqual([placeholder]);
+      const one = await picture();
+      expect(await parentsOf(one.id)).toEqual(['category.create']);
+
+      // Renaming alone keeps the picture under the new creation.
+      await edit(placeholder, {
+        name: json({ en: `${RUN} New again ${n}` }),
+      });
+      expect((await picture()).id).toBe(one.id);
+      expect(await parentsOf(one.id)).toEqual(['category.create']);
+
+      await edit(placeholder, { imagesBase: one.id }, { uploads: [upload()] });
+      const two = await picture();
+      expect(two.list).not.toEqual(one.list);
+
+      const removed = await edit(placeholder, {
+        imagesBase: two.id,
+        imageUrl: '',
+      });
+      expect(removed.body.data.replaced).toEqual([two.id]);
+      await sweep();
+
+      expect(await waiting()).toMatchObject([{ action: 'category.create' }]);
+      expect(waitingFiles()).toEqual([]);
+      expect(await newCategories()).toEqual([]);
+    });
+
+    it('refuses another Helper and keeps nothing of theirs', async () => {
+      const { placeholder } = await newOne(false);
+
+      const { status } = await edit(
+        placeholder,
+        {},
+        { uploads: [upload()], who: bob },
+      );
+
+      expect(status).toBe(404);
+      expect(await waiting()).toHaveLength(1);
+      expect(waitingFiles()).toEqual([]);
+    });
+
+    it('keeps nothing when the file, name or link is refused', async () => {
+      const bad = await create(
+        {},
+        { uploads: [upload('imageUrl', Buffer.from('not a picture'))] },
+      );
+      const taken = await create(
+        { name: json({ en: `${RUN} Phones ${n}` }) },
+        { uploads: [upload()] },
+      );
+      const local = await create({ imageUrl: old });
+
+      expect([bad.status, taken.status, local.status]).toEqual([400, 400, 400]);
+      expect(await waiting()).toEqual([]);
+      expect(waitingFiles()).toEqual([]);
+    });
   });
 
   it('leaves an admin’s save direct', async () => {

@@ -21,7 +21,6 @@ import {
 import { getPrice } from '@/pages/api/prices/index.page';
 import addCors from '@/pages/api/utils/addCors';
 import {
-  readHelperForm,
   readHelperPictureForm,
   sendForApproval,
 } from '@/pages/api/utils/helperGate';
@@ -298,8 +297,10 @@ export default async function handler(
     }
     // A HELPER's new category waits for approval.
     if (isHelperGrade(actor.grade)) {
-      return sendForApproval(res, actor.userId, async () =>
-        categoryCreateRequest(await readHelperForm(req), actor.userId!),
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          categoryCreateRequest(form, actor.userId!),
+        ),
       );
     }
     try {

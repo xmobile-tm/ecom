@@ -472,14 +472,6 @@ describe('Helper changes wait for approval (integration)', () => {
         () => call('category', 'DELETE', { query: { categoryId: ids.top2 } }),
       ],
       [
-        'category with a picture',
-        () =>
-          call('category', 'POST', {
-            form: { name: JSON.stringify({ en: 'Pictured' }) },
-            file: 'imageUrl',
-          }),
-      ],
-      [
         'brand delete',
         () => call('brand', 'DELETE', { query: { id: ids.brand2 } }),
       ],

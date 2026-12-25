@@ -13,12 +13,15 @@ import {
 import { isRemoteImageUrl } from '@/pages/lib/mediaUrls';
 import type { Suggestion } from '@prisma/client';
 
+import { isPlaceholder } from '../placeholders';
 import type {
   ApplyContext,
   Json,
   SuggestionDescription,
   SuggestionHandler,
   SuggestionTarget,
+  ValidateStage,
+  ProposedChange,
 } from '../types';
 import { isWaitingRef, waitingImageExists } from '../waitingImageFiles';
 import {
@@ -30,15 +33,21 @@ import {
   APPROVAL,
   CATEGORY_IMAGES,
   categoryScopeKeys,
+  creationValues,
   fieldLock,
   isStringList,
   PRODUCT_IMAGES,
+  waitingThing,
 } from './common';
 
 /**
  * A Helper's image changes: one suggestion (field "images") holding the whole
  * wanted list, in order. Entries are images the thing already has, pasted
  * http(s) links and `waiting:` pictures, which are published on approval.
+ *
+ * A thing still waiting to be made (`itemId` is a placeholder) has no pictures
+ * yet: its images are a child of its creation, never an empty list, and are
+ * applied to the made thing once that is approved.
  */
 
 const PICTURE_NOT_FOUND = 'Picture not found';
@@ -218,9 +227,29 @@ export function isPastedUrl(value: string): boolean {
   }
 }
 
+/** The thing's pictures now; a not yet made one has none. */
+async function readOwner({ itemType, itemId }: SuggestionTarget) {
+  return isPlaceholder(itemId)
+    ? // The engine adds everything its creation is inside of.
+      { images: [] as string[], scopeKeys: [`${itemType}:${itemId}`] }
+    : OWNERS[itemType]?.read(itemId);
+}
+
+async function labelOf({ itemType, itemId }: SuggestionTarget) {
+  if (!isPlaceholder(itemId)) return OWNERS[itemType].label(itemId);
+  const wanted = (await creationValues([itemId])).get(itemId) as
+    | { name: string }
+    | undefined;
+  return wanted
+    ? { name: categoryLabel(wanted.name), images: [] as string[] }
+    : null;
+}
+
 async function validate(
   target: SuggestionTarget,
   value: Json,
+  _stage: ValidateStage,
+  alongside?: ProposedChange[],
 ): Promise<string | null> {
   const owner = OWNERS[target.itemType];
   if (!owner || target.field !== 'images') return 'Unknown field';
@@ -228,7 +257,17 @@ async function validate(
     return 'emptyField';
   }
   if (owner.single && value.length > 1) return 'emptyField';
-  const found = await owner.read(target.itemId);
+  if (isPlaceholder(target.itemId)) {
+    // Nothing to remove: taking the pictures back is withdrawing this.
+    if (value.length === 0) return 'emptyField';
+    const wanted = await waitingThing(
+      target.itemId,
+      target.itemType as 'category' | 'product',
+      alongside,
+    );
+    if (!wanted) return owner.notFound;
+  }
+  const found = await readOwner(target);
   if (!found) return owner.notFound;
   // A correction sends raw JSON: no other local path may ever get in.
   for (const entry of value) {
@@ -328,7 +367,7 @@ function changeLines(
 
 async function describe(row: Suggestion): Promise<SuggestionDescription> {
   const owner = OWNERS[row.itemType];
-  const found = await owner.label(row.itemId);
+  const found = await labelOf(row);
   const before = (row.oldValue ?? []) as string[];
   const wanted = (row.newValue ?? []) as string[];
   return {
@@ -351,7 +390,7 @@ const shared: Omit<SuggestionHandler, 'action'> = {
     return found?.images;
   },
   async keys(target) {
-    const found = await OWNERS[target.itemType].read(target.itemId);
+    const found = await readOwner(target);
     return {
       lockKeys: [fieldLock(target)],
       scopeKeys: found!.scopeKeys,

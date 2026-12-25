@@ -58,7 +58,7 @@ A covered change is not made: the answer is `202` with `success: false`, `code: 
 - Live things take waiting ones too: a product's `price`, `tags`, category and brand, and a price's `productId`.
 - Dependencies are added on the server: a change naming a placeholder waits for that creation and can't be approved before it.
 - A new category can be reordered (`reorderSibling`) only after approval (400 until then).
-- An image on a new or still waiting category is refused with the 403 `HELPER_NEEDS_APPROVAL` until images can be suggested.
+- A new or still waiting category can have a picture, see "Category picture" below.
 - A name already taken, live or by a waiting creation, is refused (`SUGGESTION_INVALID` or `SUGGESTION_HELD`).
 
 ### Product pictures
@@ -82,6 +82,13 @@ A Helper's `PUT api/category?categoryId=` takes what the admin dialog sends: a f
 - Replacing, `imagesBase=<id of that suggestion>`, withdrawal and refusals work as for product pictures above. A dialog showing the waiting picture sends `imagesBase` and no `imageUrl` unless the Helper changes it.
 - To show the waiting picture: `GET api/approvals/item?itemType=category&id=<categoryId>`, the card with `action: "category.images"`; `pictures.after` is empty (removal) or the one picture, fetched with the token as a blob when `needsAuth`.
 - A file under any other name, or a second one, gets the 403 `HELPER_NEEDS_APPROVAL`.
+
+A **new** category's picture is sent with `POST api/category` (file `imageUrl` or a pasted link in that field, as above), and a **still waiting** one's with `PUT api/category?categoryId=new-…`, together with name, parent and popular.
+
+- It is stored as its own `category.images` suggestion with the placeholder as `itemId`, waiting for the `category.create` one. A `POST` with a picture answers two `suggestionIds` (the category first) and one `placeholderIds`; all or nothing.
+- Approve in order (`bulk` does it). The category appears without a picture until the second card is approved. Rejecting or withdrawing the category closes the picture too, and the upload is removed by the clean-up.
+- To show it: `GET api/approvals/item?itemType=category&id=new-…`, the card with `action: "category.images"`; its `group` is the new category's, `pictures.before` is empty.
+- Replacing and `imagesBase` work as above. To remove it send `imagesBase` and an empty `imageUrl`: the picture suggestion is withdrawn (listed in `replaced`; with nothing else changed the answer is `400` `SUGGESTION_NOTHING_CHANGED`). Without `imagesBase` an empty `imageUrl` changes nothing.
 
 ### Reading and deciding
 

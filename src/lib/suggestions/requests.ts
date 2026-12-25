@@ -999,7 +999,7 @@ function foldedCategory(
   id: string,
   before: CategoryCreateValue,
   edit: Partial<CategoryCreateValue>,
-): HelperRequest {
+): { changes: ProposedChange[] } {
   const next = { ...before, ...edit };
   // Only a top-level category can be popular.
   if (next.predecessorId != null) next.popular = false;
@@ -1008,47 +1008,6 @@ function foldedCategory(
     next.predecessorId === before.predecessorId &&
     next.popular === before.popular;
   return { changes: same ? [] : [createChange('category', id, next)] };
-}
-
-/** `POST /api/category`: a new category or subcategory, without an image. */
-export async function categoryCreateRequest(
-  { fields, hasFiles }: HelperForm,
-  authorId: string,
-): Promise<HelperRequest> {
-  if (hasFiles || !only(fields, CATEGORY_FIELDS) || fields.imageUrl?.[0]) {
-    return NOT_COVERED;
-  }
-  let predecessorId = fields.predecessorId?.[0] || null;
-  if (predecessorId != null) {
-    const parent = await thingOf(predecessorId, 'category', authorId);
-    if ('gone' in parent) return { status: 404, message: CATEGORY_NOT_FOUND };
-    if ('id' in parent) predecessorId = parent.id;
-  }
-  return {
-    changes: [
-      createChange('category', newPlaceholderId(), {
-        name: storedName(fields.name?.[0] ?? '{}'),
-        predecessorId,
-        popular: predecessorId == null && popularFlag(fields) === true,
-      }),
-    ],
-  };
-}
-
-/** `POST /api/brand` */
-export async function brandCreateRequest(
-  body: unknown,
-): Promise<HelperRequest> {
-  const { name } = (body ?? {}) as { name?: unknown };
-  if (typeof name !== 'string' || !name) {
-    return { status: 400, message: BRAND_NAME_REQUIRED };
-  }
-  if (!only(body as object, ['name'])) return NOT_COVERED;
-  return {
-    changes: [
-      createChange('brand', newPlaceholderId(), { name: trimName(name) }),
-    ],
-  };
 }
 
 /**
@@ -1119,13 +1078,69 @@ async function categoryPictures(
   };
 }
 
+/**
+ * The category form's changes to the category itself, then its picture's. Last,
+ * as that saves the upload: nothing else may refuse after it.
+ */
+async function withCategoryPicture(
+  category: { id: string; imgUrl: string | null },
+  changes: ProposedChange[],
+  form: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  const pictures = await categoryPictures(category, form, authorId);
+  if (!('changes' in pictures)) return pictures;
+  return { ...pictures, changes: [...changes, ...pictures.changes] };
+}
+
+/**
+ * `POST /api/category`: a new category or subcategory. Its picture is a change
+ * of its own, approved after the category.
+ */
+export async function categoryCreateRequest(
+  form: HelperForm,
+  authorId: string,
+): Promise<HelperRequest> {
+  const { fields } = form;
+  if (!only(fields, CATEGORY_FIELDS)) return NOT_COVERED;
+  let predecessorId = fields.predecessorId?.[0] || null;
+  if (predecessorId != null) {
+    const parent = await thingOf(predecessorId, 'category', authorId);
+    if ('gone' in parent) return { status: 404, message: CATEGORY_NOT_FOUND };
+    if ('id' in parent) predecessorId = parent.id;
+  }
+  const id = newPlaceholderId();
+  const create = createChange('category', id, {
+    name: storedName(fields.name?.[0] ?? '{}'),
+    predecessorId,
+    popular: predecessorId == null && popularFlag(fields) === true,
+  });
+  return withCategoryPicture({ id, imgUrl: null }, [create], form, authorId);
+}
+
+/** `POST /api/brand` */
+export async function brandCreateRequest(
+  body: unknown,
+): Promise<HelperRequest> {
+  const { name } = (body ?? {}) as { name?: unknown };
+  if (typeof name !== 'string' || !name) {
+    return { status: 400, message: BRAND_NAME_REQUIRED };
+  }
+  if (!only(body as object, ['name'])) return NOT_COVERED;
+  return {
+    changes: [
+      createChange('brand', newPlaceholderId(), { name: trimName(name) }),
+    ],
+  };
+}
+
 /** `PUT /api/category`: name, parent, the popular flag and the picture. */
 export async function categoryEditRequest(
   categoryId: unknown,
   form: HelperForm,
   authorId: string,
 ): Promise<HelperRequest> {
-  const { fields, hasFiles } = form;
+  const { fields } = form;
   // `imagesBase`: the waiting picture the edit dialog showed.
   if (!only(fields, [...CATEGORY_FIELDS, 'imagesBase'])) return NOT_COVERED;
   const thing =
@@ -1133,14 +1148,10 @@ export async function categoryEditRequest(
       ? await thingOf(categoryId, 'category', authorId)
       : null;
   if (thing && 'placeholder' in thing) {
-    // It has no image yet, so only an empty value leaves that as it is.
-    if (hasFiles || fields.imageUrl?.[0] || fields.imagesBase?.[0]) {
-      return NOT_COVERED;
-    }
     const name = fields.name?.[0];
     const parent = fields.predecessorId?.[0];
     const popular = popularFlag(fields);
-    return foldedCategory(
+    const { changes } = foldedCategory(
       thing.placeholder,
       thing.wanted as CategoryCreateValue,
       {
@@ -1148,6 +1159,13 @@ export async function categoryEditRequest(
         ...(parent == null ? {} : { predecessorId: parent || null }),
         ...(popular == null ? {} : { popular }),
       },
+    );
+    // It has no live picture: only its own waiting one.
+    return withCategoryPicture(
+      { id: thing.placeholder, imgUrl: null },
+      changes,
+      form,
+      authorId,
     );
   }
   const category =
@@ -1195,10 +1213,7 @@ export async function categoryEditRequest(
       });
     }
   }
-  // Last: it saves the upload, so nothing else may refuse after it.
-  const pictures = await categoryPictures(category, form, authorId);
-  if (!('changes' in pictures)) return pictures;
-  return { ...pictures, changes: [...changes, ...pictures.changes] };
+  return withCategoryPicture(category, changes, form, authorId);
 }
 
 /** `POST /api/category/hierarchy` */
