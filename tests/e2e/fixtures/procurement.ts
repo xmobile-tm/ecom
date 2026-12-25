@@ -18,6 +18,12 @@ export const E2E_USERS = {
     name: 'E2E Admin',
     grade: 'ADMIN',
   },
+  helper: {
+    id: '55555555-e2e0-4555-b555-555555555555',
+    email: 'e2e-helper@xmobile.test',
+    name: 'E2E Helper',
+    grade: 'HELPER',
+  },
   free: {
     id: '77777777-e2e0-4777-b777-777777777777',
     email: 'e2e-free-user@xmobile.test',
