@@ -12,6 +12,12 @@ on:
         required: true
         default: 'main'
 
+# One production deploy at a time: two would replace the same files on the VM at once. A second run
+# waits for the first. Never cancel in progress: that could stop a deploy halfway through.
+concurrency:
+  group: build-and-deploy
+  cancel-in-progress: false
+
 env:
   TAR_DIR_ON_VM: /home/ubuntu/tar-file
   APP_DIR_ON_VM: /home/ubuntu/xmobile-v1
