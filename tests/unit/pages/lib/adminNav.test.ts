@@ -23,6 +23,7 @@ describe('adminNav', () => {
     expect(hrefs(true)).toEqual([
       '/admin',
       '/admin/orders',
+      '/admin/approvals',
       '/admin/chat',
       '/admin/prices',
       '/admin/products',
@@ -46,6 +47,16 @@ describe('adminNav', () => {
     const system = visibleAdminNav(false)[1].items.map((i) => i.href);
     expect(system).toEqual(['/admin/ai-apps']);
     expect(adminHrefs).toContain('/admin/prices');
+  });
+
+  it('shows Approvals to Admin and Superuser, not to a Helper', () => {
+    const all = (superuser: boolean, helper: boolean) =>
+      visibleAdminNav(superuser, helper).flatMap((g) =>
+        g.items.map((i) => i.href),
+      );
+    expect(all(true, false)).toContain('/admin/approvals');
+    expect(all(false, false)).toContain('/admin/approvals');
+    expect(all(false, true)).not.toContain('/admin/approvals');
   });
 
   it('nests the three price tools under Prices', () => {

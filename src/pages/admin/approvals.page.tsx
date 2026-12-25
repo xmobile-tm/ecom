@@ -1,5 +1,6 @@
 import type { ApprovalCard, ApprovalTab } from '@/lib/suggestions/apiTypes';
 import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
+import { useReportApprovalsWaiting } from '@/pages/components/admin/AdminBadgesContext';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { isSelectable } from '@/pages/components/admin/approvals/ApprovalCard';
@@ -60,6 +61,7 @@ export default function ApprovalsPage() {
     `${query.tab}|${query.kind}|${query.author}`,
   );
   const { panel, notice, busy, selected } = decisions;
+  useReportApprovalsWaiting(list.counts?.waiting);
 
   const waitingIds = new Set(
     list.cards

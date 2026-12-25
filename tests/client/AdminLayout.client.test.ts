@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { HELPER_NEEDS_APPROVAL } from '@/lib/roles';
+import { useAdminBadgeCounts } from '@/pages/components/admin/AdminBadgesContext';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -67,6 +68,7 @@ describe('AdminLayout', () => {
     routerState.replace.mockClear();
     vi.mocked(useAdminBadges).mockReturnValue({
       orders: 3,
+      approvals: 7,
       chat: 0,
       prices: 120,
     });
@@ -92,6 +94,37 @@ describe('AdminLayout', () => {
     expect(screen.queryByText('Connected AI apps')).toBeNull();
     expect(screen.queryByText('System')).toBeNull();
     expect(screen.queryByText('Admin Activity')).toBeNull();
+  });
+
+  it.each(['ADMIN', 'SUPERUSER'])(
+    'links %s to Approvals with a counter',
+    (grade) => {
+      renderAs(grade);
+      const link = screen.getByRole('link', { name: /Approvals/ });
+      expect(link.getAttribute('href')).toBe('/admin/approvals');
+      expect(
+        within(link).getByTestId('admin-badge-approvals').textContent,
+      ).toBe('7');
+    },
+  );
+
+  it('shows a Helper no Approvals item', () => {
+    renderAs('HELPER');
+    expect(document.querySelector('nav a[href="/admin/approvals"]')).toBeNull();
+    expect(screen.queryByTestId('admin-badge-approvals')).toBeNull();
+  });
+
+  it('hands the counters to the page content', () => {
+    const Probe = () =>
+      createElement('p', null, `waiting ${useAdminBadgeCounts().approvals}`);
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'u', name: 'Aman', grade: 'ADMIN' },
+      isLoading: false,
+    } as never);
+    renderWithProviders(
+      createElement(AdminLayout, { titleKey: 'prices' }, createElement(Probe)),
+    );
+    expect(screen.getByText('waiting 7')).toBeTruthy();
   });
 
   it('tells only a Helper that the panel is view only', () => {
@@ -175,6 +208,7 @@ describe('AdminLayout', () => {
   it('shows no sub-page badge when no price is stale', () => {
     vi.mocked(useAdminBadges).mockReturnValue({
       orders: 0,
+      approvals: 0,
       chat: 0,
       prices: 0,
     });

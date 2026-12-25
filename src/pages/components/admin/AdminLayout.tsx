@@ -31,6 +31,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Fragment, ReactNode, useEffect, useState } from 'react';
+import { AdminBadgesContext } from './AdminBadgesContext';
 import AdminLanguageSelect from './AdminLanguageSelect';
 import {
   AdminNavItem,
@@ -429,7 +430,9 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
               </Typography>
             </Box>
           )}
-          {children}
+          <AdminBadgesContext.Provider value={badges}>
+            {children}
+          </AdminBadgesContext.Provider>
         </Box>
       </Box>
 

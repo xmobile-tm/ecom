@@ -3,6 +3,7 @@ import BrandingWatermarkOutlinedIcon from '@mui/icons-material/LocalOfferOutline
 import CategoryOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import ChatOutlinedIcon from '@mui/icons-material/ChatBubbleOutlineOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/ArticleOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
@@ -17,7 +18,7 @@ import StarBorderOutlinedIcon from '@mui/icons-material/StarBorderOutlined';
 import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
 import { SvgIconComponent } from '@mui/icons-material';
 
-export type AdminBadgeKey = 'orders' | 'chat' | 'prices';
+export type AdminBadgeKey = 'orders' | 'approvals' | 'chat' | 'prices';
 
 export interface AdminNavChild {
   /** i18n key of the label. */
@@ -79,6 +80,14 @@ export const adminNav: AdminNavGroup[] = [
         href: '/admin/orders',
         icon: ShoppingCartOutlinedIcon,
         badge: 'orders',
+      },
+      {
+        labelKey: 'approvalsTitle',
+        href: '/admin/approvals',
+        icon: FactCheckOutlinedIcon,
+        badge: 'approvals',
+        // A Helper reaches their own suggestions elsewhere; nothing to decide.
+        staffOnly: true,
       },
       {
         labelKey: 'adminNavChat',
