@@ -77,12 +77,43 @@ export const approvalValue = (
     ? ctx.t('approvalNone')
     : approvalName(ctx, value);
 
+const NOT_FOUND = 'approvalFailNotFound';
+const NAME_TAKEN = 'approvalFailNameTaken';
+
+/**
+ * The shop's write code refuses some changes with an English sentence or a
+ * code of its own; these are the ones applying a suggestion can meet.
+ */
+const SERVER_REASONS: Record<string, string> = {
+  'Price not found': NOT_FOUND,
+  'Product not found': NOT_FOUND,
+  'Category not found': NOT_FOUND,
+  'Parent category not found': NOT_FOUND,
+  'Dollar rate not found': NOT_FOUND,
+  'Picture not found': NOT_FOUND,
+  'Brand already exists': NAME_TAKEN,
+  'A category with a similar name creates a duplicate URL. Please try another name.':
+    NAME_TAKEN,
+  'A category cannot be moved inside itself or one of its subcategories.':
+    'approvalFailCycle',
+  'Popular applies only to top-level categories': 'approvalFailNotTopLevel',
+  POPULAR_ROOT_LIMIT: 'categoryHierarchyPopularLimitReached',
+  'Name is required': 'emptyField',
+};
+
+/** A price that is gone is named by its id, which is never shown. */
+const PRICE_ID_GONE = /^Price \S+ not found$/;
+
 /** Why applying was refused or failed. */
 export function failureReasonText(
   ctx: ApprovalTextContext,
   reason: string | null,
 ): string | null {
   if (!reason) return null;
+  if (PRICE_ID_GONE.test(reason)) return ctx.t(NOT_FOUND);
+  if (Object.prototype.hasOwnProperty.call(SERVER_REASONS, reason)) {
+    return ctx.t(SERVER_REASONS[reason]);
+  }
   if (hasMessage(ctx, reason)) {
     // A message that wants values cannot be filled in from here.
     return (ctx.messages[reason] as string).includes('{')

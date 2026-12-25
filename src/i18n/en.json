@@ -1407,5 +1407,9 @@
   "approvalBulkSummary": "{done} done, {left} not done",
   "approvalOneByOne": "Deletions and big price jumps must be approved one by one.",
   "approvalSomeoneElse": "Someone else decided it first.",
-  "approvalActionError": "Something went wrong. Reload to see what happened."
+  "approvalActionError": "Something went wrong. Reload to see what happened.",
+  "approvalFailNameTaken": "This name is already taken.",
+  "approvalFailNotFound": "Something this change needs was not found. It may have been deleted.",
+  "approvalFailCycle": "A category cannot be moved inside itself.",
+  "approvalFailNotTopLevel": "Only a top-level category can be popular."
 }

@@ -1407,5 +1407,9 @@
   "approvalBulkSummary": "Tamamlanan: {done}, tamamlanmayan: {left}",
   "approvalOneByOne": "Silmeler ve büyük fiyat değişiklikleri tek tek onaylanmalı.",
   "approvalSomeoneElse": "Bunun kararını başka biri daha önce verdi.",
-  "approvalActionError": "Bir sorun oluştu. Ne olduğunu görmek için sayfayı yenileyin."
+  "approvalActionError": "Bir sorun oluştu. Ne olduğunu görmek için sayfayı yenileyin.",
+  "approvalFailNameTaken": "Bu ad zaten kullanılıyor.",
+  "approvalFailNotFound": "Bu değişiklik için gereken bir şey bulunamadı. Silinmiş olabilir.",
+  "approvalFailCycle": "Kategori kendi içine taşınamaz.",
+  "approvalFailNotTopLevel": "Yalnızca üst düzey kategori popüler olabilir."
 }

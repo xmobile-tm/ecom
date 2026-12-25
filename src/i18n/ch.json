@@ -1409,5 +1409,9 @@
   "approvalBulkSummary": "Edildi: {done}, edilmän galdy: {left}",
   "approvalOneByOne": "Öçürmäläni we praýsyň uly üýtgäşmälärini ýekä-ýekädän podtwerdit etmäli.",
   "approvalSomeoneElse": "Muny uže başga biri reşit edipdir.",
-  "approvalActionError": "Oşibka boldy. Nämä bolanyny görmäk üçin stranisany tazaläň."
+  "approvalActionError": "Oşibka boldy. Nämä bolanyny görmäk üçin stranisany tazaläň.",
+  "approvalFailNameTaken": "Bu at uže ulanylotran.",
+  "approvalFailNotFound": "Şu üýtgätmä gäräk zat tapylmady. Öçürilen bolup biler.",
+  "approvalFailCycle": "Kategoriýany öz içinä geçirip bolmidi.",
+  "approvalFailNotTopLevel": "Diňä ýokarky derejeli kategoriýa meşhur bolup bilädi."
 }

@@ -108,7 +108,21 @@ describe('useApprovalText', () => {
     expect(text.failureReason('someUnknownKey')).toBe(
       en.approvalFailureGeneric,
     );
-    expect(text.failureReason('Price not found')).toBe('Price not found');
+    // The server's English sentences are put into the site's language.
+    expect(text.failureReason('Price not found')).toBe(en.approvalFailNotFound);
+    expect(text.failureReason('Price cm9abc123 not found')).toBe(
+      en.approvalFailNotFound,
+    );
+    expect(text.failureReason('Brand already exists')).toBe(
+      en.approvalFailNameTaken,
+    );
+    expect(text.failureReason('POPULAR_ROOT_LIMIT')).toBe(
+      en.categoryHierarchyPopularLimitReached,
+    );
+    // One it does not know is still shown.
+    expect(text.failureReason('Something new happened')).toBe(
+      'Something new happened',
+    );
   });
 
   it('translates preset reasons and shows free text as typed', () => {

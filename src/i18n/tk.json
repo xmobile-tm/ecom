@@ -1409,5 +1409,9 @@
   "approvalBulkSummary": "Ýerine ýetirildi: {done}, ýetirilmedi: {left}",
   "approvalOneByOne": "Pozmalary we uly baha üýtgemelerini ýeke-ýekeden tassyklamaly.",
   "approvalSomeoneElse": "Bu barada eýýäm başga biri karar berdi.",
-  "approvalActionError": "Bir zat nädogry boldy. Näme bolandygyny görmek üçin sahypany täzeläň."
+  "approvalActionError": "Bir zat nädogry boldy. Näme bolandygyny görmek üçin sahypany täzeläň.",
+  "approvalFailNameTaken": "Bu at eýýäm ulanylýar.",
+  "approvalFailNotFound": "Bu üýtgetme üçin zerur zat tapylmady. Ol pozulan bolmagy mümkin.",
+  "approvalFailCycle": "Kategoriýany öz içine geçirip bolmaýar.",
+  "approvalFailNotTopLevel": "Diňe ýokarky derejeli kategoriýa meşhur bolup biler."
 }
