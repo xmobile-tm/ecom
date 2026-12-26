@@ -740,6 +740,9 @@ export default function UpdatePrices() {
         leaving = true;
         router.push(url);
       }, true);
+      // Ends the change for listeners, so that page-speed statistics don't
+      // count the time the dialog is open.
+      router.events.emit('routeChangeError', { cancelled: true }, url);
       // Throwing is the only way the pages router lets a route change be stopped.
       // eslint-disable-next-line @typescript-eslint/no-throw-literal, no-throw-literal
       throw 'Route change held for unsaved price edits';
