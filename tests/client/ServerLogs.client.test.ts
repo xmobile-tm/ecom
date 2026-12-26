@@ -68,8 +68,8 @@ describe('server logs page', () => {
       'Log file is too large (2.50MB). Maximum allowed size is 1MB.',
       'Файл лога слишком большой (2.50 МБ). Максимальный размер — 1 МБ.',
     ],
-    ['Failed to read log file', 'Не удалось загрузить файл лога.'],
-  ])('translates the API error "%s"', async (message, shown) => {
+    ['EACCES: permission denied', 'EACCES: permission denied'],
+  ])('shows the API error "%s"', async (message, shown) => {
     render(['app.log'], { success: false, message });
 
     // Once in the page, once in the snackbar.
