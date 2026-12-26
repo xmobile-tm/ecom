@@ -235,6 +235,26 @@ describe('Edit products pagination', () => {
     await waitFor(() => expect(putIds()).toEqual(['p2']));
   });
 
+  it('keeps only the edit whose request never got through', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderPage();
+    fireEvent.click(outOfStockBox(nameOf(1)));
+    fireEvent.click(outOfStockBox(nameOf(2)));
+    const respond = putMock.getMockImplementation()!;
+    putMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('=p2')) throw new TypeError('Failed to fetch');
+      return respond(url);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('alert');
+
+    putMock.mockClear();
+    putMock.mockImplementation(respond);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(putIds()).toEqual(['p2']));
+  });
+
   it('saves edits that a search has moved off screen', async () => {
     await renderPage();
     fireEvent.click(outOfStockBox(nameOf(1)));

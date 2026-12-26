@@ -288,23 +288,35 @@ export default function ProductsOverview() {
     try {
       const results = await Promise.all(
         edits.map(async ([productId, edit]) => {
-          const formData = new FormData();
-          buildProductEditFields(edit).forEach(([key, fieldValue]) =>
-            formData.append(key, fieldValue),
-          );
-          const response = await fetch(
-            `${BASE_URL}/api/product?productId=${productId}`,
-            {
-              method: 'PUT',
-              body: formData,
-              credentials: 'include',
-              headers: accessToken
-                ? { Authorization: `Bearer ${accessToken}` }
-                : undefined,
-            },
-          );
-          const json: ResponseApi<Product> = await response.json();
-          return { productId, ...json };
+          // A request that dies fails its own row only: the others may well
+          // have been saved, and have to be marked that way.
+          try {
+            const formData = new FormData();
+            buildProductEditFields(edit).forEach(([key, fieldValue]) =>
+              formData.append(key, fieldValue),
+            );
+            const response = await fetch(
+              `${BASE_URL}/api/product?productId=${productId}`,
+              {
+                method: 'PUT',
+                body: formData,
+                credentials: 'include',
+                headers: accessToken
+                  ? { Authorization: `Bearer ${accessToken}` }
+                  : undefined,
+              },
+            );
+            const json: ResponseApi<Product> = await response.json();
+            return { productId, ...json };
+          } catch (error) {
+            console.error(error);
+            return {
+              productId,
+              success: false,
+              message: 'updateProductsError',
+              data: undefined,
+            };
+          }
         }),
       );
 
@@ -342,10 +354,6 @@ export default function ProductsOverview() {
         notify('productsUpdated', 'success');
       }
       return succeeded.length === results.length;
-    } catch (error) {
-      console.error(error);
-      notify('updateProductsError', 'error');
-      return false;
     } finally {
       setSavingEdits(false);
     }
