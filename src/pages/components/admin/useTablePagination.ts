@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 30, 50];
 export const DEFAULT_PAGE_SIZE = 20;
@@ -28,6 +28,8 @@ export const useTablePagination = (totalRows: number, storageKey: string) => {
   const [page, setPage] = useState(1);
   // A page or size change waiting for the admin to resolve unsaved edits.
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+  // The change a running save will carry out; cancelling clears it.
+  const awaitingSave = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     setPageSize(readStoredPageSize(storageKey));
@@ -62,7 +64,10 @@ export const useTablePagination = (totalRows: number, storageKey: string) => {
       }
     }, hasUnsavedEdits);
 
-  const cancelNavigation = () => setPendingNav(null);
+  const cancelNavigation = () => {
+    awaitingSave.current = null;
+    setPendingNav(null);
+  };
 
   const confirmDiscard = (discard: () => void) => {
     const action = pendingNav;
@@ -71,11 +76,16 @@ export const useTablePagination = (totalRows: number, storageKey: string) => {
     action?.();
   };
 
-  // Moves on only when the save succeeded.
+  // Moves on only when the save succeeded. The change stays pending until then,
+  // which keeps the dialog open so nothing else can be changed meanwhile.
   const confirmSave = async (save: () => Promise<boolean>) => {
     const action = pendingNav;
+    awaitingSave.current = action;
+    const saved = await save();
+    if (awaitingSave.current !== action) return;
+    awaitingSave.current = null;
     setPendingNav(null);
-    if (await save()) action?.();
+    if (saved) action?.();
   };
 
   return {

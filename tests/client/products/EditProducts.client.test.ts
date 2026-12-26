@@ -217,6 +217,50 @@ describe('Edit products pagination', () => {
     expect(putIds()).toEqual(['p1']);
   });
 
+  // Holds the save request open until the returned function is called.
+  const holdSave = () => {
+    const respond = putMock.getMockImplementation()!;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    putMock.mockImplementation(async (url: string) => {
+      await gate;
+      return respond(url);
+    });
+    return () => release();
+  };
+
+  it('keeps the dialog open until the save finishes', async () => {
+    await renderPage();
+    fireEvent.click(outOfStockBox(nameOf(1)));
+    const finishSave = holdSave();
+
+    goToPage(2);
+    fireEvent.click(dialogButton('Save'));
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByText(nameOf(21))).toBeNull();
+    finishSave();
+    await screen.findByText(nameOf(21));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('stays on the page when cancelled during the save', async () => {
+    await renderPage();
+    fireEvent.click(outOfStockBox(nameOf(1)));
+    const finishSave = holdSave();
+
+    goToPage(2);
+    fireEvent.click(dialogButton('Save'));
+    fireEvent.click(dialogButton('Cancel'));
+    finishSave();
+    await screen.findByRole('alert');
+
+    expect(screen.queryByText(nameOf(21))).toBeNull();
+    expect(putIds()).toEqual(['p1']);
+  });
+
   it('stays on the page and keeps only the failed edits', async () => {
     failingIds = ['p2'];
     await renderPage();
