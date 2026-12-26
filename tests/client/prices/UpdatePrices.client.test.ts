@@ -14,7 +14,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { renderWithProviders } from '../helpers/renderWithProviders';
 
@@ -741,5 +741,40 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
     expect(await screen.findByText('iPhone')).toBeTruthy();
+  });
+
+  it('gives the name column all the room the other columns leave on desktop', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query.includes('min-width'),
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        }) as never,
+    );
+    onTestFinished(() => media.mockRestore());
+    await renderPage();
+
+    const table = screen.getByRole('table');
+    const widths = Array.from(table.querySelectorAll('col'), (col) =>
+      parseInt(col.style.width || '0', 10),
+    );
+    expect(widths).toHaveLength(
+      within(table).getAllByRole('columnheader').length,
+    );
+    expect(widths[0]).toBe(0);
+    expect(widths.slice(1).every((width) => width > 0)).toBe(true);
+    // 1366px screen, less the side menu (264), page margins (32) and a
+    // scrollbar (17): the name still gets a comfortable column.
+    const others = widths.reduce((sum, width) => sum + width, 0);
+    expect(1366 - 264 - 32 - 17 - others).toBeGreaterThanOrEqual(230);
+  });
+
+  it('leaves the phone table to size its own columns', async () => {
+    await renderPage();
+    expect(screen.getByRole('table').querySelector('col')).toBeNull();
   });
 });
