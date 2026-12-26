@@ -76,12 +76,7 @@ export interface AuthenticatedRequest extends NextApiRequest {
   grade?: UserRole;
 }
 
-const BYPASS_AUTH_PATHS = [
-  '/api/prices/rate',
-  '/api/prices',
-  '/api/brand',
-  '/api/colors',
-];
+const BYPASS_AUTH_PATHS = ['/api/brand', '/api/colors'];
 const BYPASS_AUTH_METHODS = ['GET'];
 
 const withAuth = (

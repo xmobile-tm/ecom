@@ -1,4 +1,5 @@
 import { periodStartOf, shiftDay } from '@/lib/analytics/adminQuery';
+import type { LoadSite, PageType } from '@/lib/analytics/loadTimes';
 import type { Granularity, MetricUnit } from '@/lib/analytics/metrics/types';
 
 /**
@@ -49,7 +50,26 @@ export function formatTmtExact(
   return `${formatNumber(value, locale, 2, 2)} TMT`;
 }
 
-/** A value in its widget's unit: `1 234`, `84 500 TMT`, `2.5%`. */
+// Our own suffixes: not every browser has Turkmen unit names in Intl, and one
+// without them would silently use the browser's language instead.
+const SECONDS_SUFFIX: Record<string, string> = {
+  ru: 'с',
+  en: 's',
+  tk: 'sek',
+  tr: 'sn',
+  ch: 'sek',
+};
+
+const formatSeconds = (
+  ms: number,
+  locale: string | undefined,
+  maximumFractionDigits: number,
+): string =>
+  `${formatNumber(ms / 1000, locale, maximumFractionDigits)} ${
+    SECONDS_SUFFIX[locale ?? ''] ?? SECONDS_SUFFIX.ru
+  }`;
+
+/** A value in its widget's unit: `1 234`, `84 500 TMT`, `2.5%`, `1.8 s`. */
 export function formatValue(
   value: number,
   unit: MetricUnit,
@@ -57,7 +77,24 @@ export function formatValue(
 ): string {
   if (unit === 'tmt') return `${formatNumber(value, locale)} TMT`;
   if (unit === 'percent') return `${formatNumber(value, locale, 1)}%`;
+  // Under a second, one decimal would turn 0.35 s into 0.4 s.
+  if (unit === 'ms') return formatSeconds(value, locale, value < 1000 ? 2 : 1);
   return formatNumber(value, locale);
+}
+
+/**
+ * A y-axis tick. Ticks are round numbers, so a time keeps every decimal it
+ * has: rounding 1.05 s and 1.1 s to one decimal would show the same label
+ * twice.
+ */
+export function formatTick(
+  value: number,
+  unit: MetricUnit,
+  locale: string | undefined,
+): string {
+  if (unit === 'ms') return formatSeconds(value, locale, 3);
+  if (unit === 'percent') return formatValue(value, unit, locale);
+  return formatCompact(value, locale);
 }
 
 export type Delta = {
@@ -173,12 +210,44 @@ export function formatDay(day: string): string {
   return `${date}.${month}.${year}`;
 }
 
+const PLATFORM_LABEL_KEYS = {
+  WEB: 'analyticsPlatformWeb',
+  APP: 'analyticsPlatformApp',
+};
+
+const DEVICE_LABEL_KEYS = {
+  mobile: 'analyticsDeviceMobile',
+  tablet: 'analyticsDeviceTablet',
+  desktop: 'analyticsDeviceDesktop',
+  unknown: 'analyticsUnknown',
+};
+
+const PAGE_LABEL_KEYS: Record<PageType, string> = {
+  home: 'analyticsPageHome',
+  category: 'analyticsPageCategory',
+  product: 'analyticsPageProduct',
+  sale: 'analyticsPageSale',
+  cart: 'analyticsPageCart',
+  checkout: 'analyticsPageCheckout',
+  favorites: 'analyticsPageFavorites',
+  orders: 'analyticsPageOrders',
+  account: 'analyticsPageAccount',
+  chat: 'analyticsPageChat',
+  other: 'analyticsPageOther',
+};
+
+const SITE_LABEL_KEYS: Record<LoadSite, string> = {
+  main: 'analyticsSiteMain',
+  relay: 'analyticsSiteRelay',
+};
+
 /**
- * Translation keys for the values of breakdown widgets, by widget id. Other
- * widgets show their row labels as they are (a search query "ru" stays "ru").
+ * Translation keys for the values of breakdown and timing widgets, by
+ * widget id. Other widgets show their row labels as they are (a search query
+ * "ru" stays "ru").
  */
 export const BREAKDOWN_LABEL_KEYS: Record<string, Record<string, string>> = {
-  by_platform: { WEB: 'analyticsPlatformWeb', APP: 'analyticsPlatformApp' },
+  by_platform: PLATFORM_LABEL_KEYS,
   by_locale: {
     ru: 'analyticsLocaleRu',
     en: 'analyticsLocaleEn',
@@ -186,11 +255,10 @@ export const BREAKDOWN_LABEL_KEYS: Record<string, Record<string, string>> = {
     tr: 'analyticsLocaleTr',
     ch: 'analyticsLocaleCh',
   },
-  by_device: {
-    mobile: 'analyticsDeviceMobile',
-    tablet: 'analyticsDeviceTablet',
-    desktop: 'analyticsDeviceDesktop',
-    unknown: 'analyticsUnknown',
-  },
+  by_device: DEVICE_LABEL_KEYS,
   top_referrers: { '': 'analyticsReferrerDirect' },
+  load_by_page: PAGE_LABEL_KEYS,
+  load_by_platform: PLATFORM_LABEL_KEYS,
+  load_by_device: DEVICE_LABEL_KEYS,
+  load_by_site: SITE_LABEL_KEYS,
 };

@@ -174,12 +174,28 @@ export async function recordProductUpdated(
 export function recordProductDeleted(
   userId: string | undefined,
   product: Pick<Product, 'id' | 'name'>,
+  /** Added to the entry, e.g. `{ via: 'mcp' }`. */
+  extraMeta?: Prisma.InputJsonObject,
 ): void {
   logAdminActivity({
     userId,
     entity: 'PRODUCT',
     action: 'DELETE',
     entityId: product.id,
-    meta: { name: categoryLabel(product.name) },
+    meta: { name: categoryLabel(product.name), ...extraMeta },
+  });
+}
+
+export function recordProductRestored(
+  userId: string | undefined,
+  product: Pick<Product, 'id' | 'name'>,
+  extraMeta?: Prisma.InputJsonObject,
+): void {
+  logAdminActivity({
+    userId,
+    entity: 'PRODUCT',
+    action: 'UPDATE',
+    entityId: product.id,
+    meta: { name: categoryLabel(product.name), kind: 'RESTORE', ...extraMeta },
   });
 }

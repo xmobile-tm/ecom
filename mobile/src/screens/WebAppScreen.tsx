@@ -27,6 +27,7 @@ import DeviceInfo from 'react-native-device-info';
 import { WebView } from 'react-native-webview';
 import { isSupportedLocale, resolveLocale } from '../i18n/locale';
 import { getStrings } from '../i18n/strings';
+import { takeAppStartScript } from '../lib/appStart';
 import {
   createLoadRetryController,
   LoadRetryController,
@@ -240,6 +241,7 @@ function WebAppScreen() {
   );
   const [isReady, setIsReady] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState(false);
+  const [appStartJS, setAppStartJS] = useState('');
 
   // Language for the native screens (onboarding, offline, error). A stored
   // NEXT_LOCALE -- an explicit pick in the web app's language switcher -- always
@@ -441,32 +443,34 @@ function WebAppScreen() {
     const unsubscribeOnMessage = messaging().onMessage(async remoteMessage => {
       console.log('[Native] Foreground FCM message received:', remoteMessage);
 
-      const title =
-        remoteMessage.notification?.title ||
-        (remoteMessage.data?.title as string) ||
-        'Täze bildiriş';
-      const body =
-        remoteMessage.notification?.body ||
-        (remoteMessage.data?.body as string) ||
-        'Täze bildiriş aldyňyz.';
+      if (remoteMessage.data?.type !== 'CHAT_ANSWERED') {
+        const title =
+          remoteMessage.notification?.title ||
+          (remoteMessage.data?.title as string) ||
+          'Täze bildiriş';
+        const body =
+          remoteMessage.notification?.body ||
+          (remoteMessage.data?.body as string) ||
+          'Täze bildiriş aldyňyz.';
 
-      // Use notificationId for deduplication in the queue
-      const notificationId =
-        (remoteMessage.data?.notificationId as string) ||
-        remoteMessage.messageId;
+        // Use notificationId for deduplication in the queue
+        const notificationId =
+          (remoteMessage.data?.notificationId as string) ||
+          remoteMessage.messageId;
 
-      setNotificationQueue(prev => {
-        // Prevent duplicate notifications in the queue
-        if (
-          prev.some(
-            notification =>
-              notification.data?.notificationId === notificationId,
-          )
-        ) {
-          return prev;
-        }
-        return [...prev, { title, body, data: remoteMessage.data || {} }];
-      });
+        setNotificationQueue(prev => {
+          // Prevent duplicate notifications in the queue
+          if (
+            prev.some(
+              notification =>
+                notification.data?.notificationId === notificationId,
+            )
+          ) {
+            return prev;
+          }
+          return [...prev, { title, body, data: remoteMessage.data || {} }];
+        });
+      }
 
       if (webViewRef.current && remoteMessage.data) {
         const payload = {
@@ -608,6 +612,7 @@ function WebAppScreen() {
         setStoredLocale(savedLocale);
         setStoredGuestSession(guestSession);
         setHasSeenOnboarding(!!seenOnboarding);
+        setAppStartJS(takeAppStartScript(!seenOnboarding));
 
         if (guestSession) {
           await CookieManager.set(origin, {
@@ -1227,7 +1232,12 @@ function WebAppScreen() {
             console.error('Failed to parse WebView message:', err);
           }
         }}
-        injectedJavaScriptBeforeContentLoaded={cookieInjectionJS}
+        // The app's start time goes to the launch's first WebView only. The key
+        // above includes reloadKey, so this never changes the script of a
+        // WebView that is already open.
+        injectedJavaScriptBeforeContentLoaded={
+          reloadKey === 0 ? appStartJS + cookieInjectionJS : cookieInjectionJS
+        }
       />
       {isRetrying && !overlay && !showOnboarding && <LoadingView />}
       {overlay === 'error' ? (

@@ -13,6 +13,11 @@ import {
   type EventProps,
   splitEntity,
 } from '../../src/lib/analytics/events';
+import {
+  type LoadSite,
+  MAX_LOAD_MS,
+  type PageType,
+} from '../../src/lib/analytics/loadTimes';
 
 export const SEED_UUID_PREFIX = '5eed';
 export const SEED_ORDER_PREFIX = 'SEED-';
@@ -879,6 +884,172 @@ class SessionBuilder {
 }
 
 // ---------------------------------------------------------------------------
+// Load times
+// ---------------------------------------------------------------------------
+
+/** The page type of a path the generator visits, as the tracker has it. */
+export function pageTypeOf(path: string): PageType {
+  if (path === '/') return 'home';
+  const [, root, rest] = path.split('/');
+  switch (root) {
+    case 'product':
+      // Bare /product is the search results page, a listing.
+      return rest ? 'product' : 'category';
+    case 'category':
+    case 'product-category':
+      return 'category';
+    case 'cart':
+      return rest ? 'checkout' : 'cart';
+    case 'user':
+      return 'account';
+    case 'sale':
+    case 'favorites':
+    case 'orders':
+    case 'chat':
+      return root;
+    default:
+      return 'other';
+  }
+}
+
+/** Share of visitors on a VPN, who get the site through the relay. */
+const RELAY_SHARE = 0.12;
+/** Share of phones and tablets that don't report lcp (older iPhones). */
+const NO_LCP_SHARE = 0.15;
+/** Later page views that are a full load (a reload, a new tab). */
+const RELOAD_SHARE = 0.05;
+/** Full loads that go unmeasured (opened in a background tab). */
+const UNMEASURED_SHARE = 0.03;
+/** App sessions that begin with a cold start and an app that reports it. */
+const APP_START_SHARE = 0.5;
+
+/** How much there is to load and draw, relative to the home page. */
+const PAGE_WEIGHT: Record<PageType, number> = {
+  home: 1,
+  category: 1.1,
+  product: 1.4,
+  sale: 1.1,
+  cart: 0.8,
+  checkout: 0.8,
+  favorites: 0.9,
+  orders: 0.9,
+  account: 0.7,
+  chat: 0.8,
+  other: 0.8,
+};
+
+/** Times shrink to 70% over the period, so the charts show a trend. */
+const loadTrend = (t: number): number => 1.15 - 0.35 * t;
+
+/** Log-normal: most values near `median`, with a long slow tail. */
+const logNormal = (rng: Rng, median: number, sigma: number): number =>
+  median *
+  Math.exp(
+    sigma * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng()),
+  );
+
+const toLoadMs = (ms: number): number =>
+  Math.min(MAX_LOAD_MS, Math.max(0, Math.round(ms)));
+
+/** What stays the same for a visitor: their connection and phone. */
+interface LoadProfile {
+  site: LoadSite;
+  /** Multiplies every time: 1 is typical, above it slower. */
+  slowness: number;
+  reportsLcp: boolean;
+}
+
+/**
+ * Adds load times to finished sessions: `navMs`, `page` and `site` on in-app
+ * page views, and a `page_load` event for full loads. It draws from its own
+ * random stream, so the rest of the seed (visitors, sessions, orders) is the
+ * same with and without it.
+ */
+function createLoadTimer(rng: Rng) {
+  const profiles = new Map<string, LoadProfile>();
+
+  const profileOf = (visitor: Visitor): LoadProfile => {
+    let profile = profiles.get(visitor.id);
+    if (!profile) {
+      const site = rng() < RELAY_SHARE ? 'relay' : 'main';
+      const mobile = visitor.device !== 'desktop';
+      profile = {
+        site,
+        slowness:
+          logNormal(rng, 1, 0.35) *
+          (mobile ? 1.5 : 1) *
+          (site === 'relay' ? 1.8 : 1),
+        reportsLcp: !(mobile && rng() < NO_LCP_SHARE),
+      };
+      profiles.set(visitor.id, profile);
+    }
+    return profile;
+  };
+
+  const pageLoad = (
+    visitor: Visitor,
+    page: PageType,
+    t: number,
+    coldStart: boolean,
+  ): EventProps<'page_load'> => {
+    const { site, slowness, reportsLcp } = profileOf(visitor);
+    const slow = slowness * loadTrend(t);
+    const ttfb = logNormal(rng, 260, 0.5) * slow;
+    const fcp = ttfb + logNormal(rng, 550, 0.45) * slow * PAGE_WEIGHT[page];
+    const lcp = fcp + logNormal(rng, 420, 0.6) * slow * PAGE_WEIGHT[page];
+    return {
+      page,
+      site,
+      device: visitor.device,
+      ttfb: toLoadMs(ttfb),
+      fcp: toLoadMs(fcp),
+      ...(reportsLcp ? { lcp: toLoadMs(lcp) } : {}),
+      ...(coldStart
+        ? { appStart: toLoadMs(fcp + logNormal(rng, 1_300, 0.35)) }
+        : {}),
+    };
+  };
+
+  /**
+   * The session's events with load times. `t` (0–1) is how far into the
+   * period the session is. A load is reported once it is over, so one that
+   * would finish after `lastMs` isn't there yet.
+   */
+  const addTo = (
+    session: readonly SeedEvent[],
+    visitor: Visitor,
+    t: number,
+    lastMs: number,
+  ): SeedEvent[] =>
+    session.flatMap((event, i) => {
+      if (event.name !== 'page_view') return [event];
+      const page = pageTypeOf(String(event.props?.path));
+      if (i > 0 && rng() >= RELOAD_SHARE) {
+        const { site, slowness } = profileOf(visitor);
+        const navMs = toLoadMs(
+          logNormal(rng, 320, 0.55) *
+            slowness *
+            loadTrend(t) *
+            PAGE_WEIGHT[page],
+        );
+        return [{ ...event, props: { ...event.props, navMs, page, site } }];
+      }
+      if (rng() < UNMEASURED_SHARE) return [event];
+      const coldStart =
+        i === 0 && visitor.platform === 'APP' && rng() < APP_START_SHARE;
+      const props = pageLoad(visitor, page, t, coldStart);
+      const doneMs = event.occurredAt.getTime() + (props.lcp ?? props.fcp);
+      if (doneMs > lastMs) return [event];
+      return [
+        event,
+        { ...event, name: 'page_load', occurredAt: new Date(doneMs), props },
+      ];
+    });
+
+  return { addTo };
+}
+
+// ---------------------------------------------------------------------------
 // Orders
 // ---------------------------------------------------------------------------
 
@@ -1022,6 +1193,8 @@ export function* generateSeed(
       : [],
   );
 
+  // Any constant will do: it only has to differ from the main stream's seed.
+  const loadTimer = createLoadTimer(createRng(options.seed + 0x10ad));
   const pool: Visitor[] = [];
   const counter = { orders: 0 };
 
@@ -1115,7 +1288,14 @@ export function* generateSeed(
             }
             placed.push(toEvent(draft, new Date(ms), visitor, sessionId));
           }
-          events.push(...placed);
+          events.push(
+            ...loadTimer.addTo(
+              placed,
+              visitor,
+              t,
+              Math.min(nowMs, dayEndMs - 1),
+            ),
+          );
           orders.push(...placedOrders);
         }
       }

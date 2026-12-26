@@ -102,18 +102,6 @@ export const productIndexPageClasses = {
     // count just keeps the category name the thing you read first.
     count: 'ml-1.5 shrink-0 opacity-70',
   },
-  // Numbered pagination, spec 1473 — 40px squares, navy active, hairline rest.
-  pagination: {
-    wrap: 'flex items-center justify-center gap-2 mt-8',
-    page: 'flex items-center justify-center w-10 h-10 min-w-10 rounded-[10px] border border-hairline text-[14px] font-semibold text-ink normal-case p-0 hover:bg-fill',
-    pageActive:
-      'flex items-center justify-center w-10 h-10 min-w-10 rounded-[10px] bg-navy text-white text-[14px] font-semibold normal-case p-0 hover:bg-[#1A1258]',
-    arrow:
-      'flex items-center justify-center w-10 h-10 min-w-10 rounded-[10px] border border-hairline text-navy p-0 hover:bg-fill',
-    arrowDisabled:
-      'flex items-center justify-center w-10 h-10 min-w-10 rounded-[10px] border border-hairline text-muted p-0 opacity-50 pointer-events-none',
-    ellipsis: 'flex items-center justify-center w-10 h-10 text-muted',
-  },
   // "no results" empty state — real message only, no fabricated suggestions
   emptyState: {
     wrap: 'flex flex-col items-center justify-center text-center w-full py-16 px-6',

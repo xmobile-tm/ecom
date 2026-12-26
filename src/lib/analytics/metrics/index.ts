@@ -2,6 +2,7 @@ import { rawWindowStart } from '../time';
 import { breakdownsWidgets } from './breakdowns';
 import type { MetricId } from './catalog';
 import { ordersWidgets } from './orders';
+import { performanceWidgets } from './performance';
 import { productsWidgets } from './products';
 import { revenueWidgets } from './revenue';
 import { searchWidgets } from './search';
@@ -26,6 +27,7 @@ export const widgetQueries: WidgetRegistry = {
   ...productsWidgets,
   ...searchWidgets,
   ...breakdownsWidgets,
+  ...performanceWidgets,
 };
 
 /**

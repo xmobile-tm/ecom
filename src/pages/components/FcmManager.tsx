@@ -28,7 +28,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  */
 export default function FcmManager(): null {
   const { user, accessToken } = useUserContext();
-  const { refreshUnreadCount } = useNotificationContext();
+  const { refreshUnreadCount, loadNotifications } = useNotificationContext();
   const [permission, setPermission] = useState<NotificationPermission | null>(
     typeof window !== 'undefined' && 'Notification' in window
       ? Notification.permission
@@ -69,12 +69,19 @@ export default function FcmManager(): null {
       const messaging = await initializeOrGetMessaging();
       if (!messaging || isStale()) return false;
 
+      const refreshForegroundNotifications = () => {
+        refreshUnreadCount().catch((error) => {
+          console.error('[FCM] Failed to refresh unread count:', error);
+        });
+        loadNotifications(null).catch((error) => {
+          console.error('[FCM] Failed to reload notifications:', error);
+        });
+      };
+
       if (!unsubscribeRef.current) {
         const unsubscribe = onMessage(messaging, (payload: MessagePayload) => {
           console.log('[FCM] Foreground message received:', payload);
-          refreshUnreadCount().catch((error) => {
-            console.error('[FCM] Failed to refresh unread count:', error);
-          });
+          refreshForegroundNotifications();
         });
         if (!unsubscribe) return false;
         unsubscribeRef.current = unsubscribe;
@@ -92,9 +99,7 @@ export default function FcmManager(): null {
             event.data.type === 'FCM_FOREGROUND_MESSAGE' &&
             event.data.payload
           ) {
-            refreshUnreadCount().catch((error) => {
-              console.error('[FCM] Failed to refresh unread count:', error);
-            });
+            refreshForegroundNotifications();
           }
         };
         navigator.serviceWorker.addEventListener('message', messageHandler);
@@ -121,7 +126,7 @@ export default function FcmManager(): null {
       console.error('[FCM] Initialization error:', error);
       return false;
     }
-  }, [user, accessToken, refreshUnreadCount]);
+  }, [user, accessToken, refreshUnreadCount, loadNotifications]);
 
   const initializeFCM = useCallback(async () => {
     if (!user || !accessToken) return false;

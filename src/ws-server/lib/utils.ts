@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import {
   ChatMessageProps,
   HistoryResponseMessage,
@@ -27,10 +28,27 @@ export interface SessionVerificationResult {
   isParticipant: boolean;
 }
 
+function withoutReplyStaffName(replyTo: any) {
+  if (replyTo == null) {
+    return replyTo;
+  }
+  return { ...replyTo, senderName: undefined };
+}
+
 // Customers must not learn which staff member replied.
 function withoutStaffName(message: any) {
   if (message?.type === 'message') {
-    return { ...message, senderName: undefined };
+    return {
+      ...message,
+      senderName: undefined,
+      replyTo: withoutReplyStaffName(message.replyTo),
+    };
+  }
+  if (message?.type === 'ack') {
+    return {
+      ...message,
+      replyTo: withoutReplyStaffName(message.replyTo),
+    };
   }
   if (message?.type === 'history') {
     return { ...message, messages: message.messages.map(withoutStaffName) };
@@ -189,6 +207,7 @@ export async function getAllAdminUsers(): Promise<string[]> {
         grade: {
           in: ['ADMIN', 'SUPERUSER'],
         },
+        deletedAt: null,
       },
       select: {
         id: true,
@@ -200,6 +219,19 @@ export async function getAllAdminUsers(): Promise<string[]> {
     console.error('getAllAdminUsers error:', error);
     return [];
   }
+}
+
+// Re-check current DB staff so a demoted admin still in adminConnections stops receiving.
+export async function broadcastToStaffGroup(
+  adminConnections: Set<AuthenticatedConnection>,
+  message: ChatMessageProps,
+): Promise<void> {
+  const currentStaffIds = new Set(await getAllAdminUsers());
+  adminConnections.forEach((conn) => {
+    if (currentStaffIds.has(conn.userId)) {
+      sendMessage(conn, message);
+    }
+  });
 }
 
 /**
@@ -232,12 +264,24 @@ export async function createNotificationsForSession(
       select: { name: true, grade: true },
     });
 
-    const notificationTitle =
-      title || (sender ? `${sender.name}` : 'Новое сообщение');
+    const isGroup = isStaffGroupSession(sessionId);
+    let notificationTitle: string;
+    if (title) {
+      notificationTitle = title;
+    } else if (isGroup) {
+      notificationTitle = sender?.name
+        ? `${sender.name} · Чат админов`
+        : 'Чат админов';
+    } else {
+      notificationTitle = sender ? `${sender.name}` : 'Новое сообщение';
+    }
 
     let recipientIds: string[] = [];
 
-    if (sender?.grade === 'FREE') {
+    if (isGroup) {
+      const adminIds = await getAllAdminUsers();
+      recipientIds = adminIds.filter((id) => id !== senderId);
+    } else if (sender?.grade === 'FREE') {
       // Message from customer: Notify all admins
       const adminIds = await getAllAdminUsers();
       recipientIds = adminIds;
@@ -273,6 +317,67 @@ export async function createNotificationsForSession(
     return createdNotifications;
   } catch (error) {
     console.error('createNotificationsForSession error:', error);
+    return [];
+  }
+}
+
+/**
+ * Marks all unread staff CHAT_MESSAGE notifications for a session as read
+ * and returns the resolved notification IDs grouped by userId.
+ */
+export async function resolveStaffChatNotifications(
+  sessionId: string,
+): Promise<Array<{ userId: string; notificationIds: string[] }>> {
+  try {
+    const unread = await dbClient.inAppNotification.findMany({
+      where: {
+        sessionId,
+        type: NotificationType.CHAT_MESSAGE,
+        isRead: false,
+        user: {
+          grade: {
+            in: [UserRole.ADMIN, UserRole.SUPERUSER],
+          },
+        },
+      },
+      select: {
+        id: true,
+        userId: true,
+      },
+    });
+
+    if (unread.length === 0) {
+      return [];
+    }
+
+    const ids = unread.map((n) => n.id);
+    await dbClient.inAppNotification.updateMany({
+      where: {
+        id: { in: ids },
+        isRead: false,
+      },
+      data: {
+        isRead: true,
+        readAt: new Date(),
+      },
+    });
+
+    const grouped = new Map<string, string[]>();
+    unread.forEach(({ id, userId }) => {
+      const existing = grouped.get(userId);
+      if (existing) {
+        existing.push(id);
+      } else {
+        grouped.set(userId, [id]);
+      }
+    });
+
+    return Array.from(grouped, ([userId, notificationIds]) => ({
+      userId,
+      notificationIds,
+    }));
+  } catch (error) {
+    console.error('resolveStaffChatNotifications error:', error);
     return [];
   }
 }

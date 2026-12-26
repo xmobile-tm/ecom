@@ -298,12 +298,29 @@ export const NotificationContextProvider = ({
       }
     });
 
+    const unsubscribeNotificationsResolved = subscribe(
+      'notifications_resolved',
+      (data) => {
+        const resolvedIds = new Set<string>(data.notificationIds || []);
+        if (resolvedIds.size > 0) {
+          setNotifications((prev) => {
+            const updated = prev.map((n) =>
+              resolvedIds.has(n.id) ? { ...n, isRead: true } : n,
+            );
+            return updated.sort(notificationSortComparator);
+          });
+        }
+        refreshUnreadCount();
+      },
+    );
+
     return () => {
       unsubscribeNotification();
       unsubscribeNotifications();
+      unsubscribeNotificationsResolved();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected, subscribe, loadNotifications]);
+  }, [isConnected, subscribe, loadNotifications, refreshUnreadCount]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !isWebView()) return undefined;

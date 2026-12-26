@@ -103,6 +103,8 @@ export const homePageClasses = {
     categoryTileImg: 'w-14 h-14 rounded-2xl object-contain bg-[#F3F2F8] p-1',
     categoryTileName: 'text-[13px] font-semibold text-ink line-clamp-2',
     sectionGap: 'mb-11',
+    // With the feed's own mt-6, the same 44px as between the sections above.
+    feed: 'pt-5',
     // Intrinsic sizing: the 230px floor is the card width the design was drawn
     // at, so the column count follows the viewport instead of the card size
     // inflating past xl. min(...,100%) keeps the track from overflowing a

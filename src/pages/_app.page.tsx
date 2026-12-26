@@ -1,4 +1,10 @@
-import { initAnalytics, setStaffOptOut } from '@/lib/analytics/client';
+import {
+  initAnalytics,
+  setStaffOptOut,
+  usePageLoadTiming,
+} from '@/lib/analytics/client';
+import { recordNavigation } from '@/pages/lib/inAppHistory';
+import ChatPopup from '@/pages/components/chat/ChatPopup';
 import Loader from '@/pages/components/Loader';
 import NotificationPromptProvider from '@/pages/components/NotificationPrompt';
 import UpdateModal from '@/pages/components/UpdateModal';
@@ -7,7 +13,6 @@ import AbortControllerContextProvider from '@/pages/lib/AbortControllerContext';
 import CartContextProvider from '@/pages/lib/CartContext';
 import CategoryContextProvider from '@/pages/lib/CategoryContext';
 import { ChatContextProvider } from '@/pages/lib/ChatContext';
-import DollarRateContextProvider from '@/pages/lib/DollarRateContext';
 import FavoritesContextProvider from '@/pages/lib/FavoritesContext';
 import NetworkContextProvider from '@/pages/lib/NetworkContext';
 import { parseBridgeMessage } from '@/pages/lib/nativeBridge';
@@ -60,6 +65,12 @@ function AnalyticsStaffOptOut(): null {
   return null;
 }
 
+/** A component of its own because its effects must run before any page's. */
+function AnalyticsPageLoad(): null {
+  usePageLoadTiming();
+  return null;
+}
+
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
@@ -89,6 +100,13 @@ export default function App({ Component, pageProps }: AppProps) {
 
   // First-party analytics: automatic page views, batched beacons.
   useEffect(() => initAnalytics(), []);
+
+  useEffect(() => {
+    const onDone = (_url: string, opts: { shallow?: boolean }) =>
+      recordNavigation(opts);
+    router.events.on('routeChangeComplete', onDone);
+    return () => router.events.off('routeChangeComplete', onDone);
+  }, [router.events]);
 
   // Register Service Worker for notifications (skip in WebView)
   useEffect(() => {
@@ -202,6 +220,7 @@ export default function App({ Component, pageProps }: AppProps) {
 
   return (
     <ThemeProvider theme={theme}>
+      <AnalyticsPageLoad />
       <Head>
         <meta
           name="viewport"
@@ -315,31 +334,30 @@ export default function App({ Component, pageProps }: AppProps) {
                     <CategoryContextProvider>
                       <ProductContextProvider>
                         <PrevProductContextProvider>
-                          <DollarRateContextProvider>
-                            <PlatformContextProvider>
-                              <NextIntlClientProvider
-                                locale={
-                                  router.locale || router.defaultLocale || 'ru'
-                                }
-                                timeZone="Asia/Ashgabat"
-                                messages={pageProps.messages}
-                                onError={handleIntlError}
-                              >
-                                {showHardUpdateModal ? (
-                                  <UpdateModal type="hard" />
-                                ) : (
-                                  <NotificationPromptProvider>
-                                    <StalePricesContextProvider>
-                                      <FavoritesContextProvider>
-                                        <Component {...pageProps} />
-                                      </FavoritesContextProvider>
-                                    </StalePricesContextProvider>
-                                    {isLoading && <Loader />}
-                                  </NotificationPromptProvider>
-                                )}
-                              </NextIntlClientProvider>
-                            </PlatformContextProvider>
-                          </DollarRateContextProvider>
+                          <PlatformContextProvider>
+                            <NextIntlClientProvider
+                              locale={
+                                router.locale || router.defaultLocale || 'ru'
+                              }
+                              timeZone="Asia/Ashgabat"
+                              messages={pageProps.messages}
+                              onError={handleIntlError}
+                            >
+                              {showHardUpdateModal ? (
+                                <UpdateModal type="hard" />
+                              ) : (
+                                <NotificationPromptProvider>
+                                  <StalePricesContextProvider>
+                                    <FavoritesContextProvider>
+                                      <Component {...pageProps} />
+                                      <ChatPopup />
+                                    </FavoritesContextProvider>
+                                  </StalePricesContextProvider>
+                                  {isLoading && <Loader />}
+                                </NotificationPromptProvider>
+                              )}
+                            </NextIntlClientProvider>
+                          </PlatformContextProvider>
                         </PrevProductContextProvider>
                       </ProductContextProvider>
                     </CategoryContextProvider>

@@ -48,10 +48,13 @@ test.describe('Admin pages on a phone (390x844)', () => {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
 
       // The button is server-rendered, so a first tap can land before React
-      // has attached its handler.
+      // has attached its handler. Skip the tap once the drawer is open, because
+      // MUI sets aria-hidden on the rest of the page.
       const drawerNav = page.getByRole('presentation').getByRole('navigation');
       await expect(async () => {
-        await menuButton(page).click({ timeout: 1000 });
+        if (!(await drawerNav.isVisible())) {
+          await menuButton(page).click({ timeout: 1000 });
+        }
         await expect(drawerNav).toBeVisible({ timeout: 1000 });
       }).toPass();
       await page.keyboard.press('Escape');

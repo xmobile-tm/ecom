@@ -180,6 +180,29 @@ describe('OverviewBlocks', () => {
     expect(list.getByText('Cables')).toBeTruthy();
   });
 
+  it('shows a big green tick when no price is stale', () => {
+    render(base);
+    const stale = within(screen.getByTestId('overview-stale'));
+    expect(stale.getByTestId('overview-stale-done')).toBeTruthy();
+    expect(stale.getByText('All prices are up to date')).toBeTruthy();
+    expect(screen.queryByTestId('overview-stale-cheer')).toBeNull();
+  });
+
+  it('keeps the cheer for leftover room while prices are stale', () => {
+    render({ ...base, prices: { ...base.prices, staleCount: 1 } });
+    expect(screen.queryByTestId('overview-stale-done')).toBeNull();
+    const cheer = screen.getByTestId('overview-stale-cheer');
+    expect(cheer.textContent).toBe(
+      'A little more effort and it will be clean here!',
+    );
+    // jsdom has no layout: check that it is hidden until there is room.
+    const css = [...document.querySelectorAll('style')]
+      .map((node) => node.textContent)
+      .join('');
+    expect(css).toContain('@container (min-height: 120px)');
+    expect(window.getComputedStyle(cheer).display).toBe('none');
+  });
+
   it('shows order rows with a status pill and no dollar rate', () => {
     render({
       ...base,

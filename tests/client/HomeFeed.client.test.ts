@@ -2,7 +2,10 @@
 
 import Home from '@/pages/index.page';
 import type { ProductFeedRequest } from '@/pages/lib/apis';
-import { HOME_SALE_PRODUCTS_MOBILE } from '@/pages/lib/constants';
+import {
+  HOME_SALE_PRODUCTS_MOBILE,
+  HOME_SALE_PRODUCTS_WEB,
+} from '@/pages/lib/constants';
 import { useBrandProducts } from '@/pages/lib/hooks/useBrandProducts';
 import { useHomeSearch } from '@/pages/lib/hooks/useHomeSearch';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -40,7 +43,8 @@ vi.mock('@/pages/components/Layout', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('@/pages/components/HomePromoTile', () => ({
-  default: (): null => null,
+  default: ({ product }: { product: { name: string } }) =>
+    createElement('div', { 'data-testid': 'card' }, product.name),
 }));
 vi.mock('@/pages/components/PopularCategoriesSection', () => ({
   default: (): null => null,
@@ -167,45 +171,51 @@ describe('home endless feed', () => {
     expect(feed.props?.restoreScroll).toBe(true);
   });
 
-  // The platform starts as 'web' (the server's guess) and turns 'mobile'
-  // after mount. Web lifts the two newest into promo tiles; the phone's grid
-  // keeps them, so what the feed leaves out must follow the switch.
-  it('leaves out the phone grid’s cards, not the first web render’s', () => {
-    // The same props objects across the switch, as on a real page.
-    const props = {
-      locale: null,
-      banners: [],
-      initialProducts: products('New', 12),
-      recommendedProducts: products('Pick', 3),
-      initialSearch: null,
-      brands: [],
-      initialBrand: null,
-      saleProducts: [],
-      hasMoreSale: false,
-    } as never;
-    vi.mocked(useHomeSearch).mockReturnValue({
-      isSearching: false,
-      results: [],
-      isLoading: false,
-      hasMore: false,
-      failed: false,
-      retry: vi.fn(),
-      sentinelRef: { current: null },
-    } as ReturnType<typeof useHomeSearch>);
-    vi.mocked(usePlatform).mockReturnValue('web');
-    const { rerender } = renderWithProviders(createElement(Home, props), {
-      locale: 'en',
-    });
-    vi.mocked(usePlatform).mockReturnValue('mobile');
-    rerender(createElement(Home, props));
+  // The platform starts as 'mobile' (the server's guess) and turns 'web' on a
+  // desktop after mount. Web lifts the two newest into promo tiles; the
+  // phone's grid keeps them, so what the feed leaves out must follow a switch.
+  it.each([
+    ['mobile', 'web'],
+    ['web', 'mobile'],
+  ] as const)(
+    'after a switch from %s to %s leaves out the new cards',
+    (from, to) => {
+      // The same props objects across the switch, as on a real page.
+      const props = {
+        locale: null,
+        banners: [],
+        initialProducts: products('New', 12),
+        recommendedProducts: products('Pick', 3),
+        initialSearch: null,
+        brands: [],
+        initialBrand: null,
+        saleProducts: [],
+        hasMoreSale: false,
+      } as never;
+      vi.mocked(useHomeSearch).mockReturnValue({
+        isSearching: false,
+        results: [],
+        isLoading: false,
+        hasMore: false,
+        failed: false,
+        retry: vi.fn(),
+        sentinelRef: { current: null },
+      } as ReturnType<typeof useHomeSearch>);
+      vi.mocked(usePlatform).mockReturnValue(from);
+      const { rerender } = renderWithProviders(createElement(Home, props), {
+        locale: 'en',
+      });
+      vi.mocked(usePlatform).mockReturnValue(to);
+      rerender(createElement(Home, props));
 
-    const shownIds = screen
-      .getAllByTestId('card')
-      .map((card) => card.textContent?.replace(' ', '-'));
-    expect([...(feed.props?.request?.excludeIds ?? [])].sort()).toEqual(
-      [...shownIds].sort(),
-    );
-  });
+      const shownIds = screen
+        .getAllByTestId('card')
+        .map((card) => card.textContent?.replace(' ', '-'));
+      expect([...(feed.props?.request?.excludeIds ?? [])].sort()).toEqual(
+        [...shownIds].sort(),
+      );
+    },
+  );
 
   it('never asks the API to exclude more than 100 ids', () => {
     renderHome('mobile', {
@@ -296,9 +306,48 @@ describe('home endless feed', () => {
     expect(feed.props?.endOfResultsText).toBeUndefined();
   });
 
-  it('has no feed on the web layout', () => {
-    renderHome('web');
-    expect(feed.props?.request ?? null).toBeNull();
-    expect(screen.queryByTestId('endless-feed')).not.toBeInTheDocument();
+  it('follows the sections on the web layout too, promo tiles included', () => {
+    renderHome('web', { onSale: products('Sale', HOME_SALE_PRODUCTS_WEB) });
+
+    expect(screen.getByTestId('endless-feed')).toBeInTheDocument();
+    const shownIds = screen
+      .getAllByTestId('card')
+      .map((card) => card.textContent?.replace(' ', '-'));
+    // The two promo tiles are the newest two.
+    expect(shownIds).toEqual(expect.arrayContaining(['New-0', 'New-1']));
+    expect([...(feed.props?.request?.excludeIds ?? [])].sort()).toEqual(
+      [...shownIds].sort(),
+    );
+    expect(feed.props?.restoreScroll).toBe(true);
+  });
+
+  it('ignores a picked brand on the web layout, which has no brand row', () => {
+    mockRouter.setCurrentUrl('/?brand=b1');
+    brandHook({ isLoading: true });
+    renderHome('web', { brands: [{ id: 'b1', name: 'Apple' }] });
+
+    expect(feed.props?.request?.excludeIds).toEqual(
+      expect.arrayContaining(products('Pick', 3).map(({ id }) => id)),
+    );
+  });
+
+  it('continues an ended search on the web layout, and waits for its pages', () => {
+    mockRouter.setCurrentUrl('/?searchKeyword=iphone');
+    const search = {
+      isSearching: true,
+      results: products('Hit', 3, 'phones') as never,
+    };
+    const { unmount } = renderHome('web', {
+      search: { ...search, hasMore: true },
+    });
+    expect(feed.props?.request).toBeNull();
+    unmount();
+
+    renderHome('web', { search });
+    expect(feed.props?.request).toEqual({
+      anchorCategoryId: 'phones',
+      continues: { searchKeyword: 'iphone' },
+    });
+    expect(feed.props?.endOfResultsText).toBe('That’s all that matched');
   });
 });

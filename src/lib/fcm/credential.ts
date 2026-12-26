@@ -295,9 +295,13 @@ export function createOAuth2GoogleapisCredential(
         cached &&
         Date.now() < cached.mintedAtMs + (cached.expires_in - 60) * 1000
       ) {
+        // The time left, not the original lifetime: firebase-admin counts
+        // `expires_in` from now, so the full hour would make it keep sending
+        // with this token long after Google stopped accepting it.
+        const expiresAtMs = cached.mintedAtMs + cached.expires_in * 1000;
         return {
           access_token: cached.access_token,
-          expires_in: cached.expires_in,
+          expires_in: Math.floor((expiresAtMs - Date.now()) / 1000),
         };
       }
 

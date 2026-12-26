@@ -544,6 +544,57 @@ describe('POST /api/events (integration)', () => {
     ]);
   });
 
+  it('stores load times, dropping bad optional values but not their event', async () => {
+    const vid = randomUUID();
+    const ts = Date.now() - 10 * 60_000;
+    const load = { page: 'product', site: 'relay', device: 'mobile', fcp: 800 };
+    const view = { path: '/cart', device: 'mobile' };
+    const res = await post({
+      cookies: { xa_vid: vid },
+      body: {
+        platform: 'APP',
+        locale: 'tk',
+        events: [
+          {
+            name: 'page_load',
+            props: { ...load, ttfb: 210, lcp: 1900, appStart: 2300 },
+            ts,
+          },
+          {
+            name: 'page_load',
+            props: { ...load, ttfb: -5, lcp: 1.5, appStart: 900_000 },
+            ts,
+          },
+          { name: 'page_load', props: { ...load, page: '/product/x' }, ts },
+          { name: 'page_load', props: { ...load, fcp: undefined }, ts },
+          {
+            name: 'page_view',
+            props: { ...view, navMs: 420, page: 'cart', site: 'main' },
+            ts,
+          },
+          {
+            name: 'page_view',
+            props: { ...view, navMs: 'fast', page: 'basket', site: 'x' },
+            ts,
+          },
+        ],
+      },
+    });
+    expect(res._getStatusCode()).toBe(204);
+
+    const rows = await rowsFor(vid);
+    expect(rows.map((r) => [r.name, r.props])).toEqual([
+      ['page_load', { ...load, ttfb: 210, lcp: 1900, appStart: 2300 }],
+      ['page_load', load],
+      ['page_view', { ...view, navMs: 420, page: 'cart', site: 'main' }],
+      ['page_view', view],
+    ]);
+    rows.forEach((row) => {
+      expect(row).toMatchObject({ platform: 'APP', entityId: null });
+      expect(row.occurredAt.getTime()).toBe(ts);
+    });
+  });
+
   it('puts client timestamps on the server clock using sentAt', async () => {
     const vid = randomUUID();
     // A phone whose clock is a day behind, and one 3 hours ahead.

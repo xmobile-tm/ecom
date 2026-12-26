@@ -1,5 +1,4 @@
-import { chatPath } from '@/lib/chatLinks';
-import { isStaffGrade } from '@/lib/roles';
+import { useOpenChat } from '@/pages/lib/hooks/useOpenChat';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { groupChatNotifications } from '@/pages/lib/notificationGrouping';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -58,10 +57,11 @@ export default function NotificationMenu({
     markAsRead,
     markSessionAsRead,
   } = useNotificationContext();
-  const { accessToken, user } = useUserContext();
+  const { accessToken } = useUserContext();
   const platform = usePlatform();
   const t = useTranslations();
   const router = useRouter();
+  const openChat = useOpenChat();
   const listRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(
@@ -91,9 +91,9 @@ export default function NotificationMenu({
     async (sessionId: string) => {
       await markSessionAsRead(sessionId);
       onClose();
-      router.push(chatPath(sessionId, isStaffGrade(user?.grade)));
+      openChat(sessionId);
     },
-    [markSessionAsRead, onClose, router, user?.grade],
+    [markSessionAsRead, onClose, openChat],
   );
 
   const handleNotificationClick = useCallback(
@@ -110,9 +110,7 @@ export default function NotificationMenu({
         notification.type === 'CHAT_MESSAGE' &&
         notification.sessionId
       ) {
-        router.push(
-          chatPath(notification.sessionId, isStaffGrade(user?.grade)),
-        );
+        openChat(notification.sessionId);
       } else if (notification.type === 'PRICE_STALENESS') {
         router.push('/admin/prices/update');
       } else if (notification.type === 'TELEKOM_BALANCE') {
@@ -121,7 +119,7 @@ export default function NotificationMenu({
         router.push('/');
       }
     },
-    [markAsRead, onClose, router, user?.grade],
+    [markAsRead, onClose, router, openChat],
   );
 
   const handleMarkAllRead = useCallback(async () => {

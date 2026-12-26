@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_EVENTS_PER_BATCH } from '@/lib/analytics/constants';
+import { MAX_LOAD_MS } from '@/lib/analytics/loadTimes';
 import {
   CLIENT_MAX_HOLD_MS,
   CLIENT_TS_MAX_AGE_MS,
@@ -346,6 +347,100 @@ describe('validateClientEvent', () => {
           NOW,
         )?.props,
       ).toEqual({ path: '/', referrer: 'xn--80ak6aa92e.com' });
+    });
+  });
+
+  describe('load times', () => {
+    const load = {
+      page: 'product',
+      site: 'relay',
+      device: 'mobile',
+      fcp: 800,
+      ttfb: 210,
+      lcp: 1900,
+      appStart: 2300,
+    };
+    const propsOf = (name: string, props: unknown) =>
+      validateClientEvent({ name, props, ts: NOW }, NOW)?.props;
+
+    it('accepts a page_load with every timing', () => {
+      expect(
+        validateClientEvent({ name: 'page_load', props: load, ts: NOW }, NOW),
+      ).toEqual({
+        name: 'page_load',
+        entityId: null,
+        props: load,
+        occurredAt: new Date(NOW),
+      });
+    });
+
+    it('accepts a page_load with first content only, 0 and the maximum', () => {
+      const required = {
+        page: 'product',
+        site: 'relay',
+        device: 'mobile',
+        fcp: 800,
+      };
+      expect(propsOf('page_load', required)).toEqual(required);
+      expect(propsOf('page_load', { ...required, fcp: 0 })?.fcp).toBe(0);
+      expect(propsOf('page_load', { ...load, lcp: MAX_LOAD_MS })?.lcp).toBe(
+        MAX_LOAD_MS,
+      );
+    });
+
+    it.each(
+      ['ttfb', 'lcp', 'appStart'].flatMap((key) =>
+        [-1, 1.5, MAX_LOAD_MS + 1, '900', null].map(
+          (value) => [key, value] as const,
+        ),
+      ),
+    )('drops a bad %s (%s) and keeps the event', (key, value) => {
+      const expected: Record<string, unknown> = { ...load };
+      delete expected[key];
+      const props = propsOf('page_load', { ...load, [key]: value });
+      expect(JSON.parse(JSON.stringify(props))).toEqual(expected);
+    });
+
+    it.each([
+      ['no fcp', { fcp: undefined }],
+      ['a negative fcp', { fcp: -1 }],
+      ['a fractional fcp', { fcp: 800.5 }],
+      ['an fcp over the maximum', { fcp: MAX_LOAD_MS + 1 }],
+      ['an unknown page type', { page: '/product/x' }],
+      ['no page type', { page: undefined }],
+      ['an unknown site', { site: 'xmobiletm.com' }],
+      ['an unknown device', { device: 'tv' }],
+      ['no device', { device: undefined }],
+    ])('drops a page_load with %s', (_label, bad) => {
+      expect(
+        validateClientEvent(
+          { name: 'page_load', props: { ...load, ...bad }, ts: NOW },
+          NOW,
+        ),
+      ).toBeNull();
+    });
+
+    it('keeps the navigation time of a page_view', () => {
+      const props = { path: '/cart', navMs: 420, page: 'cart', site: 'main' };
+      expect(propsOf('page_view', props)).toEqual(props);
+    });
+
+    it.each([
+      ['navMs', -1],
+      ['navMs', MAX_LOAD_MS + 1],
+      ['navMs', '420'],
+      ['page', 'basket'],
+      ['site', 'staging'],
+    ])('drops a bad %s (%s) and keeps the page_view', (key, value) => {
+      const props: Record<string, unknown> = {
+        path: '/cart',
+        navMs: 420,
+        page: 'cart',
+        site: 'main',
+      };
+      const kept = propsOf('page_view', { ...props, [key]: value });
+      delete props[key];
+      expect(JSON.parse(JSON.stringify(kept))).toEqual(props);
     });
   });
 });

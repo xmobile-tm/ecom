@@ -1,29 +1,34 @@
+import {
+  isStaffGroupSession,
+  STAFF_GROUP_SESSION_ID,
+} from '@/lib/staffGroupChat';
+import ChatCustomerPanel from '@/pages/components/chat/ChatCustomerPanel';
+import ChatGroupPanel from '@/pages/components/chat/ChatGroupPanel';
+import ChatHeader, {
+  HeaderIconButton,
+  HeaderTextButton,
+} from '@/pages/components/chat/ChatHeader';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
-import ChatWindow from '@/pages/components/chat/ChatWindow';
+import ChatWindow, {
+  type ChatWindowHandle,
+} from '@/pages/components/chat/ChatWindow';
+import { isChatUnanswered } from '@/pages/lib/adminBadges';
 import { useChatContext } from '@/pages/lib/ChatContext';
-import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
+import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
-import { ChatSession } from '@/pages/lib/types';
-import {
-  fill,
-  hairline,
-  ink,
-  muted,
-  navy,
-  onlineGreen,
-  red,
-} from '@/styles/theme';
+import { ChatOrderRef, ChatProductRef, ChatSession } from '@/pages/lib/types';
+import { chatWallpaperBg, hairline, muted, navy } from '@/styles/theme';
 import {
   Alert,
   Box,
-  Button,
+  Drawer,
   Snackbar,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { ArrowLeft } from 'lucide-react';
+import { CheckCheck, UserRound, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
@@ -40,11 +45,13 @@ export default function AdminChatPanel() {
   const router = useRouter();
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
+  const isXlUp = useMediaQuery(theme.breakpoints.up('xl'));
   const {
     isConnected,
     currentSession,
     setCurrentSession,
     endSession,
+    markSessionAnswered,
     loadSessions,
     loadMessages,
     joinSession,
@@ -52,15 +59,17 @@ export default function AdminChatPanel() {
     messages,
   } = useChatContext();
   const { markSessionAsRead } = useNotificationContext();
-  const { showPresence, online, statusLabel, title } =
-    useChatHeaderPresence(true);
   const closedNotice = useSessionClosedNotice(true);
+  const isStaffGroup = isStaffGroupSession(currentSession?.id);
 
   const queryId = router.query.session;
   const sessionId = typeof queryId === 'string' ? queryId : undefined;
   const [unavailable, setUnavailable] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const joiningRef = useRef<string | null>(null);
   const loadedMessagesRef = useRef<string | null>(null);
+  const markingAnsweredRef = useRef(false);
+  const chatWindowRef = useRef<ChatWindowHandle>(null);
 
   useEffect(() => {
     loadSessions();
@@ -98,24 +107,32 @@ export default function AdminChatPanel() {
     }
   }, [currentSession?.id, markSessionAsRead]);
 
+  useMarkChatRead(isStaffGroup ? STAFF_GROUP_SESSION_ID : undefined);
+
+  const hasServerMessages = messages.some((m) => Boolean(m.messageId));
+
   // Load history once the socket is up and a conversation is open
   useEffect(() => {
     if (
       isConnected &&
       currentSession?.id &&
-      messages.length === 0 &&
+      !hasServerMessages &&
       loadedMessagesRef.current !== currentSession.id
     ) {
       loadedMessagesRef.current = currentSession.id;
       loadMessages(currentSession.id);
     }
-  }, [isConnected, currentSession?.id, messages.length, loadMessages]);
+  }, [isConnected, currentSession?.id, hasServerMessages, loadMessages]);
 
   useEffect(() => {
     if (currentSession?.id !== loadedMessagesRef.current) {
       loadedMessagesRef.current = null;
     }
   }, [currentSession?.id]);
+
+  useEffect(() => {
+    setDetailsOpen(false);
+  }, [currentSession?.id, isXlUp, isMdUp]);
 
   const handleSelect = async (session: ChatSession) => {
     try {
@@ -149,95 +166,154 @@ export default function AdminChatPanel() {
     }
   };
 
-  const canEnd = currentSession != null && currentSession.status !== 'CLOSED';
+  const handleMarkAnswered = async () => {
+    if (!currentSession || markingAnsweredRef.current) return;
+    markingAnsweredRef.current = true;
+    try {
+      await markSessionAnswered(currentSession.id);
+    } finally {
+      markingAnsweredRef.current = false;
+    }
+  };
+
+  const handleAttachOrder = (order: ChatOrderRef) => {
+    chatWindowRef.current?.attachOrder(order);
+    setDetailsOpen(false);
+  };
+
+  const handleAttachProduct = (product: ChatProductRef) => {
+    chatWindowRef.current?.attachProduct(product);
+    setDetailsOpen(false);
+  };
+
+  const liveSession = currentSession
+    ? sessions.find((s) => s.id === currentSession.id)
+    : undefined;
+  const canMarkAnswered =
+    currentSession != null &&
+    currentSession.status !== 'CLOSED' &&
+    !isStaffGroup &&
+    liveSession != null &&
+    isChatUnanswered(liveSession);
+  const canEnd =
+    currentSession != null &&
+    currentSession.status !== 'CLOSED' &&
+    !isStaffGroup;
   const showList = isMdUp || !currentSession;
   const showConversation = isMdUp || !!currentSession;
+  const showDetailsPanel = currentSession != null && isMdUp;
+  const showInlineDetailsPanel = showDetailsPanel && isXlUp;
+  const showDetailsDrawerButton = showDetailsPanel && !isXlUp;
+
+  const detailsButtonLabel = isStaffGroup
+    ? t('chatGroupMembers')
+    : t('customerDetails');
+  const detailsButtonIcon = isStaffGroup ? (
+    <Users size={20} aria-hidden="true" />
+  ) : (
+    <UserRound size={20} aria-hidden="true" />
+  );
+
+  const headerActions =
+    showDetailsDrawerButton || canMarkAnswered || canEnd ? (
+      <>
+        {showDetailsDrawerButton && (
+          <HeaderIconButton
+            aria-label={detailsButtonLabel}
+            onClick={() => setDetailsOpen(true)}
+          >
+            {detailsButtonIcon}
+          </HeaderIconButton>
+        )}
+        {canMarkAnswered &&
+          (isMdUp ? (
+            <HeaderTextButton onClick={handleMarkAnswered}>
+              {t('chatMarkAnswered')}
+            </HeaderTextButton>
+          ) : (
+            <HeaderIconButton
+              aria-label={t('chatMarkAnswered')}
+              onClick={handleMarkAnswered}
+            >
+              <CheckCheck size={20} aria-hidden="true" />
+            </HeaderIconButton>
+          ))}
+        {canEnd && (
+          <HeaderTextButton onClick={handleEnd}>
+            {t('chatEndButton')}
+          </HeaderTextButton>
+        )}
+      </>
+    ) : undefined;
+
+  const renderDetailsPanel = (onClose?: () => void) => {
+    if (!currentSession) return null;
+    if (isStaffGroup) {
+      return (
+        <ChatGroupPanel
+          onAttachOrder={handleAttachOrder}
+          onAttachProduct={handleAttachProduct}
+          onClose={onClose}
+        />
+      );
+    }
+    return (
+      <ChatCustomerPanel
+        session={currentSession}
+        onAttachOrder={handleAttachOrder}
+        onClose={onClose}
+      />
+    );
+  };
 
   const conversation = currentSession ? (
     <>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1.5,
-          minHeight: 64,
-          px: 2,
-          flexShrink: 0,
-          borderBottom: `1px solid ${hairline}`,
-        }}
-      >
-        {!isMdUp && (
-          <Box
-            component="button"
-            onClick={handleBack}
-            aria-label="Back"
-            sx={{
-              width: 40,
-              height: 40,
-              flexShrink: 0,
-              borderRadius: '999px',
-              backgroundColor: fill,
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ArrowLeft size={20} color={navy} />
-          </Box>
-        )}
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography
-            noWrap
-            sx={{ fontSize: '15px', fontWeight: 700, color: ink }}
-          >
-            {title}
-          </Typography>
-          {showPresence && (
-            <Typography
-              sx={{
-                fontSize: '12px',
-                fontWeight: 500,
-                color: online ? onlineGreen : muted,
-              }}
-            >
-              {statusLabel}
-            </Typography>
-          )}
-        </Box>
-        {canEnd && (
-          <Button
-            size="small"
-            variant="text"
-            onClick={handleEnd}
-            sx={{
-              color: red,
-              minWidth: 'auto',
-              fontSize: '13px',
-              fontWeight: 600,
-              textTransform: 'none',
-            }}
-          >
-            {t('chatEndButton')}
-          </Button>
-        )}
-      </Box>
+      <ChatHeader
+        isAdmin
+        onBack={isMdUp ? undefined : handleBack}
+        actions={headerActions}
+      />
       <Box sx={{ flexGrow: 1, minHeight: 0 }}>
-        <ChatWindow />
+        <ChatWindow ref={chatWindowRef} />
       </Box>
     </>
   ) : (
     <Box
       sx={{
         flexGrow: 1,
+        position: 'relative',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         p: 3,
+        backgroundColor: chatWallpaperBg,
+        overflow: 'hidden',
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: 'url(/chat/wallpaper.webp)',
+          backgroundRepeat: 'repeat',
+          backgroundSize: '480px',
+          mixBlendMode: 'multiply',
+          opacity: 0.08,
+          pointerEvents: 'none',
+        },
       }}
     >
-      <Typography align="center" sx={{ color: muted }}>
+      <Typography
+        align="center"
+        sx={{
+          position: 'relative',
+          zIndex: 1,
+          backgroundColor: '#fff',
+          borderRadius: '999px',
+          px: 2,
+          py: 1,
+          color: muted,
+          fontSize: '14px',
+        }}
+      >
         {sessionId && unavailable
           ? t('chatSessionUnavailable')
           : t('adminChatSelectPrompt')}
@@ -284,7 +360,32 @@ export default function AdminChatPanel() {
             {conversation}
           </Box>
         )}
+        {showInlineDetailsPanel && currentSession && (
+          <Box
+            sx={{
+              width: 300,
+              flexShrink: 0,
+              borderLeft: `1px solid ${hairline}`,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            {renderDetailsPanel()}
+          </Box>
+        )}
       </Box>
+      <Drawer
+        anchor="right"
+        open={detailsOpen && showDetailsDrawerButton}
+        onClose={() => setDetailsOpen(false)}
+        PaperProps={{ sx: { width: 320 } }}
+      >
+        {detailsOpen &&
+          showDetailsDrawerButton &&
+          currentSession &&
+          renderDetailsPanel(() => setDetailsOpen(false))}
+      </Drawer>
       <Snackbar
         open={closedNotice.open}
         autoHideDuration={5000}

@@ -226,6 +226,14 @@ function headFor(row: ActivityRow, t: Translate): string {
       { name },
     );
   }
+  if (row.entity === 'CATEGORY' && meta.kind === 'REORDER_CHILDREN') {
+    return row.entityId == null
+      ? t('activityTopCategoriesReordered')
+      : t('activitySubcategoriesReordered', { name });
+  }
+  if (row.entity === 'PRODUCT' && meta.kind === 'RESTORE') {
+    return t('activityProductRestored', { name });
+  }
   if (row.entity === 'BRAND' && meta.kind === 'REORDER') {
     return t('activityBrandsReordered');
   }

@@ -28,6 +28,7 @@ If you touched `mobile/`, also run `cd mobile && npx tsc --noEmit && yarn lint`.
 - `yarn test:client`: `tests/client/**/*.test.ts`, React component tests
 - `yarn test:integration`: `tests/integration/**`. **Requires Docker.** Testcontainers starts Postgres and runs `prisma migrate deploy`. Test files run serially.
 - `yarn test`: unit + client, then integration
+- `yarn test:systemd`: `tests/systemd/`, the VM's systemd services in a container. Requires Docker.
 - `yarn test:e2e`: Playwright in `tests/e2e/`. Requires Docker. `tests/e2e/global-setup.ts` boots Postgres, seeds it, then starts Next. Don't add a Playwright `webServer`. Default locale is `ru`, timezone `Asia/Ashgabat`.
 - Single file: `npx vitest run --project unit tests/unit/foo.test.ts`, or `npx vitest run --config vitest.integration.config.ts tests/integration/cart.integration.test.ts`. Filter by test name with `-t "name"`.
 
