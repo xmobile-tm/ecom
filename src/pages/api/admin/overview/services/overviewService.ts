@@ -80,7 +80,7 @@ export async function getOrdersOverview(
   limit: number,
   now: Date = new Date(),
 ): Promise<OverviewOrders> {
-  const [grouped, latest, today] = await Promise.all([
+  const [grouped, oldest, today] = await Promise.all([
     dbClient.userOrder.groupBy({
       by: ['status'],
       where: { status: { in: ACTIONABLE_STATUSES } },
@@ -88,7 +88,8 @@ export async function getOrdersOverview(
     }),
     dbClient.userOrder.findMany({
       where: { status: { in: ACTIONABLE_STATUSES } },
-      orderBy: { createdAt: 'desc' },
+      // Longest waiting first, so `take` keeps the oldest ones.
+      orderBy: { createdAt: 'asc' },
       take: limit,
       select: {
         id: true,
@@ -114,7 +115,7 @@ export async function getOrdersOverview(
   });
   return {
     countsByStatus,
-    latest: latest.map((order) => ({
+    oldest: oldest.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
       status: order.status as ActionableOrderStatus,
