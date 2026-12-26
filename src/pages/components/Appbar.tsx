@@ -293,47 +293,64 @@ export default function CustomAppBar({
         {/* Header: logo, plus the notification bell for signed-in users */}
         <Box className={appbarClasses.boxes.header.mobile}>
           <SeasonalLights />
-          <SeasonalLogo>
-            <CardMedia
-              component="img"
-              src="/logo/xmobile-processed-logo.webp"
-              alt="Xmobile"
-              className={appbarClasses.boxes.logo.mobile}
-            />
-          </SeasonalLogo>
-          {isStaff && (
-            <button
-              className={`${appbarClasses.notificationButton.mobile} ml-auto mr-2`}
-              onClick={() => router.push('/admin')}
-              type="button"
-              aria-label={t('adminPanel')}
-              title={t('adminPanel')}
-            >
-              <LayoutDashboard size={20} className="text-[#20166E]" />
-            </button>
-          )}
-          {user && (
-            <>
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={appbarClasses.boxes.logo.mobile}
+              />
+            </SeasonalLogo>
+          </Link>
+          <Box className="flex items-center gap-2 ml-auto">
+            {isStaff && (
               <button
                 className={appbarClasses.notificationButton.mobile}
-                onClick={(e: React.MouseEvent<HTMLButtonElement>) =>
-                  setNotificationAnchorEl(e.currentTarget)
-                }
+                onClick={() => router.push('/admin')}
                 type="button"
-                aria-label="notifications"
+                aria-label={t('adminPanel')}
+                title={t('adminPanel')}
               >
-                <Bell size={20} className="text-[#20166E]" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-[#E41E2B]" />
-                )}
+                <LayoutDashboard size={20} className="text-[#20166E]" />
               </button>
-              <NotificationMenu
-                anchorEl={notificationAnchorEl}
-                open={Boolean(notificationAnchorEl)}
-                onClose={() => setNotificationAnchorEl(null)}
-              />
-            </>
-          )}
+            )}
+            <button
+              className={appbarClasses.notificationButton.mobile}
+              onClick={() => router.push('/favorites')}
+              type="button"
+              aria-label={t('favorites')}
+              title={t('favorites')}
+            >
+              <Heart size={20} className="text-[#20166E]" />
+            </button>
+            {user && (
+              <>
+                <button
+                  className={appbarClasses.notificationButton.mobile}
+                  onClick={(e: React.MouseEvent<HTMLButtonElement>) =>
+                    setNotificationAnchorEl(e.currentTarget)
+                  }
+                  type="button"
+                  aria-label="notifications"
+                >
+                  <Bell size={20} className="text-[#20166E]" />
+                  {unreadCount > 0 && (
+                    <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-[#E41E2B]" />
+                  )}
+                </button>
+                <NotificationMenu
+                  anchorEl={notificationAnchorEl}
+                  open={Boolean(notificationAnchorEl)}
+                  onClose={() => setNotificationAnchorEl(null)}
+                />
+              </>
+            )}
+          </Box>
         </Box>
 
         {/* Search bar with filter, pinned to the top while the page scrolls */}
@@ -499,14 +516,20 @@ export default function CustomAppBar({
               <ArrowLeft className={web.backIcon} />
             </button>
           )}
-          <SeasonalLogo>
-            <CardMedia
-              component="img"
-              src="/logo/xmobile-processed-logo.webp"
-              className={web.logo}
-              onClick={() => router.push('/')}
-            />
-          </SeasonalLogo>
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={web.logo}
+              />
+            </SeasonalLogo>
+          </Link>
           <form
             className={web.searchForm}
             onSubmit={(event) => {

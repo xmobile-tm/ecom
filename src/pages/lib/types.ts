@@ -7,6 +7,7 @@ import {
   Prices,
   Product,
   User,
+  UserOrderStatus,
   UserRole,
 } from '@prisma/client';
 import { JwtPayload } from 'jsonwebtoken';
@@ -54,6 +55,40 @@ export interface ExtendedProduct extends Product {
 
 export interface ProtectedUser extends Omit<User, 'password'> {}
 
+export interface ChatReplyPreview {
+  messageId: string;
+  senderId: string;
+  senderRole: UserRole;
+  senderName?: string; // staff only; stripped for customers
+  content: string; // first 200 chars
+}
+
+export interface ChatOrderRef {
+  id: string;
+  orderNumber: string;
+  status: UserOrderStatus;
+  totalPrice: string;
+  createdAt: Date | string;
+  productNames: string[];
+  customerName?: string; // staff group chat only
+}
+
+export interface ChatProductRef {
+  id: string;
+  slug: string;
+  name: string; // raw multi-locale JSON, parseName on the client
+  imgUrl: string | null; // imgUrls[0], raw stored value; client uses productThumbnailUrl
+  price: number | null; // Product.cachedPrice (shown TMT); null when missing or <= 0
+  outOfStock: boolean;
+}
+
+/** Side panel of the staff group chat. Mentions are newest first. */
+export interface ChatGroupInfo {
+  members: Array<{ id: string; name: string }>;
+  orders: ChatOrderRef[];
+  products: ChatProductRef[];
+}
+
 export interface ChatMessage {
   type: 'message';
   sessionId: string;
@@ -63,7 +98,15 @@ export interface ChatMessage {
   content: string;
   tempId?: string;
 
+  replyToId?: string | null;
+  orderId?: string | null;
+  productId?: string | null;
+  replyTo?: ChatReplyPreview | null;
+  order?: ChatOrderRef | null;
+  product?: ChatProductRef | null;
+
   isRead?: boolean;
+  id?: string;
   messageId?: string;
   date?: Date | string;
   timestamp?: string;
@@ -122,6 +165,12 @@ export type ChatEvent =
       date?: Date;
       messageId?: string;
       error?: string;
+      replyToId?: string | null;
+      orderId?: string | null;
+      productId?: string | null;
+      replyTo?: ChatReplyPreview | null;
+      order?: ChatOrderRef | null;
+      product?: ChatProductRef | null;
     }
   | {
       type: 'read';
@@ -176,6 +225,15 @@ export type ChatEvent =
       type: 'mark_notification_read_ack';
       notificationIds: string[];
       success: boolean;
+    }
+  /**
+   * Sent to a staff member when another staff reply answered a chat: these
+   * CHAT_MESSAGE notifications were marked read on the server.
+   */
+  | {
+      type: 'notifications_resolved';
+      sessionId: string;
+      notificationIds: string[];
     }
   /**
    * Presence snapshot, sent once to every client right after it connects so a

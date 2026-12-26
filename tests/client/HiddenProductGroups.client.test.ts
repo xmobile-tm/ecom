@@ -2,9 +2,9 @@
 
 import type { HiddenProductGroup } from '@/lib/adminOverviewTypes';
 import HiddenProductGroups from '@/pages/admin/products/HiddenProductGroups';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
 
@@ -28,24 +28,27 @@ const groups: HiddenProductGroup[] = [
 ];
 
 describe('HiddenProductGroups', () => {
-  it('renders the three groups in order with cards linking to the product', () => {
+  const render = (onEdit = vi.fn()) =>
     renderWithProviders(
-      createElement(HiddenProductGroups, { groups, locale: 'en' }),
+      createElement(HiddenProductGroups, { groups, locale: 'en', onEdit }),
     );
+
+  it('renders the three groups in order, with cards that open the editor', () => {
+    const onEdit = vi.fn();
+    render(onEdit);
     const ids = ['noPrice', 'noImage', 'outOfStock'];
     ids.forEach((id) =>
       expect(screen.getByTestId(`hidden-group-${id}`)).toBeTruthy(),
     );
     const noPrice = within(screen.getByTestId('hidden-group-noPrice'));
-    expect(
-      noPrice.getByTestId('hidden-product-card').getAttribute('href'),
-    ).toBe('/product/slug-a');
+    const card = noPrice.getByTestId('hidden-product-card');
+    expect(card.getAttribute('href')).toBeNull();
+    fireEvent.click(card);
+    expect(onEdit).toHaveBeenCalledWith('a');
   });
 
   it('shows an icon instead of a photo, and a note for an empty group', () => {
-    renderWithProviders(
-      createElement(HiddenProductGroups, { groups, locale: 'en' }),
-    );
+    render();
     const noImage = within(screen.getByTestId('hidden-group-noImage'));
     expect(noImage.getByTestId('hidden-product-card-noimage')).toBeTruthy();
     const oos = within(screen.getByTestId('hidden-group-outOfStock'));

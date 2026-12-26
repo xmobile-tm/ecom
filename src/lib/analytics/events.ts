@@ -4,10 +4,14 @@ import {
   ENTITY_UUID_PATTERN,
   REFERRER_HOST_PATTERN,
 } from '@/lib/analytics/constants';
+import { LOAD_SITES, MAX_LOAD_MS, PAGE_TYPES } from '@/lib/analytics/loadTimes';
 
 // Product and category ids become rollup dimension values that are kept
 // forever, so anything but a real id format is rejected rather than stored.
 const entityUuid = z.string().regex(ENTITY_UUID_PATTERN);
+
+const loadMs = z.number().int().min(0).max(MAX_LOAD_MS);
+const deviceType = z.enum(['mobile', 'tablet', 'desktop']);
 
 /**
  * Event catalog (extension point #1 in docs/analytics-design.md).
@@ -28,7 +32,29 @@ export const events = {
       .regex(REFERRER_HOST_PATTERN)
       .optional()
       .catch(undefined),
-    device: z.enum(['mobile', 'tablet', 'desktop']).optional(),
+    device: deviceType.optional(),
+    // In-app navigations only: from the tap until the new page rendered, with
+    // the page's type and the address it came from. A bad value is dropped
+    // and the page view kept.
+    navMs: loadMs.optional().catch(undefined),
+    page: z.enum(PAGE_TYPES).optional().catch(undefined),
+    site: z.enum(LOAD_SITES).optional().catch(undefined),
+  }),
+  // How long one full page load took, in ms from the start of the navigation.
+  page_load: z.object({
+    page: z.enum(PAGE_TYPES),
+    site: z.enum(LOAD_SITES),
+    device: deviceType,
+    // First content on screen. Every supported browser reports it, so a load
+    // without it (opened in a background tab) isn't sent.
+    fcp: loadMs,
+    // Server response.
+    ttfb: loadMs.optional().catch(undefined),
+    // Main content. Older iPhones don't report it.
+    lcp: loadMs.optional().catch(undefined),
+    // Mobile app, first load after a cold start: from the start of the app's
+    // process to first content.
+    appStart: loadMs.optional().catch(undefined),
   }),
   product_view: z.object({
     productId: entityUuid,
@@ -60,6 +86,7 @@ export type EventProps<N extends EventName> = z.infer<(typeof events)[N]>;
 /** Events the browser may send to `POST /api/events`. */
 export const CLIENT_EVENT_NAMES = [
   'page_view',
+  'page_load',
   'product_view',
   'category_view',
 ] as const satisfies readonly EventName[];

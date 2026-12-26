@@ -28,11 +28,12 @@ const session = (
   role: string,
   at: string,
   content = 'hi',
+  isRead = false,
   name = 'Ann',
 ) => ({
   id,
   users: [{ name }],
-  messages: [{ senderRole: role, content, createdAt: new Date(at) }],
+  messages: [{ senderRole: role, content, isRead, createdAt: new Date(at) }],
 });
 
 describe('overview service', () => {
@@ -44,6 +45,7 @@ describe('overview service', () => {
       session('answered', 'ADMIN', '2026-01-01T10:00:00Z'),
       session('old', 'FREE', '2026-01-01T09:00:00Z', 'x'.repeat(200)),
       { id: 'empty', users: [], messages: [] },
+      session('marked', 'FREE', '2026-01-01T08:00:00Z', 'hi', true),
     ]);
     const res = await getChatsNeedingAttention(1);
     expect(res.total).toBe(2);

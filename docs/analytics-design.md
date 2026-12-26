@@ -38,9 +38,18 @@ API handlers (orders, cart, search) ──trackServer()────────�
 - Typed calls such as `track('product_view', { productId })`. Events queue in memory and are sent in a single `navigator.sendBeacon` call (JSON blob, `fetch` with `keepalive` as fallback) on `visibilitychange` → hidden, on `pagehide`, 30s after the first queued event, or at 20 queued events. No timer runs while the queue is empty. Batches are split at 50 events. That's about one request per session chunk, which suits slow connections. No third-party script is involved.
 - Page views are recorded automatically: one for the initial load, one per `routeChangeComplete`, and one when the browser restores a page from its back/forward cache. They're deduped on locale + path (query-only and hash changes don't count; switching language does), and a reload that repeats the same view within 5 seconds isn't counted again. `path` has no locale prefix, query or hash. The first page view of a load carries the external `referrer` as a lowercase host name; every page view carries `device` (mobile / tablet / desktop). Strings are cut without splitting emoji.
 - `product_view` and `category_view` are sent from the product and category pages (`useProductView`, `useCategoryView`).
+- Load times are measured too: see "Load times" below.
 - Staff-only routes (`/admin`, everything under `/admin` and the old staff addresses that redirect there (`/analytics`, `/server-logs`, `/procurement`, `/orders/admin`, the product and category admin tools)) are never tracked.
 - Product, category and other pages are served as ISR/static, so the server never sees most views. That's why a client-side beacon is required. Parsing nginx access logs would also miss client-side navigations, and filtering bots out of them is hard.
 - It works unchanged inside the mobile WebView. The client tags events `platform=APP` only when `window.ReactNativeWebView` exists, so other apps' in-app browsers (Instagram, Telegram…) count as WEB. Server events detect the app from the user agent (Android `; wv)`, or iOS WebKit without `Safari/`), which can't tell our app from other WebViews. Recommended follow-up in `mobile/`: set `applicationNameForUserAgent="XMobileApp/<version>"` on the WebView; `detectPlatform` already recognises it.
+
+**Load times: `src/lib/analytics/pageLoad.ts`**
+
+- One `page_load` event per full page load, with `ttfb` (server response, read from the browser's navigation entry) and, from the web-vitals library bundled with Next, `fcp` (first content on screen) and `lcp` (main content). It carries the page's type (`product`, `category`… from the Next route, never a path), the site (`main`, or `relay` for the VPN address) and the device, all as they were when the page loaded.
+- The main content time is only final at the visitor's first tap or when the page is hidden, so the event ends at the first of those or at the first in-app navigation. It usually shares the beacon of the page view. At most one extra request per full load, when a visitor stays over 30 seconds without a tap.
+- In-app navigations are not loads. They add `navMs`, from the start of the navigation until the new page rendered, to the `page_view` that is sent anyway. A redirect on the way counts as part of the wait.
+- `appStart` is set on the first load after a cold start of the mobile app: from the start of the app's process to first content. The app injects `window.__XMOBILE_APP_STARTED_AT__` (`mobile/src/lib/appStart.ts`) and leaves it out when the time would be misleading: onboarding was shown, a push started the process, or the first load failed. Older app versions don't set it, so the number only covers newer ones.
+- What the numbers miss: a visitor who leaves before our JavaScript runs, pages loaded in a background tab, pages hidden before their first content, and pages left open and untouched for over an hour. Safari and Chrome before 115 can't tell us that a page was hidden before our JavaScript ran, so there the time away can count as load time. Older iPhones don't report the main content time.
 
 **Server: `trackServer()`**
 
@@ -73,7 +82,8 @@ API handlers (orders, cart, search) ──trackServer()────────�
 ```ts
 export const events = {
   // Client events (POST /api/events)
-  page_view: z.object({ path, referrer?, device? }),
+  page_view: z.object({ path, referrer?, device?, navMs?, page?, site? }),
+  page_load: z.object({ page, site, device, fcp, ttfb?, lcp?, appStart? }),
   product_view: z.object({ productId }),
   category_view: z.object({ categoryId }),
   // Server events (trackServer only)
@@ -153,6 +163,8 @@ Example `AnalyticsDaily` rows:
 
 `revenue_tmt` is stored in hundredths of a manat (the example is 84 500 TMT), because `value` is an integer. `revenue_tmt` and `orders_completed` rows exist only for days with a completed order (no row means 0). `visitors_week` and `visitors_month` rows are only written once their period is over, so a stored row is always final.
 
+**Load times are stored as counts, not percentiles.** The dashboard shows the 75th percentile ("75% of loads were at least this fast"), and percentiles of single days can't be combined into one for a month. So each day stores how many loads fell into each range of `LOAD_BUCKETS` (`src/lib/analytics/loadTimes.ts`): (`load_fcp`, `bucket`, `1200`, 87) means that 87 loads had their first content after 1000 to 1200 ms. Those counts add up over any period, and the percentile is interpolated from the sum (on average within 2% of the exact one). The same counts are kept per page type, platform, device and site (`page_bucket`, `product|1200`), except for app starts, which only have the overall ones. Don't move or remove a bucket bound: it would break the stored history.
+
 The full list of stored metrics and their dimensions is in the header of `src/lib/analytics/rollup.ts`. Stored metric names aren't widget ids: one stored series can feed several widgets.
 
 **Enum or text.** The rule we follow: a small, closed set that rarely changes is a Postgres enum (`platform`). A set that grows every time we add a feature is text, constrained in TypeScript instead (`name` is typed as `EventName`, `metric` as `MetricId`, both derived from the code registries). Making `name` or `metric` an enum would turn every new event or metric into a migration, and Postgres can't remove an enum value once it's added. `locale` stays a short string because the values read clearly and the list is owned by the i18n config.
@@ -166,7 +178,7 @@ The full list of stored metrics and their dimensions is in the header of `src/li
 
 At the upper end that's a real share of the 58 GB disk; partitioning or a shorter window would be the lever then (see below).
 
-Rollups stay in the megabytes for years.
+Rollups are small next to that: on seeded data with about 32k events a day they take roughly 160 MB a year, a bit more than half of it load times (about 1,250 rows a day).
 
 **Retention.** Raw events are kept for 90 days. A nightly `analytics-retention` job deletes older rows in batches, the same way `admin-activity-retention` already does. At today's volume that's ~20k rows a night, which autovacuum handles without trouble.
 
@@ -198,8 +210,8 @@ Each rollup replaces one day's rows for its metrics with `INSERT … SELECT` sta
 
 Two pieces:
 
-- **`src/lib/analytics/metrics/catalog.ts`** lists every dashboard widget in display order: `{ id, kind, access, unit, labelKey }`, where `kind` is `kpi | timeseries | topN | breakdown | funnel` and `unit` is `count | tmt | percent` (percent values are 0–100).
-- **`src/lib/analytics/metrics/*.ts`**, one file per group (`traffic`, `orders`, `revenue`, `products`, `search`, `breakdowns`), each holding its daily rollups and its widget queries. `metrics/index.ts` exports `queryWidget(id, params)` and a registry typed so that a catalog id without a query, or a query returning the wrong `kind`, is a type error.
+- **`src/lib/analytics/metrics/catalog.ts`** lists every dashboard widget in display order: `{ id, kind, access, unit, labelKey }`, where `kind` is `kpi | timeseries | topN | breakdown | timing | funnel` and `unit` is `count | tmt | percent | ms` (percent values are 0–100; `ms` values are shown in seconds, and lower is better).
+- **`src/lib/analytics/metrics/*.ts`**, one file per group (`traffic`, `orders`, `revenue`, `products`, `search`, `breakdowns`, `performance`), each holding its daily rollups and its widget queries. `metrics/index.ts` exports `queryWidget(id, params)` and a registry typed so that a catalog id without a query, or a query returning the wrong `kind`, is a type error.
 
 The rollup jobs loop over the rollups (`DAILY_ROLLUPS`); the API and dashboard loop over the catalog. The dashboard renders widgets by `kind`, so a new widget needs no dashboard code. Adding an analytic means: an event (if it needs a new one), a rollup and a query in the right group file, a catalog entry, and its translation key in all five locales (a unit test checks the keys). A widget whose name alone is ambiguous also gets a one-sentence definition in `WIDGET_HINT_KEYS`, shown behind an info icon next to its title (hover on desktop, tap on a phone).
 
@@ -216,6 +228,7 @@ The rollup jobs loop over the rollups (`DAILY_ROLLUPS`); the API and dashboard l
   - "Today" follows the Ashgabat clock even if the page stays open past midnight.
   - The browser cache key includes the user and role, and signing out or deleting the account clears it, so a superuser's revenue can't be shown to the next person on a shared device.
   - Each chart has a screen-reader summary; failed widgets are announced once.
+  - "Page speed" is its own section at the end: a card per time, the trend, and tables per page type, platform, device and site. These read only the rollups, so today's part is up to 10 minutes behind, and nothing shows until the batch runner is deployed. Deploy it within `CATCH_UP_DAYS` (7) days of the web app: load times aren't backfilled further than that. Nothing measured shows as "—" or a gap in the line, never as 0 seconds.
 - **Charts:** `@mui/x-charts` (matches MUI, bundled, no CDN), loaded with `next/dynamic` on admin pages only so it never ships to shoppers.
 
 ## 8. Starter metrics, in priority order
@@ -226,6 +239,7 @@ The rollup jobs loop over the rollups (`DAILY_ROLLUPS`); the API and dashboard l
 4. Funnel: product view → add to cart → order placed → order completed, with conversion rates per step. Every step counts visitors, each step requires the previous one by the same visitor in the range (with 2 minutes of slack for clock differences), and the last step joins `order_placed` events to `UserOrder` by `orderId`. The completed step is a count, not money, so admins see it too. A range that starts before the raw window is split at the window's first day: the days inside it are counted exactly (so today is always live), and the older days add up their stored daily funnels, which only see same-day journeys and count a visitor once per day.
 5. Revenue (superuser only): completed-order revenue in TMT over time, number of completed orders, and average order value.
 6. Platform, language and device breakdowns, and the top referrer domains. Each breakdown row shows the visitors, visits (sessions) and page views of the page views made with that platform, locale or device, ranked by visitors. Page views alone made heavy users look like most of the audience (the app was a third of all page views but under a tenth of visitors), and visitors alone make one-page drive-bys look big. Inside the 90-day raw window the counts are exact; for older days the visitors and sessions are summed from the daily `pageview_visitors` / `pageview_sessions` rows (an upper bound). The nightly run writes those rows for any raw-window day that lacks them (`fillMissingDays`), so days rolled up before the rollup existed get them before their raw events are pruned. A visitor seen with two values (both web and app) is in both rows.
+7. Page load times (75th percentile): server response, first content, main content, moving between pages, and the app's start, over time and per page type, platform, device and site.
 
 ## Local development: seed data
 

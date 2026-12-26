@@ -23,10 +23,13 @@ vi.mock('@/pages/lib/UserContext', () => ({
 // the loadMore the feed passes it.
 const sentinel = vi.hoisted(() => ({
   last: null as null | { loadMore: () => void; enabled: boolean },
+  /** `enabled` on every render so far. */
+  enabled: [] as boolean[],
 }));
 vi.mock('@/pages/lib/hooks/useLoadMoreSentinel', () => ({
   useLoadMoreSentinel: (args: { loadMore: () => void; enabled: boolean }) => {
     sentinel.last = args;
+    sentinel.enabled.push(args.enabled);
   },
 }));
 
@@ -81,6 +84,36 @@ const page = (items: { id: string }[], nextCursor: string | null) => ({
 
 const request: ProductFeedRequest = { anchorCategoryId: 'phones' };
 
+/** Answers the platform's media queries. */
+function setScreen(screenType: 'mobile' | 'web') {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({
+        matches:
+          (screenType === 'mobile' && query.includes('max-width')) ||
+          (screenType === 'web' && query.includes('min-width')),
+        media: query,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }) as unknown as MediaQueryList,
+  );
+}
+
+/** Lays the grids out with this many columns (jsdom has no layout). */
+function setColumns(count: number) {
+  const original = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => {
+    const style = original(node, pseudo);
+    Object.defineProperty(style, 'gridTemplateColumns', {
+      configurable: true,
+      value: Array(count).fill('230.5px').join(' '),
+    });
+    return style;
+  });
+}
+
 function renderFeed(props: Partial<Parameters<typeof EndlessFeed>[0]> = {}) {
   return renderWithProviders(
     createElement(EndlessFeed, { request, ...props }),
@@ -100,9 +133,11 @@ describe('EndlessFeed', () => {
     clearFeedSnapshots();
     observers.clear();
     sentinel.last = null;
+    sentinel.enabled = [];
     mockRouter.setCurrentUrl('/category/phones');
     vi.stubGlobal('IntersectionObserver', FakeObserver);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setScreen('mobile');
   });
 
   afterEach(() => {
@@ -115,6 +150,73 @@ describe('EndlessFeed', () => {
     expect(container).toBeEmptyDOMElement();
     expect(sentinel.last?.enabled).toBe(false);
   });
+
+  it.each(['web', 'mobile'] as const)(
+    'waits while hydrating, when the layout is only a guess (%s)',
+    (screenType) => {
+      setScreen(screenType);
+      // The server rendered nothing for the feed, so an empty box matches.
+      const container = document.body.appendChild(
+        document.createElement('div'),
+      );
+      renderWithProviders(createElement(EndlessFeed, { request }), {
+        container,
+        hydrate: true,
+      });
+      expect(sentinel.enabled[0]).toBe(false);
+      expect(sentinel.enabled.at(-1)).toBe(true);
+    },
+  );
+
+  it('loads on a computer', async () => {
+    setScreen('web');
+    fetchProductFeed.mockResolvedValueOnce(page(products('a', 20), '1.0'));
+    renderFeed();
+    expect(sentinel.last?.enabled).toBe(true);
+    await loadPage();
+    expect(
+      screen.getByRole('heading', { name: 'You might also like' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByTestId('card')).toHaveLength(20);
+  });
+
+  it.each([3, 6, 7])(
+    'leaves no gap in a %i-column grid until the end',
+    async (columns) => {
+      setScreen('web');
+      setColumns(columns);
+      fetchProductFeed
+        .mockResolvedValueOnce(page(products('a', 20), '1.0'))
+        .mockResolvedValueOnce(page(products('b', 20), '2.0'))
+        .mockResolvedValueOnce(page(products('c', 5), null));
+      renderFeed();
+      const chunkSizes = () =>
+        screen
+          .getAllByTestId('feed-chunk')
+          .map((chunk) => within(chunk).getAllByTestId('card').length);
+
+      await loadPage();
+      chunkSizes().forEach((size) => expect(size % columns).toBe(0));
+      await loadPage();
+      chunkSizes().forEach((size) => expect(size % columns).toBe(0));
+      expect(screen.getAllByTestId('card').length).toBeGreaterThan(
+        40 - columns,
+      );
+
+      // The end: whatever was held back shows, in order and once.
+      await loadPage();
+      expect(
+        screen.getAllByTestId('card').map((card) => card.textContent),
+      ).toEqual(
+        [...products('a', 20), ...products('b', 20), ...products('c', 5)].map(
+          ({ id }) => id,
+        ),
+      );
+      chunkSizes()
+        .slice(0, -1)
+        .forEach((size) => expect(size % columns).toBe(0));
+    },
+  );
 
   it('marks where the list ended only when given the text', () => {
     renderFeed({ endOfResultsText: 'That’s all that matched' });
@@ -147,7 +249,7 @@ describe('EndlessFeed', () => {
     fetchProductFeed
       .mockResolvedValueOnce(page(products('a', 20), '1.0'))
       .mockResolvedValueOnce(page(products('b', 20), '2.0'))
-      .mockResolvedValueOnce(page(products('c', 5), '3.0'));
+      .mockResolvedValueOnce(page(products('c', 5), null));
     renderFeed();
     await loadPage();
     await loadPage();

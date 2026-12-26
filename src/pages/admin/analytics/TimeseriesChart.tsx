@@ -10,15 +10,19 @@ import dynamic from 'next/dynamic';
 
 import { useAnalyticsLabel, WidgetMessage } from './WidgetCard';
 import {
-  formatCompact,
   formatDay,
   formatPeriod,
+  formatTick,
   formatValue,
   periodContaining,
   periodSpan,
 } from './format';
 
 const CHART_HEIGHT = 240;
+
+// The chart library decides which labels fit by measuring them in the page's
+// font but draws them in its own wider one, so they ran into each other.
+const TICK_LABEL_STYLE = { fontSize: 12, fontFamily: 'inherit' } as const;
 
 // The chart library only ever loads on this admin page, in the browser.
 const LineChart = dynamic(() => import('./PartialLineChart'), {
@@ -53,20 +57,34 @@ type Props = {
   height?: number;
 };
 
-/** Every period any series has, sorted; a series without a point there counts 0. */
-export function alignSeries(data: TimeseriesData): {
+/**
+ * Every period any series has, sorted. A series without a value there counts
+ * 0, except a time ('ms'): nothing measured isn't 0 seconds, so it stays null
+ * and the line has a gap.
+ */
+export function alignSeries(
+  data: TimeseriesData,
+  unit: MetricUnit,
+): {
   periods: string[];
-  values: number[][];
+  values: (number | null)[][];
 } {
+  const missing = unit === 'ms' ? null : 0;
   const periods = [
     ...new Set(data.series.flatMap((s) => s.points.map((p) => p.period))),
   ].sort();
   const values = data.series.map((s) => {
     const byPeriod = new Map(s.points.map((p) => [p.period, p.value]));
-    return periods.map((period) => byPeriod.get(period) ?? 0);
+    return periods.map((period) => byPeriod.get(period) ?? missing);
   });
   return { periods, values };
 }
+
+/** A value with a gap on both sides: no line reaches it, so it needs a mark. */
+const isIsolated = (values: (number | null)[], index: number): boolean =>
+  values[index] != null &&
+  values[index - 1] == null &&
+  values[index + 1] == null;
 
 export default function TimeseriesChart({
   unit,
@@ -81,11 +99,14 @@ export default function TimeseriesChart({
 }: Props) {
   const t = useTranslations();
   const label = useAnalyticsLabel();
-  const { periods, values } = alignSeries(data);
-  if (periods.length === 0) return <WidgetMessage kind="empty" />;
+  const { periods, values } = alignSeries(data, unit);
+  if (values.every((series) => series.every((value) => value == null)))
+    return <WidgetMessage kind="empty" />;
 
+  const isTime = unit === 'ms';
   const format = (value: number | null) =>
-    value == null ? '' : formatValue(value, unit, locale);
+    value == null ? null : formatValue(value, unit, locale);
+  const lastValue = (index: number) => format(values[index].at(-1) ?? null);
   // The SVG means nothing to a screen reader: say what it shows instead.
   const summary = t('analyticsChartSummary', {
     title,
@@ -95,7 +116,9 @@ export default function TimeseriesChart({
     values: data.series
       .map(
         (s, index) =>
-          `${label(s.labelKey, s.key)} ${format(values[index].at(-1) ?? 0)}`,
+          `${label(s.labelKey, s.key)} ${
+            lastValue(index) ?? t('analyticsNoValue')
+          }`,
       )
       .join(', '),
   });
@@ -110,12 +133,14 @@ export default function TimeseriesChart({
     partialByPeriod.has(period) ? [index] : [],
   );
   const showMarks = periods.length <= 31;
-  // The last point covers today, so it is lower than it will end up. When it
-  // is already marked partial, the partial note says enough.
+  // The last point covers today, so it can still change. When it is already
+  // marked partial, the partial note says enough; when it is a gap, there is
+  // no point to explain.
   const lastIsToday =
     today != null &&
     periods.at(-1) === periodContaining(today, granularity) &&
-    !partialByPeriod.has(periods.at(-1) ?? '');
+    !partialByPeriod.has(periods.at(-1) ?? '') &&
+    values.some((series) => series.at(-1) != null);
   const tooltipTitle = (period: string) => {
     if (granularity === 'day') return formatDay(period);
     const span = periodSpan(period, granularity, from, to);
@@ -178,6 +203,7 @@ export default function TimeseriesChart({
           slotProps={{ legend: { hidden: true } }}
           xAxis={[
             {
+              tickLabelStyle: TICK_LABEL_STYLE,
               scaleType: 'point',
               data: periods,
               valueFormatter: (period: string, context) =>
@@ -195,10 +221,11 @@ export default function TimeseriesChart({
           ]}
           yAxis={[
             {
+              tickLabelStyle: TICK_LABEL_STYLE,
+              // Times start at 0, or a small change would look dramatic.
+              min: isTime ? 0 : undefined,
               valueFormatter: (value: number) =>
-                unit === 'percent'
-                  ? formatValue(value, unit, locale)
-                  : formatCompact(value, locale),
+                formatTick(value, unit, locale),
             },
           ]}
           series={data.series.map((s, index) => ({
@@ -207,9 +234,11 @@ export default function TimeseriesChart({
             label: label(s.labelKey, s.key),
             color: SERIES_COLORS[index % SERIES_COLORS.length],
             showMark: ({ index: point }: { index: number }) =>
-              showMarks || partialIndexes.includes(point),
+              showMarks ||
+              partialIndexes.includes(point) ||
+              isIsolated(values[index], point),
             curve: 'linear' as const,
-            valueFormatter: format,
+            valueFormatter: (value: number | null) => format(value) ?? '—',
           }))}
         />
       </Box>
@@ -221,7 +250,12 @@ export default function TimeseriesChart({
           data-testid="partial-points-note"
           sx={{ mt: 0.5 }}
         >
-          {t('analyticsPartialPointsNote')}
+          {/* Counts read lower over fewer days; times don't. */}
+          {t(
+            isTime
+              ? 'analyticsPartialPointsTimeNote'
+              : 'analyticsPartialPointsNote',
+          )}
         </Typography>
       )}
       {lastIsToday && (

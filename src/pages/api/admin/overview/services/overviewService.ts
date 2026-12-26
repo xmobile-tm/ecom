@@ -38,7 +38,8 @@ export function startOfShopDay(now: Date = new Date()): Date {
 
 /**
  * Same rule as the side-menu badge (pages/lib/adminBadges): open chat
- * (PENDING or ACTIVE) whose newest message came from a customer (FREE).
+ * (PENDING or ACTIVE) whose newest message came from a customer (FREE)
+ * and has not been marked as read (answered) by staff.
  */
 export async function getChatsNeedingAttention(
   limit: number,
@@ -51,14 +52,19 @@ export async function getChatsNeedingAttention(
       messages: {
         orderBy: { createdAt: 'desc' },
         take: 1,
-        select: { senderRole: true, content: true, createdAt: true },
+        select: {
+          senderRole: true,
+          content: true,
+          isRead: true,
+          createdAt: true,
+        },
       },
     },
   });
   const waiting: OverviewChat[] = [];
   sessions.forEach((session) => {
     const last = session.messages[0];
-    if (last?.senderRole !== 'FREE') return;
+    if (last?.senderRole !== 'FREE' || last.isRead) return;
     waiting.push({
       sessionId: session.id,
       customerName: session.users[0]?.name ?? '',
