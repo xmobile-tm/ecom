@@ -34,7 +34,7 @@ export default function UnsavedEditsDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel}>{t('cancel')}</Button>
-        <Button color="error" onClick={onDiscard}>
+        <Button color="error" disabled={isSaving} onClick={onDiscard}>
           {t('discard')}
         </Button>
         <Button variant="contained" disabled={isSaving} onClick={onSave}>

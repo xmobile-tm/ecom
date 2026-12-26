@@ -73,8 +73,12 @@ describe('UnsavedEditsDialog', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks Save while a save is running', () => {
+  it('blocks Save and Discard while a save is running', () => {
     renderDialog(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Discard' })
+        .disabled,
+    ).toBe(true);
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled,
     ).toBe(true);
