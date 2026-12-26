@@ -262,6 +262,73 @@ describe('Admin order API (integration)', () => {
     await prisma.user.delete({ where: { id: admin.userId } });
   });
 
+  it('ADMIN cancels, reopens and erases the note', async () => {
+    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const detailHandler = (await import('@/pages/api/order/admin/[id].page'))
+      .default;
+    const order = await prisma.userOrder.create({
+      data: {
+        orderNumber: `ORD-INTCNL-${Date.now()}`,
+        totalPrice: '50',
+        deliveryAddress: 'Addr',
+        deliveryPhone: '+99361000003',
+        status: 'PENDING',
+      },
+    });
+
+    const put = async (action: string, body: Record<string, unknown>) => {
+      const { req, res } = createMocks({
+        method: 'PUT',
+        url: '/api/order/admin/x',
+        headers: { authorization: `Bearer ${admin.accessToken}` },
+        query: { id: order.id, action },
+        body,
+      });
+      await detailHandler(
+        req as unknown as NextApiRequest,
+        res as unknown as NextApiResponse,
+      );
+      expect(res._getStatusCode()).toBe(200);
+      return prisma.userOrder.findUniqueOrThrow({ where: { id: order.id } });
+    };
+
+    const cancelled = await put('status', {
+      status: 'USER_CANCELLED',
+      cancellationReason: 'Asked by phone',
+      adminNotes: 'called',
+    });
+    expect(cancelled.cancellationReason).toBe('Asked by phone');
+    expect(cancelled.cancelledAt).not.toBeNull();
+
+    const resaved = await put('status', {
+      status: 'USER_CANCELLED',
+      cancellationReason: 'Changed mind',
+      adminNotes: '',
+    });
+    expect(resaved.cancelledAt).toEqual(cancelled.cancelledAt);
+    expect(resaved.cancellationReason).toBe('Changed mind');
+    expect(resaved.adminNotes).toBe('');
+
+    await prisma.userOrder.update({
+      where: { id: order.id },
+      data: { cancelledBy: 'someone' },
+    });
+    const reopened = await put('status', { status: 'IN_PROGRESS' });
+    expect(reopened).toMatchObject({
+      cancelledAt: null,
+      cancelledBy: null,
+      cancellationReason: null,
+    });
+
+    expect((await put('notes', { adminNotes: 'Packed' })).adminNotes).toBe(
+      'Packed',
+    );
+    expect((await put('notes', { adminNotes: '' })).adminNotes).toBe('');
+
+    await prisma.userOrder.delete({ where: { id: order.id } });
+    await prisma.user.delete({ where: { id: admin.userId } });
+  });
+
   it('returns 405 for POST on admin order index', async () => {
     const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
     const listHandler = (await import('@/pages/api/order/admin/index.page'))
@@ -295,5 +362,58 @@ describe('Admin order API (integration)', () => {
     );
     expect(res._getStatusCode()).toBe(404);
     await prisma.user.delete({ where: { id: admin.userId } });
+  });
+
+  it('filters by shop (Ashgabat) days, and still takes a full timestamp dateTo', async () => {
+    const admin = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const tag = `DAYS-${Date.now()}`;
+    // 15 Dec 00:00, 01:41 and 23:59 local, plus a minute on either side.
+    const orders: [string, string][] = [
+      ['before', '2025-12-14T18:59:00.000Z'],
+      ['start', '2025-12-14T19:00:00.000Z'],
+      ['night', '2025-12-14T20:41:00.000Z'],
+      ['end', '2025-12-15T18:59:00.000Z'],
+      ['after', '2025-12-15T19:00:00.000Z'],
+    ];
+    await prisma.userOrder.createMany({
+      data: orders.map(([name, createdAt]) => ({
+        orderNumber: `ORD-${tag}-${name}`,
+        userName: tag,
+        totalPrice: '10',
+        deliveryAddress: 'Addr',
+        deliveryPhone: '+99361000009',
+        createdAt: new Date(createdAt),
+      })),
+    });
+
+    const handler = (await import('@/pages/api/order/admin/index.page'))
+      .default;
+    const listed = async (query: Record<string, string>) => {
+      const { req, res } = createMocks({
+        method: 'GET',
+        url: '/api/order/admin',
+        headers: { authorization: `Bearer ${admin.accessToken}` },
+        query: { searchKeyword: tag, ...query },
+      });
+      await handler(
+        req as unknown as NextApiRequest,
+        res as unknown as NextApiResponse,
+      );
+      expect(res._getStatusCode()).toBe(200);
+      return (res._getJSONData().data.orders as { orderNumber: string }[])
+        .map((o) => o.orderNumber.replace(`ORD-${tag}-`, ''))
+        .sort();
+    };
+
+    expect(
+      await listed({ dateFrom: '2025-12-15', dateTo: '2025-12-15' }),
+    ).toEqual(['end', 'night', 'start']);
+    expect(await listed({ dateTo: '2025-12-14' })).toEqual(['before']);
+    expect(await listed({ dateFrom: '2025-12-16' })).toEqual(['after']);
+    expect(await listed({ dateTo: '2025-12-14T23:59:59.999Z' })).toEqual([
+      'before',
+      'night',
+      'start',
+    ]);
   });
 });

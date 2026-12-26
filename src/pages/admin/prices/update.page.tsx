@@ -178,7 +178,9 @@ export default function UpdatePrices() {
   // to, which is also the rate the editor above the table edits.
   const [rateFilter, setRateFilter] = useState('');
   const [rateDraft, setRateDraft] = useState('');
-  const [showRateConfirm, setShowRateConfirm] = useState(false);
+  // How many prices the rate editor is about to rewrite; its confirmation is
+  // open while this is set.
+  const [rateConfirmCount, setRateConfirmCount] = useState<number | null>(null);
   const [showAddRateDialog, setShowAddRateDialog] = useState(false);
   const [showDeleteRateDialog, setShowDeleteRateDialog] = useState(false);
   const [showRenameRateDialog, setShowRenameRateDialog] = useState(false);
@@ -240,16 +242,6 @@ export default function UpdatePrices() {
       })),
     [rates],
   );
-  // How many prices the editor is about to rewrite, shown in its confirmation.
-  // The default rate rewrites the whole table, not just the rows filed under it.
-  const editingRateCount = useMemo(
-    () =>
-      editingRate?.isDefault
-        ? allPrices.length
-        : filterPricesByRate(allPrices, editingRate).length,
-    [allPrices, editingRate],
-  );
-
   // Flattened category tree (id + localized name + depth), shared by the filter,
   // the per-row pickers, and the AddPrice dialog.
   const flattenedCats = useMemo(
@@ -315,6 +307,7 @@ export default function UpdatePrices() {
     cancelNavigation,
     confirmDiscard,
     confirmSave,
+    requestNavigation,
   } = useTablePagination(totalRows, 'updatePricesPageSize');
 
   // Search, sort and every filter start over at the first page.
@@ -725,6 +718,41 @@ export default function UpdatePrices() {
   );
 
   const pendingCount = Object.keys(updatedPrices).length;
+  const hasEditsToLose = pendingCount > 0 && isStaffGrade(user?.grade);
+
+  // Leaving through the side menu (or any other link) would silently drop the
+  // unsaved edits, so it waits for the same dialog as a page change. Back and
+  // forward are let through: the address has already changed by then.
+  useEffect(() => {
+    if (!hasEditsToLose) return undefined;
+    let leaving = false;
+    let fromHistory = false;
+    router.beforePopState(() => {
+      fromHistory = true;
+      return true;
+    });
+    const hold = (url: string) => {
+      const byHistory = fromHistory;
+      fromHistory = false;
+      // A language switch stays on this page and keeps the edits.
+      if (leaving || byHistory || url.includes(router.pathname)) return;
+      requestNavigation(() => {
+        leaving = true;
+        router.push(url);
+      }, true);
+      // Ends the change for listeners, so that page-speed statistics don't
+      // count the time the dialog is open.
+      router.events.emit('routeChangeError', { cancelled: true }, url);
+      // Throwing is the only way the pages router lets a route change be stopped.
+      // eslint-disable-next-line @typescript-eslint/no-throw-literal, no-throw-literal
+      throw 'Route change held for unsaved price edits';
+    };
+    router.events.on('routeChangeStart', hold);
+    return () => {
+      router.events.off('routeChangeStart', hold);
+      router.beforePopState(() => true);
+    };
+  }, [hasEditsToLose]);
   // One clock reading per render, shared by every row's age.
   const now = new Date();
   // Saved rows by id, so a pending edit can be judged against what is stored.
@@ -773,6 +801,36 @@ export default function UpdatePrices() {
     [recordEdit],
   );
 
+  const openRateConfirm = async () => {
+    if (editingRate == null) return;
+    let prices = allPrices;
+    // A search narrows the list on the server, but the new rate rewrites prices
+    // whether or not they matched it, so they are counted from the whole list.
+    if (searchKeyword !== '' || latestKeywordRef.current !== '') {
+      try {
+        const { success, data } = await fetchWithCreds<Prices[]>({
+          accessToken,
+          path: '/api/prices',
+          method: 'GET',
+        });
+        if (!success || data == null) throw new Error('price count failed');
+        prices = data;
+      } catch (error) {
+        console.error(error);
+        setSnackbarOpen(true);
+        setSnackbarMessage({ message: 'fetchPricesError', severity: 'error' });
+        return;
+      }
+    }
+    // The default rate rewrites the whole table, not just the rows filed
+    // under it.
+    setRateConfirmCount(
+      editingRate.isDefault
+        ? prices.length
+        : filterPricesByRate(prices, editingRate).length,
+    );
+  };
+
   // Resolves true when the edits were saved.
   const handleSave = async (): Promise<boolean> => {
     if (hasInvalidSaleEdit(allPrices, updatedPrices)) {
@@ -812,7 +870,9 @@ export default function UpdatePrices() {
         setSnackbarOpen(true);
         setSnackbarMessage({
           message:
-            message === 'salePriceInvalid' ? message : 'updatePricesError',
+            message === 'salePriceInvalid' || message === 'emptyField'
+              ? message
+              : 'updatePricesError',
           severity: 'error',
         });
       }
@@ -921,7 +981,7 @@ export default function UpdatePrices() {
                       }
                       startIcon={<CheckCircleOutlineIcon />}
                       sx={{ textTransform: 'none' }}
-                      onClick={() => setShowRateConfirm(true)}
+                      onClick={openRateConfirm}
                     >
                       {t('save')}
                     </Button>
@@ -1518,7 +1578,9 @@ export default function UpdatePrices() {
           {showDleteDialog && (
             <DeleteDialog
               title={t('deletePrice')}
-              description={t('confirmDeletePrice')}
+              description={t('confirmDeletePrice', {
+                name: allPrices.find((p) => p.id === selectedPrice)?.name ?? '',
+              })}
               blueButtonText={t('cancel')}
               redButtonText={t('delete')}
               handleClose={async () => {
@@ -1570,8 +1632,8 @@ export default function UpdatePrices() {
             />
           )}
 
-          {showRateConfirm && editingRate != null && (
-            <Dialog open onClose={() => setShowRateConfirm(false)}>
+          {rateConfirmCount != null && editingRate != null && (
+            <Dialog open onClose={() => setRateConfirmCount(null)}>
               <DialogTitle>{editingRate.name}</DialogTitle>
               <DialogContent>
                 <DialogContentText>
@@ -1579,18 +1641,18 @@ export default function UpdatePrices() {
                     editingRate.isDefault
                       ? 'confirmDefaultRateRecalculate'
                       : 'confirmRateRecalculate',
-                    { count: editingRateCount },
+                    { count: rateConfirmCount },
                   )}
                 </DialogContentText>
               </DialogContent>
               <DialogActions>
-                <Button onClick={() => setShowRateConfirm(false)}>
+                <Button onClick={() => setRateConfirmCount(null)}>
                   {t('cancel')}
                 </Button>
                 <Button
                   variant="contained"
                   onClick={async () => {
-                    setShowRateConfirm(false);
+                    setRateConfirmCount(null);
                     try {
                       const { success } = await fetchWithCreds({
                         accessToken,
@@ -1658,6 +1720,18 @@ export default function UpdatePrices() {
                     newRateName.trim() === '' || !(parseFloat(newRateValue) > 0)
                   }
                   onClick={async () => {
+                    if (
+                      rates.some(
+                        (rate) => rate.name.trim() === newRateName.trim(),
+                      )
+                    ) {
+                      setSnackbarOpen(true);
+                      setSnackbarMessage({
+                        message: 'rateNameExists',
+                        severity: 'error',
+                      });
+                      return;
+                    }
                     try {
                       const { success, data } =
                         await fetchWithCreds<DollarRate>({
@@ -1903,7 +1977,7 @@ export default function UpdatePrices() {
                 dollarRateId: number | null,
               ): Promise<boolean> => {
                 if (
-                  name === '' ||
+                  name.trim() === '' ||
                   priceInDollars === '' ||
                   priceInManat === ''
                 ) {
@@ -1914,7 +1988,9 @@ export default function UpdatePrices() {
                   });
                   return false;
                 }
-                const exists = allPrices.some((p) => p.name === name);
+                const exists = allPrices.some(
+                  (p) => p.name.trim() === name.trim(),
+                );
                 if (exists) {
                   setSnackbarOpen(true);
                   setSnackbarMessage({

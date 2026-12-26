@@ -24,13 +24,13 @@ const STAFF_PAGES = [
   '/admin/recommended',
   '/admin/banners',
   '/admin/analytics',
+  '/admin/ai-apps',
 ];
 
 /** SUPERUSER only: bulk edit (it rewrites the catalog) and the System group. */
 const SUPERUSER_PAGES = [
   '/admin/bulk-edit',
   '/admin/activity',
-  '/admin/ai-apps',
   '/admin/procurement',
   '/admin/app-version',
   '/admin/push-retry-config',

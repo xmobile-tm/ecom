@@ -36,6 +36,8 @@ export interface AdminNavItem {
   icon: SvgIconComponent;
   /** Which shared counter (useAdminBadges) shows next to this item. */
   badge?: AdminBadgeKey;
+  /** Only SUPERUSER sees (and may open) this page. */
+  superuserOnly?: boolean;
   /**
    * Sub-pages. The parent only expands/collapses (it has no page of its own)
    * and starts open, highlighted, while one of its sub-pages is the current
@@ -47,8 +49,6 @@ export interface AdminNavItem {
 export interface AdminNavGroup {
   /** i18n key of the group heading. */
   titleKey: string;
-  /** Only SUPERUSER sees (and may open) this group. */
-  superuserOnly?: boolean;
   items: AdminNavItem[];
 }
 
@@ -150,11 +150,11 @@ export const adminNav: AdminNavGroup[] = [
   },
   {
     titleKey: 'adminNavSystem',
-    superuserOnly: true,
     items: [
       {
         labelKey: 'adminActivity',
         href: '/admin/activity',
+        superuserOnly: true,
         icon: ShieldOutlinedIcon,
       },
       {
@@ -165,21 +165,25 @@ export const adminNav: AdminNavGroup[] = [
       {
         labelKey: 'procurement',
         href: '/admin/procurement',
+        superuserOnly: true,
         icon: LocalShippingOutlinedIcon,
       },
       {
         labelKey: 'appVersions',
         href: '/admin/app-version',
+        superuserOnly: true,
         icon: PhoneAndroidOutlinedIcon,
       },
       {
         labelKey: 'pushRetryConfig',
         href: '/admin/push-retry-config',
+        superuserOnly: true,
         icon: NotificationsActiveOutlinedIcon,
       },
       {
         labelKey: 'serverLogs',
         href: '/admin/server-logs',
+        superuserOnly: true,
         icon: DnsOutlinedIcon,
       },
     ],
@@ -189,11 +193,11 @@ export const adminNav: AdminNavGroup[] = [
 /** The menu a given grade sees, without the SUPERUSER-only entries. */
 export function visibleAdminNav(isSuperuser: boolean): AdminNavGroup[] {
   if (isSuperuser) return adminNav;
-  return adminNav
-    .filter((group) => !group.superuserOnly)
-    .map((group) => ({
-      ...group,
-      items: group.items.map((item) =>
+  return adminNav.map((group) => ({
+    ...group,
+    items: group.items
+      .filter((item) => !item.superuserOnly)
+      .map((item) =>
         item.children
           ? {
               ...item,
@@ -201,5 +205,5 @@ export function visibleAdminNav(isSuperuser: boolean): AdminNavGroup[] {
             }
           : item,
       ),
-    }));
+  }));
 }

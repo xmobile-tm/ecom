@@ -1,3 +1,4 @@
+import { isHigherVersion } from '@/lib/appVersion';
 import { isSuperuserGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
@@ -86,6 +87,11 @@ export default function AppVersionAdminPage({
     const semverRegex = /^\d+\.\d+\.\d+$/;
     if (!semverRegex.test(hardMin) || !semverRegex.test(softMin)) {
       showSnackbar(t('appVersionFormatDesc'), 'error');
+      return;
+    }
+
+    if (isHigherVersion(hardMin, softMin)) {
+      showSnackbar(t('appVersionOrderError'), 'error');
       return;
     }
 

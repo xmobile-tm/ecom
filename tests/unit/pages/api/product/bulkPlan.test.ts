@@ -972,3 +972,33 @@ describe('planPriceRows', () => {
     ).toBe(true);
   });
 });
+
+describe('planProductUpdate price cells left as exported', () => {
+  const refs = (display: string) =>
+    makeRefs({
+      priceById: new Map([['bp1', { usd: '11.5', tmt: '218.5', display }]]),
+    });
+
+  it.each([
+    ['a pinned manat with a rounded shop price', '218.5'],
+    ['the same number written differently', '218.50'],
+  ])('leaves the price alone for %s', (_, priceTmt) => {
+    const plan = planProductUpdate(
+      productRow({ priceUsd: '11.5', priceTmt }),
+      undefined,
+      makeCurrent(),
+      refs('220'),
+    );
+    expect(plan.basePrice).toBeUndefined();
+  });
+
+  it('recalculates when a pinned manat cell is cleared', () => {
+    const plan = planProductUpdate(
+      productRow({ priceUsd: '11.5', priceTmt: '' }),
+      undefined,
+      makeCurrent(),
+      refs('220'),
+    );
+    expect(plan.basePrice).toMatchObject({ tmt: '230', display: '230' });
+  });
+});

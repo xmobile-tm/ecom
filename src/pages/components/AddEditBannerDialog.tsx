@@ -64,6 +64,7 @@ interface AddEditBannerDialogProps {
 
 const IMAGE_KEYS = ['default', ...localeOptions];
 const SERVER_ERROR_KEYS = new Set([
+  'bannerDatesInvalid',
   'bannerImageUnsupported',
   'bannerOrderConflict',
   'bannerOrderInvalid',
@@ -132,14 +133,15 @@ export default function AddEditBannerDialog({
 
   const locale = router.locale ?? 'tk';
 
-  const categoryOptions = useMemo(
-    () =>
-      flattenCategories(categories).map((c) => ({
-        ...c,
-        name: parseName(c.name, locale),
-      })),
-    [categories, locale],
-  );
+  const categoryOptions = useMemo(() => {
+    // The list is depth-first, so the last name seen one level up is the parent.
+    const path: string[] = [];
+    return flattenCategories(categories).map((c) => {
+      const name = parseName(c.name, locale);
+      path[c.level] = name;
+      return { ...c, name, parent: path[c.level - 1] };
+    });
+  }, [categories, locale]);
 
   // Preload the selected product label when editing a product-redirect banner.
   useEffect(() => {
@@ -227,6 +229,12 @@ export default function AddEditBannerDialog({
       )
     ) {
       onSuccess(t('bannerOrderConflict'), 'warning');
+      return;
+    }
+
+    // Both values are datetime-local strings, so they sort as text.
+    if (startsAt && endsAt && endsAt <= startsAt) {
+      onSuccess(t('bannerDatesInvalid'), 'warning');
       return;
     }
 
@@ -378,7 +386,10 @@ export default function AddEditBannerDialog({
           {redirectType === 'CATEGORY' && (
             <Autocomplete
               options={categoryOptions}
-              getOptionLabel={(o) => `${'- '.repeat(o.level)}${o.name}`}
+              getOptionKey={(o) => o.id}
+              getOptionLabel={(o) =>
+                `${'- '.repeat(o.level)}${o.name}${o.parent ? ` (${o.parent})` : ''}`
+              }
               value={categoryOptions.find((o) => o.id === redirectId) ?? null}
               onChange={(_, v) => setRedirectId(v?.id ?? null)}
               renderInput={(params) => (

@@ -145,7 +145,7 @@ describe('OverviewBlocks', () => {
     expect(hrefs).not.toContain('/product/phone');
     fireEvent.click(screen.getByTestId('overview-mini-card'));
     expect(onEditProduct).toHaveBeenCalledWith('p1');
-    expect(screen.getByText('3 stale prices')).toBeTruthy();
+    expect(screen.getByText('Products with stale prices: 3')).toBeTruthy();
   });
 
   it('flags waiting chats and lists stale prices per subcategory', () => {

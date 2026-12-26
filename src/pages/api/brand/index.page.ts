@@ -2,6 +2,7 @@ import { logAdminActivity } from '@/lib/adminActivity';
 import { brandProductPaths, createBrand, renameBrand } from '@/lib/brandWrites';
 import dbClient from '@/lib/dbClient';
 import { revalidateInBackground } from '@/lib/revalidate';
+import { trimName } from '@/lib/trimName';
 import { hasUnbrandedClash, lockUnbrandedColors } from '@/lib/unbrandedColors';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
@@ -91,7 +92,19 @@ async function handler(
       const deleted = await dbClient.$transaction(async (tx) => {
         await lockUnbrandedColors(tx);
         const colors = await tx.color.findMany({ where: { brandId: id } });
-        if (await hasUnbrandedClash(tx, colors)) return null;
+        // Names are also compared without outer spaces: older rows may still
+        // carry them.
+        const unbranded = await tx.color.findMany({
+          where: { brandId: null },
+          select: { name: true },
+        });
+        const taken = new Set(unbranded.map((color) => trimName(color.name)));
+        if (
+          colors.some((color) => taken.has(trimName(color.name))) ||
+          (await hasUnbrandedClash(tx, colors))
+        ) {
+          return null;
+        }
         return tx.brand.delete({ where: { id } });
       });
       if (deleted == null) {

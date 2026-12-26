@@ -45,6 +45,7 @@ export const useTablePagination = (totalRows: number, storageKey: string) => {
   const resetPage = useCallback(() => setPage(1), []);
 
   // Runs the change now, or parks it until the unsaved edits are resolved.
+  // Leaving the page goes through here too.
   const requestNavigation = (action: () => void, hasUnsavedEdits: boolean) => {
     if (hasUnsavedEdits) setPendingNav(() => action);
     else action();
@@ -97,6 +98,7 @@ export const useTablePagination = (totalRows: number, storageKey: string) => {
     goToPage,
     changePageSize,
     cancelNavigation,
+    requestNavigation,
     confirmDiscard,
     confirmSave,
   };

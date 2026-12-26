@@ -5,6 +5,7 @@ import { fontClassName } from '@/styles/theme';
 import { Box, Typography } from '@mui/material';
 import { UserOrder } from '@prisma/client';
 import { ChevronRight } from 'lucide-react';
+import { formatDate } from '@/pages/orders/lib/utils';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import OrderStatusBadge from './OrderStatusBadge';
@@ -17,17 +18,6 @@ export default function OrderCard({ order }: OrderCardProps) {
   const t = useTranslations();
   const router = useRouter();
   const platform = usePlatform();
-
-  const formatDate = (date: Date | string) => {
-    const d = new Date(date);
-    return d.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
 
   if (platform !== 'mobile') {
     return null;
@@ -65,7 +55,7 @@ export default function OrderCard({ order }: OrderCardProps) {
         <Typography
           className={`${fontClassName.className} ${ordersComponentClasses.orderCardDate.mobile}`}
         >
-          {formatDate(order.createdAt)}
+          {formatDate(order.createdAt, platform, router.locale)}
         </Typography>
         <Box className="flex items-center gap-2">
           <Typography
