@@ -6,7 +6,7 @@ import OverviewBlocks, {
 } from '@/pages/admin/overview/OverviewBlocks';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -49,8 +49,11 @@ const base: AdminOverview = {
   ],
 };
 
+const onEditProduct = vi.fn();
 const render = (data: AdminOverview) =>
-  renderWithProviders(createElement(OverviewBlocks, { data, now: NOW }));
+  renderWithProviders(
+    createElement(OverviewBlocks, { data, now: NOW, onEditProduct }),
+  );
 
 describe('waitingParts', () => {
   it('picks minutes, hours, days', () => {
@@ -139,7 +142,9 @@ describe('OverviewBlocks', () => {
       .map((a) => a.getAttribute('href'));
     expect(hrefs).toContain('/admin/chat?session=s1');
     expect(hrefs).toContain('/admin/orders/o1');
-    expect(hrefs).toContain('/product/phone');
+    expect(hrefs).not.toContain('/product/phone');
+    fireEvent.click(screen.getByTestId('overview-mini-card'));
+    expect(onEditProduct).toHaveBeenCalledWith('p1');
     expect(screen.getByText('3 stale prices')).toBeTruthy();
   });
 

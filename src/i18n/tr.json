@@ -1294,6 +1294,7 @@
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Kaydedilmemiş değişiklikler",
   "paginationUnsavedText": "Kaydedilmemiş fiyat değişiklikleriniz var. Geçmeden önce kaydedin veya vazgeçin.",
+  "adminProductDeleted": "Bu ürün zaten silinmiş",
   "chatReply": "Yanıtla",
   "chatCancelReply": "Yanıtı iptal et",
   "chatMessageDeleted": "Mesaj silindi",

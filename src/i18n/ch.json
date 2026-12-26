@@ -1296,6 +1296,7 @@
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Sohranit edilmadik uytgashmalar",
   "paginationUnsavedText": "Sohranit edilmadik baha uytgashmalary bar. Geçmänkä sohranit et ýa-da izina et.",
+  "adminProductDeleted": "Bu towar uže öçürildi",
   "chatReply": "Jogap ber",
   "chatCancelReply": "Jogaby otmenit et",
   "chatMessageDeleted": "Soobşeniýa öçürildi",

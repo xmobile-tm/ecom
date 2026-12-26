@@ -1296,6 +1296,7 @@
   "paginationRange": "{from}–{to} / {total}",
   "paginationUnsavedTitle": "Ýatda saklanmadyk üýtgeşmeler",
   "paginationUnsavedText": "Ýatda saklanmadyk baha üýtgeşmeleri bar. Geçmezden ozal ýatda saklaň ýa-da ýatyryň.",
+  "adminProductDeleted": "Bu haryt eýýäm pozuldy",
   "chatReply": "Jogap ber",
   "chatCancelReply": "Jogaby ýatyr",
   "chatMessageDeleted": "Habar pozuldy",

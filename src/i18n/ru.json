@@ -1296,6 +1296,7 @@
   "paginationRange": "{from}–{to} из {total}",
   "paginationUnsavedTitle": "Несохранённые изменения",
   "paginationUnsavedText": "Есть несохранённые изменения цен. Сохранить их перед переходом или отменить?",
+  "adminProductDeleted": "Этот товар уже удалён",
   "chatReply": "Ответить",
   "chatCancelReply": "Отменить ответ",
   "chatMessageDeleted": "Сообщение удалено",
