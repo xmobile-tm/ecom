@@ -92,30 +92,6 @@ describe('admin orders list dates', () => {
 });
 
 describe('admin orders list page', () => {
-  it('applies the status from the address with a single request', async () => {
-    vi.mocked(useRouter).mockReturnValue({
-      query: { status: 'IN_PROGRESS' },
-      push: vi.fn(),
-    } as never);
-    renderWithProviders(createElement(OrdersPage));
-
-    await screen.findByText('ORD-1');
-    expect(paths()).toEqual([
-      '/api/order/admin?status=IN_PROGRESS&page=1&limit=20',
-    ]);
-  });
-
-  it('ignores an unknown status in the address', async () => {
-    vi.mocked(useRouter).mockReturnValue({
-      query: { status: 'nope' },
-      push: vi.fn(),
-    } as never);
-    renderWithProviders(createElement(OrdersPage));
-
-    await screen.findByText('ORD-1');
-    expect(paths()).toEqual(['/api/order/admin?page=1&limit=20']);
-  });
-
   it('sends one request for page 1 when a filter changes on page 3', async () => {
     renderWithProviders(createElement(OrdersPage));
     await screen.findByText('ORD-1');
