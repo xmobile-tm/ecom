@@ -172,6 +172,16 @@ describe('Edit products pagination', () => {
     expect(rowNames()).toEqual([nameOf(25)]);
   });
 
+  it('keeps an edited row in a filtered list until it is saved', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Out of stock only' }));
+
+    fireEvent.click(outOfStockBox(nameOf(25)));
+
+    expect(rowNames()).toEqual([nameOf(25)]);
+    expect(outOfStockBox(nameOf(25)).checked).toBe(false);
+  });
+
   it('keeps the edit and the page when the change is cancelled', async () => {
     await renderPage();
     fireEvent.click(outOfStockBox(nameOf(1)));

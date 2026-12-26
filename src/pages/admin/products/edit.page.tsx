@@ -135,18 +135,11 @@ export default function ProductsOverview() {
     (async () => setBrands(await fetchBrands()))();
   }, []);
 
-  // Pending edits are overlaid before filtering (not after, unlike
-  // update-prices) so flipping a row's stock or category updates its place in
-  // the "out of stock only" / category-filtered view immediately rather than
-  // only once Save lands.
+  // Filtering and sorting read the saved values, so a row with an unsaved edit
+  // stays where it is, in sight, until Save lands.
   const visibleProducts = useMemo(() => {
-    const withPendingEdits = products.map((product) =>
-      updatedProducts[product.id]
-        ? { ...product, ...updatedProducts[product.id] }
-        : product,
-    );
     return sortOverviewProducts(
-      filterOverviewProducts(withPendingEdits, {
+      filterOverviewProducts(products, {
         searchKeyword,
         categoryId: categoryFilter,
         outOfStockOnly,
@@ -161,7 +154,6 @@ export default function ProductsOverview() {
     );
   }, [
     products,
-    updatedProducts,
     searchKeyword,
     categoryFilter,
     outOfStockOnly,
@@ -203,10 +195,10 @@ export default function ProductsOverview() {
     sortKey,
   ]);
 
-  const pageProducts = visibleProducts.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize,
-  );
+  // Pending edits are shown on top of the saved rows.
+  const pageProducts = visibleProducts
+    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+    .map((product) => ({ ...product, ...updatedProducts[product.id] }));
   const hasPendingEdits = Object.keys(updatedProducts).length > 0;
 
   // The row cells are memoized, so these have to keep a stable identity across
