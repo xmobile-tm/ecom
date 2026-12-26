@@ -14,7 +14,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { renderWithProviders } from '../helpers/renderWithProviders';
 
@@ -755,6 +755,7 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
           removeListener: vi.fn(),
         }) as never,
     );
+    onTestFinished(() => media.mockRestore());
     await renderPage();
 
     const table = screen.getByRole('table');
@@ -770,7 +771,6 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
     // scrollbar (17): the name still gets a comfortable column.
     const others = widths.reduce((sum, width) => sum + width, 0);
     expect(1366 - 264 - 32 - 17 - others).toBeGreaterThanOrEqual(250);
-    media.mockRestore();
   });
 
   it('leaves the phone table to size its own columns', async () => {
