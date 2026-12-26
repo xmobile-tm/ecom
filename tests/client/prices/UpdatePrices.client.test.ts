@@ -200,6 +200,15 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     });
   });
 
+  it('remembers the page size under its own storage key', async () => {
+    window.localStorage.setItem('updatePricesPageSize', '50');
+    await renderPage();
+    expect(
+      screen.getByRole('combobox', { name: 'Rows per page' }).textContent,
+    ).toBe('50');
+    window.localStorage.clear();
+  });
+
   it('keeps the category filter after adding a price', async () => {
     const user = userEvent.setup();
     await renderPage();
