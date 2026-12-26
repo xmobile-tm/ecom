@@ -38,7 +38,8 @@ export function startOfShopDay(now: Date = new Date()): Date {
 
 /**
  * Same rule as the side-menu badge (pages/lib/adminBadges): open chat
- * (PENDING or ACTIVE) whose newest message came from a customer (FREE).
+ * (PENDING or ACTIVE) whose newest message came from a customer (FREE)
+ * and has not been marked as read (answered) by staff.
  */
 export async function getChatsNeedingAttention(
   limit: number,
@@ -51,14 +52,19 @@ export async function getChatsNeedingAttention(
       messages: {
         orderBy: { createdAt: 'desc' },
         take: 1,
-        select: { senderRole: true, content: true, createdAt: true },
+        select: {
+          senderRole: true,
+          content: true,
+          isRead: true,
+          createdAt: true,
+        },
       },
     },
   });
   const waiting: OverviewChat[] = [];
   sessions.forEach((session) => {
     const last = session.messages[0];
-    if (last?.senderRole !== 'FREE') return;
+    if (last?.senderRole !== 'FREE' || last.isRead) return;
     waiting.push({
       sessionId: session.id,
       customerName: session.users[0]?.name ?? '',
@@ -74,7 +80,7 @@ export async function getOrdersOverview(
   limit: number,
   now: Date = new Date(),
 ): Promise<OverviewOrders> {
-  const [grouped, latest, today] = await Promise.all([
+  const [grouped, oldest, today] = await Promise.all([
     dbClient.userOrder.groupBy({
       by: ['status'],
       where: { status: { in: ACTIONABLE_STATUSES } },
@@ -82,7 +88,8 @@ export async function getOrdersOverview(
     }),
     dbClient.userOrder.findMany({
       where: { status: { in: ACTIONABLE_STATUSES } },
-      orderBy: { createdAt: 'desc' },
+      // Longest waiting first, so `take` keeps the oldest ones.
+      orderBy: { createdAt: 'asc' },
       take: limit,
       select: {
         id: true,
@@ -108,7 +115,7 @@ export async function getOrdersOverview(
   });
   return {
     countsByStatus,
-    latest: latest.map((order) => ({
+    oldest: oldest.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
       status: order.status as ActionableOrderStatus,

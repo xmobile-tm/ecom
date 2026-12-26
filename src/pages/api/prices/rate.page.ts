@@ -1,4 +1,3 @@
-import { isStaffGrade } from '@/lib/roles';
 import dbClient from '@/lib/dbClient';
 import {
   createRate,
@@ -19,9 +18,10 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { isStaff } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import { CURRENCY } from '@prisma/client';
-import type { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiResponse } from 'next';
 
 const filepath = 'src/pages/api/prices/rate.page.ts';
 
@@ -39,15 +39,16 @@ const fail = (res: NextApiResponse<ResponseApi>, error: unknown) => {
     .json({ success: false, message: (error as Error).message });
 };
 
-async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
+// Staff only, reading included: these are the shop's own exchange rates.
+async function handler(
+  req: AuthenticatedRequest,
+  res: NextApiResponse<ResponseApi>,
+) {
   addCors(res);
-  const { method, userId, query } = req as AuthenticatedRequest;
+  const { method, userId, grade, query } = req;
 
-  if (method !== 'GET') {
-    const user = await dbClient.user.findUnique({ where: { id: userId } });
-    if (user == null || !isStaffGrade(user.grade)) {
-      return res.status(401).json({ success: false, message: 'Unauthorized' });
-    }
+  if (!isStaff(grade)) {
+    return res.status(401).json({ success: false, message: 'Unauthorized' });
   }
 
   if (method === 'GET') {

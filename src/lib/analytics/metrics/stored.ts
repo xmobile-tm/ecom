@@ -27,6 +27,11 @@ export const STORED = {
   funnel: 'funnel',
   revenue: 'revenue_tmt',
   ordersCompleted: 'orders_completed',
+  loadTtfb: 'load_ttfb',
+  loadFcp: 'load_fcp',
+  loadLcp: 'load_lcp',
+  loadNav: 'load_nav',
+  loadAppStart: 'load_app_start',
 } as const;
 
 export type StoredMetric = (typeof STORED)[keyof typeof STORED];
@@ -41,6 +46,13 @@ export const DIM = {
   query: 'query',
   host: 'host',
   step: 'step',
+  // Load times: how many fell into each LOAD_BUCKETS range ('1200'), and the
+  // same per page type, platform, device and site ('product|1200').
+  bucket: 'bucket',
+  pageBucket: 'page_bucket',
+  platformBucket: 'platform_bucket',
+  deviceBucket: 'device_bucket',
+  siteBucket: 'site_bucket',
 } as const;
 
 /** `dimensionValue` of `pageviews`/`device` rows when the event had no device. */

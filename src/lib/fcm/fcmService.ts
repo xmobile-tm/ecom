@@ -14,6 +14,45 @@ const STALE_TOKEN_ERROR_CODES = new Set([
   'messaging/registration-token-not-registered',
 ]);
 
+export const CHAT_ANSWERED_PUSH_TYPE = 'CHAT_ANSWERED';
+export const QUIET_ANDROID_CHANNEL_ID = 'xmobile_quiet';
+
+export const CHAT_ANSWERED_LINES = [
+  'Расслабьтесь, всё под контролем 😎',
+  'Вас подстраховали 🤝',
+  'Можно пить чай дальше 🍵',
+  'Клиент в надёжных руках 🙌',
+  'Кто-то оказался быстрее ⚡',
+  'Одной заботой меньше 🎉',
+  'Отбой, уже ответили 🫡',
+  'Команда не дремлет 💪',
+] as const;
+
+const lastChatAnsweredLineIndex = new Map<string, number>();
+
+function pickChatAnsweredLine(userId: string): string {
+  const len = CHAT_ANSWERED_LINES.length;
+  const prev = lastChatAnsweredLineIndex.get(userId);
+  let idx: number;
+  if (prev === undefined || len <= 1) {
+    idx = Math.floor(Math.random() * len);
+  } else {
+    idx = Math.floor(Math.random() * (len - 1));
+    if (idx >= prev) {
+      idx += 1;
+    }
+  }
+  lastChatAnsweredLineIndex.set(userId, idx);
+  return CHAT_ANSWERED_LINES[idx];
+}
+
+const CHAT_ANSWERED_TTL_MS = 24 * 60 * 60 * 1000;
+const CHAT_ANSWERED_REPLY_MAX_LENGTH = 120;
+
+export function chatPushTag(sessionId: string): string {
+  return `chat-${sessionId}`;
+}
+
 /**
  * Initialize Firebase Admin SDK
  */
@@ -88,11 +127,15 @@ function initializeOrGetFirebaseApp(): admin.app.App {
  */
 export async function getActiveFCMTokensForUser(
   userId: string,
+  options?: { excludeAppTokens?: boolean },
 ): Promise<Array<{ id: string; token: string }>> {
   try {
     const tokens = await dbClient.fCMToken.findMany({
       where: {
         userId,
+        ...(options?.excludeAppTokens && {
+          NOT: { deviceInfo: { startsWith: 'APP:' } },
+        }),
       },
       select: {
         id: true,
@@ -110,19 +153,32 @@ export async function getActiveFCMTokensForUser(
   }
 }
 
-/**
- * Send FCM notification to a user
- */
-export async function sendFCMNotificationToUser(
+async function getUnreadBadgeCount(userId: string): Promise<number> {
+  try {
+    return await dbClient.inAppNotification.count({
+      where: { userId, isRead: false },
+    });
+  } catch {
+    return 1;
+  }
+}
+
+async function sendToUserTokens(
   userId: string,
-  notification: FCMNotificationPayload,
+  buildMessage: (
+    tokens: string[],
+  ) =>
+    | admin.messaging.MulticastMessage
+    | Promise<admin.messaging.MulticastMessage>,
+  logLabel: string,
+  options?: { excludeAppTokens?: boolean },
 ): Promise<FCMSendResult> {
   try {
     const app = initializeOrGetFirebaseApp();
     const messaging = admin.messaging(app);
 
     // Get active tokens for user
-    const tokens = await getActiveFCMTokensForUser(userId);
+    const tokens = await getActiveFCMTokensForUser(userId, options);
 
     if (tokens.length === 0) {
       return {
@@ -137,41 +193,7 @@ export async function sendFCMNotificationToUser(
     const tokenStrings = tokens.map((t) => t.token);
 
     // Prepare FCM message
-    const message: admin.messaging.MulticastMessage = {
-      notification: {
-        title: notification.title,
-        body: notification.body,
-      },
-      data: {
-        notificationId: notification.data.notificationId,
-        type: notification.data.type,
-        click_action: notification.data.click_action,
-        title: notification.title,
-        body: notification.body,
-        ...(notification.data.sessionId && {
-          sessionId: notification.data.sessionId,
-        }),
-        ...(notification.data.orderId && {
-          orderId: notification.data.orderId,
-        }),
-      },
-      android: {
-        priority: 'high',
-        ttl: 24 * 60 * 60 * 1000,
-        notification: {
-          channelId: 'xmobile_notifications',
-        },
-      },
-      apns: {
-        payload: {
-          aps: {
-            sound: 'default',
-            badge: 1,
-          },
-        },
-      },
-      tokens: tokenStrings,
-    };
+    const message = await buildMessage(tokenStrings);
 
     // Send notification
     const response = await messaging.sendEachForMulticast(message);
@@ -231,7 +253,7 @@ export async function sendFCMNotificationToUser(
         ? console.warn
         : console.error;
       log(
-        `[FCM Service] Notification ${notification.data.notificationId} failed for ${count}/${tokenStrings.length} token(s) of user ${userId} — ${code}: ${errorMessage} (e.g. ${sampleToken}...)`,
+        `[FCM Service] ${logLabel} failed for ${count}/${tokenStrings.length} token(s) of user ${userId} — ${code}: ${errorMessage} (e.g. ${sampleToken}...)`,
       );
     });
 
@@ -282,6 +304,141 @@ export async function isStaffUser(userId: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Send FCM notification to a user
+ */
+export async function sendFCMNotificationToUser(
+  userId: string,
+  notification: FCMNotificationPayload,
+): Promise<FCMSendResult> {
+  const tag = notification.data.sessionId
+    ? chatPushTag(notification.data.sessionId)
+    : undefined;
+
+  return sendToUserTokens(
+    userId,
+    async (tokens) => {
+      const badge = await getUnreadBadgeCount(userId);
+      return {
+        notification: {
+          title: notification.title,
+          body: notification.body,
+        },
+        data: {
+          notificationId: notification.data.notificationId,
+          type: notification.data.type,
+          click_action: notification.data.click_action,
+          title: notification.title,
+          body: notification.body,
+          ...(notification.data.sessionId && {
+            sessionId: notification.data.sessionId,
+          }),
+          ...(notification.data.orderId && {
+            orderId: notification.data.orderId,
+          }),
+          ...(tag && { tag }),
+        },
+        android: {
+          priority: 'high',
+          ttl: 24 * 60 * 60 * 1000,
+          notification: {
+            channelId: 'xmobile_notifications',
+            ...(tag && { tag }),
+          },
+        },
+        apns: {
+          ...(tag && { headers: { 'apns-collapse-id': tag } }),
+          payload: {
+            aps: {
+              sound: 'default',
+              badge,
+            },
+          },
+        },
+        ...(tag && { webpush: { notification: { tag } } }),
+        tokens,
+      };
+    },
+    `Notification ${notification.data.notificationId}`,
+  );
+}
+
+/**
+ * Send a quiet replacement push when a staff member answers a customer chat
+ */
+export async function sendChatAnsweredPush(
+  userId: string,
+  input: {
+    sessionId: string;
+    customerName: string;
+    staffName: string;
+    replyText: string;
+  },
+): Promise<FCMSendResult> {
+  const { sessionId, customerName, staffName, replyText } = input;
+  const tag = chatPushTag(sessionId);
+  const trimmedReply = replyText.trim();
+  const reply =
+    trimmedReply.length > CHAT_ANSWERED_REPLY_MAX_LENGTH
+      ? `${trimmedReply.slice(0, CHAT_ANSWERED_REPLY_MAX_LENGTH)}…`
+      : trimmedReply;
+  const title = `✓ ${customerName}`;
+  const line = pickChatAnsweredLine(userId);
+  const body = `${line}\n${staffName}: ${reply}`;
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://xmobile.com.tm';
+  const includeAndroidNotification =
+    process.env.CHAT_ANSWERED_ANDROID_PUSH === '1';
+
+  return sendToUserTokens(
+    userId,
+    async (tokens) => {
+      const badge = await getUnreadBadgeCount(userId);
+      return {
+        data: {
+          type: CHAT_ANSWERED_PUSH_TYPE,
+          sessionId,
+          tag,
+          title,
+          body,
+          silent: '1',
+          click_action: `${baseUrl}${chatPath(sessionId, true)}`,
+        },
+        android: {
+          priority: 'normal',
+          ttl: CHAT_ANSWERED_TTL_MS,
+          ...(includeAndroidNotification && {
+            notification: {
+              channelId: QUIET_ANDROID_CHANNEL_ID,
+              tag,
+              title,
+              body,
+            },
+          }),
+        },
+        apns: {
+          headers: {
+            'apns-collapse-id': tag,
+            'apns-push-type': 'alert',
+            'apns-priority': '5',
+          },
+          payload: {
+            aps: {
+              alert: { title, body },
+              badge,
+              'interruption-level': 'passive',
+            },
+          },
+        },
+        tokens,
+      };
+    },
+    `Chat-answered push for session ${sessionId}`,
+    // The released mobile app shows CHAT_ANSWERED data messages as a loud
+    // in-app banner; exclude APP: tokens until the app handles it silently.
+    { excludeAppTokens: !includeAndroidNotification },
+  );
 }
 
 /**

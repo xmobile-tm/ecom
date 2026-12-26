@@ -55,6 +55,10 @@ vi.mock('@/pages/components/SimpleBreadcrumbs', () => ({
   default: (): null => null,
 }));
 
+vi.mock('@/pages/components/EndlessFeed', () => ({
+  default: (): null => null,
+}));
+
 vi.mock('@/pages/components/FavoriteButton', () => ({
   default: (): null => null,
 }));

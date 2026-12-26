@@ -50,7 +50,6 @@ interface LayoutProps {
   mobilePageTitle?: string;
   showHomeHeader?: boolean;
   onHomeFilterClick?: () => void;
-  mobileChatFabBottom?: number;
 }
 
 export default function Layout({
@@ -60,7 +59,6 @@ export default function Layout({
   mobilePageTitle,
   showHomeHeader = false,
   onHomeFilterClick,
-  mobileChatFabBottom,
 }: LayoutProps) {
   const [editCategoriesModal, setEditCategoriesModal] =
     useState<EditCategoriesProps>({ open: false });
@@ -130,6 +128,7 @@ export default function Layout({
               </IconButton>
               {mobilePageTitle && (
                 <Typography
+                  component="h1"
                   className={`${fontClassName.className} ${layoutClasses.mobilePageTitle}`}
                 >
                   {mobilePageTitle}
@@ -268,7 +267,7 @@ export default function Layout({
           </Typography>
         </Box>
       </Snackbar>
-      <ChatWidget mobileFabBottom={mobileChatFabBottom} />
+      <ChatWidget />
     </Box>
   );
 }

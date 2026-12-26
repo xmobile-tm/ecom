@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "report": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The Slack report, posted as is"
+    },
+    "journal": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The complete new journal.md, replacing the old one"
+    }
+  },
+  "required": ["report", "journal"],
+  "additionalProperties": false
+}

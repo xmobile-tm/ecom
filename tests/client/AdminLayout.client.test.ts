@@ -60,6 +60,19 @@ describe('AdminLayout', () => {
     });
   });
 
+  it('limits the content width unless the page asks for the full width', () => {
+    const contentStyle = () =>
+      getComputedStyle(screen.getByRole('main').firstElementChild!);
+    const { unmount } = renderAs('ADMIN');
+    expect(contentStyle().maxWidth).toBe('1400px');
+    unmount();
+
+    renderWithProviders(
+      createElement(AdminLayout, { titleKey: 'prices', fullWidth: true }),
+    );
+    expect(contentStyle().maxWidth).toBe('none');
+  });
+
   it('shows an ADMIN only Connected AI apps in the System group', () => {
     const { unmount } = renderAs('SUPERUSER');
     expect(screen.getByText('System')).toBeTruthy();

@@ -1,4 +1,3 @@
-import { isStaffGrade } from '@/lib/roles';
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
 import dbClient from '@/lib/dbClient';
 import {
@@ -14,6 +13,7 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { isStaff } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -44,15 +44,36 @@ async function answer(
   }
 }
 
-async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
+// One price by id. Public: product pages, the cart and checkout price their
+// items with it, signed in or not.
+async function sendPrice(
+  req: NextApiRequest,
+  res: NextApiResponse<ResponseApi>,
+) {
   addCors(res);
-  const { method, userId } = req as AuthenticatedRequest;
+  try {
+    const price = await getPrice(req.query.id as string);
+    return res.status(200).json({ success: true, data: price });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: (error as Error).message,
+    });
+  }
+}
 
-  if (method !== 'GET') {
-    const user = await dbClient.user.findUnique({ where: { id: userId } });
-    if (user == null || !isStaffGrade(user.grade)) {
-      return res.status(401).json({ success: false, message: 'Unauthorized' });
-    }
+// Everything else is staff only, reading the list included: it is the whole
+// price table, dollar prices and all.
+async function staffHandler(
+  req: AuthenticatedRequest,
+  res: NextApiResponse<ResponseApi>,
+) {
+  addCors(res);
+  const { method, userId, grade } = req;
+
+  if (!isStaff(grade)) {
+    return res.status(401).json({ success: false, message: 'Unauthorized' });
   }
 
   if (method === 'POST') {
@@ -60,13 +81,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   }
   if (method === 'GET') {
     try {
-      const { id, searchKeyword, productId, unassigned, categoryId } =
-        req.query;
-      if (id != null) {
-        const price = await getPrice(id as string);
-        return res.status(200).json({ success: true, data: price });
-      }
-
+      const { searchKeyword, productId, unassigned, categoryId } = req.query;
       const where = pricesWhere({
         productId: productId as string | undefined,
         unassigned: unassigned as string | undefined,
@@ -105,4 +120,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
     .json({ success: false, message: 'Method not allowed' });
 }
 
-export default withAuth(handler);
+const withStaffAuth = withAuth(staffHandler);
+
+export default function handler(
+  req: NextApiRequest,
+  res: NextApiResponse<ResponseApi>,
+) {
+  return req.method === 'GET' && req.query.id != null
+    ? sendPrice(req, res)
+    : withStaffAuth(req, res);
+}

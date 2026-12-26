@@ -9,6 +9,7 @@ import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   act,
+  cleanup,
   fireEvent,
   renderHook,
   screen,
@@ -214,6 +215,73 @@ const superuserWidgets = (): AnalyticsWidgetResult[] => [
       },
     ],
   }),
+];
+
+const timing = (keys: string[]): AnalyticsWidgetResult['data'] => ({
+  kind: 'timing',
+  rows: keys.map((key, index) => ({
+    key,
+    loads: 120 - index,
+    ttfb: 300,
+    fcp: 2000 - index * 500,
+    lcp: 2600,
+    nav: null,
+  })),
+});
+
+const speedWidgets = (): AnalyticsWidgetResult[] => [
+  widget('kpi_load_lcp', 'kpi', 'ms', 'analyticsLoadLcp', {
+    kind: 'kpi',
+    value: 2640,
+    previous: 3300,
+  }),
+  widget('kpi_app_start', 'kpi', 'ms', 'analyticsAppStart', {
+    kind: 'kpi',
+    value: null,
+    previous: null,
+  }),
+  widget('load_times', 'timeseries', 'ms', 'analyticsLoadTimes', {
+    kind: 'timeseries',
+    series: [
+      {
+        key: 'loadLcp',
+        labelKey: 'analyticsLoadLcp',
+        points: [
+          { period: '2026-11-26', value: 2400 },
+          { period: '2026-11-27', value: null },
+          { period: '2026-11-28', value: 2640 },
+        ],
+      },
+    ],
+  }),
+  widget(
+    'load_by_page',
+    'timing',
+    'ms',
+    'analyticsLoadByPage',
+    timing(['product', 'home']),
+  ),
+  widget(
+    'load_by_platform',
+    'timing',
+    'ms',
+    'analyticsLoadByPlatform',
+    timing(['APP', 'WEB']),
+  ),
+  widget(
+    'load_by_device',
+    'timing',
+    'ms',
+    'analyticsLoadByDevice',
+    timing(['mobile', 'desktop']),
+  ),
+  widget(
+    'load_by_site',
+    'timing',
+    'ms',
+    'analyticsLoadBySite',
+    timing(['relay', 'main']),
+  ),
 ];
 
 const response = (
@@ -796,6 +864,124 @@ describe('AnalyticsDashboard', () => {
     ).toHaveLength(2);
   });
 
+  describe('page speed', () => {
+    const regionNames = () =>
+      screen
+        .getAllByRole('region')
+        .map((region) => region.getAttribute('aria-label'))
+        .filter(Boolean);
+
+    it('puts the load times in their own section after everything else', async () => {
+      renderDashboard();
+      await screen.findByText('1,250');
+      const before = regionNames();
+      expect(screen.queryByTestId('analytics-page-speed')).toBeNull();
+      cleanup();
+
+      // The API answers in catalog order, with the load times in between.
+      const [kpis, rest] = [
+        staffWidgets().slice(0, 5),
+        staffWidgets().slice(5),
+      ];
+      const speed = speedWidgets();
+      fetchMock.mockResolvedValue(
+        ok(
+          response([...kpis, ...speed.slice(0, 2), ...rest, ...speed.slice(2)]),
+        ),
+      );
+      renderDashboard();
+      const section = await screen.findByRole('region', {
+        name: 'Page speed',
+      });
+
+      const speedNames = [
+        'Main content',
+        'App start',
+        'Load times',
+        'Speed by page',
+        'Speed by platform',
+        'Speed by device',
+        'Speed by address',
+      ];
+      expect(regionNames()).toEqual([...before, ...speedNames]);
+      speedNames.forEach((name) =>
+        expect(within(section).getByRole('region', { name })).toBeTruthy(),
+      );
+      expect(
+        within(section).getByRole('heading', { level: 2, name: 'Page speed' }),
+      ).toBeTruthy();
+      expect(
+        within(section).getAllByRole('heading', { level: 3 }),
+      ).toHaveLength(5);
+      expect(within(section).getByText(/not an average/)).toBeTruthy();
+    });
+
+    it('shows times in seconds, gaps as gaps and unmeasured numbers as a dash', async () => {
+      fetchMock.mockResolvedValue(
+        ok(response([...staffWidgets(), ...speedWidgets()])),
+      );
+      renderDashboard();
+      const main = await screen.findByRole('region', { name: 'Main content' });
+      expect(within(main).getByText('2.6 s')).toBeTruthy();
+      expect(within(main).getByTestId('kpi-delta').textContent).toBe(
+        '▼ −20% vs previous period',
+      );
+      expect(within(card('App start')).getByText('—')).toBeTruthy();
+
+      const chart = await within(card('Load times')).findByTestId('line-chart');
+      expect(chart.dataset.yLabel).toBe('1.2 s');
+      expect(JSON.parse(chart.dataset.series ?? '')).toEqual([
+        { label: 'Main content', data: [2400, null, 2640] },
+      ]);
+      expect(
+        within(card('Speed by address'))
+          .getAllByTestId('timing-row')
+          .map((row) => row.textContent),
+      ).toEqual([
+        expect.stringMatching(/^VPN addressSlowest120 loads/),
+        expect.stringMatching(/^Main address119 loads/),
+      ]);
+      // "No data" isn't a failure.
+      expect(screen.getByRole('status').textContent).toBe('');
+    });
+
+    it('counts failed load-time blocks with the others', async () => {
+      const failed = new Set(['kpi_sessions', 'kpi_load_lcp', 'load_by_page']);
+      fetchMock.mockResolvedValue(
+        ok(
+          response(
+            [...staffWidgets(), ...speedWidgets()].map((w) =>
+              failed.has(w.id) ? { ...w, data: null } : w,
+            ),
+          ),
+        ),
+      );
+      renderDashboard();
+      await screen.findByRole('region', { name: 'Page speed' });
+      ['Main content', 'Speed by page'].forEach((name) =>
+        expect(
+          within(card(name)).getByText('Could not load this block.'),
+        ).toBeTruthy(),
+      );
+      expect(screen.getByRole('status').textContent).toBe(
+        'Blocks that could not load: 3.',
+      );
+    });
+
+    it('refetches only the load chart when its interval changes', async () => {
+      fetchMock.mockResolvedValue(
+        ok(response([...staffWidgets(), ...speedWidgets()])),
+      );
+      const user = userEvent.setup();
+      renderDashboard();
+      const chart = await screen.findByRole('region', { name: 'Load times' });
+      await user.click(within(chart).getByRole('button', { name: 'Week' }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(lastQuery().get('widgets')).toBe('load_times');
+      expect(lastQuery().get('granularity')).toBe('week');
+    });
+  });
+
   it('shows a retry when the whole request fails', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce({ success: false, message: 'Forbidden' });
@@ -1152,10 +1338,22 @@ describe('useAshgabatToday', () => {
 
     it('shows only the revenue chart and top products', async () => {
       fetchMock.mockResolvedValue(
-        ok(response([...staffWidgets(), ...superuserWidgets().slice(-1)])),
+        ok(
+          response([
+            ...staffWidgets(),
+            ...superuserWidgets().slice(-1),
+            ...speedWidgets(),
+          ]),
+        ),
       );
       renderOverview();
       await screen.findByTestId('widget-revenue');
+      expect(
+        [...screen.getByTestId('overview-analytics').children].map((child) =>
+          child.getAttribute('data-testid'),
+        ),
+      ).toEqual(['widget-revenue', 'widget-top_products']);
+      expect(screen.queryByTestId('analytics-page-speed')).toBeNull();
       // The numbers are the Overview's own tiles now.
       expect(screen.queryByText('Total User Count')).toBeNull();
       expect(screen.queryByText('Telekom Balance')).toBeNull();

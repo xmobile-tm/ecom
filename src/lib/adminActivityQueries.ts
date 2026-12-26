@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import { STAFF_GROUP_SESSION_ID } from '@/lib/staffGroupChat';
 import {
   AdminActivityAction,
   AdminActivityEntity,
@@ -184,7 +185,9 @@ export async function getStaffOverview(now: Date = new Date()) {
       Prisma.sql`
         SELECT "senderId", COUNT(DISTINCT "sessionId")::int AS answered
         FROM "ChatMessage"
-        WHERE "senderId" IN (${Prisma.join(ids)}) AND "senderRole" <> 'FREE'
+        WHERE "senderId" IN (${Prisma.join(ids)})
+          AND "sessionId" <> ${STAFF_GROUP_SESSION_ID}
+          AND "senderRole" <> 'FREE'
         GROUP BY "senderId"`,
     ),
   ]);
@@ -244,7 +247,9 @@ export async function getHeatmap(
       SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${ADMIN_TIME_ZONE}, 'YYYY-MM-DD') AS day,
              COUNT(DISTINCT "sessionId")::int AS n
       FROM "ChatMessage"
-      WHERE "senderId" = ${userId} AND "createdAt" >= ${since}
+      WHERE "senderId" = ${userId}
+        AND "createdAt" >= ${since}
+        AND "sessionId" <> ${STAFF_GROUP_SESSION_ID}
         AND "senderRole" <> 'FREE'
       GROUP BY 1`),
   ]);

@@ -69,6 +69,43 @@ export const WIDGETS = [
     labelKey: 'analyticsAverageOrderValue',
   },
 
+  // Load times (75th percentiles)
+  {
+    id: 'kpi_load_lcp',
+    kind: 'kpi',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadLcp',
+  },
+  {
+    id: 'kpi_load_fcp',
+    kind: 'kpi',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadFcp',
+  },
+  {
+    id: 'kpi_load_ttfb',
+    kind: 'kpi',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadTtfb',
+  },
+  {
+    id: 'kpi_load_nav',
+    kind: 'kpi',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadNav',
+  },
+  {
+    id: 'kpi_app_start',
+    kind: 'kpi',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsAppStart',
+  },
+
   // Charts
   {
     id: 'traffic',
@@ -90,6 +127,13 @@ export const WIDGETS = [
     access: 'staff',
     unit: 'count',
     labelKey: 'analyticsFunnel',
+  },
+  {
+    id: 'load_times',
+    kind: 'timeseries',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadTimes',
   },
 
   // Top lists
@@ -158,6 +202,36 @@ export const WIDGETS = [
     unit: 'count',
     labelKey: 'analyticsTopReferrers',
   },
+
+  // Load times per value of a dimension
+  {
+    id: 'load_by_page',
+    kind: 'timing',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadByPage',
+  },
+  {
+    id: 'load_by_platform',
+    kind: 'timing',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadByPlatform',
+  },
+  {
+    id: 'load_by_device',
+    kind: 'timing',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadByDevice',
+  },
+  {
+    id: 'load_by_site',
+    kind: 'timing',
+    access: 'staff',
+    unit: 'ms',
+    labelKey: 'analyticsLoadBySite',
+  },
 ] as const satisfies readonly {
   id: string;
   kind: MetricKind;
@@ -185,6 +259,11 @@ export const SERIES_LABEL_KEYS = {
   funnelCartAdd: 'analyticsFunnelCartAdd',
   funnelOrderPlaced: 'analyticsFunnelOrderPlaced',
   funnelOrderCompleted: 'analyticsFunnelOrderCompleted',
+  loadLcp: 'analyticsLoadLcp',
+  loadFcp: 'analyticsLoadFcp',
+  loadTtfb: 'analyticsLoadTtfb',
+  loadNav: 'analyticsLoadNav',
+  appStart: 'analyticsAppStart',
 } as const;
 
 /**
@@ -211,6 +290,16 @@ export const WIDGET_HINT_KEYS: Partial<Record<MetricId, string>> = {
   by_locale: 'analyticsBreakdownHint',
   by_device: 'analyticsBreakdownHint',
   top_referrers: 'analyticsTopReferrersHint',
+  kpi_load_lcp: 'analyticsLoadLcpHint',
+  kpi_load_fcp: 'analyticsLoadFcpHint',
+  kpi_load_ttfb: 'analyticsLoadTtfbHint',
+  kpi_load_nav: 'analyticsLoadNavHint',
+  kpi_app_start: 'analyticsAppStartHint',
+  load_times: 'analyticsLoadTimesHint',
+  load_by_page: 'analyticsLoadBreakdownHint',
+  load_by_platform: 'analyticsLoadBreakdownHint',
+  load_by_device: 'analyticsLoadBreakdownHint',
+  load_by_site: 'analyticsLoadBySiteHint',
 };
 
 export const widgetMeta = (id: string): WidgetMeta | undefined =>

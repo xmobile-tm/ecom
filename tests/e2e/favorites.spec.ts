@@ -37,10 +37,13 @@ const MOBILE = {
 };
 
 const productPath = `/product/${E2E_CATALOG.productSlug}`;
-const addHeart = (page: Page) =>
-  page.getByRole('button', { name: 'Добавить в избранное' });
-const removeHeart = (page: Page) =>
-  page.getByRole('button', { name: 'Удалить из избранного' });
+// Ignore hearts on "You might also like" cards inside the mobile endless feed.
+const heartButton = (page: Page, name: string) =>
+  page
+    .getByRole('button', { name })
+    .and(page.locator('button:not([data-testid="endless-feed"] *)'));
+const addHeart = (page: Page) => heartButton(page, 'Добавить в избранное');
+const removeHeart = (page: Page) => heartButton(page, 'Удалить из избранного');
 
 /** Opens a page and waits for UserContext, which ignores taps until then. */
 async function openSignedIn(page: Page, path: string) {
@@ -165,7 +168,7 @@ test.describe('Favorites as a guest', () => {
 test.describe('Favorites on a phone', () => {
   test.use(MOBILE);
 
-  test('the bottom bar has favorites in place of search', async ({
+  test('the home header leads to favorites, and the bottom bar has chat instead', async ({
     page,
     context,
   }) => {
@@ -174,8 +177,16 @@ test.describe('Favorites on a phone', () => {
     await tapAndSave(page, addHeart(page));
 
     const bar = page.getByRole('navigation').last();
+    await expect(bar.getByRole('button', { name: 'Чат' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Избранное' })).toHaveCount(0);
     await expect(bar.getByRole('button', { name: 'Поиск' })).toHaveCount(0);
-    await goToFavorites(page, bar.getByRole('button', { name: 'Избранное' }));
+
+    await bar.getByRole('button', { name: 'Главная' }).click();
+    await expect(page).toHaveURL((url) => url.pathname === '/');
+    await goToFavorites(
+      page,
+      page.getByRole('button', { name: 'Избранное', exact: true }),
+    );
 
     await expect(page.getByText(E2E_CATALOG.productName)).toBeVisible();
 

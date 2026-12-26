@@ -1,5 +1,7 @@
 import { isStaffGrade } from '@/lib/roles';
-import AdminLayout from '@/pages/components/admin/AdminLayout';
+import AdminLayout, {
+  TOPBAR_HEIGHT,
+} from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -62,7 +64,6 @@ import {
   IconButton,
   InputLabel,
   MenuItem,
-  Pagination,
   Paper,
   Select,
   Snackbar,
@@ -98,10 +99,9 @@ import {
 } from '@/pages/product/components/categoryOptions';
 import SaleFeedback from '@/pages/product/components/SaleFeedback';
 import SelectCell from '@/pages/product/components/SelectCell';
-import {
-  PAGE_SIZE_OPTIONS,
-  usePricePagination,
-} from '@/pages/admin/prices/usePricePagination';
+import TablePaginationBar from '@/pages/components/admin/TablePaginationBar';
+import UnsavedEditsDialog from '@/pages/components/admin/UnsavedEditsDialog';
+import { useTablePagination } from '@/pages/components/admin/useTablePagination';
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -128,8 +128,22 @@ const PRICE_HEADER_KEYS = [
 // Name column layout, left to right: 8px gap, the 30px delete icon, 8px gap,
 // then the name text. The header label and every name start at the same x.
 const NAME_TEXT_START = 46;
-// Matches the padding EditableText puts around its text.
-const EDITOR_PADDING = 16;
+// Side padding of every cell: EditableText's own default on phones, tighter on
+// desktop so that all the columns fit a laptop screen.
+const PHONE_CELL_PADDING = 16;
+const DESKTOP_CELL_PADDING = 6;
+
+// Desktop column widths in the PRICE_*_IDX order, each just enough for its
+// values and the longest header word in any language (Category gets extra room
+// for its names). Name has none: it takes all the
+// room that is left.
+const COLUMN_WIDTHS = [undefined, 96, 72, 72, 112, 88, 158, 76, 100];
+const REFRESH_COLUMN_WIDTH = 40;
+// Below this the table scrolls sideways instead of squashing the name.
+const DESKTOP_TABLE_MIN_WIDTH = 960;
+// From this screen width the table always fits beside the side menu, so it
+// needs no sideways scroll box and its header can stick under the top bar.
+const STICKY_HEADER_QUERY = '@media (min-width: 1340px)';
 
 const SHOW_BULK_ASSIGN_TO_RATE = false;
 
@@ -143,6 +157,7 @@ export default function UpdatePrices() {
   const theme = useTheme();
   const platform = usePlatform();
   const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
+  const cellPadding = isMdUp ? DESKTOP_CELL_PADDING : PHONE_CELL_PADDING;
   const t = useTranslations();
   const [tableData, setTableData] = useState<TableData>([]);
   // Pending edits keyed by price id. Row-index keying corrupts across
@@ -293,7 +308,7 @@ export default function UpdatePrices() {
     confirmDiscard,
     confirmSave,
     requestNavigation,
-  } = usePricePagination(totalRows);
+  } = useTablePagination(totalRows, 'updatePricesPageSize');
 
   // Search, sort and every filter start over at the first page.
   useEffect(() => {
@@ -869,11 +884,11 @@ export default function UpdatePrices() {
   };
 
   return (
-    <AdminLayout titleKey="updatePrices">
+    <AdminLayout titleKey="updatePrices" fullWidth>
       {isStaffGrade(user?.grade) && (
         <Box
           sx={{
-            px: isMdUp ? 4 : 1,
+            px: isMdUp ? 0 : 1,
           }}
           className="flex flex-col gap-8 w-full h-full"
         >
@@ -1126,9 +1141,39 @@ export default function UpdatePrices() {
               <TableContainer
                 component={Paper}
                 variant="outlined"
-                sx={{ borderRadius: 2 }}
+                sx={{
+                  borderRadius: 2,
+                  [STICKY_HEADER_QUERY]: {
+                    overflowX: 'visible',
+                    '& th': { top: TOPBAR_HEIGHT },
+                    '& th:first-of-type': { borderTopLeftRadius: 8 },
+                    '& th:last-of-type': { borderTopRightRadius: 8 },
+                  },
+                }}
               >
-                <Table stickyHeader size="small">
+                <Table
+                  stickyHeader
+                  size="small"
+                  sx={
+                    isMdUp
+                      ? {
+                          tableLayout: 'fixed',
+                          minWidth: DESKTOP_TABLE_MIN_WIDTH,
+                          // A value too long for its column wraps inside it
+                          // rather than running over the next one.
+                          '& th, & td': { overflowWrap: 'anywhere' },
+                        }
+                      : undefined
+                  }
+                >
+                  {isMdUp && (
+                    <colgroup>
+                      {COLUMN_WIDTHS.map((width, index) => (
+                        <col key={index} style={{ width }} />
+                      ))}
+                      <col style={{ width: REFRESH_COLUMN_WIDTH }} />
+                    </colgroup>
+                  )}
                   <TableHead>
                     <TableRow>
                       {tableData[0].map((_header, index) => (
@@ -1136,7 +1181,8 @@ export default function UpdatePrices() {
                           key={index}
                           sx={{
                             bgcolor: 'grey.200',
-                            whiteSpace: 'nowrap',
+                            whiteSpace: isMdUp ? 'normal' : 'nowrap',
+                            px: `${cellPadding}px`,
                             py: 1.5,
                             borderBottom: '2px solid',
                             borderBottomColor: alpha(
@@ -1150,7 +1196,11 @@ export default function UpdatePrices() {
                             }),
                           }}
                         >
-                          <Typography fontWeight={700} fontSize={15}>
+                          <Typography
+                            fontWeight={700}
+                            fontSize={isMdUp ? 12.5 : 15}
+                            lineHeight={1.3}
+                          >
                             {/* processPrices emits English labels; they are
                             translated here, where the locale is known. */}
                             {t(PRICE_HEADER_KEYS[index])}
@@ -1160,6 +1210,7 @@ export default function UpdatePrices() {
                       {/* Room for the per-row refresh icon. */}
                       <TableCell
                         sx={{
+                          px: 0,
                           bgcolor: 'grey.200',
                           borderBottom: '2px solid',
                           borderBottomColor: alpha(
@@ -1236,14 +1287,14 @@ export default function UpdatePrices() {
                                       p: 0,
                                       height: '1px',
                                       // EditableText pads its own text by
-                                      // EDITOR_PADDING, so the cell only adds
+                                      // the cell padding, so the cell only adds
                                       // the rest of the way to the header's edge.
                                       ...(cellIndex === PRICE_NAME_IDX && {
-                                        pl: `${NAME_TEXT_START - EDITOR_PADDING}px`,
+                                        pl: `${NAME_TEXT_START - cellPadding}px`,
                                       }),
                                       '&:hover': { bgcolor: 'action.hover' },
                                     }
-                                  : undefined
+                                  : { px: `${cellPadding}px` }
                               }
                               key={cellIndex}
                             >
@@ -1286,6 +1337,7 @@ export default function UpdatePrices() {
                                           )
                                         }
                                         onCommit={handlePriceUpdate.flush}
+                                        paddingX={cellPadding}
                                       />
                                       {cellIndex === PRICE_SALE_IDX && (
                                         <SaleFeedback
@@ -1303,6 +1355,8 @@ export default function UpdatePrices() {
                                       value={(cell as string | null) ?? null}
                                       options={flattenedCats}
                                       emptyLabel={t('noCategory')}
+                                      // Desktop columns have a fixed width.
+                                      minWidth={isMdUp ? 0 : undefined}
                                       dirty={
                                         'categoryId' in
                                         (updatedPrices[
@@ -1321,7 +1375,7 @@ export default function UpdatePrices() {
                                       value={cell == null ? null : String(cell)}
                                       options={rateOptions}
                                       emptyLabel={t('defaultRate')}
-                                      minWidth={120}
+                                      minWidth={isMdUp ? 0 : 120}
                                       dirty={
                                         'dollarRateId' in
                                         (updatedPrices[priceId] ?? {})
@@ -1402,7 +1456,7 @@ export default function UpdatePrices() {
                               })()}
                             </TableCell>
                           ))}
-                          <TableCell sx={{ py: 0, px: 1 }}>
+                          <TableCell sx={{ py: 0, px: isMdUp ? 0 : 1 }}>
                             <Tooltip title={t('refreshPrice')}>
                               <span>
                                 <IconButton
@@ -1430,75 +1484,27 @@ export default function UpdatePrices() {
                   </TableBody>
                 </Table>
               </TableContainer>
-              <Box className="flex flex-row flex-wrap items-center justify-between gap-2">
-                <Box className="flex flex-row items-center gap-2">
-                  <Typography color="text.secondary" fontSize={14}>
-                    {t('paginationRowsPerPage')}
-                  </Typography>
-                  <FormControl size="small">
-                    <Select
-                      value={pageSize}
-                      onChange={(e) =>
-                        changePageSize(Number(e.target.value), pendingCount > 0)
-                      }
-                      inputProps={{ 'aria-label': t('paginationRowsPerPage') }}
-                    >
-                      {PAGE_SIZE_OPTIONS.map((size) => (
-                        <MenuItem key={size} value={size}>
-                          {size}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  <Typography color="text.secondary" fontSize={14}>
-                    {t('paginationRange', {
-                      from: (currentPage - 1) * pageSize + 1,
-                      to: Math.min(currentPage * pageSize, totalRows),
-                      total: totalRows,
-                    })}
-                  </Typography>
-                </Box>
-                <Pagination
-                  count={totalPages}
-                  page={currentPage}
-                  onChange={(_event, value) =>
-                    goToPage(value, pendingCount > 0)
-                  }
-                  color="primary"
-                  showFirstButton
-                  showLastButton
-                  siblingCount={isMdUp ? 1 : 0}
-                  size={isMdUp ? 'medium' : 'small'}
-                />
-              </Box>
+              <TablePaginationBar
+                page={currentPage}
+                pageCount={totalPages}
+                pageSize={pageSize}
+                totalRows={totalRows}
+                onPageChange={(next) => goToPage(next, pendingCount > 0)}
+                onPageSizeChange={(next) =>
+                  changePageSize(next, pendingCount > 0)
+                }
+              />
             </>
           )}
 
           {hasPendingNavigation && (
-            <Dialog open onClose={cancelNavigation}>
-              <DialogTitle>{t('paginationUnsavedTitle')}</DialogTitle>
-              <DialogContent>
-                <DialogContentText>
-                  {t('paginationUnsavedText')}
-                </DialogContentText>
-              </DialogContent>
-              <DialogActions>
-                <Button onClick={cancelNavigation}>{t('cancel')}</Button>
-                <Button
-                  color="error"
-                  onClick={() => confirmDiscard(handleDiscard)}
-                >
-                  {t('discard')}
-                </Button>
-                <Button
-                  variant="contained"
-                  disabled={isSaving}
-                  onClick={() => confirmSave(handleSave)}
-                >
-                  {t('save')}
-                </Button>
-              </DialogActions>
-            </Dialog>
+            <UnsavedEditsDialog
+              text={t('paginationUnsavedText')}
+              isSaving={isSaving}
+              onCancel={cancelNavigation}
+              onDiscard={() => confirmDiscard(handleDiscard)}
+              onSave={() => confirmSave(handleSave)}
+            />
           )}
 
           {/* Pinned to the bottom so Save is always in reach, however far down
