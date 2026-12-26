@@ -136,9 +136,10 @@ const PHONE_CELL_PADDING = 16;
 const DESKTOP_CELL_PADDING = 6;
 
 // Desktop column widths in the PRICE_*_IDX order, each just enough for its
-// values and the longest header word in any language. Name has none: it takes
-// all the room that is left.
-const COLUMN_WIDTHS = [undefined, 96, 72, 72, 112, 88, 120, 76, 100];
+// values and the longest header word in any language (Category gets extra room
+// for its names). Name has none: it takes all the
+// room that is left.
+const COLUMN_WIDTHS = [undefined, 96, 72, 72, 112, 88, 158, 76, 100];
 const REFRESH_COLUMN_WIDTH = 40;
 // Below this the table scrolls sideways instead of squashing the name.
 const DESKTOP_TABLE_MIN_WIDTH = 960;

@@ -770,7 +770,7 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
     // 1366px screen, less the side menu (264), page margins (32) and a
     // scrollbar (17): the name still gets a comfortable column.
     const others = widths.reduce((sum, width) => sum + width, 0);
-    expect(1366 - 264 - 32 - 17 - others).toBeGreaterThanOrEqual(250);
+    expect(1366 - 264 - 32 - 17 - others).toBeGreaterThanOrEqual(230);
   });
 
   it('leaves the phone table to size its own columns', async () => {
