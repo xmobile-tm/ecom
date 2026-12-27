@@ -1,5 +1,4 @@
-import { chatPath } from '@/lib/chatLinks';
-import { isHelperGrade, isStaffGrade } from '@/lib/roles';
+import { useOpenChat } from '@/pages/lib/hooks/useOpenChat';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { groupChatNotifications } from '@/pages/lib/notificationGrouping';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -58,10 +57,11 @@ export default function NotificationMenu({
     markAsRead,
     markSessionAsRead,
   } = useNotificationContext();
-  const { accessToken, user } = useUserContext();
+  const { accessToken } = useUserContext();
   const platform = usePlatform();
   const t = useTranslations();
   const router = useRouter();
+  const openChat = useOpenChat();
   const listRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(
@@ -86,16 +86,6 @@ export default function NotificationMenu({
       return next;
     });
   }, []);
-
-  // A Helper can't open a customer chat yet (docs/chat-handoff.md), so their
-  // chat notifications are only marked as read.
-  const openChat = useCallback(
-    (sessionId: string) => {
-      if (isHelperGrade(user?.grade)) return;
-      router.push(chatPath(sessionId, isStaffGrade(user?.grade)));
-    },
-    [router, user?.grade],
-  );
 
   const openSession = useCallback(
     async (sessionId: string) => {
@@ -129,7 +119,7 @@ export default function NotificationMenu({
         router.push('/');
       }
     },
-    [markAsRead, onClose, openChat, router],
+    [markAsRead, onClose, router, openChat],
   );
 
   const handleMarkAllRead = useCallback(async () => {

@@ -1,4 +1,8 @@
 import { isStaffGrade } from '@/lib/roles';
+import {
+  isStaffGroupSession,
+  STAFF_GROUP_SESSION_ID,
+} from '@/lib/staffGroupChat';
 import { trackServer } from '@/lib/analytics/server';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
@@ -36,6 +40,7 @@ async function handler(
                 id: true,
                 name: true,
                 email: true,
+                phoneNumber: true,
                 grade: true,
               },
             },
@@ -43,20 +48,69 @@ async function handler(
               orderBy: { createdAt: 'desc' },
               take: 1,
               select: {
+                id: true,
                 senderId: true,
                 senderRole: true,
                 content: true,
+                isRead: true,
                 createdAt: true,
               },
             },
           },
         });
 
+        const hasStaffGroup = allSessions.some((session) =>
+          isStaffGroupSession(session.id),
+        );
+        if (!hasStaffGroup) {
+          await dbClient.chatSession.createMany({
+            data: [{ id: STAFF_GROUP_SESSION_ID, status: 'ACTIVE' }],
+            skipDuplicates: true,
+          });
+          const createdGroup = await dbClient.chatSession.findUnique({
+            where: { id: STAFF_GROUP_SESSION_ID },
+          });
+          if (createdGroup) {
+            allSessions.unshift({
+              ...createdGroup,
+              users: [],
+              messages: [],
+            });
+          }
+        }
+
+        const groupSession = allSessions.find((session) =>
+          isStaffGroupSession(session.id),
+        );
+        const lastGroupMessage = groupSession?.messages?.[0];
+        if (groupSession && lastGroupMessage) {
+          const sender = await dbClient.user.findUnique({
+            where: { id: lastGroupMessage.senderId },
+            select: { name: true },
+          });
+          if (sender?.name) {
+            const sessionsWithSender = allSessions.map((session) =>
+              isStaffGroupSession(session.id)
+                ? {
+                    ...session,
+                    messages: [
+                      { ...lastGroupMessage, senderName: sender.name },
+                    ],
+                  }
+                : session,
+            );
+            return res
+              .status(200)
+              .json({ success: true, data: sessionsWithSender });
+          }
+        }
+
         return res.status(200).json({ success: true, data: allSessions });
       }
       if (grade === 'FREE') {
         const userSessions = await dbClient.chatSession.findMany({
           where: {
+            id: { not: STAFF_GROUP_SESSION_ID },
             users: { some: { id: userId } },
             status: { in: ['PENDING', 'ACTIVE'] },
           },
@@ -159,6 +213,13 @@ async function handler(
         sessionId,
       }: { chatStatus: ChatStatus; sessionId: string } = req.body;
 
+      if (isStaffGroupSession(sessionId)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Staff group chat cannot be modified',
+        });
+      }
+
       const existingSession = await dbClient.chatSession.findUnique({
         where: { id: sessionId },
         include: { users: { select: { id: true } } },
@@ -211,12 +272,18 @@ async function handler(
     }
   } else if (method === 'DELETE') {
     try {
+      const sessionId = req.body?.sessionId;
+      if (isStaffGroupSession(sessionId)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Staff group chat cannot be deleted',
+        });
+      }
       if (grade !== 'SUPERUSER') {
         return res
           .status(403)
           .json({ success: false, message: 'Unauthorized' });
       }
-      const sessionId = req.body.sessionId;
       await dbClient.chatSession.delete({
         where: {
           id: sessionId,

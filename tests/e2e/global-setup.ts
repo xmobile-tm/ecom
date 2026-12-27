@@ -30,6 +30,8 @@ function buildNextEnv(databaseUrl: string): NodeJS.ProcessEnv {
     NEXT_PUBLIC_HOST: '127.0.0.1',
     NEXT_PUBLIC_PORT: E2E_PORT,
     E2E_ORIGIN,
+    // Any real folder: api-access.spec.ts checks nothing outside it is served.
+    CATEGORY_IMAGES_DIR: path.join(rootDir, 'public', 'icons'),
   };
 }
 

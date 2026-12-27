@@ -3,9 +3,9 @@
  * testing the admin analytics dashboard:
  *
  * - raw `AnalyticsEvent` rows for the last N days (page views, product and
- *   category views on real catalog rows, searches incl. zero-result ones,
- *   cart adds, checkouts, chats, sign-ups), shaped by growth, weekday and
- *   Ashgabat time-of-day curves;
+ *   category views on real catalog rows, load times, searches incl.
+ *   zero-result ones, cart adds, checkouts, chats, sign-ups), shaped by
+ *   growth, weekday and Ashgabat time-of-day curves;
  * - a real `UserOrder` (+ items) behind every `order_placed` event;
  * - the `AnalyticsDaily` rollups for the whole period, after which raw events
  *   older than the retention window are pruned, as production would have it.

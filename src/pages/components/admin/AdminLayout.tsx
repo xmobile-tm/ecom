@@ -42,7 +42,7 @@ import {
 import HelperRefusalSnackbar from './HelperRefusalSnackbar';
 
 const SIDEBAR_WIDTH = 264;
-const TOPBAR_HEIGHT = 64;
+export const TOPBAR_HEIGHT = 64;
 
 function CountBadge({ count, testId }: { count: number; testId: string }) {
   if (count <= 0) return null;
@@ -72,9 +72,15 @@ interface AdminLayoutProps {
   /** i18n key of the page title. */
   titleKey: string;
   children?: ReactNode;
+  /** For wide tables: drops the content width limit and most of the margins. */
+  fullWidth?: boolean;
 }
 
-export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
+export default function AdminLayout({
+  titleKey,
+  children,
+  fullWidth = false,
+}: AdminLayoutProps) {
   const t = useTranslations();
   const router = useRouter();
   const theme = useTheme();
@@ -410,7 +416,12 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           pl: { md: `${SIDEBAR_WIDTH}px` },
         }}
       >
-        <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1400 }}>
+        <Box
+          sx={{
+            p: { xs: 2, md: fullWidth ? 2 : 4 },
+            maxWidth: fullWidth ? 'none' : 1400,
+          }}
+        >
           {/* Their suggestions page is where they do act: not said there. */}
           {isHelper && router.pathname !== '/admin/approvals' && (
             // Sits partly in the top padding: full-height screens have no room.
@@ -420,7 +431,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                 display: 'flex',
                 alignItems: 'center',
                 gap: 0.75,
-                mt: { xs: -1, md: -3 },
+                mt: { xs: -1, md: fullWidth ? -1 : -3 },
                 mb: { xs: 1.5, md: 0.75 },
                 color: muted,
               }}

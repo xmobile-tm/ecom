@@ -89,6 +89,28 @@ describe('mobile home header', () => {
     expect(screen.getByLabelText('notifications')).toBeTruthy();
   });
 
+  it('opens favorites from the mobile header for a guest', async () => {
+    setUser(undefined);
+    renderHeader();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Favorites' }));
+
+    expect(mockRouter.asPath).toBe('/favorites');
+  });
+
+  it('opens favorites from the mobile header for a signed-in user', async () => {
+    setUser({ id: 1, name: 'Test User' });
+    renderHeader();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Favorites' }));
+
+    expect(mockRouter.asPath).toBe('/favorites');
+  });
+
   it('has no sale link, even while something is on sale', () => {
     setUser(undefined);
     vi.mocked(useSaleAvailability).mockReturnValue(true);

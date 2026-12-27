@@ -6,6 +6,7 @@ import messaging from '@react-native-firebase/messaging';
 import { AppRegistry } from 'react-native';
 import App from './App';
 import { name as appName } from './app.json';
+import { noteBackgroundMessage } from './src/lib/appStart';
 
 /**
  * Register background/quit-state message handler.
@@ -17,6 +18,7 @@ import { name as appName } from './app.json';
  * future data-only processing (e.g., badge count updates, silent data sync).
  */
 messaging().setBackgroundMessageHandler(async remoteMessage => {
+  noteBackgroundMessage();
   console.log('[FCM] Background message received:', remoteMessage.messageId);
 });
 

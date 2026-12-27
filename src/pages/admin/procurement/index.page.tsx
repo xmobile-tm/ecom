@@ -1,6 +1,7 @@
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import { usePlatform } from '@/pages/lib/PlatformContext';
+import DollarRateContextProvider from '@/pages/lib/DollarRateContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import CatalogSheet from '@/pages/admin/procurement/components/CatalogSheet';
 import OrdersSheet from '@/pages/admin/procurement/components/OrdersSheet';
@@ -348,9 +349,11 @@ export default function Procurement() {
         </Box>
       )}
       {user?.grade === 'SUPERUSER' && (
-        <ProcurementProvider>
-          <ProcurementScreen />
-        </ProcurementProvider>
+        <DollarRateContextProvider>
+          <ProcurementProvider>
+            <ProcurementScreen />
+          </ProcurementProvider>
+        </DollarRateContextProvider>
       )}
     </AdminLayout>
   );

@@ -17,9 +17,11 @@ export const GROUP_TITLE_KEYS: Record<HiddenGroupReason, string> = {
 export default function HiddenProductGroups({
   groups,
   locale,
+  onEdit,
 }: {
   groups: HiddenProductGroup[];
   locale: string;
+  onEdit: (productId: string) => void;
 }) {
   const t = useTranslations();
   return (
@@ -52,7 +54,12 @@ export default function HiddenProductGroups({
               }}
             >
               {group.items.map((item) => (
-                <HiddenProductCard key={item.id} item={item} locale={locale} />
+                <HiddenProductCard
+                  key={item.id}
+                  item={item}
+                  locale={locale}
+                  onEdit={onEdit}
+                />
               ))}
             </Box>
           )}

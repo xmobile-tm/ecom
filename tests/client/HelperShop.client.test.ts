@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // On the shop a Helper is a customer, except that they can't open a support chat
-// yet, so every way into it is hidden (docs/chat-handoff.md).
+// yet, so every way into it is hidden.
 import Footer from '@/pages/components/Footer';
 import NotificationMenu from '@/pages/components/NotificationMenu';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
@@ -87,6 +87,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockRouter.setCurrentUrl('/support');
   vi.mocked(usePlatform).mockReturnValue('web');
+  vi.mocked(useNotificationContext).mockReturnValue({
+    notifications: [],
+  } as never);
   vi.mocked(useCategoryContext).mockReturnValue({
     categories: [],
     setSelectedCategoryId: vi.fn(),

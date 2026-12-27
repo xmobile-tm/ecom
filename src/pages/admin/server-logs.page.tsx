@@ -31,12 +31,13 @@ export default function LogsPage() {
   const t = useTranslations();
 
   // The API answers in English only, so its known errors are translated here.
+  // Unknown ones are shown as they came.
   const contentError = (message = '') => {
     if (message.includes('not found')) return t('serverLogsNotFound');
     const size = message.match(/too large \(([\d.]+)MB\)/)?.[1];
     return size
       ? t('serverLogsTooLarge', { size })
-      : t('serverLogsContentFailed');
+      : message || t('serverLogsContentFailed');
   };
 
   const router = useRouter();
@@ -91,13 +92,16 @@ export default function LogsPage() {
             setSelectedLogFile(response.data[0]);
           }
         } else {
-          setError(t('serverLogsFilesFailed'));
-          setSnackbarMessage(t('serverLogsFilesFailed'));
+          const errorMessage = response.message || t('serverLogsFilesFailed');
+          setError(errorMessage);
+          setSnackbarMessage(errorMessage);
           setSnackbarOpen(true);
         }
-      } catch {
-        setError(t('serverLogsFilesFailed'));
-        setSnackbarMessage(t('serverLogsFilesFailed'));
+      } catch (err) {
+        const errorMessage =
+          err instanceof Error ? err.message : t('serverLogsFilesFailed');
+        setError(errorMessage);
+        setSnackbarMessage(errorMessage);
         setSnackbarOpen(true);
       } finally {
         setLoadingFiles(false);
@@ -132,9 +136,11 @@ export default function LogsPage() {
           setSnackbarOpen(true);
           setLogContent('');
         }
-      } catch {
-        setError(t('serverLogsContentFailed'));
-        setSnackbarMessage(t('serverLogsContentFailed'));
+      } catch (err) {
+        const errorMessage =
+          err instanceof Error ? err.message : t('serverLogsContentFailed');
+        setError(errorMessage);
+        setSnackbarMessage(errorMessage);
         setSnackbarOpen(true);
         setLogContent('');
       } finally {

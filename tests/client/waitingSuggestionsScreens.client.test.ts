@@ -74,6 +74,7 @@ vi.mock('@/pages/lib/apis', () => ({
   fetchPrices: vi.fn(async (): Promise<never[]> => []),
 }));
 vi.mock('@/pages/components/admin/AdminLayout', () => ({
+  TOPBAR_HEIGHT: 64,
   default: ({ children }: { children: ReactNode }) => children,
 }));
 

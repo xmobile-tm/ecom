@@ -28,11 +28,12 @@ const session = (
   role: string,
   at: string,
   content = 'hi',
+  isRead = false,
   name = 'Ann',
 ) => ({
   id,
   users: [{ name }],
-  messages: [{ senderRole: role, content, createdAt: new Date(at) }],
+  messages: [{ senderRole: role, content, isRead, createdAt: new Date(at) }],
 });
 
 describe('overview service', () => {
@@ -44,6 +45,7 @@ describe('overview service', () => {
       session('answered', 'ADMIN', '2026-01-01T10:00:00Z'),
       session('old', 'FREE', '2026-01-01T09:00:00Z', 'x'.repeat(200)),
       { id: 'empty', users: [], messages: [] },
+      session('marked', 'FREE', '2026-01-01T08:00:00Z', 'hi', true),
     ]);
     const res = await getChatsNeedingAttention(1);
     expect(res.total).toBe(2);
@@ -103,7 +105,19 @@ describe('overview service', () => {
       ON_THE_WAY: 0,
     });
     expect(res.today).toBe(2);
-    expect(res.latest[0].createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(res.oldest[0].createdAt).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('orders: takes the longest waiting unfinished ones, oldest first', async () => {
+    db.userOrder.groupBy.mockResolvedValue([]);
+    db.userOrder.findMany.mockResolvedValue([]);
+    db.userOrder.count.mockResolvedValue(0);
+    await getOrdersOverview(5);
+    expect(db.userOrder.findMany.mock.calls[0][0]).toMatchObject({
+      where: { status: { in: ['PENDING', 'IN_PROGRESS', 'ON_THE_WAY'] } },
+      orderBy: { createdAt: 'asc' },
+      take: 5,
+    });
   });
 
   it('prices: counts tiers and groups stale products by subcategory', async () => {

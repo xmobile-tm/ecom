@@ -28,6 +28,9 @@ export const getListSnapshot = (key: string) => cache.get(key);
 export const setListSnapshot = (key: string, snap: ListSnapshot) =>
   cache.set(key, snap);
 
+/** For tests: forget every saved list. */
+export const clearListSnapshots = () => cache.clear();
+
 /**
  * Saves the list snapshot on navigation away and restores scroll on return.
  * The page reads the snapshot itself (getListSnapshot(listKey())) so it can

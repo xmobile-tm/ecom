@@ -10,6 +10,16 @@ export const fill = '#F5F5F8';
 export const pageBg = '#E9E8EE';
 /** Chat presence indicator. Shared by the widget, the /chat page and the session list. */
 export const onlineGreen = '#1F9A5A';
+/** Outgoing chat bubble fill. */
+export const chatBubbleOut = '#E3E0F7';
+/** Chat message list wallpaper base background. */
+export const chatWallpaperBg = '#ECEAF2';
+/** Chat timestamp and metadata text with >= 4.5:1 contrast on white and chatBubbleOut. */
+export const chatMeta = '#5F5E70';
+/** Chat composer bar background fill. */
+export const chatComposerBar = '#F0EFF4';
+/** Chat failed-message error indicator color. */
+export const chatError = '#B3261E';
 
 export const colors = {
   text: {

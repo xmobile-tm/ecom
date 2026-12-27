@@ -6,6 +6,7 @@ import {
   SUPPORT_EMAIL,
   SUPPORT_PHONES,
 } from '@/pages/lib/constants';
+import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { generateHreflangLinks, getCanonicalUrl } from '@/pages/lib/seo';
 import { PageSeoData } from '@/pages/lib/types';
@@ -86,8 +87,9 @@ export default function SupportPage() {
   const t = useTranslations();
   const router = useRouter();
   const { user } = useUserContext();
-  // A Helper can't open a customer chat yet (docs/chat-handoff.md).
+  // A Helper can't open a customer chat yet.
   const showChat = !isHelperGrade(user?.grade);
+  const handleChatLinkClick = useChatLinkClick();
 
   const faqItems = [
     { id: 'faq1', question: t('supportFaq1'), answer: t('supportFaq1Answer') },
@@ -169,6 +171,7 @@ export default function SupportPage() {
               <ArrowLeft size={20} className="text-navy" />
             </button>
             <Typography
+              component="h1"
               className={`${fontClassName.className} ${supportClasses.headerTitle.mobile}`}
             >
               {t('supportTitle')}
@@ -199,6 +202,7 @@ export default function SupportPage() {
                   {showChat && (
                     <Link
                       href="/chat"
+                      onClick={handleChatLinkClick}
                       className={supportClasses.support.heroChat}
                     >
                       <MessageCircle
@@ -371,7 +375,11 @@ export default function SupportPage() {
                       className={`${fontClassName.className} ${supportClasses.p[platform]}`}
                     >
                       {t('supportChatNote')}:{' '}
-                      <Link href="/chat" className={supportClasses.link}>
+                      <Link
+                        href="/chat"
+                        onClick={handleChatLinkClick}
+                        className={supportClasses.link}
+                      >
                         {t('supportChatLink')}
                       </Link>
                     </Typography>

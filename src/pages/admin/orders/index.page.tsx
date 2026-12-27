@@ -28,10 +28,6 @@ import { getOrdersList } from './lib/apiUtils';
 
 export const getServerSideProps = adminServerSideProps();
 
-// The `?status=` of a typed or linked address. Anything unknown means all orders.
-const parseStatus = (value: unknown) =>
-  Object.values(UserOrderStatus).find((status) => status === value);
-
 export default function UserOrdersPage() {
   const router = useRouter();
   const { user, accessToken } = useUserContext();
@@ -52,7 +48,7 @@ export default function UserOrdersPage() {
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
   // Filters
-  const [status, setStatus] = useState(() => parseStatus(router.query.status));
+  const [status, setStatus] = useState<UserOrderStatus>();
   const [searchKeyword, setSearchKeyword] = useState('');
   const [debouncedSearchKeyword, setDebouncedSearchKeyword] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -131,12 +127,6 @@ export default function UserOrdersPage() {
     dateFrom,
     dateTo,
   ]);
-
-  // Follow the address when it changes while the page is already open
-  useEffect(() => {
-    setStatus(parseStatus(router.query.status));
-    setPage(1);
-  }, [router.query.status]);
 
   // Debounce search keyword
   useEffect(() => {

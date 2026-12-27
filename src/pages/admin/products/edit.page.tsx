@@ -14,6 +14,9 @@ import DeleteConfirmPanel, {
   deleteOutcome,
 } from '@/pages/components/admin/DeleteConfirmPanel';
 import MoveProductsBar from '@/pages/components/admin/MoveProductsBar';
+import TablePaginationBar from '@/pages/components/admin/TablePaginationBar';
+import UnsavedEditsDialog from '@/pages/components/admin/UnsavedEditsDialog';
+import { useTablePagination } from '@/pages/components/admin/useTablePagination';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
 import {
@@ -193,18 +196,11 @@ export default function ProductsOverview() {
     (async () => setBrands(await fetchBrands()))();
   }, []);
 
-  // Pending edits are overlaid before filtering (not after, unlike
-  // update-prices) so flipping a row's stock or category updates its place in
-  // the "out of stock only" / category-filtered view immediately rather than
-  // only once Save lands.
+  // Filtering and sorting read the saved values, so a row with an unsaved edit
+  // stays where it is, in sight, until Save lands.
   const visibleProducts = useMemo(() => {
-    const withPendingEdits = products.map((product) =>
-      updatedProducts[product.id]
-        ? { ...product, ...updatedProducts[product.id] }
-        : product,
-    );
     return sortOverviewProducts(
-      filterOverviewProducts(withPendingEdits, {
+      filterOverviewProducts(products, {
         searchKeyword,
         categoryId: categoryFilter,
         outOfStockOnly,
@@ -219,7 +215,6 @@ export default function ProductsOverview() {
     );
   }, [
     products,
-    updatedProducts,
     searchKeyword,
     categoryFilter,
     outOfStockOnly,
@@ -231,17 +226,53 @@ export default function ProductsOverview() {
     router.locale,
   ]);
 
+  const totalRows = visibleProducts.length;
+  const {
+    pageSize,
+    currentPage,
+    totalPages,
+    hasPendingNavigation,
+    resetPage,
+    goToPage,
+    changePageSize,
+    cancelNavigation,
+    confirmDiscard,
+    confirmSave,
+  } = useTablePagination(totalRows, 'editProductsPageSize');
+
+  // Search, sort and every filter start over at the first page. Keyed on the
+  // controls, not on the rows, so reloading products keeps the page.
+  useEffect(() => {
+    resetPage();
+  }, [
+    resetPage,
+    searchKeyword,
+    categoryFilter,
+    brandFilter,
+    outOfStockOnly,
+    recommendedOnly,
+    missingPriceOnly,
+    staleOnly,
+    sortKey,
+  ]);
+
+  // Pending edits are shown on top of the saved rows.
+  const pageProducts = visibleProducts
+    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+    .map((product) => ({ ...product, ...updatedProducts[product.id] }));
+  const hasPendingEdits = Object.keys(updatedProducts).length > 0;
+
   // Only rows on screen stay ticked: nothing is moved that can't be seen.
   useEffect(() => {
     setSelectedIds((prev) => {
       const kept = prev.filter((id) =>
-        visibleProducts.some((product) => product.id === id),
+        pageProducts.some((product) => product.id === id),
       );
       return kept.length === prev.length ? prev : kept;
     });
-  }, [visibleProducts]);
+  }, [pageProducts]);
 
-  const selectableCount = Math.min(visibleProducts.length, MAX_SELECTED);
+  const selectableCount = Math.min(pageProducts.length, MAX_SELECTED);
   const allSelected =
     selectableCount > 0 && selectedIds.length >= selectableCount;
 
@@ -267,9 +298,9 @@ export default function ProductsOverview() {
       clearSelection();
       return;
     }
-    setSelectionLimitHit(visibleProducts.length > MAX_SELECTED);
+    setSelectionLimitHit(pageProducts.length > MAX_SELECTED);
     setSelectedIds(
-      visibleProducts.slice(0, MAX_SELECTED).map((product) => product.id),
+      pageProducts.slice(0, MAX_SELECTED).map((product) => product.id),
     );
   };
 
@@ -391,32 +422,45 @@ export default function ProductsOverview() {
   // endpoint like /api/prices), fired in parallel and only for the fields the
   // admin actually touched — an omitted field is left untouched server-side,
   // which is what keeps this from clobbering images, tags, or the base price.
-  const saveProductEdits = async () => {
+  // Resolves true only when every edit was saved.
+  const saveProductEdits = async (): Promise<boolean> => {
     const edits = Object.entries(updatedProducts);
-    if (edits.length === 0) return;
+    if (edits.length === 0) return true;
     setSavingEdits(true);
     try {
       const results = await Promise.all(
         edits.map(async ([productId, edit]) => {
-          const formData = new FormData();
-          buildProductEditFields(edit).forEach(([key, fieldValue]) =>
-            formData.append(key, fieldValue),
-          );
-          const response = await fetch(
-            `${BASE_URL}/api/product?productId=${productId}`,
-            {
-              method: 'PUT',
-              body: formData,
-              credentials: 'include',
-              headers: accessToken
-                ? { Authorization: `Bearer ${accessToken}` }
-                : undefined,
-            },
-          );
-          const json: ResponseApi<Product> = reportHelperRefusal(
-            await response.json(),
-          );
-          return { productId, ...json };
+          // A request that dies fails its own row only: the others may well
+          // have been saved, and have to be marked that way.
+          try {
+            const formData = new FormData();
+            buildProductEditFields(edit).forEach(([key, fieldValue]) =>
+              formData.append(key, fieldValue),
+            );
+            const response = await fetch(
+              `${BASE_URL}/api/product?productId=${productId}`,
+              {
+                method: 'PUT',
+                body: formData,
+                credentials: 'include',
+                headers: accessToken
+                  ? { Authorization: `Bearer ${accessToken}` }
+                  : undefined,
+              },
+            );
+            const json: ResponseApi<Product> = reportHelperRefusal(
+              await response.json(),
+            );
+            return { productId, ...json };
+          } catch (error) {
+            console.error(error);
+            return {
+              productId,
+              success: false,
+              message: 'updateProductsError',
+              data: undefined,
+            };
+          }
         }),
       );
 
@@ -461,9 +505,7 @@ export default function ProductsOverview() {
       } else if (succeeded.length === results.length) {
         notify('productsUpdated', 'success');
       }
-    } catch (error) {
-      console.error(error);
-      notify('updateProductsError', 'error');
+      return succeeded.length === results.length;
     } finally {
       setSavingEdits(false);
     }
@@ -679,7 +721,7 @@ export default function ProductsOverview() {
               >
                 {t('staleOnly')}
               </ToggleButton>
-              {Object.keys(updatedProducts).length > 0 && (
+              {hasPendingEdits && (
                 <Button
                   variant="contained"
                   disabled={savingEdits}
@@ -751,7 +793,7 @@ export default function ProductsOverview() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {visibleProducts.map((product) => (
+                {pageProducts.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
                       <Box className="flex flex-row items-center gap-1">
@@ -929,9 +971,21 @@ export default function ProductsOverview() {
                 ))}
               </TableBody>
             </Table>
+            {totalRows > 0 && (
+              <TablePaginationBar
+                page={currentPage}
+                pageCount={totalPages}
+                pageSize={pageSize}
+                totalRows={totalRows}
+                onPageChange={(next) => goToPage(next, hasPendingEdits)}
+                onPageSizeChange={(next) =>
+                  changePageSize(next, hasPendingEdits)
+                }
+              />
+            )}
 
             <MoveProductsBar
-              selected={visibleProducts
+              selected={pageProducts
                 .filter((product) => selectedIds.includes(product.id))
                 .map((product) => ({
                   id: product.id,
@@ -947,6 +1001,16 @@ export default function ProductsOverview() {
               onError={(message) => notify(message, 'error')}
             />
           </Box>
+        )}
+
+        {hasPendingNavigation && (
+          <UnsavedEditsDialog
+            text={t('paginationUnsavedProductsText')}
+            isSaving={savingEdits}
+            onCancel={cancelNavigation}
+            onDiscard={() => confirmDiscard(() => setUpdatedProducts({}))}
+            onSave={() => confirmSave(saveProductEdits)}
+          />
         )}
 
         {addEditProductDialog.open && (

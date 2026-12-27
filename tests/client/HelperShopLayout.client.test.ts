@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// The floating chat button is not mounted for a Helper (docs/chat-handoff.md).
+// The floating chat button is not mounted for a Helper.
 import Layout from '@/pages/components/Layout';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';

@@ -71,6 +71,7 @@ const calls = (path: string) =>
   fetchWithCreds.mock.calls.filter(([request]) => request.path === path);
 
 beforeEach(() => {
+  window.localStorage.clear();
   signIn('ADMIN');
   products = [product(1), product(2)];
   vi.mocked(fetchBrands).mockResolvedValue([]);
@@ -134,9 +135,7 @@ describe('bulk move on the products screen', { timeout: 30_000 }, () => {
     expect(
       screen.getByText(/Moved: 1\. Already there: 0\. .*Refused: 1\./),
     ).toBeTruthy();
-    expect(screen.getByRole('listitem').textContent).toMatch(
-      /^Item 02 — .*[Cc]ategory/,
-    );
+    expect(screen.getByText(/^Item 02 — .*[Cc]ategory/)).toBeTruthy();
     expect(screen.queryByText('2 selected')).toBeNull();
     expect(calls('/api/product/admin-list')).toHaveLength(2);
     expect(screen.getByText('[waiting 1]')).toBeTruthy();
@@ -171,23 +170,16 @@ describe('bulk move on the products screen', { timeout: 30_000 }, () => {
     expect(calls('/api/product/admin-list')).toHaveLength(2);
   });
 
-  it('takes at most 50', async () => {
-    products = Array.from({ length: 51 }, (_, i) => product(i + 1));
+  it('selects only the rows of the page on screen', async () => {
+    products = Array.from({ length: 21 }, (_, i) => product(i + 1));
     const user = await render();
 
     await user.click(
       screen.getByRole('checkbox', { name: 'Select all products' }),
     );
+    expect(screen.getByText('20 selected')).toBeTruthy();
 
-    expect(screen.getByText('50 selected')).toBeTruthy();
-    expect(screen.getByText('Up to 50 products at a time.')).toBeTruthy();
-    const last = screen.getByRole('checkbox', {
-      name: 'Select Item 51',
-    }) as HTMLInputElement;
-    await user.click(last);
-    expect(last.checked).toBe(false);
-
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: /to page 2$/i }));
     expect(screen.queryByText(/selected/)).toBeNull();
   });
 

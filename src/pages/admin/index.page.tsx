@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import ApprovalsBox from './overview/ApprovalsBox';
 import OverviewBlocks from './overview/OverviewBlocks';
 import RecentActivity from './overview/RecentActivity';
+import useEditProductDialog from './products/useEditProductDialog';
 
 export const getServerSideProps = adminServerSideProps();
 
@@ -32,6 +33,10 @@ export default function AdminOverviewPage() {
   const tokenRef = useRef(accessToken);
   tokenRef.current = accessToken;
   const hasToken = Boolean(accessToken);
+  // An edited product may no longer belong in the hidden-products block.
+  const { openEditDialog, editDialog } = useEditProductDialog(() =>
+    setAttempt((n) => n + 1),
+  );
 
   useEffect(() => {
     if (!hasToken) return;
@@ -82,8 +87,14 @@ export default function AdminOverviewPage() {
           />
         )}
         {data && (
-          <OverviewBlocks data={data} now={Date.now()} locale={locale} />
+          <OverviewBlocks
+            data={data}
+            now={Date.now()}
+            locale={locale}
+            onEditProduct={openEditDialog}
+          />
         )}
+        {editDialog}
 
         {data && <AnalyticsDashboard overview />}
 

@@ -187,8 +187,11 @@ const NOT_ADMIN_ROUTES: Record<string, string> = {
   'mcp/well-known/protected-resource': 'AI client protocol',
   // Chat is excluded: it belongs to another engineer. A Helper is refused chat
   // status changes by the shared auth (helper-product-routes test); message
-  // edits are still open to any signed-in account (docs/chat-handoff.md).
+  // edits are still open to any signed-in account.
+  'chat/group': 'chat (excluded)',
   'chat/message': 'chat (excluded)',
+  'chat/orders': 'chat (excluded)',
+  'chat/products': 'chat (excluded)',
   'chat/session': 'chat (excluded)',
 };
 

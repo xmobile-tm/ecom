@@ -51,7 +51,6 @@ interface LayoutProps {
   mobilePageTitle?: string;
   showHomeHeader?: boolean;
   onHomeFilterClick?: () => void;
-  mobileChatFabBottom?: number;
 }
 
 export default function Layout({
@@ -61,7 +60,6 @@ export default function Layout({
   mobilePageTitle,
   showHomeHeader = false,
   onHomeFilterClick,
-  mobileChatFabBottom,
 }: LayoutProps) {
   const [editCategoriesModal, setEditCategoriesModal] =
     useState<EditCategoriesProps>({ open: false });
@@ -131,6 +129,7 @@ export default function Layout({
               </IconButton>
               {mobilePageTitle && (
                 <Typography
+                  component="h1"
                   className={`${fontClassName.className} ${layoutClasses.mobilePageTitle}`}
                 >
                   {mobilePageTitle}
@@ -269,10 +268,8 @@ export default function Layout({
           </Typography>
         </Box>
       </Snackbar>
-      {/* A Helper can't open a customer chat yet (docs/chat-handoff.md). */}
-      {!isHelperGrade(user?.grade) && (
-        <ChatWidget mobileFabBottom={mobileChatFabBottom} />
-      )}
+      {/* A Helper can't open a customer chat yet. */}
+      {!isHelperGrade(user?.grade) && <ChatWidget />}
     </Box>
   );
 }
