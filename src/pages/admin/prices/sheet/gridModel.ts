@@ -41,7 +41,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: true,
     money: false,
     align: 'right',
-    defaultWidth: 52,
+    defaultWidth: 65,
   },
   {
     id: 'name',
@@ -49,7 +49,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: false,
     align: 'left',
-    defaultWidth: 350,
+    defaultWidth: 438,
   },
   {
     id: 'tmt',
@@ -57,7 +57,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: true,
     align: 'right',
-    defaultWidth: 100,
+    defaultWidth: 125,
   },
   {
     id: 'usd',
@@ -65,7 +65,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: true,
     align: 'right',
-    defaultWidth: 96,
+    defaultWidth: 120,
   },
   {
     id: 'tkm',
@@ -73,7 +73,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: true,
     money: true,
     align: 'right',
-    defaultWidth: 112,
+    defaultWidth: 140,
   },
   {
     id: 'rate',
@@ -81,7 +81,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: false,
     align: 'right',
-    defaultWidth: 78,
+    defaultWidth: 98,
   },
   {
     id: 'display',
@@ -89,7 +89,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: true,
     align: 'right',
-    defaultWidth: 130,
+    defaultWidth: 163,
   },
   {
     id: 'sale',
@@ -97,7 +97,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: true,
     align: 'right',
-    defaultWidth: 150,
+    defaultWidth: 188,
   },
   {
     id: 'category',
@@ -105,7 +105,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: false,
     align: 'left',
-    defaultWidth: 190,
+    defaultWidth: 238,
   },
   {
     id: 'outOfStock',
@@ -113,7 +113,7 @@ export const COLUMNS: readonly SheetColumnDef[] = [
     readOnly: false,
     money: false,
     align: 'center',
-    defaultWidth: 130,
+    defaultWidth: 163,
   },
 ] as const;
 
@@ -129,6 +129,14 @@ export const COLUMN_INDEX: Readonly<Record<SheetColumnId, number>> = {
   category: 8,
   outOfStock: 9,
 };
+
+export function visibleColumns(
+  hidden: ReadonlySet<SheetColumnId>,
+): readonly SheetColumnDef[] {
+  return COLUMNS.filter(
+    (col) => col.id === 'no' || col.id === 'name' || !hidden.has(col.id),
+  );
+}
 
 export interface GridRect {
   readonly x: number;
@@ -400,6 +408,7 @@ export function pasteChanges(
   selectionRange: Readonly<GridRect> | null,
   rates: readonly SheetRate[],
   categoryNames?: ReadonlyMap<string, string>,
+  columns: readonly SheetColumnDef[] = COLUMNS,
 ): PasteResult {
   // Strip trailing empty rows produced by Excel's trailing newline.
   let end = values.length;
@@ -435,9 +444,9 @@ export function pasteChanges(
   let nameDx = -1;
   for (let dx = 0; dx < destW; dx += 1) {
     const colIdx = startX + dx;
-    if (colIdx < 0 || colIdx >= COLUMNS.length) continue;
+    if (colIdx < 0 || colIdx >= columns.length) continue;
     validDxs.push(dx);
-    const colDef = COLUMNS[colIdx];
+    const colDef = columns[colIdx];
     if (colDef.money) moneyDxs.push(dx);
     if (colDef.id === 'name' && nameDx === -1) nameDx = dx;
   }
@@ -505,7 +514,7 @@ export function pasteChanges(
   const applyRowToPrice = (priceId: string, srcRow: readonly string[]) => {
     for (let i = 0; i < validDxs.length; i += 1) {
       const dx = validDxs[i];
-      const colDef = COLUMNS[startX + dx];
+      const colDef = columns[startX + dx];
       if (colDef.readOnly) continue;
 
       const raw = srcRow[dx % srcW];
@@ -666,6 +675,7 @@ export function fillChanges(
   destination: Readonly<GridRect>,
   pricesById: ReadonlyMap<string, SheetPrice>,
   edits: SheetEdits,
+  columns: readonly SheetColumnDef[] = COLUMNS,
 ): CellChange[] {
   if (
     source.width <= 0 ||
@@ -729,7 +739,7 @@ export function fillChanges(
     if (srcPrice == null) continue;
 
     for (let colIdx = destination.x; colIdx < destEndX; colIdx += 1) {
-      if (colIdx < 0 || colIdx >= COLUMNS.length) continue;
+      if (colIdx < 0 || colIdx >= columns.length) continue;
       if (
         colIdx >= source.x &&
         colIdx < srcEndX &&
@@ -739,11 +749,11 @@ export function fillChanges(
         continue;
       }
 
-      const destCol = COLUMNS[colIdx];
+      const destCol = columns[colIdx];
       if (destCol.readOnly) continue;
 
       const srcColIdx = source.x + posMod(colIdx - source.x, source.width);
-      const srcCol = COLUMNS[srcColIdx];
+      const srcCol = columns[srcColIdx];
       if (srcCol == null) continue;
 
       const change = fillCellChange(destRow.id, destCol, srcPrice, srcCol);
@@ -780,6 +790,7 @@ export function bulkChanges(
   op: (value: number) => number,
   pricesById: ReadonlyMap<string, SheetPrice>,
   edits: SheetEdits,
+  columns: readonly SheetColumnDef[] = COLUMNS,
 ): CellChange[] {
   const fieldsByRow = new Map<number, Set<BulkField>>();
 
@@ -788,12 +799,12 @@ export function bulkChanges(
     const startY = Math.max(0, r.y);
     const endY = Math.min(rows.length, r.y + r.height);
     const startX = Math.max(0, r.x);
-    const endX = Math.min(COLUMNS.length, r.x + r.width);
+    const endX = Math.min(columns.length, r.x + r.width);
 
     for (let rowIdx = startY; rowIdx < endY; rowIdx += 1) {
       if (rows[rowIdx].kind !== 'price') continue;
       for (let colIdx = startX; colIdx < endX; colIdx += 1) {
-        const colId = COLUMNS[colIdx].id;
+        const colId = columns[colIdx].id;
         if (!isBulkField(colId)) continue;
         let set = fieldsByRow.get(rowIdx);
         if (set === undefined) {
@@ -846,8 +857,10 @@ export function clearSaleChanges(
   ranges: readonly Readonly<GridRect>[],
   pricesById: ReadonlyMap<string, SheetPrice>,
   edits: SheetEdits,
+  columns: readonly SheetColumnDef[] = COLUMNS,
 ): CellChange[] {
-  const saleCol = COLUMN_INDEX.sale;
+  const saleCol = columns.findIndex((c) => c.id === 'sale');
+  if (saleCol === -1) return [];
   const rowIndices = new Set<number>();
 
   for (let i = 0; i < ranges.length; i += 1) {
@@ -882,6 +895,7 @@ export function summarizeSelection(
   ranges: readonly Readonly<GridRect>[],
   pricesById: ReadonlyMap<string, SheetPrice>,
   edits: SheetEdits,
+  columns: readonly SheetColumnDef[] = COLUMNS,
 ): SelectionSummary {
   const colsByRow = new Map<number, Set<number>>();
 
@@ -890,7 +904,7 @@ export function summarizeSelection(
     const startY = Math.max(0, r.y);
     const endY = Math.min(rows.length, r.y + r.height);
     const startX = Math.max(0, r.x);
-    const endX = Math.min(COLUMNS.length, r.x + r.width);
+    const endX = Math.min(columns.length, r.x + r.width);
 
     for (let rowIdx = startY; rowIdx < endY; rowIdx += 1) {
       if (rows[rowIdx].kind !== 'price') continue;
@@ -926,7 +940,7 @@ export function summarizeSelection(
 
     // eslint-disable-next-line no-loop-func
     cols.forEach((colIdx) => {
-      const colDef = COLUMNS[colIdx];
+      const colDef = columns[colIdx];
       if (!colDef.money) return;
       if (patched === null) {
         patched = applyPatch(base, edits[row.id]);
@@ -951,7 +965,9 @@ export function selectedIdsInColumn(
   ranges: readonly Readonly<GridRect>[],
   col: number,
   fallbackRow?: number,
+  columns: readonly SheetColumnDef[] = COLUMNS,
 ): string[] {
+  if (col < 0 || col >= columns.length) return [];
   const rowIndices = new Set<number>();
 
   for (let i = 0; i < ranges.length; i += 1) {

@@ -2,6 +2,11 @@
 /* eslint-disable class-methods-use-this */
 import enMessages from '@/i18n/en.json';
 import { baseOf } from '@/lib/priceSheetSave';
+import type { AddRateDialogProps } from '@/pages/admin/prices/sheet/AddRateDialog';
+import type {
+  DownloadPanelProps,
+  ExportActions,
+} from '@/pages/admin/prices/sheet/DownloadPanel';
 import PriceSheet, {
   formatSavedTime,
 } from '@/pages/admin/prices/sheet/PriceSheet';
@@ -13,6 +18,7 @@ import type {
   SheetPrice,
   SheetRate,
 } from '@/pages/admin/prices/sheet/types';
+import type { UploadDialogProps } from '@/pages/admin/prices/sheet/UploadDialog';
 import type { SheetSession } from '@/pages/admin/prices/sheet/useSheetSession';
 import type { ExtendedCategory } from '@/pages/lib/types';
 import { createTheme, ThemeProvider } from '@mui/material';
@@ -29,19 +35,106 @@ import mockRouter from 'next-router-mock';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockUseSheetSession, mockGridFocus, mockGridReveal, gridState } =
-  vi.hoisted(() => ({
-    mockUseSheetSession: vi.fn<() => SheetSession>(),
-    mockGridFocus: vi.fn(),
-    mockGridReveal: vi.fn(),
-    gridState: {
-      latestProps: null as SheetGridProps | null,
-      renderGrid: null as (() => React.ReactNode) | null,
-    },
-  }));
+const {
+  mockUseSheetSession,
+  mockGridFocus,
+  mockGridReveal,
+  gridState,
+  downloadPanelState,
+  uploadDialogState,
+  addRateDialogState,
+} = vi.hoisted(() => ({
+  mockUseSheetSession: vi.fn<() => SheetSession>(),
+  mockGridFocus: vi.fn(),
+  mockGridReveal: vi.fn(),
+  gridState: {
+    latestProps: null as SheetGridProps | null,
+    renderGrid: null as (() => React.ReactNode) | null,
+  },
+  downloadPanelState: {
+    mountCount: 0,
+    latestProps: null as DownloadPanelProps | null,
+    shouldThrow: false,
+    autoReady: false,
+    downloadSpy: vi.fn(async () => {}),
+    mailSpy: vi.fn(async () => {}),
+  },
+  uploadDialogState: {
+    mountCount: 0,
+    latestProps: null as UploadDialogProps | null,
+  },
+  addRateDialogState: {
+    latestProps: null as AddRateDialogProps | null,
+  },
+}));
 
 vi.mock('@/pages/admin/prices/sheet/useSheetSession', () => ({
   useSheetSession: () => mockUseSheetSession(),
+}));
+
+vi.mock('@/pages/admin/prices/sheet/DownloadPanel', () => ({
+  default: function MockDownloadPanel(props: DownloadPanelProps) {
+    if (downloadPanelState.shouldThrow) {
+      throw new Error('Chunk failed');
+    }
+    downloadPanelState.latestProps = props;
+    React.useEffect(() => {
+      downloadPanelState.mountCount += 1;
+      const actions: ExportActions = {
+        download: downloadPanelState.downloadSpy,
+        mail: downloadPanelState.mailSpy,
+      };
+      props.actionsRef.current = actions;
+      if (downloadPanelState.autoReady) {
+        props.onReadyChange(true);
+      }
+      return () => {
+        props.actionsRef.current = null;
+        props.onReadyChange(false);
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return React.createElement(
+      'div',
+      { 'data-testid': 'mock-download-panel' },
+      'Mock Download Panel',
+    );
+  },
+}));
+
+vi.mock('@/pages/admin/prices/sheet/UploadDialog', () => ({
+  default: function MockUploadDialog(props: UploadDialogProps) {
+    uploadDialogState.latestProps = props;
+    React.useEffect(() => {
+      uploadDialogState.mountCount += 1;
+    }, []);
+    if (!props.open) return null;
+    return React.createElement(
+      'div',
+      { 'data-testid': 'mock-upload-dialog' },
+      React.createElement(
+        'button',
+        { type: 'button', onClick: props.onApplied },
+        'Trigger upload applied',
+      ),
+    );
+  },
+}));
+
+vi.mock('@/pages/admin/prices/sheet/AddRateDialog', () => ({
+  default: function MockAddRateDialog(props: AddRateDialogProps) {
+    addRateDialogState.latestProps = props;
+    if (!props.open) return null;
+    return React.createElement(
+      'div',
+      { 'data-testid': 'mock-add-rate-dialog' },
+      React.createElement(
+        'button',
+        { type: 'button', onClick: props.onAdded },
+        'Trigger rate added',
+      ),
+    );
+  },
 }));
 
 vi.mock('@/pages/admin/prices/sheet/SheetGrid', () => {
@@ -239,6 +332,16 @@ describe('PriceSheet page', () => {
     mockGridFocus.mockReset();
     mockGridReveal.mockReset();
     mockUseSheetSession.mockReset();
+    downloadPanelState.mountCount = 0;
+    downloadPanelState.latestProps = null;
+    downloadPanelState.shouldThrow = false;
+    downloadPanelState.autoReady = false;
+    downloadPanelState.downloadSpy.mockReset();
+    downloadPanelState.mailSpy.mockReset();
+    uploadDialogState.mountCount = 0;
+    uploadDialogState.latestProps = null;
+    addRateDialogState.latestProps = null;
+    window.localStorage.clear();
     mockRouter.locale = 'en';
     mockRouter.setCurrentUrl('/admin/prices/sheet');
     setViewportWidth(1280);
@@ -716,6 +819,194 @@ describe('PriceSheet page', () => {
       });
       expect(screen.getByText('Selected: 2')).toBeInTheDocument();
       expect(screen.getByText('Sum: 1,200')).toBeInTheDocument();
+    });
+  });
+
+  describe('Sidebar tabs, toolbar export/upload buttons, and dialogs', () => {
+    it('opens the Download tab first when Download is clicked, keeps panel mounted, then runs actions directly once ready', async () => {
+      const session = makeSession({ savedAt: 123456789 });
+      renderSheet(session);
+
+      // Nothing lazy is mounted on sheet open.
+      expect(downloadPanelState.mountCount).toBe(0);
+      expect(uploadDialogState.mountCount).toBe(0);
+
+      const ratesTab = screen.getByRole('tab', { name: enMessages.rate });
+      const downloadTab = screen.getByRole('tab', {
+        name: enMessages.priceSheetDownload,
+      });
+      expect(ratesTab).toHaveAttribute('aria-selected', 'true');
+      expect(downloadTab).toHaveAttribute('aria-selected', 'false');
+
+      const header = screen.getByRole('banner');
+      const toolbarDownloadBtn = within(header).getByRole('button', {
+        name: enMessages.priceSheetDownload,
+      });
+      const toolbarMailBtn = within(header).getByRole('button', {
+        name: enMessages.priceSheetSendMail,
+      });
+
+      // Clicking Download before panel is ready opens the Download tab first.
+      fireEvent.click(toolbarDownloadBtn);
+      expect(downloadTab).toHaveAttribute('aria-selected', 'true');
+      expect(downloadPanelState.downloadSpy).not.toHaveBeenCalled();
+
+      await screen.findByTestId('mock-download-panel');
+      expect(downloadPanelState.mountCount).toBe(1);
+      expect(downloadPanelState.latestProps?.version).toBe(123456789);
+      expect(downloadPanelState.latestProps?.unsaved).toBe(false);
+
+      // Report ready from DownloadPanel, then switch back to Rates tab.
+      act(() => {
+        downloadPanelState.latestProps?.onReadyChange(true);
+      });
+      fireEvent.click(ratesTab);
+      expect(ratesTab).toHaveAttribute('aria-selected', 'true');
+      // Panel stays mounted (hidden with CSS) after switching away.
+      expect(screen.getByTestId('mock-download-panel')).toBeInTheDocument();
+      expect(downloadPanelState.mountCount).toBe(1);
+
+      // Now toolbar Download and Send as mail invoke actionsRef directly.
+      fireEvent.click(toolbarDownloadBtn);
+      expect(downloadPanelState.downloadSpy).toHaveBeenCalledTimes(1);
+      expect(ratesTab).toHaveAttribute('aria-selected', 'true');
+
+      fireEvent.click(toolbarMailBtn);
+      expect(downloadPanelState.mailSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows Needs internet instead of mounting DownloadPanel when offline', () => {
+      renderSheet(makeSession({ online: false }));
+
+      const downloadTab = screen.getByRole('tab', {
+        name: enMessages.priceSheetDownload,
+      });
+      fireEvent.click(downloadTab);
+
+      expect(
+        screen.getByText(enMessages.priceSheetNeedsInternet),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('mock-download-panel'),
+      ).not.toBeInTheDocument();
+      expect(downloadPanelState.mountCount).toBe(0);
+    });
+
+    it('handles a DownloadPanel load/render failure without crashing the sheet', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      downloadPanelState.shouldThrow = true;
+
+      renderSheet(makeSession({ online: true }));
+
+      fireEvent.click(
+        screen.getByRole('tab', { name: enMessages.priceSheetDownload }),
+      );
+
+      expect(
+        await screen.findByText(enMessages.priceSheetNeedsInternet),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('mock-sheet-grid')).toBeInTheDocument();
+      errorSpy.mockRestore();
+    });
+
+    it('disables Upload when there are unsaved changes, queued edits, saving, or offline', () => {
+      const edit: SheetEdit = {
+        id: 'p1',
+        base: baseOf(samplePrices[0]),
+        patch: { name: 'Edited' },
+      };
+
+      const { unmount: u1 } = renderSheet(makeSession({ edits: { p1: edit } }));
+      expect(
+        screen.getByRole('button', { name: enMessages.uploadPrices }),
+      ).toBeDisabled();
+      u1();
+
+      const { unmount: u2 } = renderSheet(makeSession({ queuedCount: 1 }));
+      expect(
+        screen.getByRole('button', { name: enMessages.uploadPrices }),
+      ).toBeDisabled();
+      u2();
+
+      const { unmount: u3 } = renderSheet(
+        makeSession({ saving: { done: 0, total: 2 } }),
+      );
+      expect(
+        screen.getByRole('button', { name: enMessages.uploadPrices }),
+      ).toBeDisabled();
+      u3();
+
+      renderSheet(makeSession({ online: false }));
+      expect(
+        screen.getByRole('button', { name: enMessages.uploadPrices }),
+      ).toBeDisabled();
+    });
+
+    it('mounts UploadDialog only on first open and refreshes session when upload is applied', async () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      expect(uploadDialogState.mountCount).toBe(0);
+
+      const uploadBtn = screen.getByRole('button', {
+        name: enMessages.uploadPrices,
+      });
+      expect(uploadBtn).toBeEnabled();
+
+      fireEvent.click(uploadBtn);
+
+      await screen.findByTestId('mock-upload-dialog');
+      expect(uploadDialogState.mountCount).toBe(1);
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Trigger upload applied' }),
+      );
+      expect(session.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('supports Add rate in Rates tab (disabled offline) and refreshes session when added', () => {
+      const offlineSession = makeSession({ online: false });
+      const { unmount } = renderSheet(offlineSession);
+      expect(
+        screen.getByRole('button', { name: enMessages.addRate }),
+      ).toBeDisabled();
+      unmount();
+
+      const onlineSession = makeSession({ online: true });
+      renderSheet(onlineSession);
+
+      const addRateBtn = screen.getByRole('button', {
+        name: enMessages.addRate,
+      });
+      expect(addRateBtn).toBeEnabled();
+      fireEvent.click(addRateBtn);
+
+      expect(screen.getByTestId('mock-add-rate-dialog')).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Trigger rate added' }),
+      );
+      expect(onlineSession.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('toggles grid columns from the Columns tab using the same hidden-columns state', () => {
+      renderSheet(makeSession());
+
+      expect(gridState.latestProps?.columns.some((c) => c.id === 'sale')).toBe(
+        true,
+      );
+
+      fireEvent.click(
+        screen.getByRole('tab', { name: enMessages.priceSheetColumns }),
+      );
+
+      const saleCheckbox = screen.getByLabelText(enMessages.salePrice);
+      expect(saleCheckbox).toBeChecked();
+      fireEvent.click(saleCheckbox);
+
+      expect(saleCheckbox).not.toBeChecked();
+      expect(gridState.latestProps?.columns.some((c) => c.id === 'sale')).toBe(
+        false,
+      );
     });
   });
 });

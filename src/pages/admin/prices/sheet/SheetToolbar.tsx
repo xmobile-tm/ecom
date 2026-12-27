@@ -5,11 +5,14 @@ import {
 import { fill, hairline, navy } from '@/styles/theme';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import DownloadIcon from '@mui/icons-material/Download';
+import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import RedoIcon from '@mui/icons-material/Redo';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SaveIcon from '@mui/icons-material/Save';
 import SearchIcon from '@mui/icons-material/Search';
 import UndoIcon from '@mui/icons-material/Undo';
+import UploadIcon from '@mui/icons-material/Upload';
 import {
   Box,
   Button,
@@ -34,11 +37,34 @@ import type { RowFilter } from './rows';
 import type { SheetRate } from './types';
 
 const FILTER_SELECT_SX = {
-  height: 32,
-  fontSize: 13.5,
+  height: 38,
+  fontSize: 15,
+  fontWeight: 700,
   '& .MuiSelect-select': {
     py: 0,
-    lineHeight: '32px',
+    lineHeight: '38px',
+    fontSize: 15,
+    fontWeight: 700,
+  },
+};
+
+const FILTER_MENU_ITEM_SX = {
+  fontSize: 15,
+  fontWeight: 700,
+};
+
+const FILTER_MENU_PROPS = {
+  PaperProps: {
+    sx: {
+      '& .MuiMenuItem-root': {
+        fontSize: 15,
+        fontWeight: 700,
+      },
+      '& .MuiMenuItem-root .MuiTypography-root': {
+        fontSize: 15,
+        fontWeight: 700,
+      },
+    },
   },
 };
 
@@ -62,6 +88,10 @@ export interface SheetToolbarProps {
   onDiscardAll: () => void;
   onRefresh: () => void;
   onOpenFind: () => void;
+  uploadDisabled: boolean;
+  onMail: () => void;
+  onDownload: () => void;
+  onOpenUpload: () => void;
 }
 
 export default function SheetToolbar({
@@ -84,6 +114,10 @@ export default function SheetToolbar({
   onDiscardAll,
   onRefresh,
   onOpenFind,
+  uploadDisabled,
+  onMail,
+  onDownload,
+  onOpenUpload,
 }: SheetToolbarProps) {
   const t = useTranslations();
 
@@ -111,10 +145,12 @@ export default function SheetToolbar({
         component="header"
         sx={{
           display: 'flex',
+          flexWrap: 'wrap',
           alignItems: 'center',
           gap: 1,
           px: 1.5,
-          height: 46,
+          py: 0.75,
+          minHeight: 52,
           bgcolor: '#fff',
           borderBottom: `1px solid ${hairline}`,
         }}
@@ -135,7 +171,7 @@ export default function SheetToolbar({
           component="h1"
           noWrap
           sx={{
-            fontSize: 16,
+            fontSize: 18,
             fontWeight: 700,
             color: navy,
             mr: 'auto',
@@ -197,10 +233,64 @@ export default function SheetToolbar({
           size="small"
           variant="outlined"
           color="inherit"
+          startIcon={<MailOutlineIcon fontSize="small" />}
+          onClick={onMail}
+          sx={{
+            textTransform: 'none',
+            height: 38,
+            fontSize: 15,
+            fontWeight: 700,
+          }}
+        >
+          {t('priceSheetSendMail')}
+        </Button>
+
+        <Button
+          size="small"
+          variant="outlined"
+          color="inherit"
+          startIcon={<DownloadIcon fontSize="small" />}
+          onClick={onDownload}
+          sx={{
+            textTransform: 'none',
+            height: 38,
+            fontSize: 15,
+            fontWeight: 700,
+          }}
+        >
+          {t('priceSheetDownload')}
+        </Button>
+
+        <Button
+          size="small"
+          variant="outlined"
+          color="inherit"
+          startIcon={<UploadIcon fontSize="small" />}
+          disabled={uploadDisabled}
+          onClick={onOpenUpload}
+          sx={{
+            textTransform: 'none',
+            height: 38,
+            fontSize: 15,
+            fontWeight: 700,
+          }}
+        >
+          {t('uploadPrices')}
+        </Button>
+
+        <Button
+          size="small"
+          variant="outlined"
+          color="inherit"
           startIcon={<DeleteOutlineIcon fontSize="small" />}
           disabled={unsavedCount === 0 || isSaving}
           onClick={() => onDiscardOpenChange(true)}
-          sx={{ textTransform: 'none', height: 32 }}
+          sx={{
+            textTransform: 'none',
+            height: 38,
+            fontSize: 15,
+            fontWeight: 700,
+          }}
         >
           {t('discard')}
         </Button>
@@ -213,7 +303,9 @@ export default function SheetToolbar({
           onClick={onSave}
           sx={{
             textTransform: 'none',
-            height: 32,
+            height: 38,
+            fontSize: 15,
+            fontWeight: 700,
             bgcolor: navy,
             '&:hover': { bgcolor: '#1A1258' },
           }}
@@ -251,7 +343,19 @@ export default function SheetToolbar({
           sx={{
             width: 240,
             bgcolor: '#fff',
-            '& .MuiInputBase-root': { height: 32, fontSize: 13.5 },
+            '& .MuiInputBase-root': {
+              height: 38,
+              fontSize: 15,
+              fontWeight: 700,
+            },
+            '& .MuiInputBase-input': {
+              fontSize: 15,
+              fontWeight: 700,
+            },
+            '& input::placeholder': {
+              fontSize: 15,
+              fontWeight: 700,
+            },
           }}
         />
 
@@ -260,10 +364,18 @@ export default function SheetToolbar({
             displayEmpty
             value={filter.categoryId}
             inputProps={{ 'aria-label': t('category') }}
+            MenuProps={FILTER_MENU_PROPS}
             renderValue={(selected) => {
               if (selected === '') {
                 return (
-                  <Box component="span" sx={{ color: 'text.secondary' }}>
+                  <Box
+                    component="span"
+                    sx={{
+                      color: 'text.secondary',
+                      fontSize: 15,
+                      fontWeight: 700,
+                    }}
+                  >
                     {t('category')}
                   </Box>
                 );
@@ -277,7 +389,9 @@ export default function SheetToolbar({
             }
             sx={FILTER_SELECT_SX}
           >
-            <MenuItem value="">{t('allCategories')}</MenuItem>
+            <MenuItem value="" sx={FILTER_MENU_ITEM_SX}>
+              {t('allCategories')}
+            </MenuItem>
             {categoryMenuItems(categories)}
           </Select>
         </FormControl>
@@ -287,10 +401,18 @@ export default function SheetToolbar({
             displayEmpty
             value={filter.only}
             inputProps={{ 'aria-label': t('all') }}
+            MenuProps={FILTER_MENU_PROPS}
             renderValue={(selected) => {
               if (selected === '') {
                 return (
-                  <Box component="span" sx={{ color: 'text.secondary' }}>
+                  <Box
+                    component="span"
+                    sx={{
+                      color: 'text.secondary',
+                      fontSize: 15,
+                      fontWeight: 700,
+                    }}
+                  >
                     {t('all')}
                   </Box>
                 );
@@ -308,13 +430,21 @@ export default function SheetToolbar({
             }
             sx={FILTER_SELECT_SX}
           >
-            <MenuItem value="">{t('all')}</MenuItem>
-            <MenuItem value="edited">{t('priceSheetOnlyEdited')}</MenuItem>
-            <MenuItem value="attention">
+            <MenuItem value="" sx={FILTER_MENU_ITEM_SX}>
+              {t('all')}
+            </MenuItem>
+            <MenuItem value="edited" sx={FILTER_MENU_ITEM_SX}>
+              {t('priceSheetOnlyEdited')}
+            </MenuItem>
+            <MenuItem value="attention" sx={FILTER_MENU_ITEM_SX}>
               {t('priceSheetOnlyAttention')}
             </MenuItem>
-            <MenuItem value="onSale">{t('priceSheetOnSale')}</MenuItem>
-            <MenuItem value="outOfStock">{t('outOfStock')}</MenuItem>
+            <MenuItem value="onSale" sx={FILTER_MENU_ITEM_SX}>
+              {t('priceSheetOnSale')}
+            </MenuItem>
+            <MenuItem value="outOfStock" sx={FILTER_MENU_ITEM_SX}>
+              {t('outOfStock')}
+            </MenuItem>
           </Select>
         </FormControl>
 
@@ -323,10 +453,18 @@ export default function SheetToolbar({
             displayEmpty
             value={filter.rateId == null ? '' : String(filter.rateId)}
             inputProps={{ 'aria-label': t('rate') }}
+            MenuProps={FILTER_MENU_PROPS}
             renderValue={(selected) => {
               if (selected === '') {
                 return (
-                  <Box component="span" sx={{ color: 'text.secondary' }}>
+                  <Box
+                    component="span"
+                    sx={{
+                      color: 'text.secondary',
+                      fontSize: 15,
+                      fontWeight: 700,
+                    }}
+                  >
                     {t('rate')}
                   </Box>
                 );
@@ -343,9 +481,15 @@ export default function SheetToolbar({
             }}
             sx={FILTER_SELECT_SX}
           >
-            <MenuItem value="">{t('allRates')}</MenuItem>
+            <MenuItem value="" sx={FILTER_MENU_ITEM_SX}>
+              {t('allRates')}
+            </MenuItem>
             {rates.map((rate) => (
-              <MenuItem key={rate.id} value={String(rate.id)}>
+              <MenuItem
+                key={rate.id}
+                value={String(rate.id)}
+                sx={FILTER_MENU_ITEM_SX}
+              >
                 {rate.name} ({rate.rate})
               </MenuItem>
             ))}
@@ -356,7 +500,12 @@ export default function SheetToolbar({
           <Button
             size="small"
             onClick={onClearFilters}
-            sx={{ textTransform: 'none', height: 32 }}
+            sx={{
+              textTransform: 'none',
+              height: 38,
+              fontSize: 15,
+              fontWeight: 700,
+            }}
           >
             {t('clearFilters')}
           </Button>
@@ -370,14 +519,18 @@ export default function SheetToolbar({
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle>{t('discard')}</DialogTitle>
+        <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+          {t('discard')}
+        </DialogTitle>
         <DialogContent>
-          <DialogContentText>{t('priceSheetDiscardConfirm')}</DialogContentText>
+          <DialogContentText sx={{ fontSize: 15, fontWeight: 700 }}>
+            {t('priceSheetDiscardConfirm')}
+          </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button
             onClick={() => onDiscardOpenChange(false)}
-            sx={{ textTransform: 'none' }}
+            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
           >
             {t('cancel')}
           </Button>
@@ -389,7 +542,7 @@ export default function SheetToolbar({
               onDiscardOpenChange(false);
               onDiscardAll();
             }}
-            sx={{ textTransform: 'none' }}
+            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
           >
             {t('discard')}
           </Button>

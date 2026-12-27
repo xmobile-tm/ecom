@@ -205,7 +205,9 @@ export default function AttentionDialog({
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{t('priceSheetConflictTitle')}</DialogTitle>
+      <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+        {t('priceSheetConflictTitle')}
+      </DialogTitle>
       <DialogContent
         dividers
         sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
@@ -236,10 +238,18 @@ export default function AttentionDialog({
                   }}
                 >
                   <Box>
-                    <Typography variant="subtitle2" fontWeight={700}>
+                    <Typography
+                      variant="subtitle2"
+                      fontWeight={700}
+                      sx={{ fontSize: 16 }}
+                    >
                       {title}
                     </Typography>
-                    <Typography variant="caption" color="warning.dark">
+                    <Typography
+                      variant="caption"
+                      color="warning.dark"
+                      sx={{ fontSize: 15, fontWeight: 700 }}
+                    >
                       {t('priceSheetConflict')}
                     </Typography>
                   </Box>
@@ -250,6 +260,8 @@ export default function AttentionDialog({
                       onClick={() => onKeepMine(edit.id)}
                       sx={{
                         textTransform: 'none',
+                        fontSize: 15,
+                        fontWeight: 700,
                         bgcolor: navy,
                         '&:hover': { bgcolor: '#1A1258' },
                       }}
@@ -260,7 +272,11 @@ export default function AttentionDialog({
                       size="small"
                       variant="outlined"
                       onClick={() => onKeepTheirs(edit.id)}
-                      sx={{ textTransform: 'none' }}
+                      sx={{
+                        textTransform: 'none',
+                        fontSize: 15,
+                        fontWeight: 700,
+                      }}
                     >
                       {t('priceSheetTheirs')}
                     </Button>
@@ -268,14 +284,19 @@ export default function AttentionDialog({
                 </Box>
 
                 {diffs.length > 0 && (
-                  <Table size="small">
+                  <Table
+                    size="small"
+                    sx={{
+                      '& .MuiTableCell-root': { fontSize: 15, fontWeight: 700 },
+                    }}
+                  >
                     <TableHead>
                       <TableRow>
                         <TableCell sx={{ color: muted, py: 0.5 }} />
-                        <TableCell sx={{ fontWeight: 600, py: 0.5 }}>
+                        <TableCell sx={{ fontWeight: 700, py: 0.5 }}>
                           {t('priceSheetMine')}
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 600, py: 0.5 }}>
+                        <TableCell sx={{ fontWeight: 700, py: 0.5 }}>
                           {t('priceSheetTheirs')}
                         </TableCell>
                       </TableRow>
@@ -286,7 +307,7 @@ export default function AttentionDialog({
                           <TableCell sx={{ color: muted, py: 0.5 }}>
                             {diff.label}
                           </TableCell>
-                          <TableCell sx={{ fontWeight: 600, py: 0.5 }}>
+                          <TableCell sx={{ fontWeight: 700, py: 0.5 }}>
                             {diff.mine}
                           </TableCell>
                           <TableCell sx={{ py: 0.5 }}>{diff.theirs}</TableCell>
@@ -322,7 +343,11 @@ export default function AttentionDialog({
               }}
             >
               <Box>
-                <Typography variant="subtitle2" fontWeight={700}>
+                <Typography
+                  variant="subtitle2"
+                  fontWeight={700}
+                  sx={{ fontSize: 16 }}
+                >
                   {title}
                 </Typography>
                 <Typography
@@ -330,6 +355,7 @@ export default function AttentionDialog({
                   color={
                     edit.notice === 'repriced' ? 'text.secondary' : 'error.main'
                   }
+                  sx={{ fontSize: 15, fontWeight: 700 }}
                 >
                   {t(messageKey)}
                 </Typography>
@@ -339,7 +365,12 @@ export default function AttentionDialog({
                 variant="outlined"
                 color={edit.notice === 'missing' ? 'error' : 'inherit'}
                 onClick={() => onDiscard([edit.id])}
-                sx={{ textTransform: 'none', flexShrink: 0 }}
+                sx={{
+                  textTransform: 'none',
+                  flexShrink: 0,
+                  fontSize: 15,
+                  fontWeight: 700,
+                }}
               >
                 {t('discard')}
               </Button>
@@ -348,7 +379,10 @@ export default function AttentionDialog({
         })}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} sx={{ textTransform: 'none' }}>
+        <Button
+          onClick={onClose}
+          sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+        >
           {t('close')}
         </Button>
       </DialogActions>

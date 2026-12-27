@@ -12,23 +12,26 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Paper,
   Snackbar,
-  Table,
-  TableBody,
-  TableCell,
-  TableRow,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
 import { useTranslations } from 'next-intl';
+import dynamic, { type DynamicOptionsLoadingProps } from 'next/dynamic';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
+  Component,
+  Fragment,
+  type ReactNode,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -37,10 +40,17 @@ import {
   useState,
 } from 'react';
 
+import AddRateDialog from './AddRateDialog';
 import AttentionDialog from './AttentionDialog';
+import type { ExportActions } from './DownloadPanel';
 import { applyPatch, reviewReasons, type ReviewReason } from './edits';
 import FindBar from './FindBar';
-import { cellText, COLUMNS, toChange, type SheetColumnId } from './gridModel';
+import {
+  cellText,
+  toChange,
+  visibleColumns,
+  type SheetColumnId,
+} from './gridModel';
 import PickMenu, { type PickAnchor } from './PickMenu';
 import ReviewDialog from './ReviewDialog';
 import {
@@ -52,8 +62,11 @@ import {
 } from './rows';
 import SheetGrid, { type SheetGridHandle } from './SheetGrid';
 import SheetNotice from './SheetNotice';
+import SheetSidebar, { type SidebarTab } from './SheetSidebar';
 import SheetToolbar from './SheetToolbar';
 import type { CellChange, SheetEdits } from './types';
+import type { UploadDialogProps } from './UploadDialog';
+import { useHiddenColumns } from './useHiddenColumns';
 import { useSheetSession } from './useSheetSession';
 
 const EMPTY_FILTER: RowFilter = {
@@ -121,6 +134,127 @@ function formatSum(value: number): string {
   return `${sign}${grouped}${fracPart}`;
 }
 
+function UploadChunkFallback({ error, retry }: DynamicOptionsLoadingProps) {
+  const t = useTranslations();
+  const [dismissed, setDismissed] = useState(false);
+
+  if (!error || dismissed) return null;
+
+  return (
+    <Snackbar
+      open
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      onClose={() => setDismissed(true)}
+    >
+      <Alert
+        severity="error"
+        variant="filled"
+        onClose={() => setDismissed(true)}
+        sx={{ fontSize: 15, fontWeight: 700 }}
+        action={
+          retry != null ? (
+            <Button
+              color="inherit"
+              size="small"
+              onClick={retry}
+              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+            >
+              {t('priceSheetTryAgain')}
+            </Button>
+          ) : undefined
+        }
+      >
+        {t('priceSheetNeedsInternet')}
+      </Alert>
+    </Snackbar>
+  );
+}
+
+const UploadDialog = dynamic<UploadDialogProps>(
+  () => import('./UploadDialog'),
+  {
+    ssr: false,
+    loading: UploadChunkFallback,
+  },
+);
+
+interface UploadErrorBoundaryProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  message: string;
+  retryLabel: string;
+  closeLabel: string;
+  children: ReactNode;
+}
+
+interface UploadErrorBoundaryState {
+  hasError: boolean;
+  retryKey: number;
+}
+
+class UploadErrorBoundary extends Component<
+  UploadErrorBoundaryProps,
+  UploadErrorBoundaryState
+> {
+  constructor(props: UploadErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, retryKey: 0 };
+  }
+
+  static getDerivedStateFromError(): Partial<UploadErrorBoundaryState> {
+    return { hasError: true };
+  }
+
+  handleRetry = () => {
+    this.setState((prev) => ({
+      hasError: false,
+      retryKey: prev.retryKey + 1,
+    }));
+  };
+
+  render() {
+    const { hasError, retryKey } = this.state;
+    const { open, onClose, title, message, retryLabel, closeLabel, children } =
+      this.props;
+
+    if (hasError) {
+      return (
+        <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+          <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+            {title}
+          </DialogTitle>
+          <DialogContent>
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ fontSize: 15, fontWeight: 700 }}
+            >
+              {message}
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={this.handleRetry}
+              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+            >
+              {retryLabel}
+            </Button>
+            <Button
+              onClick={onClose}
+              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+            >
+              {closeLabel}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      );
+    }
+
+    return <Fragment key={retryKey}>{children}</Fragment>;
+  }
+}
+
 export default function PriceSheet() {
   const t = useTranslations();
   const router = useRouter();
@@ -157,8 +291,18 @@ export default function PriceSheet() {
     keepTheirs,
   } = session;
 
+  const { hidden, toggle: toggleColumn } = useHiddenColumns();
+  const columns = useMemo(() => visibleColumns(hidden), [hidden]);
+
   const gridRef = useRef<SheetGridHandle | null>(null);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
+  const exportActionsRef = useRef<ExportActions | null>(null);
+
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('rates');
+  const [downloadReady, setDownloadReady] = useState(false);
+  const [addRateOpen, setAddRateOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadMounted, setUploadMounted] = useState(false);
 
   const [filter, setFilter] = useState<RowFilter>(EMPTY_FILTER);
   const deferredText = useDeferredValue(filter.text);
@@ -284,6 +428,7 @@ export default function PriceSheet() {
   );
 
   const unsavedCount = useMemo(() => Object.keys(edits).length, [edits]);
+  const hasUnsaved = unsavedCount > 0 || queuedCount > 0 || saving != null;
 
   const attentionCount = useMemo(
     () => Object.values(edits).filter((edit) => edit.notice != null).length,
@@ -366,6 +511,31 @@ export default function PriceSheet() {
     }
   }, [refresh]);
 
+  const handleToolbarDownload = useCallback(() => {
+    if (downloadReady && exportActionsRef.current != null) {
+      exportActionsRef.current.download();
+    } else {
+      setSidebarTab('download');
+    }
+  }, [downloadReady]);
+
+  const handleToolbarMail = useCallback(() => {
+    if (downloadReady && exportActionsRef.current != null) {
+      exportActionsRef.current.mail();
+    } else {
+      setSidebarTab('download');
+    }
+  }, [downloadReady]);
+
+  const handleOpenUpload = useCallback(() => {
+    setUploadMounted(true);
+    setUploadOpen(true);
+  }, []);
+
+  const handleExternalDataChanged = useCallback(() => {
+    refresh();
+  }, [refresh]);
+
   const handlePick = useCallback(
     (field: 'rate' | 'category', ids: string[], anchor: PickAnchor) => {
       setPickState({ field, ids, anchor });
@@ -378,19 +548,24 @@ export default function PriceSheet() {
     gridRef.current?.focus();
   }, []);
 
-  // Find & Replace across searchable columns using un-separated raw numbers.
+  // Close open picker if visible columns change so anchor coordinates stay valid.
+  useEffect(() => {
+    setPickState(null);
+  }, [columns]);
+
+  // Find & Replace across visible searchable columns using un-separated raw numbers.
   const findColIndices = useMemo(
     () =>
       FIND_COL_IDS.map((id) =>
-        COLUMNS.findIndex((col) => col.id === id),
+        columns.findIndex((col) => col.id === id),
       ).filter((idx) => idx >= 0),
-    [],
+    [columns],
   );
 
   const getSearchText = useCallback(
     (row: SheetRow, col: number): string => {
       if (row.kind !== 'price') return '';
-      const colDef = COLUMNS[col];
+      const colDef = columns[col];
       if (colDef == null) return '';
       const price = pricesById.get(row.id);
       if (price == null) return '';
@@ -398,7 +573,7 @@ export default function PriceSheet() {
       const text = cellText(patched, colDef.id, row.no, rates, categoryNames);
       return colDef.money ? text.replace(/,/g, '') : text;
     },
-    [pricesById, edits, rates, categoryNames],
+    [columns, pricesById, edits, rates, categoryNames],
   );
 
   const matches = useMemo(() => {
@@ -446,7 +621,7 @@ export default function PriceSheet() {
     if (matches.length === 0 || findQuery === '') return;
     const target = matches[activeMatchIndex];
     const row = rows[target.row];
-    const colDef = COLUMNS[target.col];
+    const colDef = columns[target.col];
     if (row == null || row.kind !== 'price' || colDef == null) return;
 
     const currentText = getSearchText(row, target.col);
@@ -474,6 +649,7 @@ export default function PriceSheet() {
     findQuery,
     findReplacement,
     rows,
+    columns,
     getSearchText,
     rates,
     categoryNames,
@@ -490,7 +666,7 @@ export default function PriceSheet() {
     for (let i = 0; i < matches.length; i += 1) {
       const target = matches[i];
       const row = rows[target.row];
-      const colDef = COLUMNS[target.col];
+      const colDef = columns[target.col];
       if (row == null || row.kind !== 'price' || colDef == null) continue;
 
       const currentText = getSearchText(row, target.col);
@@ -524,6 +700,7 @@ export default function PriceSheet() {
     findQuery,
     findReplacement,
     rows,
+    columns,
     getSearchText,
     rates,
     categoryNames,
@@ -555,7 +732,12 @@ export default function PriceSheet() {
   }, []);
 
   const anyDialogOpen =
-    reviewOpen || attentionOpen || discardOpen || pickState != null;
+    reviewOpen ||
+    attentionOpen ||
+    discardOpen ||
+    addRateOpen ||
+    uploadOpen ||
+    pickState != null;
 
   // Window keyboard shortcuts using event.code for layout independence.
   useEffect(() => {
@@ -657,7 +839,7 @@ export default function PriceSheet() {
             gap: 2,
           }}
         >
-          <Typography variant="body1" fontWeight={600}>
+          <Typography variant="body1" fontWeight={700} sx={{ fontSize: 16 }}>
             {t('priceSheetPhone')}
           </Typography>
           <Button
@@ -666,6 +848,8 @@ export default function PriceSheet() {
             variant="contained"
             sx={{
               textTransform: 'none',
+              fontSize: 15,
+              fontWeight: 700,
               bgcolor: navy,
               '&:hover': { bgcolor: '#1A1258' },
             }}
@@ -726,7 +910,7 @@ export default function PriceSheet() {
             gap: 2,
           }}
         >
-          <Typography variant="body1" fontWeight={600}>
+          <Typography variant="body1" fontWeight={700} sx={{ fontSize: 16 }}>
             {status === 'busy'
               ? t('priceSheetBusy')
               : t('priceSheetEmptyOffline')}
@@ -742,6 +926,8 @@ export default function PriceSheet() {
             }}
             sx={{
               textTransform: 'none',
+              fontSize: 15,
+              fontWeight: 700,
               bgcolor: navy,
               '&:hover': { bgcolor: '#1A1258' },
             }}
@@ -793,6 +979,10 @@ export default function PriceSheet() {
           setFindReplace(false);
           setFindOpen(true);
         }}
+        uploadDisabled={hasUnsaved || !online}
+        onMail={handleToolbarMail}
+        onDownload={handleToolbarDownload}
+        onOpenUpload={handleOpenUpload}
       />
 
       <SheetNotice
@@ -823,6 +1013,7 @@ export default function PriceSheet() {
         >
           <SheetGrid
             ref={gridRef}
+            columns={columns}
             rows={rows}
             pricesById={pricesById}
             edits={edits}
@@ -853,100 +1044,27 @@ export default function PriceSheet() {
           />
         </Box>
 
-        {/* Read-only rates sidebar */}
-        <Box
-          component="aside"
-          sx={{
-            width: 210,
-            flexShrink: 0,
-            borderLeft: `1px solid ${hairline}`,
-            bgcolor: fill,
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-          }}
-        >
-          <Box
-            sx={{
-              px: 1.25,
-              py: 1,
-              borderBottom: `1px solid ${hairline}`,
-              bgcolor: '#fff',
-            }}
-          >
-            <Typography variant="caption" fontWeight={700} color={navy}>
-              {t('rate')}
-            </Typography>
-          </Box>
-
-          <Box sx={{ flex: 1, overflowY: 'auto' }}>
-            <Table size="small">
-              <TableBody>
-                {rates.map((rate) => (
-                  <TableRow key={rate.id}>
-                    <TableCell sx={{ py: 0.75, px: 1.25, fontSize: 12.5 }}>
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 0.5,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span>{rate.name}</span>
-                        {rate.isDefault && (
-                          <Chip
-                            size="small"
-                            label={t('default')}
-                            sx={{
-                              height: 18,
-                              fontSize: 10,
-                              '& .MuiChip-label': { px: 0.75 },
-                            }}
-                          />
-                        )}
-                      </Box>
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{
-                        py: 0.75,
-                        px: 1.25,
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {rate.rate}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Box>
-
-          <Box
-            sx={{ p: 1, borderTop: `1px solid ${hairline}`, bgcolor: '#fff' }}
-          >
-            <Button
-              component={Link}
-              href="/admin/prices/update"
-              size="small"
-              variant="outlined"
-              fullWidth
-              sx={{ textTransform: 'none', fontSize: 12 }}
-            >
-              {t('updatePrices')}
-            </Button>
-          </Box>
-        </Box>
+        <SheetSidebar
+          tab={sidebarTab}
+          onTabChange={setSidebarTab}
+          rates={rates}
+          labels={labels}
+          hidden={hidden}
+          onToggleColumn={toggleColumn}
+          online={online}
+          unsaved={hasUnsaved}
+          version={savedAt}
+          exportActionsRef={exportActionsRef}
+          onDownloadReadyChange={setDownloadReady}
+          onAddRate={() => setAddRateOpen(true)}
+        />
       </Box>
 
       {/* Bottom status bar */}
       <Box
         component="footer"
         sx={{
-          height: 28,
+          height: 36,
           flexShrink: 0,
           borderTop: `1px solid ${hairline}`,
           bgcolor: fill,
@@ -954,7 +1072,8 @@ export default function PriceSheet() {
           display: 'flex',
           alignItems: 'center',
           gap: 2,
-          fontSize: 12,
+          fontSize: 15,
+          fontWeight: 700,
           color: muted,
           overflow: 'hidden',
         }}
@@ -970,13 +1089,22 @@ export default function PriceSheet() {
               display: 'inline-block',
             }}
           />
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ fontSize: 15, fontWeight: 700 }}
+          >
             {online ? t('chatOnline') : t('chatOffline')}
           </Typography>
         </Box>
 
         {savedAt != null && (
-          <Typography variant="caption" color="text.secondary" noWrap>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ fontSize: 15, fontWeight: 700 }}
+          >
             {t('priceSheetUpdatedAt', { time: formatSavedTime(savedAt) })}
           </Typography>
         )}
@@ -984,22 +1112,34 @@ export default function PriceSheet() {
         {unsavedCount > 0 && (
           <Typography
             variant="caption"
-            fontWeight={600}
+            fontWeight={700}
             color="text.primary"
             noWrap
+            sx={{ fontSize: 15 }}
           >
             {t('priceSheetUnsaved', { count: unsavedCount })}
           </Typography>
         )}
 
         {queuedCount > 0 && (
-          <Typography variant="caption" color="warning.dark" noWrap>
+          <Typography
+            variant="caption"
+            color="warning.dark"
+            noWrap
+            sx={{ fontSize: 15, fontWeight: 700 }}
+          >
             {t('priceSheetQueued', { count: queuedCount })}
           </Typography>
         )}
 
         {saving != null && (
-          <Typography variant="caption" color={navy} fontWeight={600} noWrap>
+          <Typography
+            variant="caption"
+            color={navy}
+            fontWeight={700}
+            noWrap
+            sx={{ fontSize: 15 }}
+          >
             {t('priceSheetSaving', { done: saving.done, total: saving.total })}
           </Typography>
         )}
@@ -1014,7 +1154,12 @@ export default function PriceSheet() {
           }}
         >
           {selection.count > 0 && (
-            <Typography variant="caption" color="text.secondary" noWrap>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              noWrap
+              sx={{ fontSize: 15, fontWeight: 700 }}
+            >
               {t('priceSheetSelected', { count: selection.count })}
             </Typography>
           )}
@@ -1022,8 +1167,9 @@ export default function PriceSheet() {
             <Typography
               variant="caption"
               color="text.primary"
-              fontWeight={600}
+              fontWeight={700}
               noWrap
+              sx={{ fontSize: 15 }}
             >
               {t('priceSheetSum', { sum: formatSum(selection.sum) })}
             </Typography>
@@ -1064,6 +1210,29 @@ export default function PriceSheet() {
         onClose={handlePickClose}
       />
 
+      <AddRateDialog
+        open={addRateOpen}
+        onClose={() => setAddRateOpen(false)}
+        onAdded={handleExternalDataChanged}
+      />
+
+      {uploadMounted && (
+        <UploadErrorBoundary
+          open={uploadOpen}
+          onClose={() => setUploadOpen(false)}
+          title={t('uploadPrices')}
+          message={t('priceSheetNeedsInternet')}
+          retryLabel={t('priceSheetTryAgain')}
+          closeLabel={t('close')}
+        >
+          <UploadDialog
+            open={uploadOpen}
+            onClose={() => setUploadOpen(false)}
+            onApplied={handleExternalDataChanged}
+          />
+        </UploadErrorBoundary>
+      )}
+
       <Snackbar
         open={snack != null}
         autoHideDuration={4000}
@@ -1075,7 +1244,7 @@ export default function PriceSheet() {
             severity={snack.severity}
             onClose={() => setSnack(null)}
             variant="filled"
-            sx={{ width: '100%' }}
+            sx={{ width: '100%', fontSize: 15, fontWeight: 700 }}
           >
             {snack.text}
           </Alert>

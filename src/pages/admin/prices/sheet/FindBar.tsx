@@ -105,7 +105,11 @@ export default function FindBar({
           inputProps={{ 'aria-label': t('priceSheetFind') }}
           sx={{
             flex: 1,
-            '& .MuiInputBase-root': { height: 30, fontSize: 13 },
+            '& .MuiInputBase-root': {
+              height: 36,
+              fontSize: 15,
+              fontWeight: 700,
+            },
           }}
         />
 
@@ -113,8 +117,10 @@ export default function FindBar({
           variant="caption"
           sx={{
             color: muted,
-            minWidth: 46,
+            minWidth: 56,
             textAlign: 'center',
+            fontSize: 15,
+            fontWeight: 700,
             fontVariantNumeric: 'tabular-nums',
           }}
         >
@@ -170,7 +176,11 @@ export default function FindBar({
             inputProps={{ 'aria-label': t('priceSheetReplaceWith') }}
             sx={{
               flex: 1,
-              '& .MuiInputBase-root': { height: 30, fontSize: 13 },
+              '& .MuiInputBase-root': {
+                height: 36,
+                fontSize: 15,
+                fontWeight: 700,
+              },
             }}
           />
 
@@ -179,7 +189,14 @@ export default function FindBar({
             variant="outlined"
             disabled={matchCount === 0}
             onClick={onReplace}
-            sx={{ textTransform: 'none', height: 30, px: 1, minWidth: 0 }}
+            sx={{
+              textTransform: 'none',
+              height: 36,
+              px: 1,
+              minWidth: 0,
+              fontSize: 15,
+              fontWeight: 700,
+            }}
           >
             {t('priceSheetReplace')}
           </Button>
@@ -189,7 +206,14 @@ export default function FindBar({
             variant="outlined"
             disabled={matchCount === 0}
             onClick={onReplaceAll}
-            sx={{ textTransform: 'none', height: 30, px: 1, minWidth: 0 }}
+            sx={{
+              textTransform: 'none',
+              height: 36,
+              px: 1,
+              minWidth: 0,
+              fontSize: 15,
+              fontWeight: 700,
+            }}
           >
             {t('priceSheetReplaceAll')}
           </Button>

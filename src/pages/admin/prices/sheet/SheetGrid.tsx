@@ -20,6 +20,7 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,7 +33,6 @@ import {
   cellCopyText,
   cellText,
   clearSaleChanges,
-  COLUMNS,
   fillChanges,
   pasteChanges,
   selectedIdsInColumn,
@@ -40,6 +40,7 @@ import {
   toChange,
   type GridRect,
   type SelectionSummary,
+  type SheetColumnDef,
   type SheetColumnId,
 } from './gridModel';
 import type { SheetRow } from './rows';
@@ -64,6 +65,7 @@ export interface SheetGridHandle {
 }
 
 export interface SheetGridProps {
+  columns: readonly SheetColumnDef[];
   rows: SheetRow[];
   pricesById: Map<string, SheetPrice>;
   edits: SheetEdits;
@@ -91,9 +93,12 @@ interface ActiveEdit {
   committing: boolean;
 }
 
-const ROW_HEIGHT = 28;
-const HEADER_HEIGHT = 32;
+const ROW_HEIGHT = 36;
+const HEADER_HEIGHT = 40;
 const FREEZE_COLUMNS = 2;
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 const EMPTY_SELECTION: GridSelection = {
   columns: CompactSelection.empty(),
@@ -110,7 +115,7 @@ const GRID_THEME: Partial<Theme> = {
   bgHeaderHovered: '#A9C2DF',
   textHeader: '#1A1A1A',
   textHeaderSelected: '#111111',
-  headerFontStyle: 'bold 13px',
+  headerFontStyle: 'bold 16px',
   headerBottomBorderColor: '#8FA7C4',
   borderColor: '#D4D4D4',
   horizontalBorderColor: '#D4D4D4',
@@ -119,7 +124,7 @@ const GRID_THEME: Partial<Theme> = {
   textDark: '#1A1A1A',
   textMedium: '#4B5563',
   textLight: '#6B7280',
-  baseFontStyle: '13px',
+  baseFontStyle: 'bold 16px',
   fontFamily:
     'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   cellHorizontalPadding: 6,
@@ -129,7 +134,7 @@ const GRID_THEME: Partial<Theme> = {
 const SECTION_THEME: Partial<Theme> = {
   bgCell: '#FFFF00',
   textDark: '#FF0000',
-  baseFontStyle: 'bold 13px',
+  baseFontStyle: 'bold 16px',
 };
 
 const EDITED_THEME: Partial<Theme> = {
@@ -245,14 +250,6 @@ function selectionToRanges(
   return ranges;
 }
 
-function defaultColumnWidths(): Record<SheetColumnId, number> {
-  const widths = {} as Record<SheetColumnId, number>;
-  for (let i = 0; i < COLUMNS.length; i += 1) {
-    widths[COLUMNS[i].id] = COLUMNS[i].defaultWidth;
-  }
-  return widths;
-}
-
 function sameSelectionSummary(
   a: SelectionSummary | null,
   b: SelectionSummary,
@@ -276,6 +273,7 @@ function startsWithRelativeBulkOp(raw: string): boolean {
 const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
   function SheetGrid(
     {
+      columns,
       rows,
       pricesById,
       edits,
@@ -294,12 +292,29 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
     const dataEditorRef = useRef<DataEditorRef | null>(null);
     const inputRef = useRef<HTMLInputElement | null>(null);
 
-    const [columnWidths, setColumnWidths] =
-      useState<Record<SheetColumnId, number>>(defaultColumnWidths);
-    const [selection, setSelection] = useState<GridSelection>(EMPTY_SELECTION);
+    const columnsKey = useMemo(
+      () => columns.map((c) => c.id).join(','),
+      [columns],
+    );
 
-    const selectionRef = useRef<GridSelection>(selection);
-    selectionRef.current = selection;
+    const [columnWidths, setColumnWidths] = useState<
+      Partial<Record<SheetColumnId, number>>
+    >({});
+    const [selectionState, setSelectionState] = useState<{
+      key: string;
+      selection: GridSelection;
+    }>(() => ({ key: columnsKey, selection: EMPTY_SELECTION }));
+
+    const selection =
+      selectionState.key === columnsKey
+        ? selectionState.selection
+        : EMPTY_SELECTION;
+
+    const selectionRef = useRef<GridSelection>(EMPTY_SELECTION);
+    const columnsRef = useRef(columns);
+    const prevColumnsKeyRef = useRef(columnsKey);
+    const latestColumnsKeyRef = useRef(columnsKey);
+    latestColumnsKeyRef.current = columnsKey;
 
     const rowsRef = useRef(rows);
     rowsRef.current = rows;
@@ -378,14 +393,15 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
 
     const setSelectionSync = useCallback((next: GridSelection) => {
       selectionRef.current = next;
-      setSelection(next);
+      setSelectionState({ key: latestColumnsKeyRef.current, selection: next });
     }, []);
 
     const selectCell = useCallback(
       (col: number, row: number, vAlign?: 'start' | 'center' | 'end') => {
         const currentRows = rowsRef.current;
-        if (currentRows.length === 0) return;
-        const clampedCol = Math.max(0, Math.min(COLUMNS.length - 1, col));
+        const currentCols = columnsRef.current;
+        if (currentRows.length === 0 || currentCols.length === 0) return;
+        const clampedCol = Math.max(0, Math.min(currentCols.length - 1, col));
         const clampedRow = Math.max(0, Math.min(currentRows.length - 1, row));
         setSelectionSync({
           columns: CompactSelection.empty(),
@@ -411,13 +427,14 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
     const moveSelectionFrom = useCallback(
       (col: number, row: number, dx: number, dy: number) => {
         const currentRows = rowsRef.current;
-        if (currentRows.length === 0) return;
+        const currentCols = columnsRef.current;
+        if (currentRows.length === 0 || currentCols.length === 0) return;
 
         let nextCol = col;
         let nextRow = row;
 
         if (dx !== 0) {
-          nextCol = Math.max(0, Math.min(COLUMNS.length - 1, col + dx));
+          nextCol = Math.max(0, Math.min(currentCols.length - 1, col + dx));
         }
 
         if (dy !== 0) {
@@ -457,11 +474,12 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
         hideInput();
 
         const currentRows = rowsRef.current;
+        const currentCols = columnsRef.current;
         const currentPrices = pricesByIdRef.current;
         const currentEdits = editsRef.current;
         const currentRates = ratesRef.current;
         const currentCats = categoryNamesRef.current;
-        const colDef = COLUMNS[edit.col];
+        const colDef = currentCols[edit.col];
 
         const ranges = selectionToRanges(
           selectionRef.current,
@@ -479,7 +497,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
 
         if (options?.fillSelection && isMultiSelection) {
           const bulkOp =
-            colDef.money && startsWithRelativeBulkOp(raw)
+            colDef?.money && startsWithRelativeBulkOp(raw)
               ? parseBulkOp(raw)
               : null;
 
@@ -490,6 +508,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
               bulkOp,
               currentPrices,
               currentEdits,
+              currentCols,
             );
             if (changes.length > 0) {
               onChangeRef.current(changes);
@@ -506,13 +525,13 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
               const startY = Math.max(0, r.y);
               const endY = Math.min(currentRows.length, r.y + r.height);
               const startX = Math.max(0, r.x);
-              const endX = Math.min(COLUMNS.length, r.x + r.width);
+              const endX = Math.min(currentCols.length, r.x + r.width);
 
               for (let rowIdx = startY; rowIdx < endY; rowIdx += 1) {
                 const targetRow = currentRows[rowIdx];
                 if (targetRow.kind !== 'price') continue;
                 for (let colIdx = startX; colIdx < endX; colIdx += 1) {
-                  const targetCol = COLUMNS[colIdx];
+                  const targetCol = currentCols[colIdx];
                   if (targetCol.readOnly) continue;
                   const key = `${rowIdx}:${colIdx}`;
                   if (seen.has(key)) continue;
@@ -543,7 +562,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
           }
         } else if (raw !== edit.initialRaw) {
           const bulkOp =
-            colDef.money && startsWithRelativeBulkOp(raw)
+            colDef?.money && startsWithRelativeBulkOp(raw)
               ? parseBulkOp(raw)
               : null;
 
@@ -554,6 +573,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
               bulkOp,
               currentPrices,
               currentEdits,
+              currentCols,
             );
             if (changes.length > 0) {
               onChangeRef.current(changes);
@@ -612,7 +632,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
         const targetRow = currentRows[row];
         if (targetRow.kind !== 'price') return false;
 
-        const colDef = COLUMNS[col];
+        const colDef = columnsRef.current[col];
         if (
           colDef == null ||
           colDef.readOnly ||
@@ -685,7 +705,8 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
     );
 
     const openPicker = useCallback((col: number, row: number) => {
-      const colDef = COLUMNS[col];
+      const currentCols = columnsRef.current;
+      const colDef = currentCols[col];
       if (
         colDef == null ||
         (colDef.id !== 'rate' && colDef.id !== 'category')
@@ -697,7 +718,13 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
         selectionRef.current,
         currentRows.length,
       );
-      const ids = selectedIdsInColumn(currentRows, ranges, col, row);
+      const ids = selectedIdsInColumn(
+        currentRows,
+        ranges,
+        col,
+        row,
+        currentCols,
+      );
       if (ids.length === 0) return;
 
       const bounds = dataEditorRef.current?.getBounds(col, row) ?? {
@@ -713,6 +740,23 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
         height: bounds.height,
       });
     }, []);
+
+    // Commit any active edit against the previous column set, then reset
+    // selection and stored column indices whenever the column set changes.
+    useIsomorphicLayoutEffect(() => {
+      if (prevColumnsKeyRef.current === columnsKey) {
+        columnsRef.current = columns;
+        return;
+      }
+      if (activeEditRef.current != null) {
+        commitEdit({ refocusGrid: false });
+      }
+      prevColumnsKeyRef.current = columnsKey;
+      columnsRef.current = columns;
+      ignoreCanvasFocusRef.current = false;
+      lastSummaryRef.current = null;
+      setSelectionSync(EMPTY_SELECTION);
+    }, [columns, columnsKey, commitEdit, setSelectionSync]);
 
     // Cancel stale edit if the underlying row moved or disappeared (e.g. filter change).
     useEffect(() => {
@@ -730,12 +774,18 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
     useEffect(() => {
       if (onSelectionChange == null) return;
       const ranges = selectionToRanges(selection, rows.length);
-      const summary = summarizeSelection(rows, ranges, pricesById, edits);
+      const summary = summarizeSelection(
+        rows,
+        ranges,
+        pricesById,
+        edits,
+        columns,
+      );
       if (!sameSelectionSummary(lastSummaryRef.current, summary)) {
         lastSummaryRef.current = summary;
         onSelectionChange(summary);
       }
-    }, [selection, rows, pricesById, edits, onSelectionChange]);
+    }, [selection, rows, pricesById, edits, columns, onSelectionChange]);
 
     useImperativeHandle(
       ref,
@@ -753,29 +803,33 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
       [commitEdit, selectCell],
     );
 
-    const columns = useMemo<GridColumn[]>(
+    const gridColumns = useMemo<GridColumn[]>(
       () =>
-        COLUMNS.map((col) => ({
+        columns.map((col) => ({
           id: col.id,
           title: labels[col.id] ?? col.id,
           width: columnWidths[col.id] ?? col.defaultWidth,
         })),
-      [labels, columnWidths],
+      [columns, labels, columnWidths],
     );
 
     const highlightRegions = useMemo<Highlight[] | undefined>(() => {
       if (highlight.length === 0) return undefined;
-      return highlight.map((h) => ({
+      const valid = highlight.filter(
+        (h) => h.col >= 0 && h.col < columns.length,
+      );
+      if (valid.length === 0) return undefined;
+      return valid.map((h) => ({
         color: 'rgba(255, 193, 7, 0.38)',
         range: { x: h.col, y: h.row, width: 1, height: 1 },
         style: 'solid',
       }));
-    }, [highlight]);
+    }, [highlight, columns.length]);
 
     const getCellContent = useCallback(
       ([col, row]: Item): GridCell => {
         const sheetRow = rows[row];
-        const colDef = COLUMNS[col];
+        const colDef = columns[col];
         if (sheetRow == null || colDef == null) return EMPTY_CELL;
 
         if (sheetRow.kind === 'section') {
@@ -845,7 +899,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
           themeOverride,
         };
       },
-      [rows, pricesById, edits, rates, categoryNames, getPatchedPrice],
+      [columns, rows, pricesById, edits, rates, categoryNames, getPatchedPrice],
     );
 
     const handleColumnResize = useCallback(
@@ -868,7 +922,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
 
     const handleCellActivated = useCallback(
       ([col, row]: Item) => {
-        const colDef = COLUMNS[col];
+        const colDef = columnsRef.current[col];
         if (colDef == null) return;
         if (colDef.id === 'rate' || colDef.id === 'category') {
           openPicker(col, row);
@@ -883,6 +937,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
       (newValues: readonly EditListItem[]) => {
         const changes: CellChange[] = [];
         const currentRows = rowsRef.current;
+        const currentCols = columnsRef.current;
 
         for (let i = 0; i < newValues.length; i += 1) {
           const {
@@ -890,7 +945,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
             value,
           } = newValues[i];
           if (value.kind !== GridCellKind.Boolean) continue;
-          if (COLUMNS[col]?.id !== 'outOfStock') continue;
+          if (currentCols[col]?.id !== 'outOfStock') continue;
           const sheetRow = currentRows[row];
           if (sheetRow == null || sheetRow.kind !== 'price') continue;
           changes.push({
@@ -916,6 +971,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
         event.fillDestination,
         pricesByIdRef.current,
         editsRef.current,
+        columnsRef.current,
       );
       if (changes.length > 0) {
         onChangeRef.current(changes);
@@ -929,6 +985,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
         ranges,
         pricesByIdRef.current,
         editsRef.current,
+        columnsRef.current,
       );
       if (changes.length > 0) {
         onChangeRef.current(changes);
@@ -946,6 +1003,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
           currentRange,
           ratesRef.current,
           categoryNamesRef.current,
+          columnsRef.current,
         );
         if (changes.length > 0) {
           onChangeRef.current(changes);
@@ -967,6 +1025,11 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
       ) => {
         const edit = activeEditRef.current;
         if (edit == null) return;
+
+        if (prevColumnsKeyRef.current !== latestColumnsKeyRef.current) {
+          commitEdit({ refocusGrid: false });
+          return;
+        }
 
         const inY = edit.row >= region.y && edit.row < region.y + region.height;
         const inFrozenX = edit.col < FREEZE_COLUMNS;
@@ -997,7 +1060,13 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
           return;
         }
 
-        positionInput(bounds, COLUMNS[edit.col].align);
+        const colDef = columnsRef.current[edit.col];
+        if (colDef == null) {
+          commitEdit({ refocusGrid: true });
+          return;
+        }
+
+        positionInput(bounds, colDef.align);
       },
       [commitEdit, positionInput],
     );
@@ -1022,7 +1091,8 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
 
         const [col, row] = current.cell;
         const currentRows = rowsRef.current;
-        const colDef = COLUMNS[col];
+        const currentCols = columnsRef.current;
+        const colDef = currentCols[col];
         if (colDef == null) return;
 
         // Fill down (Ctrl+D) and fill right (Ctrl+R).
@@ -1046,6 +1116,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
                 range,
                 pricesByIdRef.current,
                 editsRef.current,
+                currentCols,
               );
               if (changes.length > 0) onChangeRef.current(changes);
             }
@@ -1068,6 +1139,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
                 range,
                 pricesByIdRef.current,
                 editsRef.current,
+                currentCols,
               );
               if (changes.length > 0) onChangeRef.current(changes);
             }
@@ -1101,7 +1173,13 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
               selectionRef.current,
               currentRows.length,
             );
-            const ids = selectedIdsInColumn(currentRows, ranges, col, row);
+            const ids = selectedIdsInColumn(
+              currentRows,
+              ranges,
+              col,
+              row,
+              currentCols,
+            );
             const changes: CellChange[] = ids.map((id) => ({
               id,
               field: 'outOfStock',
@@ -1254,12 +1332,12 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
           ref={dataEditorRef}
           width="100%"
           height="100%"
-          columns={columns}
+          columns={gridColumns}
           rows={rows.length}
           getCellContent={getCellContent}
           gridSelection={selection}
           onGridSelectionChange={handleGridSelectionChange}
-          freezeColumns={FREEZE_COLUMNS}
+          freezeColumns={Math.min(FREEZE_COLUMNS, columns.length)}
           rangeSelect="multi-rect"
           columnSelect="multi"
           rowSelect="none"
@@ -1307,7 +1385,8 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
             outline: 'none',
             backgroundColor: '#FFFFFF',
             color: '#1A1A1A',
-            fontSize: '13px',
+            fontSize: '16px',
+            fontWeight: 700,
             fontFamily:
               'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
             lineHeight: `${ROW_HEIGHT - 4}px`,

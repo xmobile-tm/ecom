@@ -96,8 +96,6 @@ export const adminNav: AdminNavGroup[] = [
             href: '/admin/prices/update',
             badge: 'prices',
           },
-          { labelKey: 'bulkUpload', href: '/admin/prices/bulk-upload' },
-          { labelKey: 'adminNavPriceList', href: '/admin/prices/list' },
         ],
       },
       {

@@ -48,13 +48,11 @@ describe('adminNav', () => {
     expect(adminHrefs).toContain('/admin/prices');
   });
 
-  it('nests the four price tools under Prices', () => {
+  it('nests the two price tools under Prices', () => {
     const prices = adminNav[0].items.find((i) => i.href === '/admin/prices');
     expect(prices?.children?.map((c) => c.href)).toEqual([
       '/admin/prices/sheet',
       '/admin/prices/update',
-      '/admin/prices/bulk-upload',
-      '/admin/prices/list',
     ]);
     expect(prices?.badge).toBe('prices');
   });

@@ -44,8 +44,8 @@ export default function SheetNotice({
     >
       {!online && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-          <WifiOffIcon sx={{ fontSize: 16, color: 'warning.dark' }} />
-          <Typography variant="body2" fontWeight={500}>
+          <WifiOffIcon sx={{ fontSize: 18, color: 'warning.dark' }} />
+          <Typography variant="body2" sx={{ fontSize: 15, fontWeight: 700 }}>
             {t('priceSheetOffline')}
           </Typography>
         </Box>
@@ -53,8 +53,12 @@ export default function SheetNotice({
 
       {needsSignIn && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <ErrorOutlineIcon sx={{ fontSize: 16, color: 'error.main' }} />
-          <Typography variant="body2" fontWeight={500} color="error.dark">
+          <ErrorOutlineIcon sx={{ fontSize: 18, color: 'error.main' }} />
+          <Typography
+            variant="body2"
+            color="error.dark"
+            sx={{ fontSize: 15, fontWeight: 700 }}
+          >
             {t('priceSheetSignIn')}
           </Typography>
           <Button
@@ -63,7 +67,13 @@ export default function SheetNotice({
             size="small"
             variant="outlined"
             color="error"
-            sx={{ textTransform: 'none', py: 0.25, minHeight: 26 }}
+            sx={{
+              textTransform: 'none',
+              py: 0.25,
+              minHeight: 32,
+              fontSize: 15,
+              fontWeight: 700,
+            }}
           >
             {t('signin')}
           </Button>
@@ -72,8 +82,12 @@ export default function SheetNotice({
 
       {storageFailed && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-          <StorageIcon sx={{ fontSize: 16, color: 'warning.dark' }} />
-          <Typography variant="body2" fontWeight={500} color="warning.dark">
+          <StorageIcon sx={{ fontSize: 18, color: 'warning.dark' }} />
+          <Typography
+            variant="body2"
+            color="warning.dark"
+            sx={{ fontSize: 15, fontWeight: 700 }}
+          >
             {t('priceSheetStorageFailed')}
           </Typography>
         </Box>
@@ -86,7 +100,7 @@ export default function SheetNotice({
           color="warning"
           size="small"
           onClick={onOpenAttention}
-          sx={{ fontWeight: 600 }}
+          sx={{ height: 30, fontSize: 15, fontWeight: 700 }}
         />
       )}
     </Box>

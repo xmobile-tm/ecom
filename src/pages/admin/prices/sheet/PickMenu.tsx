@@ -183,7 +183,13 @@ export default function PickMenu({
             }
           }}
           inputProps={{ 'aria-label': t('search') }}
-          sx={{ '& .MuiInputBase-root': { height: 32, fontSize: 13 } }}
+          sx={{
+            '& .MuiInputBase-root': {
+              height: 38,
+              fontSize: 15,
+              fontWeight: 700,
+            },
+          }}
         />
       </Box>
 
@@ -205,10 +211,17 @@ export default function PickMenu({
           >
             <ListItemText
               primary={option.label}
-              primaryTypographyProps={{ fontSize: 13, noWrap: true }}
+              primaryTypographyProps={{
+                fontSize: 15,
+                fontWeight: 700,
+                noWrap: true,
+              }}
             />
             {option.hint && (
-              <Typography variant="caption" sx={{ color: muted, ml: 1 }}>
+              <Typography
+                variant="caption"
+                sx={{ color: muted, ml: 1, fontSize: 15, fontWeight: 700 }}
+              >
                 {option.hint}
               </Typography>
             )}

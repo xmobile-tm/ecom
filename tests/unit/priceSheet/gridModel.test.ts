@@ -13,6 +13,8 @@ import {
   selectedIdsInColumn,
   summarizeSelection,
   toChange,
+  visibleColumns,
+  type SheetColumnId,
 } from '@/pages/admin/prices/sheet/gridModel';
 import type { SheetRow } from '@/pages/admin/prices/sheet/rows';
 import type {
@@ -20,6 +22,7 @@ import type {
   SheetPrice,
   SheetRate,
 } from '@/pages/admin/prices/sheet/types';
+import { parseHiddenColumns } from '@/pages/admin/prices/sheet/useHiddenColumns';
 
 const NOW = new Date('2026-01-01T00:00:00.000Z');
 
@@ -708,5 +711,214 @@ describe('clearSaleChanges, summarizeSelection, and selectedIdsInColumn', () => 
         COLUMN_INDEX.rate,
       ),
     ).toEqual(['p1', 'p2']);
+  });
+});
+
+describe('hidden columns', () => {
+  const p1 = makePrice({
+    id: 'p1',
+    price: '100',
+    priceInTmt: '1950',
+    displayPriceTmt: '1950',
+    salePriceTmt: '900',
+    dollarRateId: 2,
+  });
+  const p2 = makePrice({
+    id: 'p2',
+    price: '200',
+    priceInTmt: '3900',
+    displayPriceTmt: '3900',
+    salePriceTmt: '1800',
+    dollarRateId: 1,
+  });
+  const pricesById = new Map<string, SheetPrice>([
+    ['p1', p1],
+    ['p2', p2],
+  ]);
+  const rows: SheetRow[] = [
+    { kind: 'section', key: 's1', title: 'Phones' },
+    { kind: 'price', id: 'p1', no: 1 },
+    { kind: 'price', id: 'p2', no: 2 },
+  ];
+
+  it('keeps no and name visible even when listed in hidden', () => {
+    const cols = visibleColumns(
+      new Set<SheetColumnId>(['no', 'name', 'usd', 'sale']),
+    );
+    expect(cols.map((c) => c.id)).toEqual([
+      'no',
+      'name',
+      'tmt',
+      'tkm',
+      'rate',
+      'display',
+      'category',
+      'outOfStock',
+    ]);
+  });
+
+  it('paste skips hidden columns and applies the next visible column rules', () => {
+    // With usd hidden, the column after tmt is tkm (read-only), so a two-cell
+    // paste starting at tmt writes tmt, produces no usd change, and ignores tkm.
+    const noUsd = visibleColumns(new Set<SheetColumnId>(['usd']));
+    const tmtIdx = noUsd.findIndex((c) => c.id === 'tmt');
+    const resReadOnlyNext = pasteChanges(
+      rows,
+      [tmtIdx, 1],
+      [['1000', '50']],
+      null,
+      RATES,
+      CATEGORIES,
+      noUsd,
+    );
+    expect(resReadOnlyNext).toEqual({
+      changes: [{ id: 'p1', field: 'tmt', value: 1000 }],
+      invalid: [],
+    });
+
+    // With usd and tkm hidden, the column after tmt is rate, so the second
+    // value is validated and parsed with rate's rules (and never touches usd).
+    const noUsdOrTkm = visibleColumns(new Set<SheetColumnId>(['usd', 'tkm']));
+    const tmtIdx2 = noUsdOrTkm.findIndex((c) => c.id === 'tmt');
+    const resRateNext = pasteChanges(
+      rows,
+      [tmtIdx2, 1],
+      [['1000', '20']],
+      null,
+      RATES,
+      CATEGORIES,
+      noUsdOrTkm,
+    );
+    expect(resRateNext).toEqual({
+      changes: [
+        { id: 'p1', field: 'tmt', value: 1000 },
+        { id: 'p1', field: 'rate', value: 2 },
+      ],
+      invalid: [],
+    });
+
+    const resRateInvalid = pasteChanges(
+      rows,
+      [tmtIdx2, 1],
+      [['1000', '999']],
+      null,
+      RATES,
+      CATEGORIES,
+      noUsdOrTkm,
+    );
+    expect(resRateInvalid).toEqual({
+      changes: [{ id: 'p1', field: 'tmt', value: 1000 }],
+      invalid: ['999'],
+    });
+  });
+
+  it('clearSaleChanges returns empty when sale is hidden and uses shifted index otherwise', () => {
+    const noSale = visibleColumns(new Set<SheetColumnId>(['sale']));
+    expect(
+      clearSaleChanges(
+        rows,
+        [{ x: 0, y: 0, width: noSale.length, height: rows.length }],
+        pricesById,
+        {},
+        noSale,
+      ),
+    ).toEqual([]);
+
+    const noUsd = visibleColumns(new Set<SheetColumnId>(['usd']));
+    const saleIdx = noUsd.findIndex((c) => c.id === 'sale');
+    expect(
+      clearSaleChanges(
+        rows,
+        [{ x: saleIdx, y: 0, width: 1, height: rows.length }],
+        pricesById,
+        {},
+        noUsd,
+      ),
+    ).toEqual([
+      { id: 'p1', field: 'sale', value: null },
+      { id: 'p2', field: 'sale', value: null },
+    ]);
+  });
+
+  it('fillChanges, bulkChanges, summarizeSelection, and selectedIdsInColumn index into visible columns', () => {
+    const noUsd = visibleColumns(new Set<SheetColumnId>(['usd']));
+    const tmtIdx = noUsd.findIndex((c) => c.id === 'tmt');
+    const rateIdx = noUsd.findIndex((c) => c.id === 'rate');
+
+    expect(
+      fillChanges(
+        rows,
+        { x: rateIdx, y: 1, width: 1, height: 1 },
+        { x: rateIdx, y: 1, width: 1, height: 2 },
+        pricesById,
+        {},
+        noUsd,
+      ),
+    ).toEqual([{ id: 'p2', field: 'rate', value: 2 }]);
+
+    const op = parseBulkOp('+10%')!;
+    expect(
+      bulkChanges(
+        rows,
+        [{ x: tmtIdx, y: 1, width: 3, height: 1 }],
+        op,
+        pricesById,
+        {},
+        noUsd,
+      ),
+    ).toEqual([{ id: 'p1', field: 'tmt', value: 2145 }]);
+
+    expect(
+      summarizeSelection(
+        rows,
+        [{ x: tmtIdx, y: 1, width: 1, height: 2 }],
+        pricesById,
+        {},
+        noUsd,
+      ),
+    ).toEqual({ ids: ['p1', 'p2'], count: 2, sum: 5850 });
+
+    expect(
+      selectedIdsInColumn(
+        rows,
+        [{ x: rateIdx, y: 0, width: 1, height: rows.length }],
+        rateIdx,
+        undefined,
+        noUsd,
+      ),
+    ).toEqual(['p1', 'p2']);
+
+    expect(
+      selectedIdsInColumn(
+        rows,
+        [{ x: noUsd.length, y: 0, width: 1, height: rows.length }],
+        noUsd.length,
+        undefined,
+        noUsd,
+      ),
+    ).toEqual([]);
+  });
+
+  it('parseHiddenColumns shows all columns on bad stored values and ignores unknown or locked ids', () => {
+    const badValues: Array<string | null | undefined> = [
+      null,
+      undefined,
+      '',
+      '{not-json',
+      '123',
+      'true',
+      'null',
+      '{"usd":true}',
+      '["unknown", 42, null]',
+      '["no", "name"]',
+    ];
+    for (let i = 0; i < badValues.length; i += 1) {
+      const hidden = parseHiddenColumns(badValues[i]);
+      expect(hidden.size).toBe(0);
+      expect(visibleColumns(hidden)).toEqual(COLUMNS);
+    }
+
+    const mixed = parseHiddenColumns('["no", "name", "usd", "bogus", "sale"]');
+    expect(Array.from(mixed)).toEqual(['usd', 'sale']);
   });
 });
