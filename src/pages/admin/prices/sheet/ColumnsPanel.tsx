@@ -37,7 +37,7 @@ export default function ColumnsPanel({
               }
               label={label}
               slotProps={{
-                typography: { fontSize: 15, fontWeight: 700, noWrap: true },
+                typography: { fontSize: 15, fontWeight: 600, noWrap: true },
               }}
               sx={{
                 mx: 0,

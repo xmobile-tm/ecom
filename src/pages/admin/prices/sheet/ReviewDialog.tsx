@@ -41,7 +41,7 @@ export default function ReviewDialog({
 
   return (
     <Dialog open={open} onClose={onCancel} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+      <DialogTitle sx={{ fontSize: 18, fontWeight: 600 }}>
         {t('priceSheetReviewTitle')}
       </DialogTitle>
       <DialogContent dividers sx={{ p: 0 }}>
@@ -49,7 +49,7 @@ export default function ReviewDialog({
           <Table
             size="small"
             sx={{
-              '& .MuiTableCell-root': { fontSize: 15, fontWeight: 700 },
+              '& .MuiTableCell-root': { fontSize: 15, fontWeight: 600 },
             }}
           >
             <TableHead>
@@ -71,7 +71,7 @@ export default function ReviewDialog({
                     <TableCell>
                       <Typography
                         variant="body2"
-                        fontWeight={700}
+                        fontWeight={600}
                         sx={{ fontSize: 15 }}
                       >
                         {name}
@@ -102,7 +102,7 @@ export default function ReviewDialog({
                             size="small"
                             color="warning"
                             label={t('priceBulkBigChange')}
-                            sx={{ height: 28, fontSize: 15, fontWeight: 700 }}
+                            sx={{ height: 28, fontSize: 15, fontWeight: 600 }}
                           />
                         )}
                         {reason.saleEnds && (
@@ -110,7 +110,7 @@ export default function ReviewDialog({
                             size="small"
                             color="error"
                             label={t('priceSheetSaleEnds')}
-                            sx={{ height: 28, fontSize: 15, fontWeight: 700 }}
+                            sx={{ height: 28, fontSize: 15, fontWeight: 600 }}
                           />
                         )}
                       </Box>
@@ -126,7 +126,7 @@ export default function ReviewDialog({
         <Button
           autoFocus
           onClick={onCancel}
-          sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+          sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
         >
           {t('cancel')}
         </Button>
@@ -136,7 +136,7 @@ export default function ReviewDialog({
           sx={{
             textTransform: 'none',
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
             bgcolor: navy,
             '&:hover': { bgcolor: '#1A1258' },
           }}

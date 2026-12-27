@@ -205,7 +205,7 @@ export default function AttentionDialog({
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+      <DialogTitle sx={{ fontSize: 18, fontWeight: 600 }}>
         {t('priceSheetConflictTitle')}
       </DialogTitle>
       <DialogContent
@@ -240,7 +240,7 @@ export default function AttentionDialog({
                   <Box>
                     <Typography
                       variant="subtitle2"
-                      fontWeight={700}
+                      fontWeight={600}
                       sx={{ fontSize: 16 }}
                     >
                       {title}
@@ -248,7 +248,7 @@ export default function AttentionDialog({
                     <Typography
                       variant="caption"
                       color="warning.dark"
-                      sx={{ fontSize: 15, fontWeight: 700 }}
+                      sx={{ fontSize: 15, fontWeight: 600 }}
                     >
                       {t('priceSheetConflict')}
                     </Typography>
@@ -261,7 +261,7 @@ export default function AttentionDialog({
                       sx={{
                         textTransform: 'none',
                         fontSize: 15,
-                        fontWeight: 700,
+                        fontWeight: 600,
                         bgcolor: navy,
                         '&:hover': { bgcolor: '#1A1258' },
                       }}
@@ -275,7 +275,7 @@ export default function AttentionDialog({
                       sx={{
                         textTransform: 'none',
                         fontSize: 15,
-                        fontWeight: 700,
+                        fontWeight: 600,
                       }}
                     >
                       {t('priceSheetTheirs')}
@@ -287,16 +287,16 @@ export default function AttentionDialog({
                   <Table
                     size="small"
                     sx={{
-                      '& .MuiTableCell-root': { fontSize: 15, fontWeight: 700 },
+                      '& .MuiTableCell-root': { fontSize: 15, fontWeight: 600 },
                     }}
                   >
                     <TableHead>
                       <TableRow>
                         <TableCell sx={{ color: muted, py: 0.5 }} />
-                        <TableCell sx={{ fontWeight: 700, py: 0.5 }}>
+                        <TableCell sx={{ fontWeight: 600, py: 0.5 }}>
                           {t('priceSheetMine')}
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700, py: 0.5 }}>
+                        <TableCell sx={{ fontWeight: 600, py: 0.5 }}>
                           {t('priceSheetTheirs')}
                         </TableCell>
                       </TableRow>
@@ -307,7 +307,7 @@ export default function AttentionDialog({
                           <TableCell sx={{ color: muted, py: 0.5 }}>
                             {diff.label}
                           </TableCell>
-                          <TableCell sx={{ fontWeight: 700, py: 0.5 }}>
+                          <TableCell sx={{ fontWeight: 600, py: 0.5 }}>
                             {diff.mine}
                           </TableCell>
                           <TableCell sx={{ py: 0.5 }}>{diff.theirs}</TableCell>
@@ -345,7 +345,7 @@ export default function AttentionDialog({
               <Box>
                 <Typography
                   variant="subtitle2"
-                  fontWeight={700}
+                  fontWeight={600}
                   sx={{ fontSize: 16 }}
                 >
                   {title}
@@ -355,7 +355,7 @@ export default function AttentionDialog({
                   color={
                     edit.notice === 'repriced' ? 'text.secondary' : 'error.main'
                   }
-                  sx={{ fontSize: 15, fontWeight: 700 }}
+                  sx={{ fontSize: 15, fontWeight: 600 }}
                 >
                   {t(messageKey)}
                 </Typography>
@@ -369,7 +369,7 @@ export default function AttentionDialog({
                   textTransform: 'none',
                   flexShrink: 0,
                   fontSize: 15,
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
                 {t('discard')}
@@ -381,7 +381,7 @@ export default function AttentionDialog({
       <DialogActions>
         <Button
           onClick={onClose}
-          sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+          sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
         >
           {t('close')}
         </Button>

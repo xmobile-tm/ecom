@@ -108,7 +108,7 @@ export default function FindBar({
             '& .MuiInputBase-root': {
               height: 36,
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             },
           }}
         />
@@ -120,7 +120,7 @@ export default function FindBar({
             minWidth: 56,
             textAlign: 'center',
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
             fontVariantNumeric: 'tabular-nums',
           }}
         >
@@ -179,7 +179,7 @@ export default function FindBar({
               '& .MuiInputBase-root': {
                 height: 36,
                 fontSize: 15,
-                fontWeight: 700,
+                fontWeight: 600,
               },
             }}
           />
@@ -195,7 +195,7 @@ export default function FindBar({
               px: 1,
               minWidth: 0,
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             }}
           >
             {t('priceSheetReplace')}
@@ -212,7 +212,7 @@ export default function FindBar({
               px: 1,
               minWidth: 0,
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             }}
           >
             {t('priceSheetReplaceAll')}

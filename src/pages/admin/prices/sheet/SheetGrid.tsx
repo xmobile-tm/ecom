@@ -115,7 +115,7 @@ const GRID_THEME: Partial<Theme> = {
   bgHeaderHovered: '#A9C2DF',
   textHeader: '#1A1A1A',
   textHeaderSelected: '#111111',
-  headerFontStyle: 'bold 16px',
+  headerFontStyle: '600 16px',
   headerBottomBorderColor: '#8FA7C4',
   borderColor: '#D4D4D4',
   horizontalBorderColor: '#D4D4D4',
@@ -124,7 +124,7 @@ const GRID_THEME: Partial<Theme> = {
   textDark: '#1A1A1A',
   textMedium: '#4B5563',
   textLight: '#6B7280',
-  baseFontStyle: 'bold 16px',
+  baseFontStyle: '600 16px',
   fontFamily:
     'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   cellHorizontalPadding: 6,
@@ -134,7 +134,7 @@ const GRID_THEME: Partial<Theme> = {
 const SECTION_THEME: Partial<Theme> = {
   bgCell: '#FFFF00',
   textDark: '#FF0000',
-  baseFontStyle: 'bold 16px',
+  baseFontStyle: '600 16px',
 };
 
 const EDITED_THEME: Partial<Theme> = {
@@ -1386,7 +1386,7 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
             backgroundColor: '#FFFFFF',
             color: '#1A1A1A',
             fontSize: '16px',
-            fontWeight: 700,
+            fontWeight: 600,
             fontFamily:
               'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
             lineHeight: `${ROW_HEIGHT - 4}px`,

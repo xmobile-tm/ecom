@@ -169,14 +169,14 @@ function UploadChunkFallback({ error, retry }: DynamicOptionsLoadingProps) {
         severity="error"
         variant="filled"
         onClose={ctx.onDismiss}
-        sx={{ fontSize: 15, fontWeight: 700 }}
+        sx={{ fontSize: 15, fontWeight: 600 }}
         action={
           retry != null ? (
             <Button
               color="inherit"
               size="small"
               onClick={retry}
-              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
             >
               {t('priceSheetTryAgain')}
             </Button>
@@ -240,14 +240,14 @@ class UploadErrorBoundary extends Component<
     if (hasError) {
       return (
         <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-          <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+          <DialogTitle sx={{ fontSize: 18, fontWeight: 600 }}>
             {title}
           </DialogTitle>
           <DialogContent>
             <Typography
               variant="body2"
               color="text.secondary"
-              sx={{ fontSize: 15, fontWeight: 700 }}
+              sx={{ fontSize: 15, fontWeight: 600 }}
             >
               {message}
             </Typography>
@@ -255,13 +255,13 @@ class UploadErrorBoundary extends Component<
           <DialogActions>
             <Button
               onClick={this.handleRetry}
-              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
             >
               {retryLabel}
             </Button>
             <Button
               onClick={onClose}
-              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
             >
               {closeLabel}
             </Button>
@@ -874,7 +874,7 @@ export default function PriceSheet() {
             gap: 2,
           }}
         >
-          <Typography variant="body1" fontWeight={700} sx={{ fontSize: 16 }}>
+          <Typography variant="body1" fontWeight={600} sx={{ fontSize: 16 }}>
             {t('priceSheetPhone')}
           </Typography>
           <Button
@@ -884,7 +884,7 @@ export default function PriceSheet() {
             sx={{
               textTransform: 'none',
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
               bgcolor: navy,
               '&:hover': { bgcolor: '#1A1258' },
             }}
@@ -945,7 +945,7 @@ export default function PriceSheet() {
             gap: 2,
           }}
         >
-          <Typography variant="body1" fontWeight={700} sx={{ fontSize: 16 }}>
+          <Typography variant="body1" fontWeight={600} sx={{ fontSize: 16 }}>
             {status === 'busy'
               ? t('priceSheetBusy')
               : t('priceSheetEmptyOffline')}
@@ -962,7 +962,7 @@ export default function PriceSheet() {
             sx={{
               textTransform: 'none',
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
               bgcolor: navy,
               '&:hover': { bgcolor: '#1A1258' },
             }}
@@ -1108,7 +1108,7 @@ export default function PriceSheet() {
           alignItems: 'center',
           gap: 2,
           fontSize: 15,
-          fontWeight: 700,
+          fontWeight: 600,
           color: muted,
           overflow: 'hidden',
         }}
@@ -1127,7 +1127,7 @@ export default function PriceSheet() {
           <Typography
             variant="caption"
             color="text.secondary"
-            sx={{ fontSize: 15, fontWeight: 700 }}
+            sx={{ fontSize: 15, fontWeight: 600 }}
           >
             {online ? t('chatOnline') : t('chatOffline')}
           </Typography>
@@ -1138,7 +1138,7 @@ export default function PriceSheet() {
             variant="caption"
             color="text.secondary"
             noWrap
-            sx={{ fontSize: 15, fontWeight: 700 }}
+            sx={{ fontSize: 15, fontWeight: 600 }}
           >
             {t('priceSheetUpdatedAt', { time: formatSavedTime(savedAt) })}
           </Typography>
@@ -1147,7 +1147,7 @@ export default function PriceSheet() {
         {unsavedCount > 0 && (
           <Typography
             variant="caption"
-            fontWeight={700}
+            fontWeight={600}
             color="text.primary"
             noWrap
             sx={{ fontSize: 15 }}
@@ -1161,7 +1161,7 @@ export default function PriceSheet() {
             variant="caption"
             color="warning.dark"
             noWrap
-            sx={{ fontSize: 15, fontWeight: 700 }}
+            sx={{ fontSize: 15, fontWeight: 600 }}
           >
             {t('priceSheetQueued', { count: queuedCount })}
           </Typography>
@@ -1171,7 +1171,7 @@ export default function PriceSheet() {
           <Typography
             variant="caption"
             color={navy}
-            fontWeight={700}
+            fontWeight={600}
             noWrap
             sx={{ fontSize: 15 }}
           >
@@ -1193,7 +1193,7 @@ export default function PriceSheet() {
               variant="caption"
               color="text.secondary"
               noWrap
-              sx={{ fontSize: 15, fontWeight: 700 }}
+              sx={{ fontSize: 15, fontWeight: 600 }}
             >
               {t('priceSheetSelected', { count: selection.count })}
             </Typography>
@@ -1202,7 +1202,7 @@ export default function PriceSheet() {
             <Typography
               variant="caption"
               color="text.primary"
-              fontWeight={700}
+              fontWeight={600}
               noWrap
               sx={{ fontSize: 15 }}
             >
@@ -1281,7 +1281,7 @@ export default function PriceSheet() {
             severity={snack.severity}
             onClose={() => setSnack(null)}
             variant="filled"
-            sx={{ width: '100%', fontSize: 15, fontWeight: 700 }}
+            sx={{ width: '100%', fontSize: 15, fontWeight: 600 }}
           >
             {snack.text}
           </Alert>

@@ -20,7 +20,7 @@ export interface AddRateDialogProps {
   onAdded: () => void;
 }
 
-const BOLD_TEXT_SX = { fontWeight: 700, fontSize: 16 };
+const BOLD_TEXT_SX = { fontWeight: 600, fontSize: 16 };
 
 export default function AddRateDialog({
   open,
@@ -93,7 +93,7 @@ export default function AddRateDialog({
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="xs">
-      <DialogTitle sx={{ fontWeight: 700, fontSize: 20 }}>
+      <DialogTitle sx={{ fontWeight: 600, fontSize: 20 }}>
         {t('addRate')}
       </DialogTitle>
       <DialogContent>

@@ -62,7 +62,7 @@ const DEFAULT_COLUMNS: PriceListColumns = {
 
 const LABEL_SX = {
   fontSize: 15,
-  fontWeight: 700,
+  fontWeight: 600,
   lineHeight: 1.35,
 };
 
@@ -328,18 +328,18 @@ export default function DownloadPanel({
           '& .MuiToggleButton-root': {
             flex: 1,
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
             px: 1,
             lineHeight: 1.2,
           },
           '& .MuiInputBase-root, & .MuiInputBase-input, & .MuiSelect-select, & .MuiInputLabel-root':
             {
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             },
           '& input::placeholder': {
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
           },
         }}
       >
@@ -471,7 +471,7 @@ export default function DownloadPanel({
           sx={{
             textTransform: 'none',
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
           }}
         >
           {t('priceSheetTryAgain')}
@@ -488,7 +488,7 @@ export default function DownloadPanel({
           sx={{
             textTransform: 'none',
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
             bgcolor: navy,
             '&:hover': { bgcolor: '#1A1258' },
           }}
@@ -504,7 +504,7 @@ export default function DownloadPanel({
           sx={{
             textTransform: 'none',
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
             color: navy,
             borderColor: navy,
             '&:hover': { borderColor: '#1A1258' },
@@ -528,7 +528,7 @@ export default function DownloadPanel({
               onClose={() => setSnack(null)}
               severity={snack.severity}
               variant="filled"
-              sx={{ width: '100%', fontSize: 15, fontWeight: 700 }}
+              sx={{ width: '100%', fontSize: 15, fontWeight: 600 }}
             >
               {snack.text}
             </Alert>

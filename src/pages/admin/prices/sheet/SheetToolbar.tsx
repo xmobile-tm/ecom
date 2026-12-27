@@ -39,18 +39,18 @@ import type { SheetRate } from './types';
 const FILTER_SELECT_SX = {
   height: 38,
   fontSize: 15,
-  fontWeight: 700,
+  fontWeight: 600,
   '& .MuiSelect-select': {
     py: 0,
     lineHeight: '38px',
     fontSize: 15,
-    fontWeight: 700,
+    fontWeight: 600,
   },
 };
 
 const FILTER_MENU_ITEM_SX = {
   fontSize: 15,
-  fontWeight: 700,
+  fontWeight: 600,
 };
 
 const FILTER_MENU_PROPS = {
@@ -58,11 +58,11 @@ const FILTER_MENU_PROPS = {
     sx: {
       '& .MuiMenuItem-root': {
         fontSize: 15,
-        fontWeight: 700,
+        fontWeight: 600,
       },
       '& .MuiMenuItem-root .MuiTypography-root': {
         fontSize: 15,
-        fontWeight: 700,
+        fontWeight: 600,
       },
     },
   },
@@ -172,7 +172,7 @@ export default function SheetToolbar({
           noWrap
           sx={{
             fontSize: 18,
-            fontWeight: 700,
+            fontWeight: 600,
             color: navy,
             mr: 'auto',
           }}
@@ -239,7 +239,7 @@ export default function SheetToolbar({
             textTransform: 'none',
             height: 38,
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
           }}
         >
           {t('priceSheetSendMail')}
@@ -255,7 +255,7 @@ export default function SheetToolbar({
             textTransform: 'none',
             height: 38,
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
           }}
         >
           {t('priceSheetDownload')}
@@ -272,7 +272,7 @@ export default function SheetToolbar({
             textTransform: 'none',
             height: 38,
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
           }}
         >
           {t('uploadPrices')}
@@ -289,7 +289,7 @@ export default function SheetToolbar({
             textTransform: 'none',
             height: 38,
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
           }}
         >
           {t('discard')}
@@ -305,7 +305,7 @@ export default function SheetToolbar({
             textTransform: 'none',
             height: 38,
             fontSize: 15,
-            fontWeight: 700,
+            fontWeight: 600,
             bgcolor: navy,
             '&:hover': { bgcolor: '#1A1258' },
           }}
@@ -346,15 +346,15 @@ export default function SheetToolbar({
             '& .MuiInputBase-root': {
               height: 38,
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             },
             '& .MuiInputBase-input': {
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             },
             '& input::placeholder': {
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             },
           }}
         />
@@ -373,7 +373,7 @@ export default function SheetToolbar({
                     sx={{
                       color: 'text.secondary',
                       fontSize: 15,
-                      fontWeight: 700,
+                      fontWeight: 600,
                     }}
                   >
                     {t('category')}
@@ -410,7 +410,7 @@ export default function SheetToolbar({
                     sx={{
                       color: 'text.secondary',
                       fontSize: 15,
-                      fontWeight: 700,
+                      fontWeight: 600,
                     }}
                   >
                     {t('all')}
@@ -462,7 +462,7 @@ export default function SheetToolbar({
                     sx={{
                       color: 'text.secondary',
                       fontSize: 15,
-                      fontWeight: 700,
+                      fontWeight: 600,
                     }}
                   >
                     {t('rate')}
@@ -504,7 +504,7 @@ export default function SheetToolbar({
               textTransform: 'none',
               height: 38,
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             }}
           >
             {t('clearFilters')}
@@ -519,18 +519,18 @@ export default function SheetToolbar({
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+        <DialogTitle sx={{ fontSize: 18, fontWeight: 600 }}>
           {t('discard')}
         </DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ fontSize: 15, fontWeight: 700 }}>
+          <DialogContentText sx={{ fontSize: 15, fontWeight: 600 }}>
             {t('priceSheetDiscardConfirm')}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button
             onClick={() => onDiscardOpenChange(false)}
-            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
           >
             {t('cancel')}
           </Button>
@@ -542,7 +542,7 @@ export default function SheetToolbar({
               onDiscardOpenChange(false);
               onDiscardAll();
             }}
-            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
           >
             {t('discard')}
           </Button>

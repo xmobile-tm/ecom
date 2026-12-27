@@ -23,18 +23,18 @@ export default function UploadDialog({
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ fontSize: 18, fontWeight: 700 }}>
+      <DialogTitle sx={{ fontSize: 18, fontWeight: 600 }}>
         {t('uploadPrices')}
       </DialogTitle>
       <DialogContent
         dividers
         sx={{
           fontSize: 15,
-          fontWeight: 700,
+          fontWeight: 600,
           '& .MuiTypography-root, & .MuiAlert-message, & .MuiTableCell-root, & .MuiButton-root, & .MuiChip-root':
             {
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             },
         }}
       >
@@ -43,7 +43,7 @@ export default function UploadDialog({
       <DialogActions>
         <Button
           onClick={onClose}
-          sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+          sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
         >
           {t('close')}
         </Button>

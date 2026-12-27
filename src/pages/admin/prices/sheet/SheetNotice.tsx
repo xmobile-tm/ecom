@@ -45,7 +45,7 @@ export default function SheetNotice({
       {!online && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
           <WifiOffIcon sx={{ fontSize: 18, color: 'warning.dark' }} />
-          <Typography variant="body2" sx={{ fontSize: 15, fontWeight: 700 }}>
+          <Typography variant="body2" sx={{ fontSize: 15, fontWeight: 600 }}>
             {t('priceSheetOffline')}
           </Typography>
         </Box>
@@ -57,7 +57,7 @@ export default function SheetNotice({
           <Typography
             variant="body2"
             color="error.dark"
-            sx={{ fontSize: 15, fontWeight: 700 }}
+            sx={{ fontSize: 15, fontWeight: 600 }}
           >
             {t('priceSheetSignIn')}
           </Typography>
@@ -72,7 +72,7 @@ export default function SheetNotice({
               py: 0.25,
               minHeight: 32,
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             }}
           >
             {t('signin')}
@@ -86,7 +86,7 @@ export default function SheetNotice({
           <Typography
             variant="body2"
             color="warning.dark"
-            sx={{ fontSize: 15, fontWeight: 700 }}
+            sx={{ fontSize: 15, fontWeight: 600 }}
           >
             {t('priceSheetStorageFailed')}
           </Typography>
@@ -100,7 +100,7 @@ export default function SheetNotice({
           color="warning"
           size="small"
           onClick={onOpenAttention}
-          sx={{ height: 30, fontSize: 15, fontWeight: 700 }}
+          sx={{ height: 30, fontSize: 15, fontWeight: 600 }}
         />
       )}
     </Box>

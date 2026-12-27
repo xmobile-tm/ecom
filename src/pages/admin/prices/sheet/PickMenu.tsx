@@ -187,7 +187,7 @@ export default function PickMenu({
             '& .MuiInputBase-root': {
               height: 38,
               fontSize: 15,
-              fontWeight: 700,
+              fontWeight: 600,
             },
           }}
         />
@@ -213,14 +213,14 @@ export default function PickMenu({
               primary={option.label}
               primaryTypographyProps={{
                 fontSize: 15,
-                fontWeight: 700,
+                fontWeight: 600,
                 noWrap: true,
               }}
             />
             {option.hint && (
               <Typography
                 variant="caption"
-                sx={{ color: muted, ml: 1, fontSize: 15, fontWeight: 700 }}
+                sx={{ color: muted, ml: 1, fontSize: 15, fontWeight: 600 }}
               >
                 {option.hint}
               </Typography>

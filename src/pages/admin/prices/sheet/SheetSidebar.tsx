@@ -62,7 +62,7 @@ function DownloadChunkFallback({
         <Typography
           variant="body2"
           color="text.secondary"
-          sx={{ fontSize: 15, fontWeight: 700 }}
+          sx={{ fontSize: 15, fontWeight: 600 }}
         >
           {t('priceSheetNeedsInternet')}
         </Typography>
@@ -71,7 +71,7 @@ function DownloadChunkFallback({
             size="small"
             variant="outlined"
             onClick={retry}
-            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
           >
             {t('priceSheetTryAgain')}
           </Button>
@@ -154,7 +154,7 @@ class DownloadErrorBoundary extends Component<
           <Typography
             variant="body2"
             color="text.secondary"
-            sx={{ fontSize: 15, fontWeight: 700 }}
+            sx={{ fontSize: 15, fontWeight: 600 }}
           >
             {message}
           </Typography>
@@ -162,7 +162,7 @@ class DownloadErrorBoundary extends Component<
             size="small"
             variant="outlined"
             onClick={this.handleRetry}
-            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+            sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
           >
             {retryLabel}
           </Button>
@@ -225,7 +225,7 @@ export default function SheetSidebar({
               px: 0.5,
               py: 0.5,
               fontSize: 14,
-              fontWeight: 700,
+              fontWeight: 600,
               textTransform: 'none',
             },
           }}
@@ -256,7 +256,7 @@ export default function SheetSidebar({
                         py: 0.75,
                         px: 1.25,
                         fontSize: 15,
-                        fontWeight: 700,
+                        fontWeight: 600,
                       }}
                     >
                       <Box
@@ -275,7 +275,7 @@ export default function SheetSidebar({
                             sx={{
                               height: 26,
                               fontSize: 15,
-                              fontWeight: 700,
+                              fontWeight: 600,
                               '& .MuiChip-label': { px: 0.75 },
                             }}
                           />
@@ -288,7 +288,7 @@ export default function SheetSidebar({
                         py: 0.75,
                         px: 1.25,
                         fontSize: 15,
-                        fontWeight: 700,
+                        fontWeight: 600,
                         fontVariantNumeric: 'tabular-nums',
                       }}
                     >
@@ -320,7 +320,7 @@ export default function SheetSidebar({
               sx={{
                 textTransform: 'none',
                 fontSize: 15,
-                fontWeight: 700,
+                fontWeight: 600,
                 bgcolor: navy,
                 '&:hover': { bgcolor: '#1A1258' },
               }}
@@ -333,7 +333,7 @@ export default function SheetSidebar({
               size="small"
               variant="outlined"
               fullWidth
-              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 700 }}
+              sx={{ textTransform: 'none', fontSize: 15, fontWeight: 600 }}
             >
               {t('updatePrices')}
             </Button>
@@ -356,7 +356,7 @@ export default function SheetSidebar({
           <Typography
             variant="body2"
             color="text.secondary"
-            sx={{ fontSize: 15, fontWeight: 700 }}
+            sx={{ fontSize: 15, fontWeight: 600 }}
           >
             {t('priceSheetNeedsInternet')}
           </Typography>
