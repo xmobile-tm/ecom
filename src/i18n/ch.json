@@ -1546,5 +1546,9 @@
   "productsSelectionLimit": "Bir gezekdä iň köp {max, plural, one {# towar} other {# towar}}.",
   "moveProductsSummary": "Köçürildi: {moved}. Uže şol ýerdä: {unchanged}. Tapylmady: {notFound}. Otkaz edildi: {refused}.",
   "moveProductsRefused": "Şu towarlar köçürilmädi:",
-  "moveProductsError": "Towarlary köçürip bolmady."
+  "moveProductsError": "Towarlary köçürip bolmady.",
+  "approvalSectionCategory": "Kategoriýa predloženiýalary",
+  "approvalSectionBrand": "Brend predloženiýalary",
+  "approvalSectionPrice": "Praýs predloženiýalary",
+  "approvalSectionProduct": "Towar predloženiýalary"
 }

@@ -16,8 +16,9 @@ import {
 } from '@/pages/lib/mediaUrls';
 import { Prisma, Suggestion, SuggestionStatus, UserRole } from '@prisma/client';
 
-import type {
-  ApprovalAuthor,
+import {
+  APPROVAL_KINDS,
+  type ApprovalAuthor,
   ApprovalAuthorState,
   ApprovalCard,
   ApprovalCounts,
@@ -41,12 +42,7 @@ export const APPROVAL_PAGE_SIZE = 20;
 const ITEM_LIMIT = 100;
 
 export const APPROVAL_TABS: ApprovalTab[] = ['waiting', 'outdated', 'history'];
-export const APPROVAL_KINDS: ApprovalKind[] = [
-  'product',
-  'price',
-  'category',
-  'brand',
-];
+export { APPROVAL_KINDS };
 
 export type ApprovalViewer = {
   userId: string;
@@ -97,13 +93,18 @@ function tabWhere(tab: ApprovalTab): Prisma.SuggestionWhereInput {
 const sortKey = (tab: ApprovalTab) =>
   tab === 'waiting' ? 'createdAt' : 'decidedAt';
 
-/** "<time>_<id>" of the last card of a page. */
-export function parseApprovalCursor(
-  cursor: string,
-): { at: Date; id: string } | null {
-  const [time, id] = cursor.split('_');
+export type ApprovalCursor = { kind: ApprovalKind; at: Date; id: string };
+
+/** "<kind>_<time>_<id>" of the last card of a page. */
+export function parseApprovalCursor(cursor: string): ApprovalCursor | null {
+  const [kind, time, id] = cursor.split('_');
   const at = new Date(Number(time));
-  return time && id && !Number.isNaN(at.getTime()) ? { at, id } : null;
+  return APPROVAL_KINDS.includes(kind as ApprovalKind) &&
+    time &&
+    id &&
+    !Number.isNaN(at.getTime())
+    ? { kind: kind as ApprovalKind, at, id }
+    : null;
 }
 
 export async function approvalCounts(
@@ -525,7 +526,7 @@ export type ApprovalListQuery = {
   kind?: ApprovalKind;
   /** Ignored for a viewer who sees only their own. */
   authorId?: string;
-  cursor?: { at: Date; id: string };
+  cursor?: ApprovalCursor;
 };
 
 export async function approvalList(
@@ -538,26 +539,37 @@ export async function approvalList(
   const key = sortKey(tab);
   const order = tab === 'waiting' ? 'asc' : 'desc';
   const past = tab === 'waiting' ? 'gt' : 'lt';
-  const found = await dbClient.suggestion.findMany({
-    where: {
-      AND: [
-        scopeOf(viewer),
-        tabWhere(tab),
-        kind ? { itemType: kind } : {},
-        authorId && viewer.canDecide ? { authorId } : {},
-        cursor
-          ? {
-              OR: [
-                { [key]: { [past]: cursor.at } },
-                { [key]: cursor.at, id: { [past]: cursor.id } },
-              ],
-            }
-          : {},
-      ],
-    },
-    orderBy: [{ [key]: order }, { id: order }],
-    take: APPROVAL_PAGE_SIZE + 1,
-  });
+  // One kind after another, so that a section is not split between pages.
+  // History has no sections: it is one list by date (`undefined`, any kind).
+  let kinds: (ApprovalKind | undefined)[] = APPROVAL_KINDS;
+  if (kind || tab === 'history') kinds = [kind];
+  else if (cursor) kinds = kinds.slice(kinds.indexOf(cursor.kind));
+  // One more than a page, to know whether there is a next one.
+  const found: Suggestion[] = [];
+  for (const itemType of kinds) {
+    if (found.length > APPROVAL_PAGE_SIZE) break;
+    const more = await dbClient.suggestion.findMany({
+      where: {
+        AND: [
+          scopeOf(viewer),
+          tabWhere(tab),
+          itemType ? { itemType } : {},
+          authorId && viewer.canDecide ? { authorId } : {},
+          cursor && (!itemType || cursor.kind === itemType)
+            ? {
+                OR: [
+                  { [key]: { [past]: cursor.at } },
+                  { [key]: cursor.at, id: { [past]: cursor.id } },
+                ],
+              }
+            : {},
+        ],
+      },
+      orderBy: [{ [key]: order }, { id: order }],
+      take: APPROVAL_PAGE_SIZE + 1 - found.length,
+    });
+    found.push(...more);
+  }
   const rows = found.slice(0, APPROVAL_PAGE_SIZE);
   const last = rows[rows.length - 1];
 
@@ -565,7 +577,7 @@ export async function approvalList(
     items: await approvalCards(viewer, rows),
     nextCursor:
       found.length > rows.length
-        ? `${(last[key] ?? last.updatedAt).getTime()}_${last.id}`
+        ? `${last.itemType}_${(last[key] ?? last.updatedAt).getTime()}_${last.id}`
         : null,
     ...(cursor
       ? {}

@@ -1544,5 +1544,9 @@
   "productsSelectionLimit": "Up to {max, plural, one {# product} other {# products}} at a time.",
   "moveProductsSummary": "Moved: {moved}. Already there: {unchanged}. Not found: {notFound}. Refused: {refused}.",
   "moveProductsRefused": "These products were not moved:",
-  "moveProductsError": "Could not move the products."
+  "moveProductsError": "Could not move the products.",
+  "approvalSectionCategory": "Category suggestions",
+  "approvalSectionBrand": "Brand suggestions",
+  "approvalSectionPrice": "Price suggestions",
+  "approvalSectionProduct": "Product suggestions"
 }

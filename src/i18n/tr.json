@@ -1544,5 +1544,9 @@
   "productsSelectionLimit": "Tek seferde en fazla {max, plural, one {# ürün} other {# ürün}}.",
   "moveProductsSummary": "Taşınan: {moved}. Zaten orada: {unchanged}. Bulunamayan: {notFound}. Reddedilen: {refused}.",
   "moveProductsRefused": "Şu ürünler taşınmadı:",
-  "moveProductsError": "Ürünler taşınamadı."
+  "moveProductsError": "Ürünler taşınamadı.",
+  "approvalSectionCategory": "Kategori önerileri",
+  "approvalSectionBrand": "Marka önerileri",
+  "approvalSectionPrice": "Fiyat önerileri",
+  "approvalSectionProduct": "Ürün önerileri"
 }

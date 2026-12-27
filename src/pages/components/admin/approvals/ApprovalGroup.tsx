@@ -53,7 +53,7 @@ export default function ApprovalGroup({
           />
         )}
         <Typography
-          component="h2"
+          component="h3"
           variant="h6"
           sx={{ overflowWrap: 'anywhere', minWidth: 0 }}
         >

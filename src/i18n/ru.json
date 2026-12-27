@@ -1546,5 +1546,9 @@
   "productsSelectionLimit": "Не больше {max, plural, one {# товара} few {# товаров} many {# товаров} other {# товаров}} за один раз.",
   "moveProductsSummary": "Перемещено: {moved}. Уже там: {unchanged}. Не найдено: {notFound}. Отклонено: {refused}.",
   "moveProductsRefused": "Эти товары не перемещены:",
-  "moveProductsError": "Не удалось переместить товары."
+  "moveProductsError": "Не удалось переместить товары.",
+  "approvalSectionCategory": "Предложения по категориям",
+  "approvalSectionBrand": "Предложения по брендам",
+  "approvalSectionPrice": "Предложения по ценам",
+  "approvalSectionProduct": "Предложения по товарам"
 }

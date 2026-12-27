@@ -618,4 +618,33 @@ describe('Approvals read API (integration)', () => {
     const seen = [...first.items, ...second.items].map((card) => card.id);
     expect(new Set(seen)).toEqual(new Set(made));
   });
+
+  it('lists categories, brands, prices, then products, across pages', async () => {
+    const made: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      made.push((await suggestRename(helper, i)).id);
+    }
+    // Only the stored kind decides the place; the newest ones go first here.
+    const retype = (chosen: string[], itemType: string) =>
+      prisma.suggestion.updateMany({
+        where: { id: { in: chosen } },
+        data: { itemType },
+      });
+    await retype(made.slice(0, 3), 'product');
+    await retype(made.slice(3, 6), 'price');
+    await retype(made.slice(23), 'category');
+
+    const first = await list(admin);
+    const second = await list(admin, { cursor: first.nextCursor! });
+
+    const cards = [...first.items, ...second.items];
+    expect(cards.map((card) => card.kind)).toEqual([
+      ...Array(2).fill('category'),
+      ...Array(17).fill('brand'),
+      ...Array(3).fill('price'),
+      ...Array(3).fill('product'),
+    ]);
+    expect(new Set(cards.map((card) => card.id))).toEqual(new Set(made));
+  });
 });

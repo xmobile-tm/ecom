@@ -15,10 +15,10 @@ const TABS: { value: ApprovalTab; labelKey: string }[] = [
 ];
 
 const KINDS: Record<ApprovalKind, string> = {
-  product: 'approvalKindProduct',
-  price: 'approvalKindPrice',
   category: 'approvalKindCategory',
   brand: 'approvalKindBrand',
+  price: 'approvalKindPrice',
+  product: 'approvalKindProduct',
 };
 
 const AUTHOR_MARKERS: Partial<Record<ApprovalAuthor['state'], string>> = {

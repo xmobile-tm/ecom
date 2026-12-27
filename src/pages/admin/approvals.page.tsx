@@ -1,4 +1,9 @@
-import type { ApprovalCard, ApprovalTab } from '@/lib/suggestions/apiTypes';
+import {
+  APPROVAL_KINDS,
+  type ApprovalCard,
+  type ApprovalKind,
+  type ApprovalTab,
+} from '@/lib/suggestions/apiTypes';
 import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import { useReportApprovalsWaiting } from '@/pages/components/admin/AdminBadgesContext';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
@@ -55,6 +60,13 @@ const OWN_EMPTY_KEYS: Record<ApprovalTab, string> = {
   waiting: 'approvalEmptyMineWaiting',
   outdated: 'approvalEmptyMineOutdated',
   history: 'approvalEmptyHistory',
+};
+
+const SECTION_KEYS: Record<ApprovalKind, string> = {
+  category: 'approvalSectionCategory',
+  brand: 'approvalSectionBrand',
+  price: 'approvalSectionPrice',
+  product: 'approvalSectionProduct',
 };
 
 const TOUCH = { minHeight: 44 } as const;
@@ -115,6 +127,27 @@ export default function ApprovalsPage() {
     </Alert>
   );
 
+  const renderGroups = (cards: ApprovalCard[]) =>
+    groupCards(cards).map((group) => (
+      <ApprovalGroup
+        key={group[0].group.key}
+        cards={group}
+        waitingIds={waitingIds}
+        busy={busy || withdraw.busy || correct.busy || editProduct.busy}
+        {...(isHelper
+          ? { onWithdraw: withdraw.ask, onCorrect: askCorrect }
+          : {
+              onApprove: decisions.approve,
+              onReject: decisions.reject,
+              onDismiss: decisions.dismiss,
+            })}
+        {...(selectable && {
+          onSelectChange: decisions.toggle,
+          isSelected: (card: ApprovalCard) => ticked.has(card.id),
+        })}
+      />
+    ));
+
   let content;
   if (list.status === 'loading') {
     content = (
@@ -139,25 +172,23 @@ export default function ApprovalsPage() {
             </Typography>
           </Stack>
         )}
-        {groupCards(list.cards).map((cards) => (
-          <ApprovalGroup
-            key={cards[0].group.key}
-            cards={cards}
-            waitingIds={waitingIds}
-            busy={busy || withdraw.busy || correct.busy || editProduct.busy}
-            {...(isHelper
-              ? { onWithdraw: withdraw.ask, onCorrect: askCorrect }
-              : {
-                  onApprove: decisions.approve,
-                  onReject: decisions.reject,
-                  onDismiss: decisions.dismiss,
-                })}
-            {...(selectable && {
-              onSelectChange: decisions.toggle,
-              isSelected: (card: ApprovalCard) => ticked.has(card.id),
-            })}
-          />
-        ))}
+        {query.tab === 'history' && renderGroups(list.cards)}
+        {(query.tab === 'history' ? [] : APPROVAL_KINDS).map((kind) => {
+          const ofKind = list.cards.filter((card) => card.kind === kind);
+          if (ofKind.length === 0) return null;
+          return (
+            <Stack key={kind} spacing={2}>
+              <Typography
+                component="h2"
+                variant="h5"
+                sx={{ borderBottom: 2, borderColor: 'divider', pb: 0.5 }}
+              >
+                {t(SECTION_KEYS[kind])}
+              </Typography>
+              {renderGroups(ofKind)}
+            </Stack>
+          );
+        })}
         {list.more === 'error' && retry(list.loadMore)}
         {list.nextCursor && list.more !== 'error' && (
           <Button

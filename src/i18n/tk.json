@@ -1546,5 +1546,9 @@
   "productsSelectionLimit": "Bir gezekde iň köp {max, plural, one {# haryt} other {# haryt}}.",
   "moveProductsSummary": "Geçirildi: {moved}. Eýýäm şol ýerde: {unchanged}. Tapylmady: {notFound}. Ret edildi: {refused}.",
   "moveProductsRefused": "Bu harytlar geçirilmedi:",
-  "moveProductsError": "Harytlary geçirip bolmady."
+  "moveProductsError": "Harytlary geçirip bolmady.",
+  "approvalSectionCategory": "Kategoriýa teklipleri",
+  "approvalSectionBrand": "Brend teklipleri",
+  "approvalSectionPrice": "Baha teklipleri",
+  "approvalSectionProduct": "Haryt teklipleri"
 }

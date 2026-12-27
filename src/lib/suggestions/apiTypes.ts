@@ -11,6 +11,14 @@ export type ApprovalTab = 'waiting' | 'outdated' | 'history';
 
 export type ApprovalKind = 'product' | 'price' | 'category' | 'brand';
 
+/** The order of the sections and of the list's pages, except in history. */
+export const APPROVAL_KINDS: ApprovalKind[] = [
+  'category',
+  'brand',
+  'price',
+  'product',
+];
+
 export type ApprovalStatus =
   | 'WAITING'
   | 'APPLYING'
