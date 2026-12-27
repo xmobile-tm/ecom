@@ -16,6 +16,7 @@ const nextConfig = {
     localeDetection: false,
   },
   staticPageGenerationTimeout: 180,
+  transpilePackages: ['@glideapps/glide-data-grid'],
 };
 
 // OAuth discovery for the MCP server (/api/mcp). Clients look for these at
