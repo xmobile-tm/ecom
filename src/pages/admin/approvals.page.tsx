@@ -69,6 +69,14 @@ const SECTION_KEYS: Record<ApprovalKind, string> = {
   product: 'approvalSectionProduct',
 };
 
+/** A colour of its own per section, to see where one ends while skimming. */
+const SECTION_COLORS: Record<ApprovalKind, { main: string; tint: string }> = {
+  category: { main: '#1e4e8c', tint: '#e6eefa' },
+  brand: { main: '#6b3fa0', tint: '#f1eafa' },
+  price: { main: '#1f6f43', tint: '#e5f3ea' },
+  product: { main: '#9a4d00', tint: '#fbeee0' },
+};
+
 const TOUCH = { minHeight: 44 } as const;
 
 export default function ApprovalsPage() {
@@ -176,17 +184,36 @@ export default function ApprovalsPage() {
         {(query.tab === 'history' ? [] : APPROVAL_KINDS).map((kind) => {
           const ofKind = list.cards.filter((card) => card.kind === kind);
           if (ofKind.length === 0) return null;
+          const { main, tint } = SECTION_COLORS[kind];
           return (
-            <Stack key={kind} spacing={2}>
+            <Box
+              key={kind}
+              sx={{
+                border: 2,
+                borderColor: main,
+                borderRadius: 2,
+                bgcolor: tint,
+                // Room between two sections, more than between their cards.
+                mb: 3,
+              }}
+            >
               <Typography
                 component="h2"
                 variant="h5"
-                sx={{ borderBottom: 2, borderColor: 'divider', pb: 0.5 }}
+                sx={{
+                  bgcolor: main,
+                  color: '#fff',
+                  fontWeight: 700,
+                  px: 2,
+                  py: 1.5,
+                }}
               >
                 {t(SECTION_KEYS[kind])}
               </Typography>
-              {renderGroups(ofKind)}
-            </Stack>
+              <Stack spacing={2} sx={{ p: { xs: 1, sm: 2 } }}>
+                {renderGroups(ofKind)}
+              </Stack>
+            </Box>
           );
         })}
         {list.more === 'error' && retry(list.loadMore)}
@@ -210,7 +237,7 @@ export default function ApprovalsPage() {
 
   return (
     <AdminLayout titleKey={isHelper ? 'mySuggestionsTitle' : 'approvalsTitle'}>
-      <Box sx={{ width: '100%', maxWidth: 720, mx: 'auto' }}>
+      <Box sx={{ width: '100%', maxWidth: 1100, mx: 'auto' }}>
         <Stack spacing={2}>
           {isHelper && (
             <Typography variant="body2" color="text.secondary">
