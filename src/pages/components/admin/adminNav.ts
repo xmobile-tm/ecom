@@ -90,6 +90,7 @@ export const adminNav: AdminNavGroup[] = [
         icon: PaidOutlinedIcon,
         badge: 'prices',
         children: [
+          { labelKey: 'priceSheet', href: '/admin/prices/sheet' },
           {
             labelKey: 'updatePrices',
             href: '/admin/prices/update',

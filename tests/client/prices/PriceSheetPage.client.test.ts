@@ -1,0 +1,721 @@
+// @vitest-environment jsdom
+/* eslint-disable class-methods-use-this */
+import enMessages from '@/i18n/en.json';
+import { baseOf } from '@/lib/priceSheetSave';
+import PriceSheet, {
+  formatSavedTime,
+} from '@/pages/admin/prices/sheet/PriceSheet';
+import type { SheetGridProps } from '@/pages/admin/prices/sheet/SheetGrid';
+import type {
+  CellChange,
+  SheetEdit,
+  SheetEdits,
+  SheetPrice,
+  SheetRate,
+} from '@/pages/admin/prices/sheet/types';
+import type { SheetSession } from '@/pages/admin/prices/sheet/useSheetSession';
+import type { ExtendedCategory } from '@/pages/lib/types';
+import { createTheme, ThemeProvider } from '@mui/material';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+import mockRouter from 'next-router-mock';
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { mockUseSheetSession, mockGridFocus, mockGridReveal, gridState } =
+  vi.hoisted(() => ({
+    mockUseSheetSession: vi.fn<() => SheetSession>(),
+    mockGridFocus: vi.fn(),
+    mockGridReveal: vi.fn(),
+    gridState: {
+      latestProps: null as SheetGridProps | null,
+      renderGrid: null as (() => React.ReactNode) | null,
+    },
+  }));
+
+vi.mock('@/pages/admin/prices/sheet/useSheetSession', () => ({
+  useSheetSession: () => mockUseSheetSession(),
+}));
+
+vi.mock('@/pages/admin/prices/sheet/SheetGrid', () => {
+  class MockSheetGrid {
+    props: SheetGridProps;
+
+    constructor(props: SheetGridProps) {
+      this.props = props;
+    }
+
+    focus() {
+      mockGridFocus();
+    }
+
+    reveal(row: number, col: number) {
+      mockGridReveal(row, col);
+    }
+
+    render() {
+      gridState.latestProps = this.props;
+      return gridState.renderGrid ? gridState.renderGrid() : null;
+    }
+  }
+  (MockSheetGrid.prototype as { isReactComponent?: object }).isReactComponent =
+    {};
+  return { default: MockSheetGrid };
+});
+
+const testTheme = createTheme();
+
+const sampleRates: SheetRate[] = [
+  { id: 1, name: 'Default', rate: 20, isDefault: true },
+  { id: 2, name: 'Bazar', rate: 21, isDefault: false },
+];
+
+const sampleCategories: ExtendedCategory[] = [
+  {
+    id: 'cat-1',
+    slug: 'phones',
+    name: JSON.stringify({ en: 'Phones', ru: 'Phones' }),
+    imgUrl: null,
+    popular: false,
+    sortOrder: 0,
+    predecessorId: null,
+    deletedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    successorCategories: [
+      {
+        id: 'cat-2',
+        slug: 'apple',
+        name: JSON.stringify({ en: 'Apple', ru: 'Apple' }),
+        imgUrl: null,
+        popular: false,
+        sortOrder: 0,
+        predecessorId: 'cat-1',
+        deletedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ],
+  },
+];
+
+function makePrice(
+  overrides: Partial<SheetPrice> & { id: string },
+): SheetPrice {
+  return {
+    name: 'Item',
+    price: '100',
+    priceInTmt: '2000',
+    displayPriceTmt: '2000',
+    salePriceTmt: null,
+    categoryId: 'cat-1',
+    productId: null,
+    dollarRateId: 1,
+    outOfStockAt: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+    priceCheckedAt: new Date('2026-01-01T00:00:00Z'),
+    product: null,
+    ...overrides,
+  };
+}
+
+const samplePrices: SheetPrice[] = [
+  makePrice({
+    id: 'p1',
+    name: 'iPhone 15 Pro',
+    price: '100',
+    priceInTmt: '1200',
+    displayPriceTmt: '1200',
+  }),
+  makePrice({
+    id: 'p2',
+    name: 'iPhone 15 Mini',
+    price: '80',
+    priceInTmt: '1600',
+    displayPriceTmt: '1600',
+  }),
+];
+
+function makeSession(overrides: Partial<SheetSession> = {}): SheetSession {
+  const prices = overrides.prices ?? samplePrices;
+  return {
+    status: 'ready',
+    prices,
+    pricesById: new Map(prices.map((p) => [p.id, p])),
+    rates: sampleRates,
+    categories: sampleCategories,
+    edits: {},
+    savedAt: new Date('2026-01-01T10:30:00Z').getTime(),
+    online: true,
+    saving: null,
+    queuedCount: 0,
+    storageFailed: false,
+    needsSignIn: false,
+    canUndo: false,
+    canRedo: false,
+    message: null,
+    clearMessage: vi.fn(),
+    change: vi.fn<(_changes: CellChange[]) => CellChange[]>(() => []),
+    undo: vi.fn(),
+    redo: vi.fn(),
+    save: vi.fn(),
+    refresh: vi.fn(async () => true),
+    discardAll: vi.fn(),
+    discard: vi.fn(),
+    keepMine: vi.fn(),
+    keepTheirs: vi.fn(),
+    ...overrides,
+  };
+}
+
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: (query: string) => {
+      const minMatch = query.match(/min-width:\s*([\d.]+)px/);
+      const maxMatch = query.match(/max-width:\s*([\d.]+)px/);
+      let matches = false;
+      if (minMatch && maxMatch) {
+        matches =
+          width >= parseFloat(minMatch[1]) && width <= parseFloat(maxMatch[1]);
+      } else if (minMatch) {
+        matches = width >= parseFloat(minMatch[1]);
+      } else if (maxMatch) {
+        matches = width <= parseFloat(maxMatch[1]);
+      }
+      return {
+        matches,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      } as unknown as MediaQueryList;
+    },
+  });
+}
+
+function renderSheet(session: SheetSession) {
+  mockUseSheetSession.mockReturnValue(session);
+  return render(
+    React.createElement(
+      ThemeProvider,
+      { theme: testTheme },
+      // next-intl types require `children` on props; passing as 3rd arg breaks inference.
+      // eslint-disable-next-line react/no-children-prop
+      React.createElement(NextIntlClientProvider, {
+        locale: 'en',
+        messages: enMessages,
+        timeZone: 'Asia/Ashgabat',
+        children: React.createElement(PriceSheet),
+      } as React.ComponentProps<typeof NextIntlClientProvider>),
+    ),
+  );
+}
+
+describe('PriceSheet page', () => {
+  beforeEach(() => {
+    gridState.latestProps = null;
+    gridState.renderGrid = () =>
+      React.createElement(
+        'div',
+        { 'data-testid': 'mock-sheet-grid' },
+        React.createElement('input', {
+          'data-testid': 'mock-cell-editor',
+          'aria-label': 'Cell editor',
+        }),
+      );
+    mockGridFocus.mockReset();
+    mockGridReveal.mockReset();
+    mockUseSheetSession.mockReset();
+    mockRouter.locale = 'en';
+    mockRouter.setCurrentUrl('/admin/prices/sheet');
+    setViewportWidth(1280);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('statuses and phone notice', () => {
+    it('shows a centered spinner while loading', () => {
+      renderSheet(makeSession({ status: 'loading' }));
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      expect(screen.queryByTestId('mock-sheet-grid')).not.toBeInTheDocument();
+    });
+
+    it('redirects to /user/signin when signedOut', async () => {
+      const replaceSpy = vi.spyOn(mockRouter, 'replace');
+      renderSheet(makeSession({ status: 'signedOut' }));
+      await waitFor(() => {
+        expect(replaceSpy).toHaveBeenCalledWith('/user/signin');
+      });
+      expect(replaceSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('redirects to / when denied', async () => {
+      const replaceSpy = vi.spyOn(mockRouter, 'replace');
+      renderSheet(makeSession({ status: 'denied' }));
+      await waitFor(() => {
+        expect(replaceSpy).toHaveBeenCalledWith('/');
+      });
+      expect(replaceSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows busy message with Try again button', () => {
+      renderSheet(makeSession({ status: 'busy' }));
+      expect(screen.getByText(enMessages.priceSheetBusy)).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: enMessages.priceSheetTryAgain }),
+      ).toBeInTheDocument();
+    });
+
+    it('shows empty offline message and calls refresh on Try again', () => {
+      const session = makeSession({ status: 'empty', online: false });
+      renderSheet(session);
+      expect(
+        screen.getByText(enMessages.priceSheetEmptyOffline),
+      ).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.priceSheetTryAgain }),
+      );
+      expect(session.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows only phone notice and link to /admin/prices/update under md', () => {
+      setViewportWidth(480);
+      renderSheet(makeSession({ status: 'ready' }));
+      expect(screen.getByText(enMessages.priceSheetPhone)).toBeInTheDocument();
+      const link = screen.getByRole('link', { name: enMessages.updatePrices });
+      expect(link).toHaveAttribute('href', '/admin/prices/update');
+      expect(screen.queryByTestId('mock-sheet-grid')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Ctrl+S with and without review', () => {
+    it('saves directly on Ctrl+S when no review reasons apply (works with non-Latin key)', () => {
+      const edit: SheetEdit = {
+        id: 'p1',
+        base: baseOf(samplePrices[0]),
+        patch: { price: '105', priceInTmt: '1260', displayPriceTmt: '1260' },
+      };
+      const session = makeSession({ edits: { p1: edit } });
+      renderSheet(session);
+
+      const ev = new KeyboardEvent('keydown', {
+        key: 'ы',
+        code: 'KeyS',
+        ctrlKey: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(ev);
+
+      expect(ev.defaultPrevented).toBe(true);
+      expect(session.save).toHaveBeenCalledTimes(1);
+      expect(
+        screen.queryByText(enMessages.priceSheetReviewTitle),
+      ).not.toBeInTheDocument();
+    });
+
+    it('opens ReviewDialog on Ctrl+S for a big price change and saves after confirmation', () => {
+      const edit: SheetEdit = {
+        id: 'p1',
+        base: baseOf(samplePrices[0]),
+        patch: { price: '200', priceInTmt: '4000', displayPriceTmt: '4000' },
+      };
+      const session = makeSession({ edits: { p1: edit } });
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true });
+
+      expect(session.save).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(enMessages.priceSheetReviewTitle),
+      ).toBeInTheDocument();
+      expect(screen.getByText('iPhone 15 Pro')).toBeInTheDocument();
+      expect(
+        screen.getByText(enMessages.priceBulkBigChange),
+      ).toBeInTheDocument();
+
+      const cancelButton = screen.getByRole('button', {
+        name: enMessages.cancel,
+      });
+      const saveAllButton = screen.getByRole('button', {
+        name: enMessages.priceSheetSaveAll,
+      });
+      expect(cancelButton).toHaveFocus();
+      expect(saveAllButton).not.toHaveFocus();
+
+      fireEvent.click(saveAllButton);
+      expect(session.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('blurs the grid cell editor before saving on Ctrl+S', async () => {
+      const edit: SheetEdit = {
+        id: 'p1',
+        base: baseOf(samplePrices[0]),
+        patch: { name: 'iPhone 15 Pro Max' },
+      };
+      const session = makeSession({ edits: { p1: edit } });
+      renderSheet(session);
+
+      const editor = screen.getByTestId('mock-cell-editor');
+      editor.focus();
+      const blurSpy = vi.spyOn(editor, 'blur');
+
+      fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true });
+
+      expect(blurSpy).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(session.save).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('keeps browser undo inside toolbar search input but undoes grid edits elsewhere', () => {
+      const session = makeSession({ canUndo: true });
+      renderSheet(session);
+
+      const filterInput = screen.getByPlaceholderText(enMessages.search);
+      filterInput.focus();
+      fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+      expect(session.undo).not.toHaveBeenCalled();
+
+      filterInput.blur();
+      fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+      expect(session.undo).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Find and Replace', () => {
+    it('finds un-separated raw numbers, navigates matches, and closes on Escape returning focus', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
+      const findInput = screen.getByPlaceholderText(enMessages.priceSheetFind);
+      fireEvent.change(findInput, { target: { value: '1200' } });
+
+      expect(gridState.latestProps?.highlight.length).toBeGreaterThan(0);
+      expect(mockGridReveal).toHaveBeenCalled();
+      expect(screen.getByText(/1 \/ \d+/)).toBeInTheDocument();
+
+      fireEvent.keyDown(findInput, { key: 'Escape', code: 'Escape' });
+      expect(
+        screen.queryByPlaceholderText(enMessages.priceSheetFind),
+      ).not.toBeInTheDocument();
+      expect(mockGridFocus).toHaveBeenCalled();
+    });
+
+    it('applies Replace All as a single session.change call', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 'h', code: 'KeyH', ctrlKey: true });
+
+      const findInput = screen.getByPlaceholderText(enMessages.priceSheetFind);
+      const replaceInput = screen.getByPlaceholderText(
+        enMessages.priceSheetReplaceWith,
+      );
+
+      fireEvent.change(findInput, { target: { value: 'iPhone 15' } });
+      fireEvent.change(replaceInput, { target: { value: 'iPhone 16' } });
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.priceSheetReplaceAll }),
+      );
+
+      expect(session.change).toHaveBeenCalledTimes(1);
+      expect(session.change).toHaveBeenCalledWith([
+        { id: 'p2', field: 'name', value: 'iPhone 16 Mini' },
+        { id: 'p1', field: 'name', value: 'iPhone 16 Pro' },
+      ]);
+    });
+
+    it('keeps focus in find input while typing and never focuses the grid until closed', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 'h', code: 'KeyH', ctrlKey: true });
+      const findInput = screen.getByPlaceholderText(enMessages.priceSheetFind);
+      expect(document.activeElement).toBe(findInput);
+
+      for (const value of ['i', 'iP', 'iPh', 'iPho', 'iPhone']) {
+        fireEvent.change(findInput, { target: { value } });
+        expect(document.activeElement).toBe(findInput);
+      }
+
+      expect(mockGridReveal).toHaveBeenCalled();
+      expect(mockGridFocus).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(findInput, { key: 'Enter' });
+      expect(document.activeElement).toBe(findInput);
+      expect(mockGridFocus).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.priceSheetNext }),
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.priceSheetPrevious }),
+      );
+      expect(mockGridFocus).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(findInput, { key: 'Escape', code: 'Escape' });
+      expect(
+        screen.queryByPlaceholderText(enMessages.priceSheetFind),
+      ).not.toBeInTheDocument();
+      expect(mockGridFocus).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes the find bar on the first Escape press from any control inside it', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
+      const findInput = screen.getByPlaceholderText(enMessages.priceSheetFind);
+      fireEvent.change(findInput, { target: { value: 'iPhone' } });
+
+      const nextButton = screen.getByRole('button', {
+        name: enMessages.priceSheetNext,
+      });
+      nextButton.focus();
+      fireEvent.keyDown(nextButton, { key: 'Escape', code: 'Escape' });
+
+      expect(
+        screen.queryByPlaceholderText(enMessages.priceSheetFind),
+      ).not.toBeInTheDocument();
+      expect(mockGridFocus).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('PickMenu', () => {
+    it('applies picked category to all given ids in one change and refocuses grid', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      act(() => {
+        gridState.latestProps?.onPick('category', ['p1', 'p2'], {
+          x: 100,
+          y: 120,
+          width: 180,
+          height: 28,
+        });
+      });
+
+      const dialog = screen.getByRole('listbox');
+      expect(
+        within(dialog).getByText(enMessages.noCategory),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText('Apple')).toBeInTheDocument();
+
+      const searchInput = screen
+        .getAllByPlaceholderText(enMessages.search)
+        .at(-1)!;
+      fireEvent.change(searchInput, { target: { value: 'Apple' } });
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+      expect(session.change).toHaveBeenCalledTimes(1);
+      expect(session.change).toHaveBeenCalledWith([
+        { id: 'p1', field: 'category', value: 'cat-2' },
+        { id: 'p2', field: 'category', value: 'cat-2' },
+      ]);
+      expect(mockGridFocus).toHaveBeenCalled();
+    });
+  });
+
+  describe('AttentionDialog and conflicts', () => {
+    it('renders conflict diff and calls keepMine / keepTheirs / discard', () => {
+      const p1 = samplePrices[0];
+      const p2 = samplePrices[1];
+      const theirs = { ...baseOf(p1), price: '110', priceInTmt: '2200' };
+      const edits: SheetEdits = {
+        p1: {
+          id: 'p1',
+          base: baseOf(p1),
+          patch: { price: '125', priceInTmt: '2500', displayPriceTmt: '2500' },
+          notice: 'conflict',
+          theirs,
+        },
+        p2: {
+          id: 'p2',
+          base: baseOf(p2),
+          patch: { name: 'Deleted item' },
+          notice: 'missing',
+        },
+      };
+      const session = makeSession({
+        edits,
+        message: { key: 'needsAttention', count: 2 },
+      });
+      renderSheet(session);
+
+      expect(
+        screen.getByText(enMessages.priceSheetConflictTitle),
+      ).toBeInTheDocument();
+      expect(screen.getByText('125')).toBeInTheDocument();
+      expect(screen.getByText('110')).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.priceSheetMine }),
+      );
+      expect(session.keepMine).toHaveBeenCalledWith('p1');
+
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.priceSheetTheirs }),
+      );
+      expect(session.keepTheirs).toHaveBeenCalledWith('p1');
+
+      expect(
+        screen.getByText(enMessages.priceSheetMissing),
+      ).toBeInTheDocument();
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: enMessages.discard }),
+      );
+      expect(session.discard).toHaveBeenCalledWith(['p2']);
+    });
+
+    it('treats choiceGone as not sendable and shows its notice with Discard in AttentionDialog', () => {
+      const p1 = samplePrices[0];
+      const edits: SheetEdits = {
+        p1: {
+          id: 'p1',
+          base: baseOf(p1),
+          patch: { dollarRateId: 99 },
+          notice: 'choiceGone',
+        },
+      };
+      const session = makeSession({
+        edits,
+        message: { key: 'needsAttention', count: 1 },
+      });
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true });
+      expect(session.save).not.toHaveBeenCalled();
+
+      expect(
+        screen.getByText(enMessages.priceSheetChoiceGone),
+      ).toBeInTheDocument();
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: enMessages.discard }),
+      );
+      expect(session.discard).toHaveBeenCalledWith(['p1']);
+    });
+  });
+
+  describe('Messages and invalid feedback', () => {
+    it('shows snackbar for saved, invalid input, and skipped cells', () => {
+      const session = makeSession({
+        message: { key: 'saved', count: 3 },
+        change: vi.fn<(_changes: CellChange[]) => CellChange[]>(() => [
+          { id: 'p1', field: 'usd', value: -5 },
+        ]),
+      });
+      renderSheet(session);
+
+      expect(screen.getByText('Prices saved: 3')).toBeInTheDocument();
+      expect(session.clearMessage).toHaveBeenCalled();
+
+      act(() => {
+        gridState.latestProps?.onInvalid('abc');
+      });
+      expect(screen.getByText('"abc" is not a price')).toBeInTheDocument();
+
+      act(() => {
+        gridState.latestProps?.onChange([
+          { id: 'p1', field: 'usd', value: -5 },
+        ]);
+      });
+      expect(
+        screen.getByText('1 cell was skipped because the value was not valid'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('formatSavedTime and status bar timestamp', () => {
+    it('formats today as HH:mm and other days as DD.MM.YYYY HH:mm', () => {
+      const now = new Date(2026, 4, 15, 16, 0);
+      const todayTs = new Date(2026, 4, 15, 9, 5).getTime();
+      const earlierTs = new Date(2025, 3, 7, 14, 8).getTime();
+
+      expect(formatSavedTime(todayTs, now)).toBe('09:05');
+      expect(formatSavedTime(earlierTs, now)).toBe('07.04.2025 14:08');
+
+      const todayLocal = new Date();
+      todayLocal.setHours(8, 7, 0, 0);
+      const { unmount } = renderSheet(
+        makeSession({ savedAt: todayLocal.getTime() }),
+      );
+      expect(screen.getByText('Prices as of 08:07')).toBeInTheDocument();
+      unmount();
+
+      renderSheet(makeSession({ savedAt: earlierTs }));
+      expect(
+        screen.getByText('Prices as of 07.04.2025 14:08'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('SheetToolbar selects and selection summary', () => {
+    it('renders accessible placeholder labels on filter selects and filters rows', () => {
+      renderSheet(makeSession());
+
+      const categorySelect = screen.getByRole('combobox', {
+        name: enMessages.category,
+      });
+      const onlySelect = screen.getByRole('combobox', {
+        name: enMessages.all,
+      });
+      const rateSelect = screen.getByRole('combobox', {
+        name: enMessages.rate,
+      });
+
+      expect(categorySelect).toHaveTextContent(enMessages.category);
+      expect(onlySelect).toHaveTextContent(enMessages.all);
+      expect(rateSelect).toHaveTextContent(enMessages.rate);
+
+      fireEvent.mouseDown(rateSelect);
+      const listbox = screen.getByRole('listbox');
+      fireEvent.click(within(listbox).getByText('Bazar (21)'));
+      expect(rateSelect).toHaveTextContent('Bazar (21)');
+      expect(gridState.latestProps?.rows).toEqual([]);
+    });
+
+    it('updates status bar selection info and ignores equal updates', () => {
+      renderSheet(makeSession());
+
+      act(() => {
+        gridState.latestProps?.onSelectionChange?.({
+          ids: ['p1'],
+          count: 2,
+          sum: 1200,
+        });
+      });
+      expect(screen.getByText('Selected: 2')).toBeInTheDocument();
+      expect(screen.getByText('Sum: 1,200')).toBeInTheDocument();
+
+      act(() => {
+        gridState.latestProps?.onSelectionChange?.({
+          ids: ['p1'],
+          count: 2,
+          sum: 1200,
+        });
+      });
+      expect(screen.getByText('Selected: 2')).toBeInTheDocument();
+      expect(screen.getByText('Sum: 1,200')).toBeInTheDocument();
+    });
+  });
+});
