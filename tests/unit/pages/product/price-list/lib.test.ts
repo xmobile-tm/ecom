@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExtendedCategory } from '@/pages/lib/types';
+import { parsePriceSheet } from '@/pages/admin/prices/bulkUpload/priceSheet';
 import { collectBrandPriceIds } from '@/pages/admin/prices/priceList/brandPrices';
 import {
   buildBrandPriceSections,
@@ -835,6 +836,201 @@ describe('buildPriceListBlob in editable mode', () => {
         rates,
         'PRICES',
         { editable: true, soldOutLabel: 'sold out' },
+      ),
+    );
+    expect(sheet.getCell('B3').value).toBe('128gb 8gb ram (sold out)');
+    expect(sheet.getCell('B3').font.color?.argb).toBe('FF808080');
+  });
+});
+
+describe('buildPriceListBlob with columns and withIds', () => {
+  const rates = [
+    { id: 1, name: 'Manat', rate: 19.6, isDefault: true },
+    { id: 2, name: 'Cash', rate: 20, isDefault: false },
+  ];
+  const allColumns = {
+    manat: true,
+    usd: true,
+    oldManat: true,
+    rate: true,
+    rateTable: true,
+  };
+  const sectionsFor = (prices: Prices[]) =>
+    buildPriceSections(prices, tree, ['phones'], 'tk', {
+      includeOutOfStock: true,
+    });
+
+  it('omits and hides usd when unchecked and writes manat literally', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        columns: { ...allColumns, usd: false },
+      }),
+    );
+
+    expect(sheet.getColumn(4).hidden).toBe(true);
+    expect(sheet.getCell('D1').value).toBe(null);
+    expect(sheet.getCell('D3').value).toBe(null);
+    expect(sheet.getCell('C3').value).toBe(1960);
+    expect(sheet.getCell('F3').value).toMatchObject({
+      formula: 'C3*5',
+      result: 9800,
+    });
+  });
+
+  it('uses a literal rate in the manat formula without rate column and table', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor([
+          price({ price: '50', dollarRateId: 2 } as Partial<Prices>),
+        ]),
+        rates,
+        'PRICES',
+        {
+          columns: { ...allColumns, rate: false, rateTable: false },
+        },
+      ),
+    );
+
+    expect(sheet.getColumn(8).hidden).toBe(true);
+    expect(sheet.getColumn(10).hidden).toBe(true);
+    expect(sheet.getColumn(11).hidden).toBe(true);
+    expect(sheet.getCell('H1').value).toBe(null);
+    expect(sheet.getCell('H3').value).toBe(null);
+    expect(sheet.getCell('J1').value).toBe(null);
+    expect(sheet.getCell('K2').value).toBe(null);
+    expect(sheet.getCell('C3').value).toMatchObject({
+      formula: 'ROUNDUP(D3*20,0)',
+      result: 1000,
+    });
+  });
+
+  it('references the rate table cell directly when the rate column is omitted', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor([
+          price({ price: '50', dollarRateId: 2 } as Partial<Prices>),
+        ]),
+        rates,
+        'PRICES',
+        {
+          columns: { ...allColumns, rate: false },
+        },
+      ),
+    );
+
+    expect(sheet.getColumn(8).hidden).toBe(true);
+    expect(sheet.getCell('H1').value).toBe(null);
+    expect(sheet.getCell('H3').value).toBe(null);
+    expect(sheet.getCell('C3').value).toMatchObject({
+      formula: 'ROUNDUP(D3*$K$3,0)',
+      result: 1000,
+    });
+  });
+
+  it('writes a literal rate in the rate column when the rate table is omitted', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        columns: { ...allColumns, rateTable: false },
+      }),
+    );
+
+    expect(sheet.getColumn(10).hidden).toBe(true);
+    expect(sheet.getColumn(11).hidden).toBe(true);
+    expect(sheet.getCell('J1').value).toBe(null);
+    expect(sheet.getCell('K2').value).toBe(null);
+    expect(sheet.getCell('H3').value).toBe(19.6);
+    expect(sheet.getCell('C3').value).toMatchObject({
+      formula: 'ROUNDUP(D3*H3,0)',
+      result: 1960,
+    });
+  });
+
+  it('writes old manat as a literal when manat is omitted', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        columns: { ...allColumns, manat: false },
+      }),
+    );
+
+    expect(sheet.getColumn(3).hidden).toBe(true);
+    expect(sheet.getCell('C1').value).toBe(null);
+    expect(sheet.getCell('C3').value).toBe(null);
+    expect(sheet.getCell('F3').value).toBe(9800);
+  });
+
+  it('ignores withIds when manat or usd is omitted', async () => {
+    const noManat = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        columns: { ...allColumns, manat: false },
+        withIds: true,
+      }),
+    );
+    expect(noManat.getCell(1, PRICE_ID_COLUMN).value).toBe(null);
+    expect(noManat.getCell(3, PRICE_ID_COLUMN).value).toBe(null);
+
+    const noUsd = await readSheet(
+      await buildPriceListBlob(sectionsFor([price()]), rates, 'PRICES', {
+        columns: { ...allColumns, usd: false },
+        withIds: true,
+      }),
+    );
+    expect(noUsd.getCell(1, PRICE_ID_COLUMN).value).toBe(null);
+    expect(noUsd.getCell(3, PRICE_ID_COLUMN).value).toBe(null);
+  });
+
+  it('writes hidden ids and preserves pinned manat through parsePriceSheet without protection', async () => {
+    const blob = await buildPriceListBlob(
+      sectionsFor([
+        price({
+          id: 'pinned',
+          name: 'A pinned',
+          price: '100',
+          priceInTmt: '1999',
+        }),
+        price({
+          id: 'derived',
+          name: 'B derived',
+          price: '100',
+          priceInTmt: '1960',
+        }),
+      ]),
+      rates,
+      'PRICES',
+      {
+        columns: {
+          ...allColumns,
+          oldManat: false,
+          rate: false,
+          rateTable: false,
+        },
+        withIds: true,
+      },
+    );
+
+    const sheet = await readSheet(blob);
+    expect(sheet.getCell(1, PRICE_ID_COLUMN).value).toBe(PRICE_ID_HEADER);
+    expect(sheet.getColumn(PRICE_ID_COLUMN).hidden).toBe(true);
+    expect(sheet.getCell('C3').protection?.locked).not.toBe(false);
+    expect(sheet.getCell('D3').protection?.locked).not.toBe(false);
+    const { sheetProtection } = sheet as typeof sheet & {
+      sheetProtection?: Record<string, boolean>;
+    };
+    expect(sheetProtection?.sheet).not.toBe(true);
+
+    const parsed = await parsePriceSheet(await blob.arrayBuffer());
+    expect(parsed.rows).toEqual([
+      { row: 3, id: 'pinned', usd: '100', tmt: '1999', section: 'tk:phones' },
+      { row: 4, id: 'derived', usd: '100', tmt: '', section: 'tk:phones' },
+    ]);
+  });
+
+  it('marks sold-out rows whenever soldOutLabel is given, even without editable', async () => {
+    const sheet = await readSheet(
+      await buildPriceListBlob(
+        sectionsFor([price({ outOfStockAt: new Date() })]),
+        rates,
+        'PRICES',
+        { withIds: true, soldOutLabel: 'sold out' },
       ),
     );
     expect(sheet.getCell('B3').value).toBe('128gb 8gb ram (sold out)');
