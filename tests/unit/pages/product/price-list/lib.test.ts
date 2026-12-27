@@ -877,16 +877,21 @@ describe('buildPriceListBlob with columns and withIds', () => {
     });
   });
 
-  it('uses a literal rate in the manat formula without rate column and table', async () => {
+  it('writes manat as a literal and omits ids without rate column and table', async () => {
     const sheet = await readSheet(
       await buildPriceListBlob(
         sectionsFor([
-          price({ price: '50', dollarRateId: 2 } as Partial<Prices>),
+          price({
+            price: '50',
+            priceInTmt: '1000',
+            dollarRateId: 2,
+          } as Partial<Prices>),
         ]),
         rates,
         'PRICES',
         {
           columns: { ...allColumns, rate: false, rateTable: false },
+          withIds: true,
         },
       ),
     );
@@ -898,10 +903,9 @@ describe('buildPriceListBlob with columns and withIds', () => {
     expect(sheet.getCell('H3').value).toBe(null);
     expect(sheet.getCell('J1').value).toBe(null);
     expect(sheet.getCell('K2').value).toBe(null);
-    expect(sheet.getCell('C3').value).toMatchObject({
-      formula: 'ROUNDUP(D3*20,0)',
-      result: 1000,
-    });
+    expect(sheet.getCell('C3').value).toBe(1000);
+    expect(sheet.getCell(1, PRICE_ID_COLUMN).value).toBe(null);
+    expect(sheet.getCell(3, PRICE_ID_COLUMN).value).toBe(null);
   });
 
   it('references the rate table cell directly when the rate column is omitted', async () => {
@@ -1001,7 +1005,6 @@ describe('buildPriceListBlob with columns and withIds', () => {
           ...allColumns,
           oldManat: false,
           rate: false,
-          rateTable: false,
         },
         withIds: true,
       },

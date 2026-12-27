@@ -15,6 +15,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from '@testing-library/react';
@@ -109,7 +110,7 @@ function renderPanel(
   overrides: Partial<{
     unsaved: boolean;
     online: boolean;
-    version: number | null;
+    version: number;
     actionsRef: React.MutableRefObject<ExportActions | null>;
     onReadyChange: (ready: boolean) => void;
   }> = {},
@@ -124,7 +125,7 @@ function renderPanel(
       children: React.createElement(DownloadPanel, {
         unsaved: overrides.unsaved ?? false,
         online: overrides.online ?? true,
-        version: overrides.version ?? null,
+        version: overrides.version ?? 0,
         actionsRef,
         onReadyChange,
       }),
@@ -160,6 +161,8 @@ describe('DownloadPanel', () => {
       rates: sampleRates,
       brands: sampleBrands,
       brandPriceIds: { 'brand-1': ['p1', 'p2'] },
+      failed: false,
+      retry: vi.fn(),
       reloadPrices: vi.fn().mockResolvedValue(undefined),
     });
 
@@ -373,6 +376,8 @@ describe('DownloadPanel', () => {
       rates: sampleRates,
       brands: sampleBrands,
       brandPriceIds: {},
+      failed: false,
+      retry: vi.fn(),
       reloadPrices: vi.fn().mockResolvedValue(undefined),
     });
 
@@ -434,6 +439,8 @@ describe('DownloadPanel', () => {
         rates: [],
         brands: [],
         brandPriceIds: {},
+        failed: false,
+        retry: vi.fn(),
         reloadPrices: vi.fn().mockResolvedValue(undefined),
       };
     });
@@ -556,6 +563,7 @@ describe('DownloadPanel', () => {
 
     expect(onReadyChange).toHaveBeenLastCalledWith(false);
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send as mail' })).toBeDisabled();
     await waitFor(() => {
       expect(pricesCall).toBe(2);
     });
@@ -573,5 +581,169 @@ describe('DownloadPanel', () => {
     expect(brandPricesCall).toBe(2);
     expect(screen.getByText('3 prices in 2 categories')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send as mail' })).toBeEnabled();
+  });
+
+  it('unticking both Rate and Rate table passes withIds false and shows no-reupload note', async () => {
+    renderPanel({ unsaved: false, online: true });
+
+    const rateCheckbox = screen.getByLabelText('Rate');
+    const rateTableCheckbox = screen.getByLabelText('Rate table');
+
+    // Unticking only Rate keeps withIds true and no warning.
+    fireEvent.click(rateCheckbox);
+    expect(
+      screen.queryByText('This file cannot be uploaded back'),
+    ).not.toBeInTheDocument();
+
+    // Unticking Rate table as well disables reupload.
+    fireEvent.click(rateTableCheckbox);
+    expect(
+      screen.getByText('This file cannot be uploaded back'),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    });
+
+    await waitFor(() => expect(buildBlobSpy).toHaveBeenCalledTimes(1));
+    expect(buildBlobSpy.mock.calls[0][3]).toEqual({
+      columns: {
+        manat: true,
+        usd: true,
+        oldManat: true,
+        rate: false,
+        rateTable: false,
+      },
+      withIds: false,
+      soldOutLabel: undefined,
+    });
+  });
+
+  it('stops loading, stays not ready, and offers Try again when prices or rates fail to load or reload', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const actualDataModule = await vi.importActual<
+      typeof import('@/pages/admin/prices/priceList/usePriceListData')
+    >('@/pages/admin/prices/priceList/usePriceListData');
+    vi.mocked(usePriceListData).mockImplementation(
+      actualDataModule.usePriceListData,
+    );
+
+    vi.mocked(useUserContext).mockReturnValue({
+      accessToken: 'test-token',
+    } as ReturnType<typeof useUserContext>);
+
+    let failPrices = false;
+    let failRates = true;
+    const v2Prices: Prices[] = [
+      ...samplePrices,
+      makePrice('p4', { name: 'Phone D', categoryId: 'cat-1' }),
+    ];
+    let currentPrices = samplePrices;
+
+    const fetchWithCredsMock = vi.fn(async ({ path }: { path: string }) => {
+      if (path === '/api/prices') {
+        if (failPrices) return { success: false, message: 'Prices boom' };
+        return { success: true, data: currentPrices };
+      }
+      if (path === '/api/prices/rate') {
+        if (failRates) return { success: false, message: 'Rates boom' };
+        return {
+          success: true,
+          data: sampleRates.map((r) => ({ ...r, currency: 'TMT' })),
+        };
+      }
+      if (path === '/api/brand') {
+        return { success: true, data: sampleBrands };
+      }
+      if (path === '/api/prices/brands') {
+        return { success: true, data: { 'brand-1': ['p1', 'p2'] } };
+      }
+      return { success: false, message: 'Unexpected path' };
+    });
+    vi.mocked(useFetchWithCreds).mockReturnValue(
+      fetchWithCredsMock as unknown as ReturnType<typeof useFetchWithCreds>,
+    );
+
+    // Direct hook check: loading becomes false and failed becomes true after failure.
+    const onError = vi.fn();
+    const { result: hookResult, unmount: unmountHook } = renderHook(() =>
+      actualDataModule.usePriceListData(onError, 1),
+    );
+    await waitFor(() => expect(hookResult.current.failed).toBe(true));
+    expect(hookResult.current.loading).toBe(false);
+    expect(typeof hookResult.current.retry).toBe('function');
+    unmountHook();
+
+    // DownloadPanel check: initial failure -> Try again -> succeeds -> v2 reload fails -> never exports stale v1 -> Try again -> succeeds.
+    const actionsRef = createRef<ExportActions | null>();
+    const onReadyChange = vi.fn();
+
+    const { rerender } = render(
+      // eslint-disable-next-line react/no-children-prop
+      React.createElement(NextIntlClientProvider, {
+        locale: 'en',
+        messages: enMessages,
+        children: React.createElement(DownloadPanel, {
+          unsaved: false,
+          online: true,
+          version: 1,
+          actionsRef,
+          onReadyChange,
+        }),
+      }),
+    );
+
+    const tryAgainBtn = await screen.findByRole('button', {
+      name: enMessages.priceSheetTryAgain,
+    });
+    expect(onReadyChange).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send as mail' })).toBeDisabled();
+
+    // Retry initial load -> succeeds.
+    failRates = false;
+    fireEvent.click(tryAgainBtn);
+
+    await waitFor(() => expect(onReadyChange).toHaveBeenLastCalledWith(true));
+    expect(
+      screen.queryByRole('button', { name: enMessages.priceSheetTryAgain }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+
+    // Bump version to 2 with failing prices -> must NOT export stale v1 data.
+    failPrices = true;
+    currentPrices = v2Prices;
+    rerender(
+      // eslint-disable-next-line react/no-children-prop
+      React.createElement(NextIntlClientProvider, {
+        locale: 'en',
+        messages: enMessages,
+        children: React.createElement(DownloadPanel, {
+          unsaved: false,
+          online: true,
+          version: 2,
+          actionsRef,
+          onReadyChange,
+        }),
+      }),
+    );
+
+    const retryReloadBtn = await screen.findByRole('button', {
+      name: enMessages.priceSheetTryAgain,
+    });
+    expect(onReadyChange).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send as mail' })).toBeDisabled();
+
+    // Retry v2 reload -> succeeds with fresh v2 data.
+    failPrices = false;
+    fireEvent.click(retryReloadBtn);
+
+    await waitFor(() => expect(onReadyChange).toHaveBeenLastCalledWith(true));
+    expect(screen.getByText('3 prices in 2 categories')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+
+    errorSpy.mockRestore();
   });
 });

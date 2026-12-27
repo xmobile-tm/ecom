@@ -247,6 +247,7 @@ function makeSession(overrides: Partial<SheetSession> = {}): SheetSession {
     categories: sampleCategories,
     edits: {},
     savedAt: new Date('2026-01-01T10:30:00Z').getTime(),
+    dataVersion: 1,
     online: true,
     saving: null,
     queuedCount: 0,
@@ -824,7 +825,7 @@ describe('PriceSheet page', () => {
 
   describe('Sidebar tabs, toolbar export/upload buttons, and dialogs', () => {
     it('opens the Download tab first when Download is clicked, keeps panel mounted, then runs actions directly once ready', async () => {
-      const session = makeSession({ savedAt: 123456789 });
+      const session = makeSession({ savedAt: 123456789, dataVersion: 7 });
       renderSheet(session);
 
       // Nothing lazy is mounted on sheet open.
@@ -853,7 +854,7 @@ describe('PriceSheet page', () => {
 
       await screen.findByTestId('mock-download-panel');
       expect(downloadPanelState.mountCount).toBe(1);
-      expect(downloadPanelState.latestProps?.version).toBe(123456789);
+      expect(downloadPanelState.latestProps?.version).toBe(7);
       expect(downloadPanelState.latestProps?.unsaved).toBe(false);
 
       // Report ready from DownloadPanel, then switch back to Rates tab.

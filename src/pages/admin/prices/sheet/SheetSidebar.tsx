@@ -35,7 +35,7 @@ export interface SheetSidebarProps {
   onToggleColumn: (id: SheetColumnId) => void;
   online: boolean;
   unsaved: boolean;
-  version: number | null;
+  version: number;
   exportActionsRef: React.MutableRefObject<ExportActions | null>;
   onDownloadReadyChange: (ready: boolean) => void;
   onAddRate: () => void;

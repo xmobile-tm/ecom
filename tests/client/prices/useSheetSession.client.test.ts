@@ -1639,6 +1639,58 @@ describe('useSheetSession', () => {
     expect(lastSnapshot.prices[0].name).toBe('After');
   });
 
+  it('increases dataVersion after a successful save and after a refresh', async () => {
+    const p1 = makePrice('p1', { name: 'Before' });
+    let serverPrices = [p1];
+
+    fetchMock.mockImplementation(async ({ path, method }) => {
+      if (path === '/api/prices' && method === 'GET') {
+        return { success: true, data: serverPrices };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        serverPrices = [{ ...p1, name: 'After' }];
+        return {
+          success: true,
+          data: {
+            saved: serverPrices,
+            conflicts: [],
+            missing: [],
+            saleInvalid: [],
+          },
+        };
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    const initialVersion = result.current.dataVersion;
+    expect(initialVersion).toBeGreaterThan(0);
+
+    act(() => {
+      result.current.change([{ id: 'p1', field: 'name', value: 'After' }]);
+    });
+    act(() => {
+      result.current.save();
+    });
+
+    await waitFor(() =>
+      expect(result.current.message).toEqual({ key: 'saved', count: 1 }),
+    );
+    const afterSaveVersion = result.current.dataVersion;
+    expect(afterSaveVersion).toBeGreaterThan(initialVersion);
+
+    await act(async () => {
+      const ok = await result.current.refresh();
+      expect(ok).toBe(true);
+    });
+    expect(result.current.dataVersion).toBeGreaterThan(afterSaveVersion);
+  });
+
   it('probes the network once without a toast when reopened from copy with no user', async () => {
     const cachedPrice = makePrice('p1', { name: 'Cached Phone' });
     vi.mocked(readOwner).mockReturnValue({ id: 'u1', grade: 'ADMIN' });

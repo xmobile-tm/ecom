@@ -476,8 +476,8 @@ export interface PriceListBlobOptions {
   columns?: PriceListColumns;
   /**
    * Write the hidden price-id column and keep pinned manat figures as literals,
-   * without sheet protection or cell unlocking. Ignored unless manat and usd
-   * are both included.
+   * without sheet protection or cell unlocking. Ignored unless manat, usd, and
+   * at least one of rate or rateTable are included.
    */
   withIds?: boolean;
 }
@@ -505,8 +505,10 @@ export async function buildPriceListBlob(
 ): Promise<Blob> {
   const editable = options.editable === true;
   const columns: PriceListColumns = options.columns ?? ALL_COLUMNS;
+  const hasRateSource = columns.rate || columns.rateTable;
   const includeIds =
-    editable || (options.withIds === true && columns.manat && columns.usd);
+    editable ||
+    (options.withIds === true && columns.manat && columns.usd && hasRateSource);
   const markSoldOut = editable || Boolean(options.soldOutLabel);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'WebClient';
@@ -708,12 +710,10 @@ export async function buildPriceListBlob(
         const pinned = includeIds && isPinnedTmt(price.priceInTmt, computed);
         const tmt = pinned ? Number(price.priceInTmt) : computed;
         if (columns.manat) {
-          if (pinned || !columns.usd) {
+          const rateRef = columns.rate ? `H${row}` : rateCell;
+          if (pinned || !columns.usd || rateRef == null) {
             sheet.getCell(row, COL_TMT).value = tmt;
           } else {
-            const rateRef = columns.rate
-              ? `H${row}`
-              : rateCell ?? String(rate.rate);
             sheet.getCell(row, COL_TMT).value = {
               formula: `ROUNDUP(D${row}*${rateRef},0)`,
               result: tmt,

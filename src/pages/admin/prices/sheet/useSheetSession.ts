@@ -75,6 +75,7 @@ export interface SheetSession {
   categories: ExtendedCategory[];
   edits: SheetEdits;
   savedAt: number | null;
+  dataVersion: number;
   online: boolean;
   saving: SheetSavingProgress | null;
   queuedCount: number;
@@ -255,6 +256,7 @@ export function useSheetSession(): SheetSession {
   >([]);
   const [edits, setEdits] = useState<SheetEdits>({});
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [dataVersion, setDataVersion] = useState(0);
   const [browserOnline, setBrowserOnline] = useState(true);
   const [connectionFailed, setConnectionFailed] = useState(false);
   const [saving, setSaving] = useState<SheetSavingProgress | null>(null);
@@ -760,6 +762,7 @@ export function useSheetSession(): SheetSession {
             const now = Date.now();
             savedAtRef.current = now;
             setSavedAt(now);
+            setDataVersion((v) => v + 1);
             lastRefreshAtRef.current = now;
             hasDataRef.current = true;
             hasFreshNetworkLoadRef.current = true;
@@ -1181,6 +1184,9 @@ export function useSheetSession(): SheetSession {
               ratesRef.current,
               savedAtRef.current,
             );
+          }
+          if (!freshSnapshotPersisted) {
+            setDataVersion((v) => v + 1);
           }
           refreshStalePricesRef.current();
         }
@@ -1714,6 +1720,7 @@ export function useSheetSession(): SheetSession {
     categories,
     edits,
     savedAt,
+    dataVersion,
     online,
     saving,
     queuedCount,

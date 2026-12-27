@@ -42,7 +42,7 @@ export interface ExportActions {
 export interface DownloadPanelProps {
   unsaved: boolean;
   online: boolean;
-  version: number | null;
+  version: number;
   actionsRef: React.MutableRefObject<ExportActions | null>;
   onReadyChange: (ready: boolean) => void;
 }
@@ -107,9 +107,12 @@ export default function DownloadPanel({
     brands,
     brandPriceIds,
     loading = false,
+    failed = false,
+    retry,
   } = usePriceListData(handleDataError, version);
 
-  const wantsIds = columns.manat && columns.usd;
+  const wantsIds =
+    columns.manat && columns.usd && (columns.rate || columns.rateTable);
 
   const rawSelection = usePriceSelection({
     allPrices,
@@ -175,7 +178,7 @@ export default function DownloadPanel({
     : undefined;
   const withIds = wantsIds && rowLimitError == null;
 
-  const ready = !loading && allPrices.length > 0 && rates.length > 0;
+  const ready = !loading && !failed && allPrices.length > 0 && rates.length > 0;
   const onReadyChangeRef = useRef(onReadyChange);
   onReadyChangeRef.current = onReadyChange;
 
@@ -457,6 +460,22 @@ export default function DownloadPanel({
         <Typography sx={{ ...LABEL_SX, color: 'warning.dark' }}>
           {blockedReason}
         </Typography>
+      )}
+
+      {failed && (
+        <Button
+          size="small"
+          variant="outlined"
+          fullWidth
+          onClick={retry}
+          sx={{
+            textTransform: 'none',
+            fontSize: 15,
+            fontWeight: 700,
+          }}
+        >
+          {t('priceSheetTryAgain')}
+        </Button>
       )}
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>

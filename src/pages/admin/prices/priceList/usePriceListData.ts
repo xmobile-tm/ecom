@@ -13,11 +13,21 @@ export interface PriceListData {
   brandPriceIds: Record<string, string[]>;
   /** True while loading or reloading after a version change. */
   loading?: boolean;
+  /** True when the latest load failed to fetch prices or rates. */
+  failed: boolean;
+  /** Retries loading prices, rates, and brands. */
+  retry: () => void;
   /** Fetches only the prices again, e.g. after a bulk upload saved some. */
   reloadPrices: () => Promise<void>;
 }
 
 const UNLOADED = Symbol('unloaded');
+
+interface FailedAttempt {
+  accessToken: string;
+  version: number | undefined;
+  attempt: number;
+}
 
 /**
  * What a price-list download needs: every price, the TMT rates the sheet prices
@@ -27,7 +37,7 @@ const UNLOADED = Symbol('unloaded');
  */
 export function usePriceListData(
   onError: (messageKey: string) => void,
-  version?: number | null,
+  version?: number,
 ): PriceListData {
   const { accessToken } = useUserContext();
   const fetchWithCreds = useFetchWithCreds();
@@ -39,9 +49,13 @@ export function usePriceListData(
     {},
   );
   const [fetching, setFetching] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loadedVersion, setLoadedVersion] = useState<
-    number | null | undefined | typeof UNLOADED
+    number | undefined | typeof UNLOADED
   >(UNLOADED);
+  const [failedAttempt, setFailedAttempt] = useState<FailedAttempt | null>(
+    null,
+  );
 
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
@@ -78,6 +92,10 @@ export function usePriceListData(
   const reloadPrices = useCallback(async () => {
     await loadPrices();
   }, [loadPrices]);
+
+  const retry = useCallback(() => {
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (!accessToken) return undefined;
@@ -164,8 +182,13 @@ export function usePriceListData(
           onErrorRef.current('fetchBrandsError');
         }
 
-        if (!cancelled && pricesOk && ratesOk) {
-          setLoadedVersion(version);
+        if (!cancelled) {
+          if (pricesOk && ratesOk) {
+            setLoadedVersion(version);
+            setFailedAttempt(null);
+          } else {
+            setFailedAttempt({ accessToken, version, attempt });
+          }
         }
       } finally {
         if (!cancelled) {
@@ -177,10 +200,18 @@ export function usePriceListData(
     return () => {
       cancelled = true;
     };
-  }, [accessToken, version, loadPrices]);
+  }, [accessToken, version, attempt, loadPrices]);
+
+  const failed =
+    !fetching &&
+    Boolean(accessToken) &&
+    failedAttempt != null &&
+    failedAttempt.accessToken === accessToken &&
+    failedAttempt.version === version &&
+    failedAttempt.attempt === attempt;
 
   const loading =
-    fetching || (Boolean(accessToken) && loadedVersion !== version);
+    fetching || (Boolean(accessToken) && !failed && loadedVersion !== version);
 
   return {
     allPrices,
@@ -188,6 +219,8 @@ export function usePriceListData(
     brands,
     brandPriceIds,
     loading,
+    failed,
+    retry,
     reloadPrices,
   };
 }

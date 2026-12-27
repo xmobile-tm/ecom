@@ -30,9 +30,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
   Component,
+  createContext,
   Fragment,
+  type MutableRefObject,
   type ReactNode,
   useCallback,
+  useContext,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -134,22 +137,38 @@ function formatSum(value: number): string {
   return `${sign}${grouped}${fracPart}`;
 }
 
+interface UploadChunkContextValue {
+  open: boolean;
+  onDismiss: () => void;
+  retryRef: MutableRefObject<(() => void) | null>;
+}
+
+const UploadChunkContext = createContext<UploadChunkContextValue | null>(null);
+
 function UploadChunkFallback({ error, retry }: DynamicOptionsLoadingProps) {
   const t = useTranslations();
-  const [dismissed, setDismissed] = useState(false);
+  const ctx = useContext(UploadChunkContext);
 
-  if (!error || dismissed) return null;
+  useEffect(() => {
+    if (ctx == null) return undefined;
+    ctx.retryRef.current = error != null && retry != null ? retry : null;
+    return () => {
+      ctx.retryRef.current = null;
+    };
+  }, [ctx, error, retry]);
+
+  if (!error || !ctx?.open) return null;
 
   return (
     <Snackbar
       open
       anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      onClose={() => setDismissed(true)}
+      onClose={ctx.onDismiss}
     >
       <Alert
         severity="error"
         variant="filled"
-        onClose={() => setDismissed(true)}
+        onClose={ctx.onDismiss}
         sx={{ fontSize: 15, fontWeight: 700 }}
         action={
           retry != null ? (
@@ -271,6 +290,7 @@ export default function PriceSheet() {
     categories,
     edits,
     savedAt,
+    dataVersion,
     online,
     saving,
     queuedCount,
@@ -297,6 +317,7 @@ export default function PriceSheet() {
   const gridRef = useRef<SheetGridHandle | null>(null);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const exportActionsRef = useRef<ExportActions | null>(null);
+  const uploadRetryRef = useRef<(() => void) | null>(null);
 
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('rates');
   const [downloadReady, setDownloadReady] = useState(false);
@@ -527,10 +548,24 @@ export default function PriceSheet() {
     }
   }, [downloadReady]);
 
+  const handleCloseUpload = useCallback(() => {
+    setUploadOpen(false);
+  }, []);
+
   const handleOpenUpload = useCallback(() => {
     setUploadMounted(true);
     setUploadOpen(true);
+    uploadRetryRef.current?.();
   }, []);
+
+  const uploadChunkContext = useMemo<UploadChunkContextValue>(
+    () => ({
+      open: uploadOpen,
+      onDismiss: handleCloseUpload,
+      retryRef: uploadRetryRef,
+    }),
+    [uploadOpen, handleCloseUpload],
+  );
 
   const handleExternalDataChanged = useCallback(() => {
     refresh();
@@ -1053,7 +1088,7 @@ export default function PriceSheet() {
           onToggleColumn={toggleColumn}
           online={online}
           unsaved={hasUnsaved}
-          version={savedAt}
+          version={dataVersion}
           exportActionsRef={exportActionsRef}
           onDownloadReadyChange={setDownloadReady}
           onAddRate={() => setAddRateOpen(true)}
@@ -1217,20 +1252,22 @@ export default function PriceSheet() {
       />
 
       {uploadMounted && (
-        <UploadErrorBoundary
-          open={uploadOpen}
-          onClose={() => setUploadOpen(false)}
-          title={t('uploadPrices')}
-          message={t('priceSheetNeedsInternet')}
-          retryLabel={t('priceSheetTryAgain')}
-          closeLabel={t('close')}
-        >
-          <UploadDialog
+        <UploadChunkContext.Provider value={uploadChunkContext}>
+          <UploadErrorBoundary
             open={uploadOpen}
-            onClose={() => setUploadOpen(false)}
-            onApplied={handleExternalDataChanged}
-          />
-        </UploadErrorBoundary>
+            onClose={handleCloseUpload}
+            title={t('uploadPrices')}
+            message={t('priceSheetNeedsInternet')}
+            retryLabel={t('priceSheetTryAgain')}
+            closeLabel={t('close')}
+          >
+            <UploadDialog
+              open={uploadOpen}
+              onClose={handleCloseUpload}
+              onApplied={handleExternalDataChanged}
+            />
+          </UploadErrorBoundary>
+        </UploadChunkContext.Provider>
       )}
 
       <Snackbar
