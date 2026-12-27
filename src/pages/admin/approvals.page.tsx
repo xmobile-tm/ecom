@@ -25,8 +25,10 @@ import useApprovalDecisions, {
 import useApprovalList, {
   ApprovalQuery,
 } from '@/pages/components/admin/approvals/useApprovalList';
+import useEditNewProduct from '@/pages/components/admin/approvals/useEditNewProduct';
 import useWithdraw from '@/pages/components/admin/approvals/useWithdraw';
 import WithdrawPanel from '@/pages/components/admin/approvals/WithdrawPanel';
+import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { useUserContext } from '@/pages/lib/UserContext';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import {
@@ -85,6 +87,12 @@ export default function ApprovalsPage() {
 
   // The corrected change is a new card.
   const correct = useCorrect(token, list.reload);
+  // A new product has too much to it for the few boxes of the panel.
+  const editProduct = useEditNewProduct(token, list.reload);
+  const askCorrect = (card: ApprovalCard) =>
+    card.action === 'product.create'
+      ? editProduct.ask(card)
+      : correct.ask(card);
 
   const waitingIds = new Set(
     list.cards
@@ -136,9 +144,9 @@ export default function ApprovalsPage() {
             key={cards[0].group.key}
             cards={cards}
             waitingIds={waitingIds}
-            busy={busy || withdraw.busy || correct.busy}
+            busy={busy || withdraw.busy || correct.busy || editProduct.busy}
             {...(isHelper
-              ? { onWithdraw: withdraw.ask, onCorrect: correct.ask }
+              ? { onWithdraw: withdraw.ask, onCorrect: askCorrect }
               : {
                   onApprove: decisions.approve,
                   onReject: decisions.reject,
@@ -254,13 +262,23 @@ export default function ApprovalsPage() {
 
       <WithdrawPanel withdraw={withdraw} />
       <CorrectPanel correct={correct} />
+      {editProduct.args && (
+        <AddEditProductDialog
+          args={editProduct.args}
+          handleClose={editProduct.close}
+          snackbarErrorHandler={editProduct.report}
+        />
+      )}
 
       <NoticeSnackbar
-        notice={notice ?? withdraw.notice ?? correct.notice}
+        notice={
+          notice ?? withdraw.notice ?? correct.notice ?? editProduct.notice
+        }
         onClose={() => {
           decisions.closeNotice();
           withdraw.closeNotice();
           correct.closeNotice();
+          editProduct.closeNotice();
         }}
       />
     </AdminLayout>

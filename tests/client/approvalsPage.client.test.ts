@@ -21,6 +21,18 @@ vi.mock('@/pages/components/admin/AdminLayout', () => ({
   default: ({ children }: { children: unknown }) => children,
 }));
 
+let dialogArgs: unknown;
+vi.mock('@/pages/components/AddEditProductDialog', () => ({
+  default: (props: { args: unknown; handleClose: () => void }) => {
+    dialogArgs = props.args;
+    return createElement(
+      'button',
+      { 'data-testid': 'product-form', onClick: props.handleClose },
+      'close form',
+    );
+  },
+}));
+
 const actions = {
   approve: true,
   reject: true,
@@ -637,36 +649,51 @@ describe("a Helper's My suggestions", { timeout: 30_000 }, () => {
     await screen.findByText(/Sent for approval/);
   });
 
-  it('corrects one language of a waiting new product', async () => {
-    listAnswer = () =>
-      page([
-        mine('p', {
-          action: 'product.create',
-          field: 'create',
-          wantedValue: {
-            name: '{"en":"Phone","ru":"Телефон"}',
-            description: null,
-            brandId: 'b-1',
-          },
-        }),
-      ]);
+  it('opens the product form for a waiting new product', async () => {
+    const created = mine('p', {
+      action: 'product.create',
+      kind: 'product',
+      itemId: 'new-1',
+      field: 'create',
+      wantedValue: {
+        name: '{"en":"Phone"}',
+        description: null,
+        categoryId: 'c-1',
+        brandId: 'b-1',
+        tags: [],
+        videoUrls: [],
+        price: null,
+        isOutOfStock: false,
+      },
+    });
+    // A price waiting for this product is kept as a change of its own.
+    const priced = mine('q', {
+      action: 'product.edit',
+      kind: 'product',
+      itemId: 'new-1',
+      field: 'price',
+      wantedValue: 'new-price',
+    });
+    listAnswer = ({ path }) =>
+      path.startsWith('/api/approvals/item?')
+        ? { success: true, data: { total: 2, items: [created, priced] } }
+        : page([created]);
     const user = userEvent.setup();
     show();
     await screen.findByText('Item p');
 
     await user.click(button('Correct'));
-    const dialog = screen.getByRole('dialog', { name: 'Correct' });
-    const name = within(dialog).getByRole('textbox', {
-      name: 'Name · English',
+    await screen.findByTestId('product-form');
+    expect(dialogArgs).toMatchObject({
+      id: 'new-1',
+      dialogType: 'edit',
+      name: '{"en":"Phone"}',
+      price: '[new-price]',
+      videoUrls: ['', '', ''],
     });
-    await user.clear(name);
-    await user.type(name, 'Phone 2');
-    await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0].body!.newValue).toEqual({
-      name: '{"en":"Phone 2","ru":"Телефон"}',
-      description: null,
-      brandId: 'b-1',
-    });
+    const before = lists().length;
+    await user.click(button('close form'));
+    expect(screen.queryByTestId('product-form')).toBeNull();
+    await waitFor(() => expect(lists().length).toBeGreaterThan(before));
   });
 });

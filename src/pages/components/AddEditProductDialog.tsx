@@ -405,7 +405,8 @@ export default function AddEditProductDialog({
     (async () => {
       // A product being created has no id yet, so it starts with nothing
       // connected; picks made below are staged and written after it is created.
-      if (id != null) {
+      // Nor does a Helper's new product that still waits (`new-…`).
+      if (id != null && !id.startsWith('new-')) {
         setConnectedPrices(
           await fetchPrices({ accessToken, fetchWithCreds, productId: id }),
         );
@@ -796,6 +797,11 @@ export default function AddEditProductDialog({
           <WaitingSuggestionsView
             data={productSuggestions}
             onWithdrawn={(card) => {
+              // The new product itself: there is nothing left to edit.
+              if (card.action === 'product.create' && card.itemId === id) {
+                handleClose();
+                return;
+              }
               if (card.id !== pictures.base) return;
               setPictures({ images: liveImages(imageUrls), deleted: [] });
             }}

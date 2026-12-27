@@ -25,14 +25,6 @@ const FIELDS: Record<
     { key: 'price', label: 'approvalFieldPriceUsd' },
     { key: 'salePriceTmt', label: 'approvalFieldSalePrice' },
   ],
-  'product.create': [
-    { key: 'name', label: 'approvalFieldName', perLanguage: true },
-    {
-      key: 'description',
-      label: 'approvalFieldDescription',
-      perLanguage: true,
-    },
-  ],
 };
 
 type Wanted = Record<string, ApprovalValue>;
@@ -40,10 +32,12 @@ type Draft = Record<string, string>;
 
 /**
  * A new thing that still waits is on no edit screen, so its author corrects it
- * from its card.
+ * from its card. A new product opens the product form there, the rest the panel
+ * below.
  */
 export const canCorrect = (card: ApprovalCard): boolean =>
-  card.actions.correct && card.action in FIELDS;
+  card.actions.correct &&
+  (card.action === 'product.create' || card.action in FIELDS);
 
 /** A stored `{"ru": …}` string; a plain one counts as English. */
 function textMap(value: ApprovalValue | undefined): Draft {
@@ -229,8 +223,6 @@ export default function CorrectPanel({
                   type(draftKey(key, language), event.target.value)
                 }
                 disabled={busy}
-                multiline={key === 'description'}
-                maxRows={6}
                 inputMode={
                   key === 'price' || key === 'salePriceTmt'
                     ? 'decimal'
