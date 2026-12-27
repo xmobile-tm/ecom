@@ -191,7 +191,7 @@
   "bulkEditReviewNote": "Ulanmazdan öň aşakdaky üýtgeşmeleri gözden geçir.",
   "bulkEditApply": "Üýtgäşmäläri ulan",
   "bulkEditApplyAll": "Hemmäsini ulan",
-  "bulkPricesHint": "Diňe MANAT we USD stolbeslerini üýtgädip bolady. Manat praýsy USD-den hasaplansyn desäňiz, MANAT formulasyna degmäň, ýa manat praýsyny özüňiz koýjak bolsaňyz, onuň ýerine san ýazyň.",
+  "bulkPricesHint": "Diňe MANAT we USD stolbesleri okalady; fayldaky başga üýtgätmeler hasaba alynmidi. Manat praýsy USD-den hasaplansyn desäňiz, MANAT formulasyna degmäň, ýa manat praýsyny özüňiz koýjak bolsaňyz, onuň ýerine san ýazyň.",
   "priceSheetInvalid": "Bu faýl şu stranisadan skaçat edilen praýs list ämäz. Praýslary şu ýerden skaçat ediň, şol faýly üýtgädiň we yzyna zagruzit ediň.",
   "uploadPricesError": "Praýslary zagruzit edip bolmady.",
   "priceBulkReviewTitle": "{count}-ta praýs üýtgäjek",

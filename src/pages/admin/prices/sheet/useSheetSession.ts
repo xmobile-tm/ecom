@@ -10,6 +10,7 @@ import { getCookie } from '@/pages/lib/utils';
 import type { User } from '@prisma/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { SHEET_SERVER_ERROR } from '@/lib/priceSheetSave';
 import {
   applyChanges,
   emptyHistory,
@@ -844,6 +845,9 @@ export function useSheetSession(): SheetSession {
       let aborted = false;
       let processedCount = 0;
       const refusedIds = new Set<string>();
+      // Rows the server failed on: still queued, left for a later pass.
+      const heldIds = new Set<string>();
+      let serverErrors = 0;
 
       const unqueueIds = (ids: string[]) => {
         const current = editsRef.current;
@@ -864,7 +868,12 @@ export function useSheetSession(): SheetSession {
         batch: SaveRequestItem[],
         sentById: SheetEdits,
       ): Promise<
-        'ok' | 'rejected' | 'connectionError' | 'unauthorized' | 'sessionEnded'
+        | 'ok'
+        | 'rejected'
+        | 'serverError'
+        | 'connectionError'
+        | 'unauthorized'
+        | 'sessionEnded'
       > => {
         if (!mountedRef.current || ownerEpochRef.current !== epoch) {
           return 'sessionEnded';
@@ -924,6 +933,10 @@ export function useSheetSession(): SheetSession {
           setNeedsSignIn(true);
           needsRebaseBeforeSendRef.current = true;
           return 'unauthorized';
+        }
+
+        if (!res.success && res.message === SHEET_SERVER_ERROR) {
+          return 'serverError';
         }
 
         if (!res.success || res.data == null) {
@@ -1077,7 +1090,7 @@ export function useSheetSession(): SheetSession {
 
         while (mountedRef.current && ownerEpochRef.current === epoch) {
           const queuedEdits = Object.values(editsRef.current).filter(
-            (e) => e.queued === true,
+            (e) => e.queued === true && !heldIds.has(e.id),
           );
           if (queuedEdits.length === 0) break;
 
@@ -1105,6 +1118,7 @@ export function useSheetSession(): SheetSession {
           }
 
           if (outcome === 'ok') {
+            serverErrors = 0;
             processedCount += chunk.length;
             setSaving({
               done: processedCount,
@@ -1115,6 +1129,15 @@ export function useSheetSession(): SheetSession {
 
           // Chunk failed with non-Unauthorized success:false.
           if (chunk.length === 1) {
+            if (outcome === 'serverError') {
+              heldIds.add(chunk[0].id);
+              serverErrors += 1;
+              anyRowFailed = true;
+              processedCount += 1;
+              if (serverErrors < 2) continue;
+              aborted = true;
+              break;
+            }
             unqueueIds([chunk[0].id]);
             anyRowFailed = true;
             processedCount += 1;
@@ -1156,6 +1179,18 @@ export function useSheetSession(): SheetSession {
               unqueueIds([singleItem.id]);
               anyRowFailed = true;
             }
+            if (singleOutcome === 'serverError') {
+              heldIds.add(singleItem.id);
+              serverErrors += 1;
+              anyRowFailed = true;
+              // Two in a row means the server, not a row.
+              if (serverErrors >= 2) {
+                aborted = true;
+                break;
+              }
+            } else {
+              serverErrors = 0;
+            }
             processedCount += 1;
             setSaving({
               done: processedCount,
@@ -1191,6 +1226,10 @@ export function useSheetSession(): SheetSession {
           refreshStalePricesRef.current();
         }
 
+        if (anyRowFailed && aborted && !options.silent) {
+          setMessage({ key: 'saveFailed' });
+        }
+
         if (!aborted && !options.silent) {
           const attentionCount = Array.from(refusedIds).filter(
             (id) => editsRef.current[id]?.notice != null,
@@ -1209,7 +1248,8 @@ export function useSheetSession(): SheetSession {
           senderRunningRef.current = false;
           if (mountedRef.current) {
             setSaving(null);
-            if (!aborted && hasQueuedEdits()) {
+            // Held rows wait for the retry timer.
+            if (!aborted && heldIds.size === 0 && hasQueuedEdits()) {
               runSender({ fromUserSave: false });
             }
           }

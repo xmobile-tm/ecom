@@ -191,7 +191,7 @@
   "bulkEditReviewNote": "Ulanmazdan öň aşakdaky üýtgeşmelere serediň.",
   "bulkEditApply": "Üýtgeşmeleri ulan",
   "bulkEditApplyAll": "Ählisini ulan",
-  "bulkPricesHint": "Diňe MANAT we USD sütünlerini üýtgedip bolýar. Manat bahasy USD-den hasaplansyn diýseňiz, MANAT formulasyna degmäň, ýa-da manat bahasyny özüňiz bellemek üçin onuň ýerine san ýazyň.",
+  "bulkPricesHint": "Diňe MANAT we USD sütünleri okalýar; faýldaky beýleki üýtgeşmeler hasaba alynmaýar. Manat bahasy USD-den hasaplansyn diýseňiz, MANAT formulasyna degmäň, ýa-da manat bahasyny özüňiz bellemek üçin onuň ýerine san ýazyň.",
   "priceSheetInvalid": "Bu faýl şu sahypadan alnan baha sanawy däl. Bahalary şu ýerden ýükläp alyň, şol faýly üýtgediň we yzyna ýükläň.",
   "uploadPricesError": "Bahalary ýükläp bolmady.",
   "priceBulkReviewTitle": "{count} baha üýtgär",

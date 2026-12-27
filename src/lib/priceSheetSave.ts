@@ -4,6 +4,9 @@ import { regularPriceOf } from '@/pages/lib/priceDisplay';
 
 export const SHEET_SAVE_CHUNK = 25;
 
+// The save route's message for a failure that says nothing about the rows.
+export const SHEET_SERVER_ERROR = 'serverError';
+
 export interface PriceBase {
   name: string;
   price: string;

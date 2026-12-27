@@ -189,7 +189,7 @@
   "bulkEditReviewNote": "Review the changes below before applying them.",
   "bulkEditApply": "Apply changes",
   "bulkEditApplyAll": "Apply all",
-  "bulkPricesHint": "Only the MANAT and USD columns can be edited. Leave the MANAT formula as it is to work the manat price out from USD, or type a number over it to set the manat price yourself.",
+  "bulkPricesHint": "Only the MANAT and USD columns are read; changes to anything else in the file are ignored. Leave the MANAT formula as it is to work the manat price out from USD, or type a number over it to set the manat price yourself.",
   "priceSheetInvalid": "This file isn't a price sheet from this page. Download prices here, edit that file, then upload it.",
   "uploadPricesError": "Could not upload prices.",
   "priceBulkReviewTitle": "{count, plural, one {# price} other {# prices}} will change",

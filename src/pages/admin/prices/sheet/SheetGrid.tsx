@@ -296,6 +296,13 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
       () => columns.map((c) => c.id).join(','),
       [columns],
     );
+    // A selection is positions, so it only holds while the same rows and
+    // columns sit at them.
+    const rowsKey = useMemo(
+      () => rows.map((r) => (r.kind === 'price' ? r.id : r.key)).join(','),
+      [rows],
+    );
+    const selectionKey = `${columnsKey}|${rowsKey}`;
 
     const [columnWidths, setColumnWidths] = useState<
       Partial<Record<SheetColumnId, number>>
@@ -303,10 +310,10 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
     const [selectionState, setSelectionState] = useState<{
       key: string;
       selection: GridSelection;
-    }>(() => ({ key: columnsKey, selection: EMPTY_SELECTION }));
+    }>(() => ({ key: selectionKey, selection: EMPTY_SELECTION }));
 
     const selection =
-      selectionState.key === columnsKey
+      selectionState.key === selectionKey
         ? selectionState.selection
         : EMPTY_SELECTION;
 
@@ -315,6 +322,9 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
     const prevColumnsKeyRef = useRef(columnsKey);
     const latestColumnsKeyRef = useRef(columnsKey);
     latestColumnsKeyRef.current = columnsKey;
+    const prevRowsKeyRef = useRef(rowsKey);
+    const latestSelectionKeyRef = useRef(selectionKey);
+    latestSelectionKeyRef.current = selectionKey;
 
     const rowsRef = useRef(rows);
     rowsRef.current = rows;
@@ -393,7 +403,10 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
 
     const setSelectionSync = useCallback((next: GridSelection) => {
       selectionRef.current = next;
-      setSelectionState({ key: latestColumnsKeyRef.current, selection: next });
+      setSelectionState({
+        key: latestSelectionKeyRef.current,
+        selection: next,
+      });
     }, []);
 
     const selectCell = useCallback(
@@ -758,17 +771,38 @@ const SheetGrid = forwardRef<SheetGridHandle, SheetGridProps>(
       setSelectionSync(EMPTY_SELECTION);
     }, [columns, columnsKey, commitEdit, setSelectionSync]);
 
-    // Cancel stale edit if the underlying row moved or disappeared (e.g. filter change).
+    useIsomorphicLayoutEffect(() => {
+      if (prevRowsKeyRef.current === rowsKey) return;
+      prevRowsKeyRef.current = rowsKey;
+      lastSummaryRef.current = null;
+      setSelectionSync(EMPTY_SELECTION);
+    }, [rowsKey, setSelectionSync]);
+
+    // An open editor follows its price to the row's new place. It is cancelled
+    // only when the price is no longer shown.
     useEffect(() => {
       const edit = activeEditRef.current;
       if (edit == null) return;
       const row = rows[edit.row];
-      if (row == null || row.kind !== 'price' || row.id !== edit.id) {
+      if (row?.kind === 'price' && row.id === edit.id) return;
+
+      const next = rows.findIndex(
+        (r) => r.kind === 'price' && r.id === edit.id,
+      );
+      if (next < 0) {
         activeEditRef.current = null;
         ignoreCanvasFocusRef.current = false;
         hideInput();
+        return;
       }
-    }, [rows, hideInput]);
+      edit.row = next;
+      selectCell(edit.col, next);
+      const bounds = dataEditorRef.current?.getBounds(edit.col, next);
+      const colDef = columnsRef.current[edit.col];
+      if (bounds != null && colDef != null) {
+        positionInput(bounds, colDef.align);
+      }
+    }, [rows, hideInput, selectCell, positionInput]);
 
     // Report selection summary when selection or visible data changes.
     useEffect(() => {

@@ -620,6 +620,29 @@ describe('public/sw.js price sheet offline support', () => {
     await nav2.waitForBackground();
   });
 
+  it('still caches files the page asks for right after a refresh', async () => {
+    const { fetchMock, dispatchMessage } = loadServiceWorker(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      return htmlResponse(`html:${url}`);
+    });
+    const message = (assets: string[]) => ({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets,
+    });
+    await dispatchMessage(message([]));
+    fetchMock.mockClear();
+
+    await dispatchMessage(message(['/_next/static/chunks/lazy.js']));
+    expect(fetchMock.mock.calls.map(([input]) => input)).toContain(
+      '/_next/static/chunks/lazy.js',
+    );
+
+    fetchMock.mockClear();
+    await dispatchMessage(message(['/_next/static/chunks/lazy.js']));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('skips CACHE_PRICE_SHEET within 5 minutes of a successful refresh, including in-flight navigation refresh', async () => {
     let failHtml = false;
     let releaseNavRefresh!: () => void;

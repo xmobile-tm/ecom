@@ -37,7 +37,7 @@ const resolve = (
 
 describe('admin redirects', () => {
   const cases: [string, Record<string, string>, string][] = [
-    ['/product/bulk-edit', { tab: 'prices' }, '/admin/prices/bulk-upload'],
+    ['/product/bulk-edit', { tab: 'prices' }, '/admin/prices/sheet'],
     ['/product/bulk-edit', {}, '/admin/bulk-edit'],
     ['/product/bulk-edit', { tab: 'other' }, '/admin/bulk-edit'],
     ['/orders/admin', {}, '/admin/orders'],
@@ -46,7 +46,9 @@ describe('admin redirects', () => {
     ['/user/category-hierarchy', {}, '/admin/categories'],
     ['/user/brand-order', {}, '/admin/brands'],
     ['/product/update-prices', {}, '/admin/prices/update'],
-    ['/product/price-list', {}, '/admin/prices/list'],
+    ['/product/price-list', {}, '/admin/prices/sheet'],
+    ['/admin/prices/bulk-upload', {}, '/admin/prices/sheet'],
+    ['/admin/prices/list', {}, '/admin/prices/sheet'],
     ['/product/update-colors', {}, '/admin/colors'],
     ['/admin/prices/colors', {}, '/admin/colors'],
     ['/procurement', {}, '/admin/procurement'],

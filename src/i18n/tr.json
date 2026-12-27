@@ -188,7 +188,7 @@
   "bulkEditReviewNote": "Uygulamadan önce aşağıdaki değişiklikleri gözden geçirin.",
   "bulkEditApply": "Değişiklikleri uygula",
   "bulkEditApplyAll": "Tümünü uygula",
-  "bulkPricesHint": "Yalnızca MANAT ve USD sütunları düzenlenebilir. Manat fiyatının USD'den hesaplanması için MANAT formülünü olduğu gibi bırakın veya manat fiyatını kendiniz belirlemek için yerine bir sayı yazın.",
+  "bulkPricesHint": "Yalnızca MANAT ve USD sütunları okunur; dosyadaki diğer değişiklikler dikkate alınmaz. Manat fiyatının USD'den hesaplanması için MANAT formülünü olduğu gibi bırakın veya manat fiyatını kendiniz belirlemek için yerine bir sayı yazın.",
   "priceSheetInvalid": "Bu dosya bu sayfadan indirilmiş bir fiyat listesi değil. Fiyatları buradan indirin, o dosyayı düzenleyin ve ardından yükleyin.",
   "uploadPricesError": "Fiyatlar yüklenemedi.",
   "priceBulkReviewTitle": "{count} fiyat değişecek",

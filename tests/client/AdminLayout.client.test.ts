@@ -108,7 +108,7 @@ describe('AdminLayout', () => {
   });
 
   it('repeats the stale-price count on Update prices, keeping it on Prices', () => {
-    renderAs('ADMIN', '/admin/prices/list');
+    renderAs('ADMIN', '/admin/prices/sheet');
     expect(screen.getByTestId('admin-badge-prices').textContent).toBe('99+');
     const sub = screen.getByTestId('admin-subbadge-prices');
     expect(sub.textContent).toBe('99+');
@@ -131,7 +131,7 @@ describe('AdminLayout', () => {
     unmount();
     renderAs('ADMIN', '/admin/prices/update');
     expect(screen.getByText('Update prices')).toBeTruthy();
-    expect(screen.getByText('Price list')).toBeTruthy();
+    expect(screen.getByText('Price sheet')).toBeTruthy();
   });
 
   it('Prices only toggles its children and does not link anywhere', () => {

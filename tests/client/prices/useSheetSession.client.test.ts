@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { baseOf } from '@/lib/priceSheetSave';
+import { baseOf, SHEET_SERVER_ERROR } from '@/lib/priceSheetSave';
 import { keepOfflineCopy } from '@/pages/admin/prices/sheet/offlineCopy';
 import {
   clearSheetData,
@@ -1944,6 +1944,47 @@ describe('useSheetSession', () => {
     expect(result.current.pricesById.get('p1')?.name).toBe('Good 1');
     expect(result.current.pricesById.get('p26')?.name).toBe('Good 26');
     expect(staleRefreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps edits queued when the server fails, instead of treating them as bad rows', async () => {
+    const allPrices = [makePrice('p1'), makePrice('p2')];
+    const postedSizes: number[] = [];
+
+    fetchMock.mockImplementation(async ({ path, method, body }) => {
+      if (path === '/api/prices' && method === 'GET') {
+        return { success: true, data: allPrices };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        postedSizes.push((body.edits as unknown[]).length);
+        return { success: false, message: SHEET_SERVER_ERROR };
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    act(() => {
+      result.current.change(
+        allPrices.map((p) => ({ id: p.id, field: 'name', value: 'New' })),
+      );
+    });
+    act(() => {
+      result.current.save();
+    });
+
+    await waitFor(() => {
+      expect(result.current.saving).toBeNull();
+      expect(result.current.message).toEqual({ key: 'saveFailed' });
+    });
+
+    // The chunk, then each of its two rows once: no endless resending.
+    expect(postedSizes).toEqual([2, 1, 1]);
+    expect(result.current.edits.p1?.queued).toBe(true);
+    expect(result.current.edits.p2?.queued).toBe(true);
   });
 
   it('marks choiceGone from save response, counts it as needing attention, and blocks it in save()', async () => {

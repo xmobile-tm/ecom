@@ -91,7 +91,7 @@ function DownloadChunkFallback({
   return null;
 }
 
-const DownloadPanel = dynamic<DownloadPanelProps>(
+export const DownloadPanel = dynamic<DownloadPanelProps>(
   () => import('./DownloadPanel'),
   {
     ssr: false,
@@ -111,7 +111,7 @@ interface DownloadErrorBoundaryState {
   retryKey: number;
 }
 
-class DownloadErrorBoundary extends Component<
+export class DownloadErrorBoundary extends Component<
   DownloadErrorBoundaryProps,
   DownloadErrorBoundaryState
 > {

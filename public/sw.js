@@ -560,6 +560,21 @@ function isRecentlyRefreshed(sheetPath) {
   return typeof ts === 'number' && Date.now() - ts < SHEET_REFRESH_TTL_MS;
 }
 
+// A recent copy only counts if it already holds every file the page asks for.
+async function isSheetCurrent(sheetPath, extraAssets) {
+  if (!isRecentlyRefreshed(sheetPath)) return false;
+  if (!Array.isArray(extraAssets)) return true;
+  const { origin } = self.location;
+  const cache = await caches.open(SHEET_CACHE);
+  const manifest = await cache.match(SHEET_ASSETS_PREFIX + sheetPath);
+  if (!manifest) return false;
+  const held = new Set(await manifest.json());
+  return extraAssets.every((asset) => {
+    const normalized = normalizeSheetAsset(asset, origin);
+    return !normalized || held.has(normalized);
+  });
+}
+
 async function pruneSheetAssets(cache, currentAssets, origin) {
   const keep = new Set(currentAssets);
   const allKeys = await cache.keys();
@@ -667,8 +682,8 @@ async function cachePriceSheet(sheetPath, extraAssets) {
 
 function enqueueSheetCache(sheetPath, extraAssets, options) {
   const skipIfRecent = Boolean(options && options.skipIfRecent);
-  const run = sheetCacheQueue.then(() => {
-    if (skipIfRecent && isRecentlyRefreshed(sheetPath)) {
+  const run = sheetCacheQueue.then(async () => {
+    if (skipIfRecent && (await isSheetCurrent(sheetPath, extraAssets))) {
       return undefined;
     }
     return cachePriceSheet(sheetPath, extraAssets);
@@ -781,7 +796,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   const sheetPath = normalizeSheetPath(event.data.path, self.location.origin);
-  if (!sheetPath || isRecentlyRefreshed(sheetPath)) {
+  if (!sheetPath) {
     return;
   }
   event.waitUntil(

@@ -407,6 +407,46 @@ describe('PriceSheet page', () => {
     });
   });
 
+  describe('Save with every change blocked', () => {
+    it('opens the list of problems instead of doing nothing', () => {
+      const session = makeSession({
+        edits: {
+          p1: {
+            id: 'p1',
+            base: baseOf(samplePrices[0]),
+            patch: { price: '105' },
+            notice: 'conflict',
+          },
+        },
+      });
+      renderSheet(session);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true });
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(session.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('phone', () => {
+    it('offers download and upload without loading the sheet session', async () => {
+      setViewportWidth(480);
+      renderSheet(makeSession({ status: 'ready' }));
+
+      expect(mockUseSheetSession).not.toHaveBeenCalled();
+      expect(
+        await screen.findByTestId('mock-download-panel'),
+      ).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.uploadPrices }),
+      );
+      expect(
+        await screen.findByTestId('mock-upload-dialog'),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('Ctrl+S with and without review', () => {
     it('saves directly on Ctrl+S when no review reasons apply (works with non-Latin key)', () => {
       const edit: SheetEdit = {
@@ -501,7 +541,61 @@ describe('PriceSheet page', () => {
     });
   });
 
+  describe('Ctrl+Z in the grid cell editor', () => {
+    it('leaves undo to the browser while a cell is being typed in', () => {
+      const session = makeSession({ canUndo: true });
+      renderSheet(session);
+
+      screen.getByTestId('mock-cell-editor').focus();
+      fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+      fireEvent.keyDown(window, { key: 'y', code: 'KeyY', ctrlKey: true });
+
+      expect(session.undo).not.toHaveBeenCalled();
+      expect(session.redo).not.toHaveBeenCalled();
+    });
+
+    it('undoes the sheet when the focused cell editor is hidden', () => {
+      const session = makeSession({ canUndo: true });
+      renderSheet(session);
+
+      const editor = screen.getByTestId('mock-cell-editor');
+      editor.style.opacity = '0';
+      editor.focus();
+      fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+
+      expect(session.undo).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('Find and Replace', () => {
+    it('replaces only USD on a row where USD and manat both match', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 'h', code: 'KeyH', ctrlKey: true });
+      fireEvent.change(screen.getByPlaceholderText(enMessages.priceSheetFind), {
+        target: { value: '0' },
+      });
+      fireEvent.change(
+        screen.getByPlaceholderText(enMessages.priceSheetReplaceWith),
+        { target: { value: '1' } },
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: enMessages.priceSheetReplaceAll }),
+      );
+
+      const changes = vi.mocked(session.change).mock.calls[0][0];
+      const usdIds = changes.filter((c) => c.field === 'usd').map((c) => c.id);
+      expect(usdIds.length).toBeGreaterThan(0);
+      expect(
+        changes.filter(
+          (c) =>
+            usdIds.includes(c.id) &&
+            (c.field === 'tmt' || c.field === 'display'),
+        ),
+      ).toEqual([]);
+    });
+
     it('finds un-separated raw numbers, navigates matches, and closes on Escape returning focus', () => {
       const session = makeSession();
       renderSheet(session);

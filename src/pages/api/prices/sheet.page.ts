@@ -8,6 +8,7 @@ import {
   type RateLike,
 } from '@/lib/dollarRates';
 import {
+  SHEET_SERVER_ERROR,
   baseOf,
   hasConflict,
   isApplied,
@@ -155,6 +156,16 @@ function rowAfterPatch(
   };
 }
 
+// One save at a time, so the conflict check still holds when the rows are
+// written. Production runs a single Next.js process.
+let lastSave: Promise<unknown> = Promise.resolve();
+
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = lastSave.then(task, task);
+  lastSave = run.catch(() => undefined);
+  return run;
+}
+
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
   if (req.method !== 'POST') {
@@ -185,7 +196,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
     return res.status(200).json({ success: true, message: 'Saved', data });
   }
 
-  try {
+  const saveEdits = async () => {
     const currentRows = (await dbClient.prices.findMany({
       where: { id: { in: edits.map((edit) => edit.id) } },
       include: PRODUCT_INCLUDE,
@@ -324,11 +335,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       choiceGone,
     };
     return res.status(200).json({ success: true, message: 'Saved', data });
+  };
+
+  try {
+    return await oneAtATime(saveEdits);
   } catch (error) {
     console.error(filepath, error);
     return res
       .status(500)
-      .json({ success: false, message: (error as Error).message });
+      .json({ success: false, message: SHEET_SERVER_ERROR });
   }
 }
 

@@ -955,7 +955,7 @@ describe('POST /api/prices/sheet', () => {
     });
 
     expect(status).toBe(500);
-    expect(body).toEqual({ success: false, message: 'db down' });
+    expect(body).toEqual({ success: false, message: 'serverError' });
     errorSpy.mockRestore();
   });
 });

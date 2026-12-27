@@ -65,12 +65,17 @@ import {
 } from './rows';
 import SheetGrid, { type SheetGridHandle } from './SheetGrid';
 import SheetNotice from './SheetNotice';
-import SheetSidebar, { type SidebarTab } from './SheetSidebar';
+import SheetSidebar, {
+  DownloadErrorBoundary,
+  DownloadPanel,
+  type SidebarTab,
+} from './SheetSidebar';
 import SheetToolbar from './SheetToolbar';
 import type { CellChange, SheetEdits } from './types';
 import type { UploadDialogProps } from './UploadDialog';
 import { useHiddenColumns } from './useHiddenColumns';
 import { useSheetSession } from './useSheetSession';
+import { useUnsentPrices } from './useUnsentPrices';
 
 const EMPTY_FILTER: RowFilter = {
   text: '',
@@ -274,11 +279,115 @@ class UploadErrorBoundary extends Component<
   }
 }
 
-export default function PriceSheet() {
+function PhoneSheet() {
+  const t = useTranslations();
+  const unsent = useUnsentPrices(true);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [version, setVersion] = useState(0);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const exportActionsRef = useRef<ExportActions | null>(null);
+  const uploadRetryRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
+  const closeUpload = useCallback(() => setUploadOpen(false), []);
+  const uploadChunkContext = useMemo<UploadChunkContextValue>(
+    () => ({
+      open: uploadOpen,
+      onDismiss: closeUpload,
+      retryRef: uploadRetryRef,
+    }),
+    [uploadOpen, closeUpload],
+  );
+
+  const buttonSx = { textTransform: 'none', fontSize: 15, fontWeight: 600 };
+
+  return (
+    <Box
+      className={fontClassName.className}
+      sx={{
+        minHeight: '100dvh',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        p: 2,
+        bgcolor: fill,
+      }}
+    >
+      <Head>
+        <title>{t('priceSheet')}</title>
+      </Head>
+      <Typography variant="body1" sx={{ fontSize: 16, fontWeight: 600 }}>
+        {t('priceSheetPhone')}
+      </Typography>
+      <Button
+        component={Link}
+        href="/admin/prices/update"
+        variant="contained"
+        sx={{ ...buttonSx, bgcolor: navy, '&:hover': { bgcolor: '#1A1258' } }}
+      >
+        {t('updatePrices')}
+      </Button>
+      <Button
+        variant="outlined"
+        onClick={() => {
+          setUploadOpen(true);
+          uploadRetryRef.current?.();
+        }}
+        sx={buttonSx}
+      >
+        {t('uploadPrices')}
+      </Button>
+      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+        <DownloadErrorBoundary
+          message={t('priceSheetNeedsInternet')}
+          retryLabel={t('priceSheetTryAgain')}
+          onError={() => {}}
+        >
+          <DownloadPanel
+            unsaved={unsent > 0}
+            online={online}
+            version={version}
+            actionsRef={exportActionsRef}
+            onReadyChange={() => {}}
+          />
+        </DownloadErrorBoundary>
+      </Paper>
+      <UploadChunkContext.Provider value={uploadChunkContext}>
+        <UploadErrorBoundary
+          open={uploadOpen}
+          onClose={closeUpload}
+          title={t('uploadPrices')}
+          message={t('priceSheetNeedsInternet')}
+          retryLabel={t('priceSheetTryAgain')}
+          closeLabel={t('close')}
+        >
+          {uploadOpen && (
+            <UploadDialog
+              open
+              onClose={closeUpload}
+              onApplied={() => setVersion((v) => v + 1)}
+            />
+          )}
+        </UploadErrorBoundary>
+      </UploadChunkContext.Provider>
+    </Box>
+  );
+}
+
+function DesktopSheet() {
   const t = useTranslations();
   const router = useRouter();
   const theme = useTheme();
-  const isPhone = useMediaQuery(theme.breakpoints.down('md'));
+  const isPhone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const locale = router.locale || 'ru';
 
   const session = useSheetSession();
@@ -505,7 +614,10 @@ export default function PriceSheet() {
   );
 
   const handleSaveRequest = useCallback(() => {
-    if (Object.keys(editsToSend).length === 0) return;
+    if (Object.keys(editsToSend).length === 0) {
+      if (attentionCount > 0) setAttentionOpen(true);
+      return;
+    }
     const reasons = reviewReasons(editsNeedingReview, pricesById);
     if (reasons.length > 0) {
       setReviewList(reasons);
@@ -513,7 +625,7 @@ export default function PriceSheet() {
       return;
     }
     save();
-  }, [editsToSend, editsNeedingReview, pricesById, save]);
+  }, [editsToSend, editsNeedingReview, pricesById, save, attentionCount]);
 
   const handleSaveRequestRef = useRef(handleSaveRequest);
   handleSaveRequestRef.current = handleSaveRequest;
@@ -722,7 +834,18 @@ export default function PriceSheet() {
       }
     }
 
-    const failed = changes.length > 0 ? change(changes) : [];
+    // Manat and shown price follow from USD (and shown price from manat), so a
+    // replacement in a derived column must not overwrite its source.
+    const replaced = new Set(changes.map((c) => `${c.id}:${c.field}`));
+    const sourced = changes.filter((c) => {
+      if (c.field === 'tmt') return !replaced.has(`${c.id}:usd`);
+      if (c.field === 'display') {
+        return !replaced.has(`${c.id}:usd`) && !replaced.has(`${c.id}:tmt`);
+      }
+      return true;
+    });
+
+    const failed = sourced.length > 0 ? change(sourced) : [];
     const totalSkipped = skipped + failed.length;
     if (totalSkipped > 0) {
       setSnack({
@@ -805,8 +928,13 @@ export default function PriceSheet() {
         return;
       }
 
+      // The grid keeps its closed cell editor in place, hidden; only an open
+      // one has text of its own to undo.
+      const isTyping =
+        isTextInput && !(isGridEditor && active.style.opacity === '0');
+
       if (mod && event.code === 'KeyZ' && !event.shiftKey) {
-        if (isTextInput && !isGridEditor) return;
+        if (isTyping) return;
         event.preventDefault();
         undo();
         return;
@@ -816,7 +944,7 @@ export default function PriceSheet() {
         mod &&
         (event.code === 'KeyY' || (event.code === 'KeyZ' && event.shiftKey))
       ) {
-        if (isTextInput && !isGridEditor) return;
+        if (isTyping) return;
         event.preventDefault();
         redo();
         return;
@@ -846,55 +974,7 @@ export default function PriceSheet() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [status, isPhone, anyDialogOpen, findOpen, undo, redo, handleCloseFind]);
 
-  if (isPhone) {
-    return (
-      <Box
-        className={fontClassName.className}
-        sx={{
-          height: '100dvh',
-          overflow: 'hidden',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          p: 3,
-          bgcolor: fill,
-        }}
-      >
-        <Head>
-          <title>{t('priceSheet')}</title>
-        </Head>
-        <Paper
-          variant="outlined"
-          sx={{
-            p: 3,
-            maxWidth: 360,
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-          }}
-        >
-          <Typography variant="body1" fontWeight={600} sx={{ fontSize: 16 }}>
-            {t('priceSheetPhone')}
-          </Typography>
-          <Button
-            component={Link}
-            href="/admin/prices/update"
-            variant="contained"
-            sx={{
-              textTransform: 'none',
-              fontSize: 15,
-              fontWeight: 600,
-              bgcolor: navy,
-              '&:hover': { bgcolor: '#1A1258' },
-            }}
-          >
-            {t('updatePrices')}
-          </Button>
-        </Paper>
-      </Box>
-    );
-  }
+  if (isPhone) return <PhoneSheet />;
 
   if (status === 'loading' || status === 'signedOut' || status === 'denied') {
     return (
@@ -1289,4 +1369,14 @@ export default function PriceSheet() {
       </Snackbar>
     </Box>
   );
+}
+
+export default function PriceSheet() {
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
+  // A phone never loads the sheet session. Once a wide window has loaded it,
+  // narrowing the window keeps it.
+  const wideRef = useRef(false);
+  if (!isPhone) wideRef.current = true;
+  return wideRef.current ? <DesktopSheet /> : <PhoneSheet />;
 }
