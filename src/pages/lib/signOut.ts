@@ -1,3 +1,4 @@
+import { clearSheetData } from '@/pages/admin/prices/sheet/store';
 import {
   AUTH_REFRESH_COOKIE_NAME,
   LOCALE_COOKIE_NAME,
@@ -53,5 +54,6 @@ export async function clearSessionOnDevice(accessToken?: string) {
   deleteCookie(AUTH_REFRESH_COOKIE_NAME);
   deleteCookie(LOCALE_COOKIE_NAME);
   clearRegistration();
+  await clearSheetData();
   await clearClientCache();
 }
