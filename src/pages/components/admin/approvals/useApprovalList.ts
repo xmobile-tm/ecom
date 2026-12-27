@@ -42,6 +42,12 @@ const EMPTY: Pick<ListState, 'cards' | 'nextCursor' | 'more'> = {
   more: 'idle',
 };
 
+/** A new thing gets its real id on approval; its card stays where it was. */
+const inPlace = (
+  old: ApprovalCard,
+  card: ApprovalCard | null,
+): ApprovalCard | ApprovalCard[] => (card ? { ...card, group: old.group } : []);
+
 /**
  * The cards of one tab and filter, 20 at a time. An answer to a query that is
  * no longer on the screen is dropped.
@@ -136,7 +142,7 @@ export default function useApprovalList(
       setState((prev) => ({
         ...prev,
         cards: prev.cards.flatMap((card) =>
-          card.id === id ? change(card) ?? [] : card,
+          card.id === id ? inPlace(card, change(card)) : card,
         ),
       })),
     [],

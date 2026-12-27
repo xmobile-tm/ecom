@@ -21,7 +21,7 @@ Every other admin change is refused (`HELPER_NEEDS_APPROVAL`): dollar rates, a p
 
 1. The Helper saves from the usual admin screen. The server compares the form with the live values and stores only what differs, one suggestion per changed thing or field (`src/lib/suggestions/requests.ts`). The answer is `202 SENT_FOR_APPROVAL`.
 2. It waits. The Helper sees it under **My suggestions** and in the yellow note on edit screens. Admins see all of them under **Approvals** (`/admin/approvals`).
-3. An Admin approves it, which makes the change live, or rejects it, optionally with a reason. Deletions and big price jumps can't be approved in bulk.
+3. An Admin approves it, which makes the change live, or rejects it, optionally with a reason. All suggestions about one thing (a product with its texts, pictures and prices) are one card with **Approve all**; the arrow next to it lets the Admin tick only some. A new price is shown with the product if only one product uses it. Deletions and big price jumps ask "Are you sure?" and can't be selected together with other things.
 4. It can also end without a decision: withdrawn by the Helper, replaced by their newer change, expired after 14 days, or outdated because the live value changed meanwhile.
 
 History is deleted 13 months after a decision. The `suggestions-cleanup` batch job expires old cards and removes unused pictures.

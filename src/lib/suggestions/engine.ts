@@ -1020,12 +1020,15 @@ async function chainDepths(ids: string[]): Promise<Map<string, number>> {
 /**
  * Up to 20 at once, parents before their children and sale prices after the
  * other fields: a sale may only fit under the new price. Deletions and changes that
- * need a second "Are you sure?" are left waiting, to be approved one by one.
+ * need a second "Are you sure?" are left waiting unless `confirmed` names them.
  */
 export async function approveSuggestions(
   ids: string[],
   decider: Person,
-  { revalidator }: Pick<ApproveOptions, 'revalidator'>,
+  {
+    revalidator,
+    confirmed = [],
+  }: Pick<ApproveOptions, 'revalidator'> & { confirmed?: string[] },
 ): Promise<BulkResult[] | 'TOO_MANY_AT_ONCE'> {
   const unique = [...new Set(ids)];
   if (unique.length > MAX_BULK) return 'TOO_MANY_AT_ONCE';
@@ -1049,9 +1052,14 @@ export async function approveSuggestions(
     let outcome: SuggestionOutcome;
     try {
       outcome =
-        row?.status === 'WAITING' && row.deletesKeys.length > 0
+        row?.status === 'WAITING' &&
+        row.deletesKeys.length > 0 &&
+        !confirmed.includes(id)
           ? no('ONE_BY_ONE', { suggestion: row })
-          : await approveSuggestion(id, decider, { revalidator });
+          : await approveSuggestion(id, decider, {
+              revalidator,
+              confirmed: confirmed.includes(id),
+            });
     } catch (error) {
       // The others' results must still reach the admin. Never retried.
       console.error('[suggestions] bulk approval failed for', id, error);

@@ -1,19 +1,12 @@
-import {
-  APPROVAL_KINDS,
-  type ApprovalCard,
-  type ApprovalKind,
-  type ApprovalTab,
-} from '@/lib/suggestions/apiTypes';
+import type { ApprovalCard, ApprovalTab } from '@/lib/suggestions/apiTypes';
 import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import { useReportApprovalsWaiting } from '@/pages/components/admin/AdminBadgesContext';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import CardSummary from '@/pages/components/admin/approvals/CardSummary';
-import { isSelectable } from '@/pages/components/admin/approvals/ApprovalCard';
+import ApprovalBundle from '@/pages/components/admin/approvals/ApprovalBundle';
 import ApprovalFilters from '@/pages/components/admin/approvals/ApprovalFilters';
-import ApprovalGroup, {
-  groupCards,
-} from '@/pages/components/admin/approvals/ApprovalGroup';
+import { groupCards, isRisky } from '@/pages/components/admin/approvals/bundle';
 import CorrectPanel, {
   useCorrect,
 } from '@/pages/components/admin/approvals/CorrectPanel';
@@ -62,21 +55,6 @@ const OWN_EMPTY_KEYS: Record<ApprovalTab, string> = {
   history: 'approvalEmptyHistory',
 };
 
-const SECTION_KEYS: Record<ApprovalKind, string> = {
-  category: 'approvalSectionCategory',
-  brand: 'approvalSectionBrand',
-  price: 'approvalSectionPrice',
-  product: 'approvalSectionProduct',
-};
-
-/** A colour of its own per section, to see where one ends while skimming. */
-const SECTION_COLORS: Record<ApprovalKind, { main: string; tint: string }> = {
-  category: { main: '#1e4e8c', tint: '#e6eefa' },
-  brand: { main: '#6b3fa0', tint: '#f1eafa' },
-  price: { main: '#1f6f43', tint: '#e5f3ea' },
-  product: { main: '#9a4d00', tint: '#fbeee0' },
-};
-
 const TOUCH = { minHeight: 44 } as const;
 
 export default function ApprovalsPage() {
@@ -114,12 +92,11 @@ export default function ApprovalsPage() {
       ? editProduct.ask(card)
       : correct.ask(card);
 
-  const waitingIds = new Set(
+  const decidedIds = new Set(
     list.cards
-      .filter((card) => card.status === 'WAITING')
+      .filter((card) => ['APPROVED', 'ALREADY_DONE'].includes(card.status))
       .map((card) => card.id),
   );
-  const selectable = list.cards.some(isSelectable);
   const ticked = new Set(selected);
 
   const retry = (onClick: () => void) => (
@@ -134,27 +111,6 @@ export default function ApprovalsPage() {
       {t('approvalLoadError')}
     </Alert>
   );
-
-  const renderGroups = (cards: ApprovalCard[]) =>
-    groupCards(cards).map((group) => (
-      <ApprovalGroup
-        key={group[0].group.key}
-        cards={group}
-        waitingIds={waitingIds}
-        busy={busy || withdraw.busy || correct.busy || editProduct.busy}
-        {...(isHelper
-          ? { onWithdraw: withdraw.ask, onCorrect: askCorrect }
-          : {
-              onApprove: decisions.approve,
-              onReject: decisions.reject,
-              onDismiss: decisions.dismiss,
-            })}
-        {...(selectable && {
-          onSelectChange: decisions.toggle,
-          isSelected: (card: ApprovalCard) => ticked.has(card.id),
-        })}
-      />
-    ));
 
   let content;
   if (list.status === 'loading') {
@@ -180,42 +136,24 @@ export default function ApprovalsPage() {
             </Typography>
           </Stack>
         )}
-        {query.tab === 'history' && renderGroups(list.cards)}
-        {(query.tab === 'history' ? [] : APPROVAL_KINDS).map((kind) => {
-          const ofKind = list.cards.filter((card) => card.kind === kind);
-          if (ofKind.length === 0) return null;
-          const { main, tint } = SECTION_COLORS[kind];
-          return (
-            <Box
-              key={kind}
-              sx={{
-                border: 2,
-                borderColor: main,
-                borderRadius: 2,
-                bgcolor: tint,
-                // Room between two sections, more than between their cards.
-                mb: 3,
-              }}
-            >
-              <Typography
-                component="h2"
-                variant="h5"
-                sx={{
-                  bgcolor: main,
-                  color: '#fff',
-                  fontWeight: 700,
-                  px: 2,
-                  py: 1.5,
-                }}
-              >
-                {t(SECTION_KEYS[kind])}
-              </Typography>
-              <Stack spacing={2} sx={{ p: { xs: 1, sm: 2 } }}>
-                {renderGroups(ofKind)}
-              </Stack>
-            </Box>
-          );
-        })}
+        {groupCards(list.cards).map((cards) => (
+          <ApprovalBundle
+            key={cards[0].group.key}
+            cards={cards}
+            decidedIds={decidedIds}
+            foldDecided={query.tab === 'waiting'}
+            busy={busy || withdraw.busy || correct.busy || editProduct.busy}
+            {...(isHelper
+              ? { onWithdraw: withdraw.ask, onCorrect: askCorrect }
+              : {
+                  onApprove: decisions.approve,
+                  onReject: decisions.reject,
+                  onDismiss: decisions.dismiss,
+                  onSelectChange: decisions.toggle,
+                  isSelected: (card: ApprovalCard) => ticked.has(card.id),
+                })}
+          />
+        ))}
         {list.more === 'error' && retry(list.loadMore)}
         {list.nextCursor && list.more !== 'error' && (
           <Button
@@ -279,19 +217,24 @@ export default function ApprovalsPage() {
         onCancel={decisions.cancel}
         onConfirm={decisions.confirmApprove}
       >
-        {panel?.type === 'approve' && (
-          <>
-            <Typography fontWeight={600}>
-              {text.name(panel.card.itemName)}
-            </Typography>
-            <CardSummary card={panel.card} />
-            {panel.card.warnings.map((warning) => (
-              <Alert key={warning} severity="warning">
-                {text.word(warning)}
-              </Alert>
-            ))}
-          </>
-        )}
+        {panel?.type === 'approve' &&
+          // Only what needs a second look; the rest was not asked about.
+          (panel.cards.length > 1
+            ? panel.cards.filter(isRisky)
+            : panel.cards
+          ).map((card) => (
+            <Stack key={card.id} spacing={1}>
+              <Typography fontWeight={600}>
+                {text.name(card.itemName)}
+              </Typography>
+              <CardSummary card={card} />
+              {card.warnings.map((warning) => (
+                <Alert key={warning} severity="warning">
+                  {text.word(warning)}
+                </Alert>
+              ))}
+            </Stack>
+          ))}
       </ConfirmPanel>
       <ConfirmPanel
         open={panel?.type === 'children'}

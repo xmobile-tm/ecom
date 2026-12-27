@@ -4,14 +4,15 @@ import type {
   ApprovalCard as Card,
   ApprovalPicture,
 } from '@/lib/suggestions/apiTypes';
-import ApprovalCard from '@/pages/components/admin/approvals/ApprovalCard';
-import ApprovalGroup, {
+import ApprovalBundle from '@/pages/components/admin/approvals/ApprovalBundle';
+import {
   groupCards,
-} from '@/pages/components/admin/approvals/ApprovalGroup';
+  readingOrder,
+} from '@/pages/components/admin/approvals/bundle';
 import ApprovalPictures from '@/pages/components/admin/approvals/ApprovalPictures';
 import CardSummary from '@/pages/components/admin/approvals/CardSummary';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,6 +36,7 @@ const card = (over: Partial<Card> = {}): Card => ({
   field: 'amount',
   groupId: 'grp-1',
   parentIds: [],
+  waitsFor: [],
   itemName: 'Phone case',
   pictureUrl: null,
   group: { key: 'product:p-1', name: '{"en":"Galaxy"}', pictureUrl: null },
@@ -79,8 +81,15 @@ const handlers = () => ({
   onSelectChange: vi.fn(),
 });
 
-const show = (props: Parameters<typeof ApprovalCard>[0]) =>
-  renderWithProviders(createElement(ApprovalCard, props), { locale: 'en' });
+type Props = Parameters<typeof ApprovalBundle>[0];
+const show = ({
+  card: only,
+  ...props
+}: Omit<Props, 'cards'> & { card: Card }) =>
+  renderWithProviders(
+    createElement(ApprovalBundle, { cards: [only], ...props }),
+    { locale: 'en' },
+  );
 
 const buttons = () =>
   screen.queryAllByRole('button').map((button) => button.textContent);
@@ -109,16 +118,16 @@ describe('CardSummary', () => {
   });
 });
 
-describe('ApprovalCard', () => {
+describe('ApprovalBundle of one change', () => {
   it('shows the buttons the actions allow, reject left of approve', async () => {
     const on = handlers();
     const shown = card();
     show({ card: shown, ...on });
     expect(buttons()).toEqual(['Reject', 'Approve']);
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(on.onApprove).toHaveBeenCalledWith(shown);
+    expect(on.onApprove).toHaveBeenCalledWith([shown]);
     await userEvent.click(screen.getByRole('checkbox'));
-    expect(on.onSelectChange).toHaveBeenCalledWith(shown, true);
+    expect(on.onSelectChange).toHaveBeenCalledWith([shown], true);
   });
 
   it("gives a Helper's card no approve, reject or selection", () => {
@@ -151,7 +160,7 @@ describe('ApprovalCard', () => {
       }),
     });
     const line = screen.getByTestId('approval-line');
-    expect(line.textContent).toBe('Brand: Acme');
+    expect(line.textContent).toBe('BrandAcme');
   });
 
   it('shows no button without its handler', () => {
@@ -223,10 +232,10 @@ describe('ApprovalCard', () => {
         warnings: ['approvalWarningDelete'],
       }),
     });
-    expect(screen.getByText('Deletion. This will disappear:')).toBeTruthy();
+    expect(screen.getByText(/^Delete price/)).toBeTruthy();
     expect(screen.getByText('This price will be deleted.')).toBeTruthy();
     expect(screen.getByTestId('approval-line').textContent).toBe(
-      'Name: Old case',
+      'NameOld case',
     );
     expect(container.textContent).not.toContain('→');
   });
@@ -245,7 +254,7 @@ describe('ApprovalCard', () => {
     expect(screen.getByText('Rejected')).toBeTruthy();
     expect(screen.getByText('Reason: Wrong price')).toBeTruthy();
     expect(screen.getByText(/Decided by Aman/)).toBeTruthy();
-    expect(screen.getByText('No longer a Helper')).toBeTruthy();
+    expect(screen.getByText(/No longer a Helper/)).toBeTruthy();
     expect(screen.queryByText(/Expires/)).toBeNull();
   });
 
@@ -287,34 +296,103 @@ describe('ApprovalCard', () => {
         wantedValue: { productId: 'item-9' },
       }),
     });
-    expect(screen.getByTestId('approval-line').textContent).toBe('Name: New');
+    expect(screen.getByTestId('approval-line').textContent).toBe('NameNew');
     expect(container.innerHTML).not.toMatch(
       /sug-1|item-9|grp-1|price\.edit|secret|[{}]"|approval[A-Z]\w+(?!-)\b</,
     );
   });
 });
 
-describe('ApprovalGroup', () => {
-  it('groups in order, parses the name and tells what waits for what', () => {
-    const cards = [
-      card({ id: 'a' }),
-      card({
-        id: 'b',
-        group: { key: 'brand:x', name: 'Acme', pictureUrl: null },
+describe('How a change reads', () => {
+  const line = (over: Partial<Card['lines'][number]>) => {
+    show({
+      card: card({
+        lines: [{ label: 'approvalFieldName', from: null, to: null, ...over }],
       }),
-      card({ id: 'c', parentIds: ['a'] }),
-    ];
-    const groups = groupCards(cards);
-    expect(groups.map((g) => g.map((c) => c.id))).toEqual([['a', 'c'], ['b']]);
+    });
+    return screen.getByTestId('approval-line').textContent;
+  };
 
-    renderWithProviders(createElement(ApprovalGroup, { cards: groups[0] }), {
+  it('says how much a price moves', () => {
+    expect(
+      line({ label: 'approvalFieldPriceUsd', from: '200', to: '150' }),
+    ).toBe('Price (USD)200→150−25%');
+  });
+
+  it('shows only the variants that change', () => {
+    expect(
+      line({
+        label: 'approvalFieldVariants',
+        from: '128GB; 256GB; Red',
+        to: '128GB; 512GB; Red',
+      }),
+    ).toBe('Variants256GB512GBUnchanged: 2');
+  });
+
+  it('marks what was moved in an order, and from where', () => {
+    expect(
+      line({
+        label: 'approvalFieldOrder',
+        from: '1. A\n2. B\n3. C',
+        to: '1. C\n2. A\n3. B',
+      }),
+    ).toBe('OrderC was 3AB');
+  });
+
+  it('leaves out the far unchanged part of a long text until asked', async () => {
+    const start = 'word '.repeat(60);
+    expect(line({ from: `${start}good`, to: `${start}great` })).toContain('…');
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(screen.getByTestId('approval-line').textContent).not.toContain('…');
+  });
+});
+
+describe('Bundles', () => {
+  it('puts the new thing first, then its pictures, then its prices', () => {
+    const part = (id: string, over: Partial<Card>) =>
+      card({ id, kind: 'product', itemId: 'p-1', ...over });
+    const other = card({
+      id: 'x',
+      group: { key: 'brand:x', name: 'Acme', pictureUrl: null },
+    });
+    const [phone, brand] = groupCards([
+      card({ id: 'price' }),
+      part('stock', { field: 'stock' }),
+      other,
+      part('pictures', { pictures: { before: [], after: [] } }),
+      part('create', { field: 'create', action: 'product.create' }),
+    ]);
+    expect(brand).toEqual([other]);
+    expect(readingOrder(phone).map((c) => c.id)).toEqual([
+      'create',
+      'pictures',
+      'stock',
+      'price',
+    ]);
+
+    renderWithProviders(createElement(ApprovalBundle, { cards: phone }), {
       locale: 'en',
     });
     expect(screen.getByRole('heading', { name: 'Galaxy' })).toBeTruthy();
-    const [first, second] = screen.getAllByRole('article');
-    const note = 'Needs another waiting change approved first';
-    expect(within(first).queryByText(note)).toBeNull();
-    expect(within(second).getByText(note)).toBeTruthy();
+    expect(screen.getByText('New product')).toBeTruthy();
+    expect(screen.getByText('Price change: Phone case')).toBeTruthy();
+    // Who and when is the same for all: said once.
+    expect(screen.getAllByText(/Merdan/)).toHaveLength(1);
+  });
+
+  it('says the status of each when they differ', () => {
+    renderWithProviders(
+      createElement(ApprovalBundle, {
+        cards: [
+          card({ id: 'a', status: 'APPROVED', actions: noActions }),
+          card({ id: 'b' }),
+        ],
+        ...handlers(),
+      }),
+      { locale: 'en' },
+    );
+    expect(screen.getAllByText('Approved')).toHaveLength(1);
+    expect(buttons()).toEqual(['Reject', 'Approve']);
   });
 });
 
@@ -405,7 +483,7 @@ describe('ApprovalPictures', () => {
         2,
       ),
     );
-    expect(screen.getByText('No pictures')).toBeTruthy();
+    expect(screen.getByText('No pictures')).toBeTruthy(); // before
     ['Main', 'Added', 'Moved'].forEach((mark) =>
       expect(screen.getByText(mark)).toBeTruthy(),
     );

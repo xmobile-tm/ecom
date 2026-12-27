@@ -51,9 +51,10 @@ const card = (id: string, over: Partial<Card> = {}): Card => ({
   field: 'amount',
   groupId: id,
   parentIds: [],
+  waitsFor: [],
   itemName: `Item ${id}`,
   pictureUrl: null,
-  group: { key: `group:${id}`, name: `Group ${id}`, pictureUrl: null },
+  group: { key: `price:${id}`, name: `Item ${id}`, pictureUrl: null },
   lines: [{ label: 'approvalFieldPriceUsd', from: '700', to: '650' }],
   warnings: [],
   needsConfirm: false,
@@ -462,6 +463,183 @@ describe('Approvals page', { timeout: 30_000 }, () => {
     await user.click(button('Dismiss'));
     await waitFor(() => expect(reported).toEqual([7, 7, 6]));
     window.removeEventListener(APPROVALS_WAITING_EVENT, listen);
+  });
+});
+
+describe('Changes of one thing', { timeout: 30_000 }, () => {
+  const group: Card['group'] = {
+    key: 'product:p',
+    name: 'Phone',
+    pictureUrl: null,
+  };
+  const part = (id: string, over: Partial<Card> = {}) =>
+    card(id, {
+      kind: 'product',
+      itemId: 'p',
+      itemName: 'Phone',
+      group,
+      ...over,
+    });
+  const brandNew = part('new', {
+    action: 'product.create',
+    field: 'create',
+    waitingChildren: 1,
+  });
+  const text = part('text', {
+    parentIds: ['new'],
+    waitsFor: [{ id: 'new', kind: 'product', name: 'Phone' }],
+  });
+  const jump = card('jump', {
+    group,
+    itemName: 'Phone 1TB',
+    needsConfirm: true,
+    warnings: ['approvalWarningBigChange'],
+  });
+  const allDone = ({ body }: Call) => ({
+    success: true,
+    data: {
+      results: (body!.ids as string[]).map((id) => ({
+        id,
+        ok: true,
+        card: part(id, { status: 'APPROVED', actions: none }),
+      })),
+    },
+  });
+  const boxes = () => screen.getAllByRole('checkbox');
+
+  beforeEach(() => {
+    listAnswer = () => page([text, brandNew]);
+    writeAnswer = allDone;
+  });
+
+  it('approves them all with one button', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('New product');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    await user.click(button('Approve all'));
+    await screen.findByText('Approved.');
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].path).toBe('/api/approvals/bulk');
+    expect(writes()[0].body).toMatchObject({ action: 'approve' });
+    expect(new Set(writes()[0].body!.ids as string[])).toEqual(
+      new Set(['new', 'text']),
+    );
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    // Done: only its header stays.
+    expect(screen.getByText('Approved')).toBeTruthy();
+    expect(screen.queryByTestId('approval-change')).toBeNull();
+  });
+
+  it('approves only the ticked ones, and not before what they need', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('New product');
+    await user.click(button('Choose changes one by one'));
+    expect(boxes()).toHaveLength(2);
+    expect(button('Approve (0)')).toHaveProperty('disabled', true);
+
+    await user.click(boxes()[1]);
+    expect(button('Approve (1)')).toHaveProperty('disabled', true);
+    expect(screen.getByText('Approve first: New product «Phone»')).toBeTruthy();
+
+    await user.click(boxes()[1]);
+    await user.click(boxes()[0]);
+    writeAnswer = () => ({ success: true, data: {} });
+    await user.click(button('Approve (1)'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toEqual({ id: 'new' });
+  });
+
+  it('asks once about the risky ones and names them as confirmed', async () => {
+    listAnswer = () => page([part('plain'), jump]);
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Price change: Phone 1TB');
+    // Never part of a selection over several things.
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await user.click(button('Approve all'));
+    const dialog = screen.getByRole('dialog', { name: 'Are you sure?' });
+    expect(within(dialog).getByText('Phone 1TB')).toBeTruthy();
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Yes, approve' }),
+    );
+    await screen.findByText('Approved.');
+    expect(writes()[0].body).toEqual({
+      action: 'approve',
+      ids: ['plain', 'jump'],
+      confirmed: ['jump'],
+    });
+  });
+
+  it('waits for a new thing outside the bundle, until it is approved', async () => {
+    const parent = card('cat', {
+      kind: 'category',
+      action: 'category.create',
+      field: 'create',
+      itemName: 'Watches',
+      group: { key: 'category:new-c', name: 'Watches', pictureUrl: null },
+    });
+    const moved = part('move', {
+      parentIds: ['cat'],
+      waitsFor: [{ id: 'cat', kind: 'category', name: 'Watches' }],
+    });
+    listAnswer = () => page([parent, moved]);
+    writeAnswer = () => ({
+      success: true,
+      data: {
+        card: {
+          ...parent,
+          status: 'APPROVED',
+          actions: none,
+          group: { ...parent.group, key: 'category:real' },
+        },
+      },
+    });
+    const user = userEvent.setup();
+    show();
+    const note = 'Approve first: New category «Watches»';
+    await screen.findByText(note);
+    const approve = (name: string) =>
+      within(
+        screen.getByRole('heading', { name }).closest('article')!,
+      ).getByRole('button', { name: 'Approve' });
+    expect(approve('Phone')).toHaveProperty('disabled', true);
+    await user.click(approve('Watches'));
+    await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+    expect(approve('Phone')).toHaveProperty('disabled', false);
+  });
+
+  it('sends more than 20 in several calls, parents first', async () => {
+    const kids = Array.from({ length: 24 }, (_, i) =>
+      part(`k${i}`, { parentIds: ['new'] }),
+    );
+    listAnswer = () => page([...kids, brandNew]);
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('New product');
+    await user.click(button('Approve all'));
+    await screen.findByText('Approved.');
+    const sent = writes().map((call) => call.body!.ids as string[]);
+    expect(sent.map((ids) => ids.length)).toEqual([20, 5]);
+    expect(sent[0][0]).toBe('new');
+  });
+
+  it('rejects them all with one reason', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('New product');
+    await user.click(button('Reject all'));
+    const dialog = screen.getByRole('dialog', { name: 'Reject 2 changes' });
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Not needed' }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({
+      action: 'reject',
+      preset: 'NOT_NEEDED',
+    });
   });
 });
 

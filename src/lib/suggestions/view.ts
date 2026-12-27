@@ -31,7 +31,7 @@ import {
   ApprovalValue,
 } from './apiTypes';
 import { refreshSuggestions } from './engine';
-import { APPROVAL, CATEGORY_ROOT } from './handlers/common';
+import { APPROVAL } from './handlers/common';
 import { withLiveLines } from './liveLines';
 import { CREATE_FIELD, isPlaceholder } from './placeholders';
 import { getSuggestionHandler } from './registry';
@@ -95,7 +95,10 @@ const sortKey = (tab: ApprovalTab) =>
 
 export type ApprovalCursor = { kind: ApprovalKind; at: Date; id: string };
 
-/** "<kind>_<time>_<id>" of the last card of a page. */
+/**
+ * "<kind>_<time>_<id>": the kind of a page's last group and its first card. In
+ * history, which has no groups, the last card.
+ */
 export function parseApprovalCursor(cursor: string): ApprovalCursor | null {
   const [kind, time, id] = cursor.split('_');
   const at = new Date(Number(time));
@@ -228,126 +231,126 @@ async function waitingChildrenCounter(): Promise<(id: string) => number> {
   };
 }
 
-/** The parents of each card and of everything above it, oldest first. */
-async function ancestryOf(
+/** What each card directly depends on, oldest first. */
+async function parentsOf(
   rows: Suggestion[],
 ): Promise<Map<string, Suggestion[]>> {
-  const parents = new Map<string, Suggestion[]>();
-  let level = rows.map((row) => row.id);
-  while (level.length > 0) {
-    const found = await dbClient.suggestion.findMany({
-      where: { id: { in: level }, parents: { some: {} } },
-      select: {
-        id: true,
-        parents: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-      },
-    });
-    found.forEach((row) => parents.set(row.id, row.parents));
-    level = [
-      ...new Set(
-        found.flatMap((row) => row.parents.map((parent) => parent.id)),
-      ),
-    ].filter((id) => !parents.has(id));
-  }
-  return parents;
+  const found = await dbClient.suggestion.findMany({
+    where: { id: { in: rows.map((row) => row.id) }, parents: { some: {} } },
+    select: {
+      id: true,
+      parents: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+    },
+  });
+  return new Map(found.map((row) => [row.id, row.parents]));
 }
 
 const createsThing = (row: Suggestion): boolean =>
   row.field === CREATE_FIELD && isPlaceholder(row.itemId);
 
-/**
- * The new thing a card is shown under: the topmost creation above it. With
- * several (one card may depend on a new category and a new brand) a category
- * comes first, then the oldest, so that siblings agree.
- */
-function rootCreationOf(
-  id: string,
-  parents: Map<string, Suggestion[]>,
-): Suggestion | undefined {
-  const above = (from: string) => {
-    const found = new Map<string, Suggestion>();
-    const walk = (child: string) => {
-      (parents.get(child) ?? []).forEach((parent) => {
-        if (found.has(parent.id)) return;
-        found.set(parent.id, parent);
-        walk(parent.id);
-      });
-    };
-    walk(from);
-    return [...found.values()];
-  };
-  const rank = (row: Suggestion) => (row.itemType === 'category' ? 0 : 1);
-  return above(id)
-    .filter((row) => createsThing(row) && !above(row.id).some(createsThing))
-    .sort(
-      (a, b) =>
-        rank(a) - rank(b) ||
-        a.createdAt.getTime() - b.createdAt.getTime() ||
-        a.id.localeCompare(b.id),
-    )[0];
-}
-
-/** A new thing's group; once made it shares the group of the real one. */
-const creationKey = (row: Suggestion): string =>
-  `${row.itemType}:${row.resultId ?? row.itemId}`;
+/** The thing a card changes; a new one by its real id once it is made. */
+const thingId = (row: Suggestion): string =>
+  createsThing(row) ? row.resultId ?? row.itemId : row.itemId;
 
 /**
  * The product each price card's price belongs to, by suggestion id. A new price
  * not made yet says so in its wanted value, a deleted one only in the delete's
- * own snapshot.
+ * own snapshot. A new price of no product belongs to the one product whose
+ * change uses it; shared by several, it stays on its own.
  */
-async function priceOwners(
-  rows: Suggestion[],
-): Promise<Map<string, string | null>> {
+async function priceOwners(rows: Suggestion[]): Promise<Map<string, string>> {
   const priceRows = rows.filter((row) => row.itemType === 'price');
-  const priceIdOf = (row: Suggestion) => row.resultId ?? row.itemId;
+  const owners = new Map<string, string>();
+  if (priceRows.length === 0) return owners;
   const prices = await dbClient.prices.findMany({
-    where: { id: { in: priceRows.map(priceIdOf) } },
+    where: { id: { in: priceRows.map(thingId) } },
     select: { id: true, productId: true },
   });
   const live = new Map(prices.map((price) => [price.id, price.productId]));
-  return new Map(
-    priceRows.map((row) => {
-      const stored = (row.field === 'delete' ? row.oldValue : row.newValue) as {
-        productId?: string | null;
-      } | null;
-      const id = priceIdOf(row);
-      return [row.id, live.has(id) ? live.get(id)! : stored?.productId ?? null];
-    }),
+  priceRows.forEach((row) => {
+    const stored = (row.field === 'delete' ? row.oldValue : row.newValue) as {
+      productId?: string | null;
+    } | null;
+    const id = thingId(row);
+    const owner = live.has(id) ? live.get(id) : stored?.productId;
+    if (owner) owners.set(row.id, owner);
+  });
+
+  const unowned = priceRows.filter(
+    (row) => createsThing(row) && !owners.has(row.id),
   );
+  if (unowned.length === 0) return owners;
+  const used = await dbClient.suggestion.findMany({
+    where: { id: { in: unowned.map((row) => row.id) } },
+    select: {
+      id: true,
+      children: {
+        where: {
+          itemType: 'product',
+          status: { notIn: ['REPLACED', 'WITHDRAWN'] },
+        },
+      },
+    },
+  });
+  used.forEach(({ id, children }) => {
+    const users = new Set(children.map(thingId));
+    if (users.size === 1) owners.set(id, [...users][0]);
+  });
+  return owners;
 }
 
-/** The product or category each card belongs under. */
-async function groupsOf(rows: Suggestion[]) {
-  const owner = await priceOwners(rows);
-  const products = await dbClient.product.findMany({
-    where: {
-      id: { in: [...owner.values()].filter((id): id is string => !!id) },
-    },
-    select: { id: true, name: true, imgUrls: true },
-  });
-  const productById = new Map(products.map((p) => [p.id, p]));
+/** The one thing a card is shown under. */
+type Subject = {
+  key: string;
+  /** Set for a product that exists. */
+  productId?: string;
+  /** Its creation, while it is or was a new thing. */
+  maker?: Suggestion;
+};
 
-  return (row: Suggestion, card: { name: string; picture: string | null }) => {
-    const productId = owner.get(row.id);
-    const product = productId ? productById.get(productId) : undefined;
-    if (product) {
-      return {
-        key: `product:${product.id}`,
-        name: categoryLabel(product.name),
-        pictureUrl: productThumbnailUrl(product.imgUrls[0] ?? null) ?? null,
-      };
-    }
+/**
+ * Changes of the same thing share a subject: a product's texts, pictures,
+ * stock and prices are all under the product.
+ */
+async function subjectsOf(rows: Suggestion[]): Promise<Map<string, Subject>> {
+  const owners = await priceOwners(rows);
+  const things = rows.map((row) => {
+    const owner = owners.get(row.id);
     return {
-      key: createsThing(row)
-        ? creationKey(row)
-        : `${row.itemType}:${
-            row.itemId === CATEGORY_ROOT ? CATEGORY_ROOT : row.itemId
-          }`,
-      name: card.name,
-      pictureUrl: card.picture,
+      row,
+      type: owner ? 'product' : row.itemType,
+      id: owner ?? (createsThing(row) ? row.itemId : thingId(row)),
     };
-  };
+  });
+  // A correction keeps the placeholder, so a replaced draft may have it too.
+  const makers = new Map(
+    (
+      await dbClient.suggestion.findMany({
+        where: {
+          itemId: { in: things.map(({ id }) => id).filter(isPlaceholder) },
+          field: CREATE_FIELD,
+          status: { not: 'REPLACED' },
+        },
+      })
+    ).map((maker) => [maker.itemId, maker]),
+  );
+  return new Map(
+    things.map(({ row, type, id }) => {
+      const maker =
+        createsThing(row) && row.itemId === id ? row : makers.get(id);
+      const realId = maker?.resultId ?? id;
+      return [
+        row.id,
+        {
+          key: `${type}:${realId}`,
+          maker,
+          ...(type === 'product' && !isPlaceholder(realId)
+            ? { productId: realId }
+            : {}),
+        },
+      ];
+    }),
+  );
 }
 
 function pictureOf(row: Suggestion, stored: string | null | undefined) {
@@ -426,26 +429,48 @@ export async function approvalCards(
   const state = await authorStates(rows.map((row) => row.authorId));
   const recorded = await withLiveValue(rows);
   const waitingChildren = await waitingChildrenCounter();
-  const parents = await ancestryOf(rows);
-  // Those above too: a new price of a product is shown under that product.
-  const groupOf = await groupsOf([...rows, ...[...parents.values()].flat()]);
-  const rootGroups = new Map<string, ApprovalCard['group']>();
-  const rootGroup = async (root: Suggestion) => {
-    let group = rootGroups.get(root.id);
-    if (!group) {
-      const description = await describe(root);
-      group = groupOf(root, {
-        name: description.itemName,
-        picture: pictureOf(root, description.pictureUrl),
-      });
-      rootGroups.set(root.id, group);
+  const parents = await parentsOf(rows);
+  const subjects = await subjectsOf(rows);
+  const products = await dbClient.product.findMany({
+    where: {
+      id: {
+        in: [...subjects.values()].flatMap(({ productId }) => productId ?? []),
+      },
+    },
+    select: { id: true, name: true, imgUrls: true },
+  });
+  const productById = new Map(products.map((p) => [p.id, p]));
+  // Several cards may share a new thing or wait for the same one.
+  const described = new Map<string, SuggestionDescription>();
+  const describeOnce = async (row: Suggestion) => {
+    const known = described.get(row.id) ?? (await describe(row));
+    described.set(row.id, known);
+    return known;
+  };
+  const groupOf = async (
+    row: Suggestion,
+    own: SuggestionDescription,
+  ): Promise<ApprovalCard['group']> => {
+    const { key, productId, maker } = subjects.get(row.id)!;
+    const product = productId ? productById.get(productId) : undefined;
+    if (product) {
+      return {
+        key,
+        name: categoryLabel(product.name),
+        pictureUrl: productThumbnailUrl(product.imgUrls[0] ?? null) ?? null,
+      };
     }
-    return group;
+    const shown = maker ? await describeOnce(maker) : own;
+    return {
+      key,
+      name: shown.itemName,
+      pictureUrl: pictureOf(maker ?? row, shown.pictureUrl),
+    };
   };
 
   const cards: ApprovalCard[] = [];
   for (const row of rows) {
-    const description = await describe(row);
+    const description = await describeOnce(row);
     // The same words for the live value: described as the value before.
     // Pictures show theirs as a list of its own instead.
     const live =
@@ -453,7 +478,16 @@ export async function approvalCards(
         ? (await describe({ ...row, oldValue: row.liveValue })).lines
         : null;
     const picture = pictureOf(row, description.pictureUrl);
-    const root = rootCreationOf(row.id, parents);
+    const waitsFor: ApprovalCard['waitsFor'] = [];
+    for (const parent of parents.get(row.id) ?? []) {
+      if (parent.status === 'WAITING' || parent.status === 'APPLYING') {
+        waitsFor.push({
+          id: parent.id,
+          kind: parent.itemType as ApprovalKind,
+          name: (await describeOnce(parent)).itemName,
+        });
+      }
+    }
     const waiting = row.status === 'WAITING';
     const isMine = row.authorId === viewer.userId;
     const isDeletion = row.deletesKeys.length > 0;
@@ -478,11 +512,10 @@ export async function approvalCards(
       field: row.field,
       groupId: row.groupId,
       parentIds: (parents.get(row.id) ?? []).map((parent) => parent.id),
+      waitsFor,
       itemName: description.itemName,
       pictureUrl: picture,
-      group: root
-        ? await rootGroup(root)
-        : groupOf(row, { name: description.itemName, picture }),
+      group: await groupOf(row, description),
       lines: live ? withLiveLines(description.lines, live) : description.lines,
       ...(description.pictures
         ? {
@@ -539,23 +572,28 @@ export async function approvalList(
   const key = sortKey(tab);
   const order = tab === 'waiting' ? 'asc' : 'desc';
   const past = tab === 'waiting' ? 'gt' : 'lt';
-  // One kind after another, so that a section is not split between pages.
-  // History has no sections: it is one list by date (`undefined`, any kind).
-  let kinds: (ApprovalKind | undefined)[] = APPROVAL_KINDS;
-  if (kind || tab === 'history') kinds = [kind];
-  else if (cursor) kinds = kinds.slice(kinds.indexOf(cursor.kind));
-  // One more than a page, to know whether there is a next one.
-  const found: Suggestion[] = [];
-  for (const itemType of kinds) {
-    if (found.length > APPROVAL_PAGE_SIZE) break;
-    const more = await dbClient.suggestion.findMany({
+  const orderBy: Prisma.SuggestionOrderByWithRelationInput[] = [
+    { [key]: order },
+    { id: order },
+  ];
+  const where: Prisma.SuggestionWhereInput[] = [
+    scopeOf(viewer),
+    tabWhere(tab),
+    authorId && viewer.canDecide ? { authorId } : {},
+  ];
+  const rows: Suggestion[] = [];
+  /** The card the next page starts after; null at the end. */
+  let last: Suggestion | null = null;
+  let lastKind: ApprovalKind | undefined;
+
+  if (tab === 'history') {
+    // One list by date: it only grows, so it is never read whole.
+    const found = await dbClient.suggestion.findMany({
       where: {
         AND: [
-          scopeOf(viewer),
-          tabWhere(tab),
-          itemType ? { itemType } : {},
-          authorId && viewer.canDecide ? { authorId } : {},
-          cursor && (!itemType || cursor.kind === itemType)
+          ...where,
+          kind ? { itemType: kind } : {},
+          cursor
             ? {
                 OR: [
                   { [key]: { [past]: cursor.at } },
@@ -565,20 +603,62 @@ export async function approvalList(
             : {},
         ],
       },
-      orderBy: [{ [key]: order }, { id: order }],
-      take: APPROVAL_PAGE_SIZE + 1 - found.length,
+      orderBy,
+      take: APPROVAL_PAGE_SIZE + 1,
     });
-    found.push(...more);
+    rows.push(...found.slice(0, APPROVAL_PAGE_SIZE));
+    if (found.length > rows.length) last = rows[rows.length - 1];
+  } else {
+    // Read whole, so that a group is never split between pages. It is short:
+    // what waits is limited per Helper, and the rest is dismissed.
+    const all = await dbClient.suggestion.findMany({
+      where: { AND: where },
+      orderBy,
+    });
+    const subjects = await subjectsOf(all);
+    const groups = new Map<string, Suggestion[]>();
+    all.forEach((row) => {
+      const group = subjects.get(row.id)!.key;
+      groups.set(group, [...(groups.get(group) ?? []), row]);
+    });
+    /** A price of a product goes with the products. */
+    const rankOf = ([first]: Suggestion[]) =>
+      APPROVAL_KINDS.indexOf(
+        subjects.get(first.id)!.key.split(':')[0] as ApprovalKind,
+      );
+    const isPast = (group: Suggestion[]) => {
+      if (!cursor) return true;
+      const rank = rankOf(group) - APPROVAL_KINDS.indexOf(cursor.kind);
+      if (rank !== 0) return rank > 0;
+      const [first] = group;
+      const by =
+        (first[key] ?? first.updatedAt).getTime() - cursor.at.getTime() ||
+        (first.id > cursor.id ? 1 : -1) * Number(first.id !== cursor.id);
+      return tab === 'waiting' ? by > 0 : by < 0;
+    };
+    const left = [...groups.values()].filter(
+      (group) =>
+        // Whole groups: a price filter keeps what else the product changes.
+        (!kind || group.some((row) => row.itemType === kind)) && isPast(group),
+    );
+    // Stable: by time within a kind.
+    left.sort((a, b) => rankOf(a) - rankOf(b));
+    let taken = 0;
+    while (taken < left.length && rows.length < APPROVAL_PAGE_SIZE) {
+      rows.push(...left[taken]);
+      taken += 1;
+    }
+    if (taken < left.length) {
+      [last] = left[taken - 1];
+      lastKind = APPROVAL_KINDS[rankOf(left[taken - 1])];
+    }
   }
-  const rows = found.slice(0, APPROVAL_PAGE_SIZE);
-  const last = rows[rows.length - 1];
 
   return {
     items: await approvalCards(viewer, rows),
-    nextCursor:
-      found.length > rows.length
-        ? `${last.itemType}_${(last[key] ?? last.updatedAt).getTime()}_${last.id}`
-        : null,
+    nextCursor: last
+      ? `${lastKind ?? last.itemType}_${(last[key] ?? last.updatedAt).getTime()}_${last.id}`
+      : null,
     ...(cursor
       ? {}
       : {

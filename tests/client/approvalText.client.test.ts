@@ -12,16 +12,22 @@ import {
 } from '@/pages/components/admin/approvals/text';
 import {
   diffWords,
-  Segment,
+  likeness,
+  Piece,
 } from '@/pages/components/admin/approvals/wordDiff';
 import { renderHook } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { ComponentProps, createElement, ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 
-const join = (segments: Segment[]) => segments.map((s) => s.text).join('');
-const marked = (segments: Segment[]) =>
-  segments.filter((s) => s.changed).map((s) => s.text);
+/** One side of the diff, without what only the other one has. */
+const join = (pieces: Piece[], other: 'gone' | 'new') =>
+  pieces
+    .filter((piece) => piece.kind !== other)
+    .map((piece) => piece.text)
+    .join('');
+const marked = (pieces: Piece[], kind: 'gone' | 'new') =>
+  pieces.filter((piece) => piece.kind === kind).map((piece) => piece.text);
 
 const textFor = (locale: string, messages: Record<string, string>) =>
   renderHook(() => useApprovalText(), {
@@ -43,12 +49,14 @@ describe('diffWords', () => {
     ['a b c d e', 'e d c b a'],
   ])('gives both inputs back exactly: %j -> %j', (from, to) => {
     const diff = diffWords(from, to);
-    expect(join(diff.from)).toBe(from);
-    expect(join(diff.to)).toBe(to);
+    expect(join(diff, 'new')).toBe(from);
+    expect(join(diff, 'gone')).toBe(to);
   });
 
   it('marks nothing when nothing changed', () => {
-    expect(marked(diffWords('same text', 'same text').to)).toEqual([]);
+    expect(diffWords('same text', 'same text')).toEqual([
+      { text: 'same text', kind: 'same' },
+    ]);
   });
 
   it('marks only the changed words', () => {
@@ -56,13 +64,16 @@ describe('diffWords', () => {
       'Fast phone with good camera and case',
       'Fast phone with great camera and a case',
     );
-    expect(marked(diff.from)).toEqual(['good']);
-    expect(marked(diff.to)).toEqual(['great', ' a']);
+    expect(marked(diff, 'gone')).toEqual(['good']);
+    expect(marked(diff, 'new')).toEqual(['great', ' a']);
   });
 
-  it('highlights neighbouring changed words as one piece', () => {
-    expect(marked(diffWords('x one two y', 'x three four y').to)).toEqual([
-      'three four',
+  it('shows neighbouring changed words as one piece', () => {
+    expect(diffWords('x one two y', 'x three four y')).toEqual([
+      { text: 'x ', kind: 'same' },
+      { text: 'one two', kind: 'gone' },
+      { text: 'three four', kind: 'new' },
+      { text: ' y', kind: 'same' },
     ]);
   });
 
@@ -71,8 +82,20 @@ describe('diffWords', () => {
     const from = `start ${words('a')} same ${words('a')} end`;
     const to = `start ${words('b')} same ${words('b')} end`;
     const diff = diffWords(from, to);
-    expect(join(diff.to)).toBe(to);
-    expect(diff.to.map((s) => s.changed)).toEqual([false, true, false]);
+    expect(join(diff, 'gone')).toBe(to);
+    expect(diff.map((piece) => piece.kind)).toEqual([
+      'same',
+      'gone',
+      'new',
+      'same',
+    ]);
+  });
+
+  it('tells a small edit from another text', () => {
+    expect(
+      likeness(diffWords('a good phone', 'a great phone')),
+    ).toBeGreaterThan(0.5);
+    expect(likeness(diffWords('one two', 'three four'))).toBe(0);
   });
 });
 

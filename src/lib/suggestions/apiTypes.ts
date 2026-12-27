@@ -11,7 +11,7 @@ export type ApprovalTab = 'waiting' | 'outdated' | 'history';
 
 export type ApprovalKind = 'product' | 'price' | 'category' | 'brand';
 
-/** The order of the sections and of the list's pages, except in history. */
+/** The order things are listed in, except in history. */
 export const APPROVAL_KINDS: ApprovalKind[] = [
   'category',
   'brand',
@@ -124,13 +124,15 @@ export type ApprovalCard = {
    * be decided already, or be outside the list it came in.
    */
   parentIds: string[];
+  /** Those of them still waiting: they must be approved first. */
+  waitsFor: { id: string; kind: ApprovalKind; name: string }[];
   itemName: string;
   /** Ready to use as an image address. */
   pictureUrl: string | null;
   /**
-   * What to show the card under; `key` is stable and `name` is shown like
-   * `itemName`. A card depending on a new thing, directly or not, is under the
-   * topmost new thing it needs.
+   * The thing the card is about, "kind:id": all changes of one thing share it.
+   * A price is under its product, a new one also under the only product that
+   * uses it. `name` is shown like `itemName`.
    */
   group: { key: string; name: string; pictureUrl: string | null };
   lines: ApprovalLine[];
@@ -287,11 +289,15 @@ export type BulkRequest = {
   preset?: RejectPreset;
   reason?: string;
   withChildren?: boolean;
+  /**
+   * `approve` only: the ids among `ids` whose warning the admin has accepted.
+   * Any other deletion or big price jump stays waiting, as ONE_BY_ONE.
+   */
+  confirmed?: string[];
 };
 
 /**
- * One per id, in the order they were decided (not the order sent). Approving
- * leaves deletions and big price jumps waiting, as ONE_BY_ONE.
+ * One per id, in the order they were decided (not the order sent).
  */
 export type ApprovalBulkResult = ApprovalAnswerData & {
   id: string;

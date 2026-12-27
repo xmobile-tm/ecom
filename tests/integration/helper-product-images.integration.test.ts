@@ -796,8 +796,9 @@ describe('Helper picture changes on the product routes (integration)', () => {
       const { ids, placeholder } = await chain();
       const [shelf, ...rest] = ids;
       const cards = await cardsOf(placeholder);
-      const shelfKey = (await rowOf(shelf)).itemId;
-      cards.forEach((card) => expect(card.group.key).toContain(shelfKey));
+      cards.forEach((card) =>
+        expect(card.group.key).toBe(`product:${placeholder}`),
+      );
       refreshed.length = 0;
 
       const results = await bulk([...rest].reverse().concat(shelf));

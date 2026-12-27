@@ -1,8 +1,6 @@
 /** A small word diff for the approval cards. */
 
-export type Segment = { text: string; changed: boolean };
-
-export type WordDiff = { from: Segment[]; to: Segment[] };
+export type Piece = { text: string; kind: 'same' | 'gone' | 'new' };
 
 /**
  * Above this many token pairs the differing middle is not compared word by
@@ -18,8 +16,8 @@ const isSpace = (token: string): boolean => /^\s+$/.test(token);
 /** A matched word counts more than a matched space. */
 const weight = (token: string): number => (isSpace(token) ? 1 : 2);
 
-/** Which tokens of each side are in the longest common subsequence. */
-function commonTokens(a: string[], b: string[]): [boolean[], boolean[]] {
+/** Which items of each side are in the longest common subsequence. */
+export function commonTokens(a: string[], b: string[]): [boolean[], boolean[]] {
   const inA = a.map(() => false);
   const inB = b.map(() => false);
   if (a.length * b.length > MAX_CELLS) return [inA, inB];
@@ -52,24 +50,11 @@ function commonTokens(a: string[], b: string[]): [boolean[], boolean[]] {
   return [inA, inB];
 }
 
-function segments(tokens: string[], same: boolean[]): Segment[] {
-  const changed = same.map((value) => !value);
-  // A lone space between two changed words belongs to the same highlight.
-  for (let i = 1; i < tokens.length - 1; i += 1) {
-    if (isSpace(tokens[i]) && changed[i - 1] && !same[i + 1]) {
-      changed[i] = true;
-    }
-  }
-  const result: Segment[] = [];
-  tokens.forEach((text, i) => {
-    const last = result[result.length - 1];
-    if (last && last.changed === changed[i]) last.text += text;
-    else result.push({ text, changed: changed[i] });
-  });
-  return result;
-}
-
-export function diffWords(from: string, to: string): WordDiff {
+/**
+ * One text holding both: what stays, what goes and what comes, in reading
+ * order. Without the `new` pieces it is `from`, without the `gone` ones `to`.
+ */
+export function diffWords(from: string, to: string): Piece[] {
   const a = tokenize(from);
   const b = tokenize(to);
   const shortest = Math.min(a.length, b.length);
@@ -82,18 +67,61 @@ export function diffWords(from: string, to: string): WordDiff {
   ) {
     end += 1;
   }
-
   const [inA, inB] = commonTokens(
     a.slice(start, a.length - end),
     b.slice(start, b.length - end),
   );
-  const whole = (tokens: string[], middle: boolean[]): boolean[] =>
-    tokens.map(
-      (_, i) => i < start || i >= tokens.length - end || middle[i - start],
-    );
+  const same = (tokens: string[], middle: boolean[], i: number): boolean =>
+    i < start || i >= tokens.length - end || middle[i - start];
 
-  return {
-    from: segments(a, whole(a, inA)),
-    to: segments(b, whole(b, inB)),
+  const pieces: Piece[] = [];
+  let gone = '';
+  let added = '';
+  const flush = () => {
+    if (gone) pieces.push({ text: gone, kind: 'gone' });
+    if (added) pieces.push({ text: added, kind: 'new' });
+    gone = '';
+    added = '';
   };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && !same(a, inA, i)) {
+      gone += a[i];
+      i += 1;
+    } else if (j < b.length && !same(b, inB, j)) {
+      added += b[j];
+      j += 1;
+    } else {
+      const text = a[i];
+      const goneNext = i + 1 < a.length && !same(a, inA, i + 1);
+      const addedNext = j + 1 < b.length && !same(b, inB, j + 1);
+      if (isSpace(text) && gone && added && goneNext && addedNext) {
+        // A lone space between two changed words belongs to the change.
+        gone += text;
+        added += text;
+      } else {
+        flush();
+        const last = pieces[pieces.length - 1];
+        if (last?.kind === 'same') last.text += text;
+        else pieces.push({ text, kind: 'same' });
+      }
+      i += 1;
+      j += 1;
+    }
+  }
+  flush();
+  return pieces;
+}
+
+/** From 0, nothing in common, to 1, the same. */
+export function likeness(pieces: Piece[]): number {
+  let kept = 0;
+  let all = 0;
+  pieces.forEach(({ text, kind }) => {
+    const { length } = text.replace(/\s+/g, '');
+    if (kind === 'same') kept += 2 * length;
+    all += kind === 'same' ? 2 * length : length;
+  });
+  return all === 0 ? 1 : kept / all;
 }

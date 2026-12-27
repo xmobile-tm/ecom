@@ -1,6 +1,6 @@
 import type {
   ApprovalPicture,
-  ApprovalPictures as Pictures,
+  ApprovalPictures as PictureLists,
 } from '@/lib/suggestions/apiTypes';
 import { useFetchBlobWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -138,13 +138,55 @@ function Tile({ picture }: { picture: ApprovalPicture }) {
   );
 }
 
-export default function ApprovalPictures({ pictures }: { pictures: Pictures }) {
+function Pictures({ list }: { list: ApprovalPicture[] }) {
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+      {list.map((picture, index) => (
+        // A list may hold one stored value twice.
+        // eslint-disable-next-line react/no-array-index-key
+        <Tile key={`${index}:${picture.key}`} picture={picture} />
+      ))}
+    </Box>
+  );
+}
+
+export type ApprovalPicturesProps = {
+  pictures: PictureLists;
+  /** Of a new thing: every picture is added, which needs no saying. */
+  isNew?: boolean;
+};
+
+/**
+ * One row of pictures as they will be, the removed ones at its end. Only a new
+ * order, or something else live by now, needs the lists next to each other.
+ */
+export default function ApprovalPictures({
+  pictures,
+  isNew = false,
+}: ApprovalPicturesProps) {
   const t = useTranslations();
+  const { before, after, live } = pictures;
+  if (!live && !after.some((picture) => picture.change === 'moved')) {
+    const removed = before.filter((picture) => picture.change === 'removed');
+    const shown = isNew
+      ? after.map((picture) => ({ ...picture, change: 'kept' as const }))
+      : after;
+    return (
+      <Box data-testid="approval-pictures">
+        <Pictures
+          list={[
+            ...shown,
+            ...removed.map((picture) => ({ ...picture, main: false })),
+          ]}
+        />
+      </Box>
+    );
+  }
   const lists: [string, ApprovalPicture[]][] = [
-    ['approvalPicturesBefore', pictures.before],
-    ['approvalPicturesAfter', pictures.after],
-    ...(pictures.live
-      ? [['approvalPicturesLive', pictures.live] as [string, ApprovalPicture[]]]
+    ['approvalPicturesBefore', before],
+    ['approvalPicturesAfter', after],
+    ...(live
+      ? [['approvalPicturesLive', live] as [string, ApprovalPicture[]]]
       : []),
   ];
 
@@ -158,13 +200,7 @@ export default function ApprovalPictures({ pictures }: { pictures: Pictures }) {
           {list.length === 0 ? (
             <Typography variant="body2">{t('approvalPicturesNone')}</Typography>
           ) : (
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              {list.map((picture, index) => (
-                // A list may hold one stored value twice.
-                // eslint-disable-next-line react/no-array-index-key
-                <Tile key={`${index}:${picture.key}`} picture={picture} />
-              ))}
-            </Box>
+            <Pictures list={list} />
           )}
         </Box>
       ))}

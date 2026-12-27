@@ -5,7 +5,11 @@ import type {
   ApprovalCard,
   ApprovalCode,
 } from '@/lib/suggestions/apiTypes';
-import { isSelectable } from '@/pages/components/admin/approvals/ApprovalCard';
+import {
+  isRisky,
+  isSelectable,
+  parentsFirst,
+} from '@/pages/components/admin/approvals/bundle';
 import type { RejectWhy } from '@/pages/components/admin/approvals/DecisionPanels';
 import { useApprovalText } from '@/pages/components/admin/approvals/text';
 import type { ApprovalListHook } from '@/pages/components/admin/approvals/useApprovalList';
@@ -27,8 +31,9 @@ export type ApprovalNotice = {
 type Tally = { done: number; lines: string[] };
 
 export type ApprovalPanel =
-  | { type: 'approve'; card: ApprovalCard }
-  /** `card` is set when one card is rejected, not the selection. */
+  /** `cards`: all to approve, of which some need the "Are you sure?". */
+  | { type: 'approve'; cards: ApprovalCard[] }
+  /** `card` is set when only one card is rejected. */
   | { type: 'reject'; ids: string[]; card?: ApprovalCard }
   | {
       type: 'children';
@@ -183,7 +188,7 @@ export default function useApprovalDecisions(
       );
       const current = res.data?.card ?? card;
       if (res.code === 'CONFIRM_REQUIRED' && !confirmed) {
-        setPanel({ type: 'approve', card: current });
+        setPanel({ type: 'approve', cards: [current] });
         return;
       }
       setPanel(null);
@@ -200,17 +205,39 @@ export default function useApprovalDecisions(
     lines,
   });
 
-  const bulk = async (action: 'approve' | 'reject', body: object) => {
-    const res = await send<ApprovalBulkData>('bulk', { action, ...body });
-    if (!res.success || !res.data) {
-      setPanel(null);
-      setNotice({ severity: 'error', message: why(res.code, undefined) });
-      return null;
+  /** One bundle may be more than a call takes: then several, one by one. */
+  const bulk = async (
+    action: 'approve' | 'reject',
+    ids: string[],
+    body: { confirmed?: string[] } & Record<string, unknown> = {},
+  ) => {
+    const known = parentsFirst(
+      list.cards.filter((card) => ids.includes(card.id)),
+    ).map((card) => card.id);
+    let ordered = ids;
+    if (ids.length > MAX_SELECTED) {
+      ordered = [...known, ...ids.filter((id) => !known.includes(id))];
+      // Children first, so that rejecting a parent takes nothing unasked.
+      if (action === 'reject') ordered.reverse();
     }
-    const { results } = res.data;
-    results.forEach((result) =>
-      apply(result.id, result.ok, result.code, result),
-    );
+    const results: ApprovalBulkResult[] = [];
+    for (let from = 0; from < ordered.length; from += MAX_SELECTED) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await send<ApprovalBulkData>('bulk', {
+        action,
+        ids: ordered.slice(from, from + MAX_SELECTED),
+        ...body,
+      });
+      if (!res.success || !res.data) {
+        setPanel(null);
+        setNotice({ severity: 'error', message: why(res.code, undefined) });
+        return null;
+      }
+      res.data.results.forEach((result) =>
+        apply(result.id, result.ok, result.code, result),
+      );
+      results.push(...res.data.results);
+    }
     return results;
   };
 
@@ -226,27 +253,59 @@ export default function useApprovalDecisions(
     lines: results.filter((result) => !result.ok).map(line),
   });
 
-  const approve = (card: ApprovalCard) => {
+  const sendApproveMany = (cards: ApprovalCard[], confirmed: string[]) =>
+    run(async () => {
+      const results = await bulk(
+        'approve',
+        cards.map((card) => card.id),
+        confirmed.length > 0 ? { confirmed } : {},
+      );
+      if (!results) return;
+      setPanel(null);
+      const tally = tallyOf(results);
+      setNotice(
+        tally.lines.length > 0
+          ? tallyNotice(tally)
+          : { severity: 'success', message: t('approvalDoneApproved') },
+      );
+    });
+
+  /** The changes of one thing, all or some. */
+  const approve = (cards: ApprovalCard[]) => {
     if (running.current) return;
-    if (card.needsConfirm) setPanel({ type: 'approve', card });
-    else sendApprove(card, false);
+    if (cards.length > 1) {
+      if (cards.some(isRisky)) setPanel({ type: 'approve', cards });
+      else sendApproveMany(cards, []);
+    } else if (isRisky(cards[0])) setPanel({ type: 'approve', cards });
+    else sendApprove(cards[0], false);
   };
 
   const confirmApprove = () => {
-    if (panel?.type === 'approve') sendApprove(panel.card, true);
+    if (panel?.type !== 'approve') return;
+    const { cards } = panel;
+    if (cards.length > 1) {
+      sendApproveMany(
+        cards,
+        cards.filter(isRisky).map((card) => card.id),
+      );
+    } else sendApprove(cards[0], true);
   };
 
   const approveSelected = () =>
     run(async () => {
-      const results = await bulk('approve', { ids: selected });
+      const results = await bulk('approve', selected);
       if (!results) return;
       setPicked([]);
       setNotice(tallyNotice(tallyOf(results)));
     });
 
-  const reject = (card: ApprovalCard) => {
+  const reject = (cards: ApprovalCard[]) => {
     if (running.current) return;
-    setPanel({ type: 'reject', ids: [card.id], card });
+    setPanel({
+      type: 'reject',
+      ids: cards.map((card) => card.id),
+      ...(cards.length === 1 && { card: cards[0] }),
+    });
   };
 
   const rejectSelected = () => {
@@ -282,14 +341,17 @@ export default function useApprovalDecisions(
         } else report(text.name(card.itemName), res.code, res.data);
         return;
       }
-      const results = await bulk('reject', { ids, ...reason });
+      const results = await bulk('reject', ids, reason);
       if (!results) return;
       const asked = results.filter(
         (result) => result.code === 'HAS_WAITING_CHILDREN',
       );
       const tally = tallyOf(results.filter((r) => !asked.includes(r)));
       // Those still asked about stay ticked, in case the answer is no.
-      setPicked(asked.map((result) => result.id));
+      const over = results.filter((result) => !asked.includes(result));
+      setPicked((old) =>
+        old.filter((id) => !over.some((result) => result.id === id)),
+      );
       if (!asked.length) {
         setPanel(null);
         setNotice(tallyNotice(tally));
@@ -325,11 +387,11 @@ export default function useApprovalDecisions(
         }
         setNotice({ severity: 'success', message: t('approvalDoneRejected') });
       } else {
-        const results = await bulk('reject', { ids, ...body });
+        const results = await bulk('reject', ids, body);
         if (!results) return;
         const second = tallyOf(results);
         setPanel(null);
-        setPicked([]);
+        setPicked((old) => old.filter((id) => !ids.includes(id)));
         setNotice(
           tallyNotice({
             done: tally.done + second.done,
@@ -356,24 +418,31 @@ export default function useApprovalDecisions(
     setPanel(null);
   };
 
-  const dismiss = (card: ApprovalCard) =>
+  const dismiss = (cards: ApprovalCard[]) =>
     run(async () => {
-      const res = await one('dismiss', card, {});
-      if (res.success) {
-        setNotice({ severity: 'success', message: t('approvalDoneDismissed') });
-      } else report(text.name(card.itemName), res.code, res.data);
+      // eslint-disable-next-line no-restricted-syntax
+      for (const card of cards) {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await one('dismiss', card, {});
+        if (!res.success) {
+          report(text.name(card.itemName), res.code, res.data);
+          return;
+        }
+      }
+      setNotice({ severity: 'success', message: t('approvalDoneDismissed') });
     });
 
-  const toggle = (card: ApprovalCard, checked: boolean) => {
-    if (checked && selected.length >= MAX_SELECTED) {
+  const toggle = (cards: ApprovalCard[], checked: boolean) => {
+    const ids = cards.map((card) => card.id);
+    const others = selected.filter((id) => !ids.includes(id));
+    if (checked && others.length + ids.length > MAX_SELECTED) {
       setNotice({
         severity: 'info',
         message: t('approvalSelectionLimit', { max: MAX_SELECTED }),
       });
       return;
     }
-    const others = selected.filter((id) => id !== card.id);
-    setPicked(checked ? [...others, card.id] : others);
+    setPicked(checked ? [...others, ...ids] : others);
   };
 
   return {

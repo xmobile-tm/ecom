@@ -27,6 +27,7 @@ const filepath = 'src/pages/api/approvals/bulk.page.ts';
 const bodySchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
   action: z.enum(['approve', 'reject']),
+  confirmed: z.array(z.string().min(1)).optional(),
   ...rejectionFields,
 });
 
@@ -44,14 +45,17 @@ async function decide(
   // Pages are only noted while approving, then each is rendered once.
   const revalidator = queuedRevalidator(res);
   try {
-    return await approveSuggestions(body.ids, decider, { revalidator });
+    return await approveSuggestions(body.ids, decider, {
+      revalidator,
+      confirmed: body.confirmed,
+    });
   } finally {
     // Also after a throw: what was approved by then must reach the shop.
     revalidator.start();
   }
 }
 
-// `{ ids, action: 'approve'|'reject', preset?, reason?, withChildren? }`
+// `{ ids, action: 'approve'|'reject', confirmed?, preset?, reason?, withChildren? }`
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<ResponseApi<ApprovalBulkData>>,

@@ -443,7 +443,7 @@ describe('Approvals read API (integration)', () => {
     expect(await state()).toMatchObject({ name: 'Ayna', state: 'deleted' });
   });
 
-  it('shows new things by name, grouped under the topmost one', async () => {
+  it('shows new things by name, each change under the thing it is about', async () => {
     const newCategory = async (
       name: string,
       predecessorId: string | null,
@@ -497,6 +497,7 @@ describe('Approvals read API (integration)', () => {
       ]);
     const { items } = await list(helper);
     items.forEach((card) => expect(shown(card)).not.toContain('new-'));
+    const underPhone = { key: `product:${ids.product}`, name: 'Read Phone' };
     const underTop = { key: `category:${topId}`, name: 'Read New' };
     expect(cardOf(items, top)).toMatchObject({
       parentIds: [],
@@ -509,13 +510,15 @@ describe('Approvals read API (integration)', () => {
     });
     expect(cardOf(items, sub)).toMatchObject({
       parentIds: [top],
-      group: underTop,
+      waitsFor: [{ id: top, kind: 'category', name: 'Read New' }],
+      group: { key: `category:${subId}`, name: 'Read Sub' },
       itemName: 'Read Sub',
       waitingChildren: 1,
     });
     expect(cardOf(items, move.id)).toMatchObject({
       parentIds: [sub],
-      group: underTop,
+      waitsFor: [{ id: sub, kind: 'category', name: 'Read Sub' }],
+      group: underPhone,
       needsConfirm: false,
       lines: [{ from: 'Read Category', to: 'Read New > Read Sub' }],
     });
@@ -526,7 +529,7 @@ describe('Approvals read API (integration)', () => {
     });
     expect(cardOf(items, rebrand.id)).toMatchObject({
       parentIds: [brand.id],
-      group: { key: `brand:${brandId}`, name: 'Read New Brand' },
+      group: underPhone,
       lines: [{ from: 'Read Brand 0', to: 'Read New Brand' }],
     });
     expect((await item(admin, { itemType: 'brand' })).items).toHaveLength(1);
@@ -548,13 +551,15 @@ describe('Approvals read API (integration)', () => {
     expect(history).toMatchObject({ id: top, group: real });
     expect(cardOf(after, sub)).toMatchObject({
       parentIds: [top],
-      group: real,
+      // Approved already: nothing to wait for.
+      waitsFor: [],
+      group: { name: 'Read Sub' },
       lines: [
         { to: 'Read Sub' },
         { label: 'approvalFieldParentCategory', to: 'Read New' },
       ],
     });
-    expect(cardOf(after, move.id).group).toEqual(cardOf(after, sub).group);
+    expect(cardOf(after, move.id).group).toMatchObject(underPhone);
     after.forEach((card) => expect(shown(card)).not.toContain('new-'));
     await prisma.category.delete({ where: { id: made } });
   });
@@ -619,6 +624,76 @@ describe('Approvals read API (integration)', () => {
     expect(new Set(seen)).toEqual(new Set(made));
   });
 
+  it('keeps the changes of one thing on one page, whole for a filter', async () => {
+    const made: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      made.push((await suggestRename(helper, i)).id);
+    }
+    // The newest four are about the thing of the very first one.
+    const { itemId, oldValue } = await prisma.suggestion.findUniqueOrThrow({
+      where: { id: made[0] },
+    });
+    await prisma.suggestion.updateMany({
+      where: { id: { in: made.slice(21) } },
+      data: { itemId, oldValue: oldValue! },
+    });
+
+    const first = await list(admin);
+    const second = await list(admin, { cursor: first.nextCursor! });
+
+    const idsOf = (cards: ApprovalCard[]) => cards.map((card) => card.id);
+    expect(idsOf(first.items)).toEqual([
+      made[0],
+      ...made.slice(21),
+      ...made.slice(1, 16),
+    ]);
+    expect(idsOf(second.items)).toEqual(made.slice(16, 21));
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('puts a new price under the only product that uses it', async () => {
+    const price = `new-${randomUUID()}`;
+    const made = await suggest(
+      helper,
+      'price.create',
+      'price',
+      price,
+      'create',
+      {
+        name: 'Read New Price',
+        price: '7',
+        priceInTmt: '140',
+        displayPriceTmt: null,
+        salePriceTmt: null,
+        categoryId: null,
+        productId: null,
+        dollarRateId: null,
+        isOutOfStock: false,
+      },
+    );
+    expect(cardOf((await list(admin)).items, made.id).group).toEqual({
+      key: `price:${price}`,
+      name: 'Read New Price',
+      pictureUrl: null,
+    });
+
+    const used = await suggest(
+      helper,
+      'product.edit',
+      'product',
+      ids.product,
+      'price',
+      price,
+    );
+    const { items } = await list(admin, { kind: 'price' });
+    // Both, though only one of them is a price.
+    expect(items.map((card) => card.id)).toEqual([made.id, used.id]);
+    items.forEach((card) =>
+      expect(card.group.key).toBe(`product:${ids.product}`),
+    );
+  });
+
   it('lists categories, brands, prices, then products, across pages', async () => {
     const made: string[] = [];
     for (let i = 0; i < 25; i += 1) {
@@ -638,13 +713,12 @@ describe('Approvals read API (integration)', () => {
     const first = await list(admin);
     const second = await list(admin, { cursor: first.nextCursor! });
 
-    const cards = [...first.items, ...second.items];
-    expect(cards.map((card) => card.kind)).toEqual([
-      ...Array(2).fill('category'),
-      ...Array(17).fill('brand'),
-      ...Array(3).fill('price'),
-      ...Array(3).fill('product'),
+    expect(first.items).toHaveLength(20);
+    expect([...first.items, ...second.items].map((card) => card.id)).toEqual([
+      ...made.slice(23),
+      ...made.slice(6, 23),
+      ...made.slice(3, 6),
+      ...made.slice(0, 3),
     ]);
-    expect(new Set(cards.map((card) => card.id))).toEqual(new Set(made));
   });
 });
