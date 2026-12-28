@@ -1048,7 +1048,7 @@
   "staleOrangeHint": "Не обновлялась больше месяца",
   "staleRedHint": "Не обновлялась больше 3 месяцев",
   "staleOnly": "Только устаревшие цены",
-  "stalePricesAttention": "Есть цены, которые пора обновить",
+  "adminPanelAttention": "В админ-панели что-то требует внимания",
   "sale": "Скидки",
   "onSaleProducts": "Горячие предложения",
   "onSaleOnly": "Со скидкой",

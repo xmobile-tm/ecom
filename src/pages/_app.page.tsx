@@ -9,6 +9,7 @@ import Loader from '@/pages/components/Loader';
 import NotificationPromptProvider from '@/pages/components/NotificationPrompt';
 import UpdateModal from '@/pages/components/UpdateModal';
 import { APP_STORE_ID } from '@/pages/lib/appDownload';
+import AdminBadgesContextProvider from '@/pages/lib/AdminBadgesContext';
 import AbortControllerContextProvider from '@/pages/lib/AbortControllerContext';
 import CartContextProvider from '@/pages/lib/CartContext';
 import CategoryContextProvider from '@/pages/lib/CategoryContext';
@@ -348,10 +349,12 @@ export default function App({ Component, pageProps }: AppProps) {
                               ) : (
                                 <NotificationPromptProvider>
                                   <StalePricesContextProvider>
-                                    <FavoritesContextProvider>
-                                      <Component {...pageProps} />
-                                      <ChatPopup />
-                                    </FavoritesContextProvider>
+                                    <AdminBadgesContextProvider>
+                                      <FavoritesContextProvider>
+                                        <Component {...pageProps} />
+                                        <ChatPopup />
+                                      </FavoritesContextProvider>
+                                    </AdminBadgesContextProvider>
                                   </StalePricesContextProvider>
                                   {isLoading && <Loader />}
                                 </NotificationPromptProvider>

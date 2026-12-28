@@ -18,7 +18,7 @@ import { getCookie, setCookie } from '@/pages/lib/utils';
 import { switchLocale } from '@/pages/lib/switchLocale';
 import AccountNav from '@/pages/user/components/AccountNav';
 import AttentionDot from '@/pages/components/AttentionDot';
-import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { useAdminNeedsAttention } from '@/pages/lib/AdminBadgesContext';
 import { profileClasses } from '@/styles/classMaps/user/profile';
 import { fontClassName, navy } from '@/styles/theme';
 import {
@@ -155,7 +155,7 @@ function MenuCard({
 export default function Profile() {
   const { user, setUser, accessToken, setAccessToken, isLoading } =
     useUserContext();
-  const { staleCount } = useStalePrices();
+  const adminNeedsAttention = useAdminNeedsAttention();
   const [open, setOpen] = useState(false);
   const [openLang, setOpenLang] = useState(false);
   const [openDeleteAccount, setOpenDeleteAccount] = useState(false);
@@ -323,7 +323,7 @@ export default function Profile() {
       icon: <LayoutDashboard className={profileClasses.icon.primary} />,
       label: t('adminPanel'),
       onClick: () => router.push('/admin'),
-      dot: { show: staleCount > 0, label: t('stalePricesAttention') },
+      dot: { show: adminNeedsAttention, label: t('adminPanelAttention') },
     },
   ];
 

@@ -1,7 +1,7 @@
 import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
 import NotificationBadge from '@/pages/components/NotificationBadge';
 import NotificationMenu from '@/pages/components/NotificationMenu';
-import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
+import { useAdminBadges } from '@/pages/lib/AdminBadgesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { fontClassName, hairline, fill, muted, navy } from '@/styles/theme';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';

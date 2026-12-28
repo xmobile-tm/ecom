@@ -5,7 +5,7 @@ import { useSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
-import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { useAdminNeedsAttention } from '@/pages/lib/AdminBadgesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -27,8 +27,8 @@ vi.mock('@/pages/lib/UserContext', () => ({
   useUserContext: vi.fn(),
 }));
 
-vi.mock('@/pages/lib/StalePricesContext', () => ({
-  useStalePrices: vi.fn(),
+vi.mock('@/pages/lib/AdminBadgesContext', () => ({
+  useAdminNeedsAttention: vi.fn(),
 }));
 
 vi.mock('@/pages/lib/hooks/useSaleAvailability', () => ({
@@ -57,12 +57,8 @@ const setUser = (user: unknown) =>
     isLoading: false,
   } as never);
 
-const setStaleCount = (staleCount: number) =>
-  vi.mocked(useStalePrices).mockReturnValue({
-    staleByProductId: {},
-    staleCount,
-    refresh: vi.fn(),
-  });
+const setNeedsAttention = (needsAttention: boolean) =>
+  vi.mocked(useAdminNeedsAttention).mockReturnValue(needsAttention);
 
 const renderHeader = () =>
   renderWithProviders(createElement(CustomAppBar, { showHomeHeader: true }));
@@ -70,7 +66,7 @@ const renderHeader = () =>
 describe('mobile home header', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setStaleCount(0);
+    setNeedsAttention(false);
     mockRouter.setCurrentUrl('/');
     mockRouter.locale = 'en';
     vi.mocked(usePlatform).mockReturnValue('mobile');
@@ -167,16 +163,16 @@ describe('mobile home header', () => {
   });
 
   it.each(['mobile', 'web'] as const)(
-    'puts the red dot on the Admin panel button while a price is stale (%s)',
+    'puts the red dot on the Admin panel button while something needs attention (%s)',
     (platform) => {
       vi.mocked(usePlatform).mockReturnValue(platform);
       setUser({ id: 1, name: 'Test Admin', grade: 'ADMIN' });
-      setStaleCount(3);
+      setNeedsAttention(true);
       renderHeader();
 
       // getByRole also fails if a second dot is left on the profile icon.
       const dot = screen.getByRole('status', {
-        name: 'Some prices need updating',
+        name: 'Something in the admin panel needs attention',
       });
       expect(dot.closest('button')).toBe(
         screen.getByRole('button', { name: /Admin panel/ }),
@@ -185,14 +181,16 @@ describe('mobile home header', () => {
   );
 
   it.each(['mobile', 'web'] as const)(
-    'has no red dot when nothing is stale (%s)',
+    'has no red dot when nothing needs attention (%s)',
     (platform) => {
       vi.mocked(usePlatform).mockReturnValue(platform);
       setUser({ id: 1, name: 'Test Admin', grade: 'ADMIN' });
       renderHeader();
 
       expect(
-        screen.queryByRole('status', { name: 'Some prices need updating' }),
+        screen.queryByRole('status', {
+          name: 'Something in the admin panel needs attention',
+        }),
       ).toBeNull();
     },
   );
