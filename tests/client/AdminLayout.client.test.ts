@@ -2,7 +2,7 @@
 
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { useUserContext } from '@/pages/lib/UserContext';
-import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
+import { useAdminBadges } from '@/pages/lib/AdminBadgesContext';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ vi.mock('next/router', () => ({
   }),
 }));
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
-vi.mock('@/pages/lib/hooks/useAdminBadges', () => ({ default: vi.fn() }));
+vi.mock('@/pages/lib/AdminBadgesContext', () => ({ useAdminBadges: vi.fn() }));
 vi.mock('@/pages/components/NotificationBadge', () => ({
   default: (): null => null,
 }));

@@ -7,7 +7,7 @@ import {
   replaceProductSearch,
 } from '@/pages/lib/productSearch';
 import { useProductContext } from '@/pages/lib/ProductContext';
-import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { useAdminNeedsAttention } from '@/pages/lib/AdminBadgesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { LOCALE_COOKIE_NAME, SUPPORT_PHONES } from '@/pages/lib/constants';
 import { getCookie, parseName, setCookie } from '@/pages/lib/utils';
@@ -180,8 +180,8 @@ export default function CustomAppBar({
 }: CustomAppBarProps) {
   const { user } = useUserContext();
   const isStaff = isStaffGrade(user?.grade);
-  // Staff only: the count is always 0 for everyone else.
-  const { staleCount } = useStalePrices();
+  // Staff only: always false for everyone else.
+  const adminNeedsAttention = useAdminNeedsAttention();
   const { unreadCount } = useNotificationContext();
   const { cartCount } = useCartContext();
   const router = useRouter();
@@ -316,7 +316,12 @@ export default function CustomAppBar({
                 aria-label={t('adminPanel')}
                 title={t('adminPanel')}
               >
-                <LayoutDashboard size={20} className="text-[#20166E]" />
+                <AttentionDot
+                  show={adminNeedsAttention}
+                  label={t('adminPanelAttention')}
+                >
+                  <LayoutDashboard size={20} className="text-[#20166E]" />
+                </AttentionDot>
               </button>
             )}
             <button
@@ -575,19 +580,19 @@ export default function CustomAppBar({
                 className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}
                 onClick={() => router.push('/admin')}
               >
-                <LayoutDashboard className={web.actionIcon} />
+                <AttentionDot
+                  show={adminNeedsAttention}
+                  label={t('adminPanelAttention')}
+                >
+                  <LayoutDashboard className={web.actionIcon} />
+                </AttentionDot>
                 <span className="text-[clamp(13px,0.86vw,16px)] font-semibold">
                   {t('adminPanel')}
                 </span>
               </button>
             )}
             <Box className={web.account} onClick={() => router.push('/user')}>
-              <AttentionDot
-                show={staleCount > 0}
-                label={t('stalePricesAttention')}
-              >
-                <UserIcon className={web.accountIcon} />
-              </AttentionDot>
+              <UserIcon className={web.accountIcon} />
               <Box className="flex flex-col items-start">
                 <span
                   className={`${web.accountLabel} ${fontClassName.className}`}

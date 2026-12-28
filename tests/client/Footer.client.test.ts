@@ -6,7 +6,6 @@ import { useChatContext } from '@/pages/lib/ChatContext';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
-import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { footerClasses } from '@/styles/classMaps/components/footer';
 import { fireEvent, screen, within } from '@testing-library/react';
@@ -30,10 +29,6 @@ vi.mock('@/pages/lib/ProductContext', () => ({
 
 vi.mock('@/pages/lib/UserContext', () => ({
   useUserContext: vi.fn(),
-}));
-
-vi.mock('@/pages/lib/StalePricesContext', () => ({
-  useStalePrices: vi.fn(),
 }));
 
 vi.mock('@/pages/lib/NotificationContext', () => ({
@@ -89,12 +84,6 @@ describe('Footer navigation (web category links)', () => {
       isLoading: false,
     });
 
-    vi.mocked(useStalePrices).mockReturnValue({
-      staleByProductId: {},
-      staleCount: 0,
-      refresh: vi.fn(),
-    });
-
     vi.mocked(useNotificationContext).mockReturnValue({
       notifications: [],
     } as never);
@@ -116,54 +105,6 @@ describe('Footer navigation (web category links)', () => {
   });
 });
 
-describe('Footer profile tab red dot', () => {
-  beforeEach(() => {
-    vi.mocked(useCategoryContext).mockReturnValue({
-      categories: [],
-      setCategories: vi.fn(),
-      selectedCategoryId: undefined,
-      setSelectedCategoryId: vi.fn(),
-    });
-    vi.mocked(useProductContext).mockReturnValue({
-      setProducts: vi.fn(),
-    } as never);
-    vi.mocked(useNotificationContext).mockReturnValue({
-      notifications: [],
-    } as never);
-    vi.mocked(useChatContext).mockReturnValue({
-      openChatPopup: mockOpenChatPopup,
-    } as never);
-    vi.mocked(usePlatform).mockReturnValue('web');
-  });
-
-  it('shows while any price is stale', () => {
-    vi.mocked(useStalePrices).mockReturnValue({
-      staleByProductId: {},
-      staleCount: 3,
-      refresh: vi.fn(),
-    });
-    renderWithProviders(createElement(Footer));
-
-    const dot = screen.getByRole('status', {
-      name: 'Some prices need updating',
-    });
-    expect(dot.closest('button')).toHaveTextContent('Profile');
-  });
-
-  it('is absent when nothing is stale', () => {
-    vi.mocked(useStalePrices).mockReturnValue({
-      staleByProductId: {},
-      staleCount: 0,
-      refresh: vi.fn(),
-    });
-    renderWithProviders(createElement(Footer));
-
-    expect(
-      screen.queryByRole('status', { name: 'Some prices need updating' }),
-    ).not.toBeInTheDocument();
-  });
-});
-
 describe('Footer mobile chat tab', () => {
   beforeEach(() => {
     mockRouter.setCurrentUrl('/');
@@ -179,11 +120,6 @@ describe('Footer mobile chat tab', () => {
     vi.mocked(useProductContext).mockReturnValue({
       setProducts: vi.fn(),
     } as never);
-    vi.mocked(useStalePrices).mockReturnValue({
-      staleByProductId: {},
-      staleCount: 0,
-      refresh: vi.fn(),
-    });
     vi.mocked(useUserContext).mockReturnValue({
       user: undefined,
       setUser: vi.fn(),
@@ -299,11 +235,6 @@ describe('Footer desktop help chat link', () => {
     vi.mocked(useProductContext).mockReturnValue({
       setProducts: vi.fn(),
     } as never);
-    vi.mocked(useStalePrices).mockReturnValue({
-      staleByProductId: {},
-      staleCount: 0,
-      refresh: vi.fn(),
-    });
     vi.mocked(useNotificationContext).mockReturnValue({
       notifications: [],
     } as never);

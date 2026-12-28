@@ -1046,7 +1046,7 @@
   "staleOrangeHint": "Bir aydan fazla güncellenmedi",
   "staleRedHint": "3 aydan fazla güncellenmedi",
   "staleOnly": "Sadece eski fiyatlar",
-  "stalePricesAttention": "Güncellenmesi gereken fiyatlar var",
+  "adminPanelAttention": "Yönetim panelinde ilgilenilmesi gereken bir şey var",
   "sale": "İndirimler",
   "onSaleProducts": "Sıcak fırsatlar",
   "onSaleOnly": "İndirimdekiler",

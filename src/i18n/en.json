@@ -1046,7 +1046,7 @@
   "staleOrangeHint": "Not updated for over a month",
   "staleRedHint": "Not updated for over 3 months",
   "staleOnly": "Stale prices only",
-  "stalePricesAttention": "Some prices need updating",
+  "adminPanelAttention": "Something in the admin panel needs attention",
   "sale": "Sale",
   "onSaleProducts": "Hot deals",
   "onSaleOnly": "On sale",
