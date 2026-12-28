@@ -41,6 +41,18 @@ A new product, price, category or brand gets a temporary id, `new-<uuid>`. Its a
 - **Correct** is only on new things. A new product opens the product form. A new category, brand or price opens a small panel.
 - Changes of existing things are changed by saving again from the usual edit screen.
 
+## Setup
+
+- **Database:** apply the migrations (`helper_role`, `change_suggestions`, `suggestion_dependencies`).
+- **Batch runner:** `suggestions-cleanup` runs hourly. It reaches the VM with **Deploy Batch Runner**, not with Build and Deploy.
+- **Waiting pictures:** kept in `WAITING_IMAGES_DIR`, about 500 MB at most. Unset, it is `waiting-images/` in the folder the process starts in, which is right for the VM. The app creates it.
+  - The web app and the batch runner must use the same folder. To move it, set an absolute path in `.env` and restart both.
+  - Never put it under `public/` or an image folder (those are public), and never share it between production and staging: the clean-up deletes files its own database does not name.
+  - It is not backed up. If it is lost, the Helper uploads the pictures again.
+- **nginx:** no change. It must not serve the waiting pictures.
+
+More: [environment.md](environment.md#pictures-waiting-for-approval), [deployment.md](deployment.md#pictures-waiting-for-approval), [batch runner](../scripts/batch-runner/README.md).
+
 ## Where the code is
 
 | Part                                     | Path                                                                          |
