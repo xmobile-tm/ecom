@@ -9,8 +9,8 @@ interface AttentionDotProps {
 }
 
 // A small red dot on the top-right corner of its child, like a new
-// notification. Used to lead staff from the profile icon to Update Prices
-// while any price is stale.
+// notification. Used on the Admin panel entry points to lead staff to Update
+// Prices while any price is stale.
 export default function AttentionDot({
   show,
   label,

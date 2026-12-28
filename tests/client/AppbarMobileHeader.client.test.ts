@@ -5,6 +5,7 @@ import { useSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
+import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -24,6 +25,10 @@ vi.mock('@/pages/lib/ProductContext', () => ({
 
 vi.mock('@/pages/lib/UserContext', () => ({
   useUserContext: vi.fn(),
+}));
+
+vi.mock('@/pages/lib/StalePricesContext', () => ({
+  useStalePrices: vi.fn(),
 }));
 
 vi.mock('@/pages/lib/hooks/useSaleAvailability', () => ({
@@ -52,12 +57,20 @@ const setUser = (user: unknown) =>
     isLoading: false,
   } as never);
 
+const setStaleCount = (staleCount: number) =>
+  vi.mocked(useStalePrices).mockReturnValue({
+    staleByProductId: {},
+    staleCount,
+    refresh: vi.fn(),
+  });
+
 const renderHeader = () =>
   renderWithProviders(createElement(CustomAppBar, { showHomeHeader: true }));
 
 describe('mobile home header', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setStaleCount(0);
     mockRouter.setCurrentUrl('/');
     mockRouter.locale = 'en';
     vi.mocked(usePlatform).mockReturnValue('mobile');
@@ -152,4 +165,35 @@ describe('mobile home header', () => {
 
     expect(mockRouter.query.searchKeyword).toBe('iphone');
   });
+
+  it.each(['mobile', 'web'] as const)(
+    'puts the red dot on the Admin panel button while a price is stale (%s)',
+    (platform) => {
+      vi.mocked(usePlatform).mockReturnValue(platform);
+      setUser({ id: 1, name: 'Test Admin', grade: 'ADMIN' });
+      setStaleCount(3);
+      renderHeader();
+
+      // getByRole also fails if a second dot is left on the profile icon.
+      const dot = screen.getByRole('status', {
+        name: 'Some prices need updating',
+      });
+      expect(dot.closest('button')).toBe(
+        screen.getByRole('button', { name: /Admin panel/ }),
+      );
+    },
+  );
+
+  it.each(['mobile', 'web'] as const)(
+    'has no red dot when nothing is stale (%s)',
+    (platform) => {
+      vi.mocked(usePlatform).mockReturnValue(platform);
+      setUser({ id: 1, name: 'Test Admin', grade: 'ADMIN' });
+      renderHeader();
+
+      expect(
+        screen.queryByRole('status', { name: 'Some prices need updating' }),
+      ).toBeNull();
+    },
+  );
 });

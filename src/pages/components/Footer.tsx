@@ -1,5 +1,4 @@
 import { isStaffGrade } from '@/lib/roles';
-import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
 import StoreBadge from '@/pages/components/StoreBadge';
 import { useCartContext } from '@/pages/lib/CartContext';
@@ -9,7 +8,6 @@ import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
-import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { ExtendedCategory } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
@@ -76,8 +74,6 @@ export default function Footer() {
     useCategoryContext();
   const { setProducts } = useProductContext();
   const { cartCount } = useCartContext();
-  // Staff only: the count is always 0 for everyone else.
-  const { staleCount } = useStalePrices();
   const { user } = useUserContext();
   const { notifications } = useNotificationContext();
   const handleHelpChatClick = useChatLinkClick();
@@ -167,15 +163,10 @@ export default function Footer() {
                 }`}
               >
                 <CountBadge count={badgeCount}>
-                  <AttentionDot
-                    show={href === '/user' && staleCount > 0}
-                    label={t('stalePricesAttention')}
-                  >
-                    <Icon
-                      className={footerClasses.navItem.icon}
-                      strokeWidth={1.75}
-                    />
-                  </AttentionDot>
+                  <Icon
+                    className={footerClasses.navItem.icon}
+                    strokeWidth={1.75}
+                  />
                 </CountBadge>
                 <span
                   className={`${fontClassName.className} ${
