@@ -75,6 +75,10 @@ async function suggestPrice(page: Page, dollars: number) {
   // Editable cells in order: name, dollars, manat, display, sale.
   const cell = row.locator('[contenteditable]').nth(1);
   await expect(cell).toHaveText('100');
+  // Rates load after the prices; until then a dollar edit is refused.
+  await expect(
+    page.getByRole('button', { name: 'Manat · 19.5' }),
+  ).toBeVisible();
   await cell.fill(String(dollars));
   await cell.blur();
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();

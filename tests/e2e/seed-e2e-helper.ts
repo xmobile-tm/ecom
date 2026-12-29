@@ -8,7 +8,9 @@ export const E2E_HELPER = {
   product: {
     id: '44444444-e2e0-4444-b444-444444444402',
     slug: 'e2e-helper-phone',
-    name: 'E2E Helper Phone',
+    // Sorts before other specs' products (the endless feed adds 27), which would
+    // otherwise push it to the second page of the admin list.
+    name: 'A E2E Helper Phone',
   },
   /** Soft-deleted, so it is listed on the Deleted products page. */
   deletedProduct: {
