@@ -5,6 +5,7 @@ import type * as Engine from '@/lib/suggestions/engine';
 import type * as Placeholders from '@/lib/suggestions/placeholders';
 import type { Json, SuggestionHandler } from '@/lib/suggestions/types';
 
+import { addNamedUsers, removeNamedUsers } from './shared/named-users';
 import {
   prepareIntegrationWorker,
   teardownIntegrationWorker,
@@ -171,6 +172,7 @@ describe('Suggestions that depend on new things (integration)', () => {
     const { databaseUrl } = await prepareIntegrationWorker();
     prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
     await prisma.$connect();
+    await addNamedUsers(prisma, [ann, bob, boss]);
     engine = await import('@/lib/suggestions/engine');
     ph = await import('@/lib/suggestions/placeholders');
     const registry = await import('@/lib/suggestions/registry');
@@ -186,6 +188,7 @@ describe('Suggestions that depend on new things (integration)', () => {
 
   afterAll(async () => {
     await prisma.suggestion.deleteMany({}).catch(() => {});
+    await removeNamedUsers(prisma, [ann, bob, boss]).catch(() => {});
     await prisma.$disconnect();
     teardownIntegrationWorker();
   });

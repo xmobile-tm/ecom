@@ -43,7 +43,7 @@ A new product, price, category or brand gets a temporary id, `new-<uuid>`. Its a
 
 ## Setup
 
-- **Database:** apply the migrations (`helper_role`, `change_suggestions`, `suggestion_dependencies`).
+- **Database:** apply the migrations (`helper_role`, `change_suggestions`, `suggestion_dependencies`, `suggestion_user_relations`).
 - **Batch runner:** `suggestions-cleanup` runs hourly. It reaches the VM with **Deploy Batch Runner**, not with Build and Deploy.
 - **Waiting pictures:** kept in `WAITING_IMAGES_DIR`, about 500 MB at most. Unset, it is `waiting-images/` in the folder the process starts in, which is right for the VM. The app creates it.
   - The web app and the batch runner must use the same folder. To move it, set an absolute path in `.env` and restart both.

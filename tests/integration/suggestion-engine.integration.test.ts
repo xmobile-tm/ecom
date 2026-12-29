@@ -12,6 +12,7 @@ import {
 import type * as Engine from '@/lib/suggestions/engine';
 import type { SuggestionHandler } from '@/lib/suggestions/types';
 
+import { addNamedUsers, removeNamedUsers } from './shared/named-users';
 import {
   prepareIntegrationWorker,
   teardownIntegrationWorker,
@@ -21,6 +22,11 @@ const ann = { id: 'helper-ann', name: 'Ann' };
 const bob = { id: 'helper-bob', name: 'Bob' };
 const boss = { id: 'admin-boss', name: 'Boss' };
 const chief = { id: 'admin-chief', name: 'Chief' };
+const crowd = Array.from({ length: 8 }, (_, i) => ({
+  id: `h${i}`,
+  name: `H${i}`,
+}));
+const people = [ann, bob, boss, chief, ...crowd];
 const revalidator = { revalidate: async () => {} };
 
 describe('Suggestion engine (integration)', () => {
@@ -116,6 +122,7 @@ describe('Suggestion engine (integration)', () => {
     const { databaseUrl } = await prepareIntegrationWorker();
     prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
     await prisma.$connect();
+    await addNamedUsers(prisma, people);
     engine = await import('@/lib/suggestions/engine');
     const registry = await import('@/lib/suggestions/registry');
     registry.registerSuggestionHandler(fake);
@@ -132,6 +139,7 @@ describe('Suggestion engine (integration)', () => {
 
   afterAll(async () => {
     await prisma.suggestion.deleteMany({}).catch(() => {});
+    await removeNamedUsers(prisma, people).catch(() => {});
     await prisma.$disconnect();
     teardownIntegrationWorker();
   });
@@ -196,9 +204,7 @@ describe('Suggestion engine (integration)', () => {
   it('gives a field to only one of many simultaneous Helpers', async () => {
     set('p1');
     const outcomes = await Promise.all(
-      Array.from({ length: 8 }, (_, i) =>
-        suggest({ id: `h${i}`, name: `H${i}` }, 'p1', 600 + i),
-      ),
+      crowd.map((author, i) => suggest(author, 'p1', 600 + i)),
     );
 
     expect(outcomes.filter((o) => o.ok)).toHaveLength(1);

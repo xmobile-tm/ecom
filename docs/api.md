@@ -83,7 +83,7 @@ A Helper's `POST api/prices/bulk` (the price sheet) previews like an admin's (`d
 
 Refusals carry these `message`s (a Helper's also has `code: SUGGESTION_INVALID`): `Product not found` (404), `productNotDeleted` (409, it is already live), `Category not found` (404), `brandRequired` or `brandNotFound` (400). Another Helper's waiting restore of the product: `409` `SUGGESTION_HELD`, `data.holderName`; a waiting delete of the target category: `409` `SUGGESTION_BLOCKED`.
 
-`GET api/product/deleted?page=` (Admin, Superuser and Helper) lists deleted products, newest first, 20 a page: `data` is `{ products, total, page, hasMore }`. A product has `id`, `name` (the raw multi-locale string), `imgUrl`, `deletedAt`, `category` (`id`, `path` of raw names from the top, `deleted`: another one must be chosen), `brand` (`id`, `name`, or null: one must be chosen) and `waitingRestore` (`suggestionId`, `authorId`, `authorName`, or null). Types: `DeletedProductList` in `src/pages/api/product/deleted.page.ts`.
+`GET api/product/deleted?page=` (Admin, Superuser and Helper) lists deleted products, newest first, 20 a page: `data` is `{ products, total, page, hasMore }`. A product has `id`, `name` (the raw multi-locale string), `imgUrl`, `deletedAt`, `category` (`id`, `path` of raw names from the top, `deleted`: another one must be chosen), `brand` (`id`, `name`, or null: one must be chosen) and `waitingRestore` (`suggestionId`, `authorId` (null once that user is deleted for good), `authorName`, or null). Types: `DeletedProductList` in `src/pages/api/product/deleted.page.ts`.
 
 ### Product pictures
 

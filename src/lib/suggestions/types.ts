@@ -55,8 +55,8 @@ export type ApplyContext = {
   suggestionId: string;
   /** Who approves; the change is made as them. */
   actor: Person;
-  /** Who suggested it. */
-  author: Person;
+  /** Who suggested it; no id once they are deleted for good. */
+  author: { id: string | null; name: string };
   /** For the shared write libs' activity log entry. */
   activityMeta: Prisma.InputJsonObject;
   /** The request's `res`, to refresh shop pages. */

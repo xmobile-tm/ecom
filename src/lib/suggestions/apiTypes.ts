@@ -148,7 +148,8 @@ export type ApprovalCard = {
    * counted once.
    */
   waitingChildren: number;
-  author: ApprovalAuthor;
+  /** `id` is null once the user is deleted for good; the name stays. */
+  author: Omit<ApprovalAuthor, 'id'> & { id: string | null };
   isMine: boolean;
   createdAt: string;
   expiresAt: string;

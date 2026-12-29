@@ -4,11 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type * as Retention from '@/lib/suggestions/retention';
 import type * as Job from '../../scripts/batch-runner/jobs/suggestions-cleanup';
 
+import { addNamedUsers, removeNamedUsers } from './shared/named-users';
 import {
   prepareIntegrationWorker,
   teardownIntegrationWorker,
 } from './shared/worker-env';
 
+const ann = { id: 'helper', name: 'Ann' };
 const now = new Date('2026-12-25T12:00:00Z');
 const minutesAgo = (n: number) => new Date(now.getTime() - n * 60_000);
 const longAgo = new Date('2025-11-20T00:00:00Z'); // over 13 months
@@ -36,8 +38,8 @@ describe('Suggestion clean-up (integration)', () => {
     return prisma.suggestion.create({
       data: {
         id,
-        authorId: 'helper',
-        authorName: 'Ann',
+        authorId: ann.id,
+        authorName: ann.name,
         action: 'product.edit',
         itemType: 'product',
         itemId: id,
@@ -65,11 +67,13 @@ describe('Suggestion clean-up (integration)', () => {
   beforeAll(async () => {
     await prepareIntegrationWorker();
     prisma = new PrismaClient();
+    await addNamedUsers(prisma, [ann]);
     job = await import('../../scripts/batch-runner/jobs/suggestions-cleanup');
     retention = await import('@/lib/suggestions/retention');
   });
 
   afterAll(async () => {
+    await removeNamedUsers(prisma, [ann]).catch(() => {});
     await prisma.$disconnect();
     await teardownIntegrationWorker();
   });

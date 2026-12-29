@@ -42,6 +42,8 @@ model User {
   adminActivities AdminActivity[] @relation("AdminActivityActor")
   favorites       Product[]       @relation("UserFavorites")
   mcpGrants       McpGrant[]
+  suggestions        Suggestion[] @relation("SuggestionAuthor")
+  decidedSuggestions Suggestion[] @relation("SuggestionDecider")
 
   lastSeenAt      DateTime?
   deletedAt       DateTime?
@@ -721,9 +723,9 @@ model McpGrant {
   @@index([userId])
 }
 
-// Helper changes waiting for approval (src/lib/suggestions). `authorId` and
-// `deciderId` are deliberately not relations: deleting or demoting a user must
-// not remove their rows, and the name snapshots keep the cards readable.
+// Helper changes waiting for approval (src/lib/suggestions). Rows outlive the
+// users in them: a deleted user's id becomes null, and the name snapshots keep
+// the cards readable.
 enum SuggestionStatus {
   WAITING
   APPLYING // claimed by an approval that has not finished
@@ -740,7 +742,8 @@ enum SuggestionStatus {
 model Suggestion {
   id            String           @id @default(uuid())
 
-  authorId      String
+  author        User?            @relation("SuggestionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId      String?
   authorName    String
 
   action        String // handler key, e.g. "price.edit"
@@ -761,6 +764,7 @@ model Suggestion {
   deletesKeys   String[] // what approval would make disappear
 
   status        SuggestionStatus @default(WAITING)
+  decider       User?            @relation("SuggestionDecider", fields: [deciderId], references: [id], onDelete: SetNull)
   deciderId     String?
   deciderName   String?
   decidedAt     DateTime?

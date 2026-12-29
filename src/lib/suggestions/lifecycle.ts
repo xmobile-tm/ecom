@@ -61,7 +61,7 @@ export async function waitingDependents(id: string): Promise<Suggestion[]> {
 export async function move(
   id: string,
   from: SuggestionStatus[],
-  data: Prisma.SuggestionUpdateManyMutationInput & {
+  data: Prisma.SuggestionUncheckedUpdateManyInput & {
     status: SuggestionStatus;
   },
 ): Promise<boolean> {

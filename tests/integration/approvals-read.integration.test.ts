@@ -424,6 +424,38 @@ describe('Approvals read API (integration)', () => {
     });
   });
 
+  it('keeps the cards of users who were deleted for good', async () => {
+    const gone = await createStaffPrincipal(prisma, UserRole.HELPER);
+    const decider = await createStaffPrincipal(prisma, UserRole.ADMIN);
+    const row = await suggestRename(gone, 0);
+    await suggestRename(helper, 1);
+    await prisma.suggestion.update({
+      where: { id: row.id },
+      data: { deciderId: decider.userId, deciderName: 'Chief' },
+    });
+
+    await prisma.user.deleteMany({
+      where: { id: { in: [gone.userId, decider.userId] } },
+    });
+
+    expect(
+      await prisma.suggestion.findUnique({ where: { id: row.id } }),
+    ).toMatchObject({
+      authorId: null,
+      authorName: 'Berdi',
+      deciderId: null,
+      deciderName: 'Chief',
+    });
+    const all = await list(admin, { tab: 'waiting' });
+    expect(cardOf(all.items, row.id).author).toEqual({
+      id: null,
+      name: 'Berdi',
+      state: 'deleted',
+    });
+    // Nothing to filter by without an id.
+    expect(all.authors!.map(({ id }) => id)).toEqual([helper.userId]);
+  });
+
   it('marks an author who was demoted or deleted', async () => {
     await suggestRename(helper, 9);
     const state = async () => (await list(admin)).items[0].author;

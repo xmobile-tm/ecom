@@ -28,7 +28,7 @@ export interface DeletedProductItem {
   /** A Helper's restore that waits for approval. */
   waitingRestore: {
     suggestionId: string;
-    authorId: string;
+    authorId: string | null;
     authorName: string;
   } | null;
 }

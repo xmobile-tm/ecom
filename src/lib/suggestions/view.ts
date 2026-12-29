@@ -133,22 +133,26 @@ const authorState = (
   return isStaffGrade(user.grade) ? 'admin' : 'demoted';
 };
 
-async function authorStates(ids: string[]) {
+async function authorStates(ids: (string | null)[]) {
   const users = await dbClient.user.findMany({
-    where: { id: { in: ids } },
+    // A deleted user's id is null, which Prisma refuses in a list.
+    where: { id: { in: ids.filter((id) => id != null) } },
     select: { id: true, grade: true, deletedAt: true },
   });
   const byId = new Map(users.map((user) => [user.id, user]));
-  return (id: string) => authorState(byId.get(id));
+  return (id: string | null) => authorState(byId.get(id)); // null: deleted
 }
 
-/** Everyone who has a suggestion the viewer may see. */
+/**
+ * Everyone who has a suggestion the viewer may see, except users deleted for
+ * good: without an id there is nothing to filter by.
+ */
 async function approvalAuthors(
   viewer: ApprovalViewer,
 ): Promise<ApprovalAuthor[]> {
   const rows = await dbClient.suggestion.groupBy({
     by: ['authorId'],
-    where: scopeOf(viewer),
+    where: { AND: [scopeOf(viewer), { authorId: { not: null } }] },
     _max: { authorName: true },
   });
   const state = await authorStates(rows.map((row) => row.authorId));
