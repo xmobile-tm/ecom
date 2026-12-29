@@ -635,8 +635,32 @@ async function cachePriceSheet(sheetPath, extraAssets) {
     }
 
     const htmlText = await htmlRes.clone().text();
-    const assetList = collectSheetAssets(htmlText, extraAssets, origin);
     const cache = await caches.open(SHEET_CACHE);
+
+    // Same deploy (identical HTML): keep previously cached dynamic chunks from
+    // the manifest so a background navigation refresh does not prune them.
+    let prevAssets = [];
+    const prevHtmlRes = await cache.match(sheetPath);
+    if (prevHtmlRes && (await prevHtmlRes.text()) === htmlText) {
+      const prevManifestRes = await cache.match(
+        SHEET_ASSETS_PREFIX + sheetPath,
+      );
+      if (prevManifestRes) {
+        try {
+          const parsed = await prevManifestRes.json();
+          if (Array.isArray(parsed)) {
+            prevAssets = parsed;
+          }
+        } catch (e) {
+          prevAssets = [];
+        }
+      }
+    }
+
+    const mergedExtra = Array.isArray(extraAssets)
+      ? extraAssets.concat(prevAssets)
+      : prevAssets;
+    const assetList = collectSheetAssets(htmlText, mergedExtra, origin);
     const devHost = isDevHost(origin);
 
     // Dev builds reuse unhashed filenames, so re-fetch cached assets there

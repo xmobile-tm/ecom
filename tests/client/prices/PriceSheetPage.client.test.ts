@@ -970,7 +970,7 @@ describe('PriceSheet page', () => {
       expect(downloadPanelState.mailSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('shows Needs internet instead of mounting DownloadPanel when offline', () => {
+    it('shows Needs internet while DownloadPanel has no offline copy', async () => {
       renderSheet(makeSession({ online: false }));
 
       const downloadTab = screen.getByRole('tab', {
@@ -981,10 +981,8 @@ describe('PriceSheet page', () => {
       expect(
         screen.getByText(enMessages.priceSheetNeedsInternet),
       ).toBeInTheDocument();
-      expect(
-        screen.queryByTestId('mock-download-panel'),
-      ).not.toBeInTheDocument();
-      expect(downloadPanelState.mountCount).toBe(0);
+      await screen.findByTestId('mock-download-panel');
+      expect(downloadPanelState.mountCount).toBe(1);
     });
 
     it('handles a DownloadPanel load/render failure without crashing the sheet', async () => {

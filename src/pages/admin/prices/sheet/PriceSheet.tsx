@@ -1,4 +1,10 @@
 /* eslint-disable no-continue, no-restricted-syntax */
+import { isStaffGrade } from '@/lib/roles';
+import { AUTH_REFRESH_COOKIE_NAME } from '@/pages/lib/constants';
+import { useFetchWithCreds } from '@/pages/lib/fetch';
+import type { BrandProps, ResponseApi } from '@/pages/lib/types';
+import { useUserContext } from '@/pages/lib/UserContext';
+import { getCookie } from '@/pages/lib/utils';
 import { flattenCategories } from '@/pages/product/components/categoryOptions';
 import {
   fill,
@@ -23,6 +29,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
+import type { User } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import dynamic, { type DynamicOptionsLoadingProps } from 'next/dynamic';
 import Head from 'next/head';
@@ -46,15 +53,18 @@ import {
 import AddRateDialog from './AddRateDialog';
 import RenameRateDialog from './RenameRateDialog';
 import AttentionDialog from './AttentionDialog';
+import { cookieUserId } from './cookieUser';
 import type { ExportActions } from './DownloadPanel';
 import { applyPatch, reviewReasons, type ReviewReason } from './edits';
 import FindBar from './FindBar';
+import { formatSavedTime } from './formatSavedTime';
 import {
   cellText,
   toChange,
   visibleColumns,
   type SheetColumnId,
 } from './gridModel';
+import { keepOfflineCopy } from './offlineCopy';
 import PickMenu, { type PickAnchor } from './PickMenu';
 import ReviewDialog from './ReviewDialog';
 import {
@@ -72,11 +82,23 @@ import SheetSidebar, {
   type SidebarTab,
 } from './SheetSidebar';
 import SheetToolbar from './SheetToolbar';
+import {
+  clearSheetData,
+  readOwner,
+  saveDownloadSnapshot,
+  writeOwner,
+} from './store';
 import type { CellChange, SheetEdits, SheetRate } from './types';
 import type { UploadDialogProps } from './UploadDialog';
+import {
+  resolveOfflineUserId,
+  type SessionDownloadData,
+} from './useDownloadData';
 import { useHiddenColumns } from './useHiddenColumns';
 import { useSheetSession } from './useSheetSession';
 import { useUnsentPrices } from './useUnsentPrices';
+
+export { formatSavedTime };
 
 const EMPTY_FILTER: RowFilter = {
   text: '',
@@ -110,26 +132,6 @@ interface SelectionInfo {
   ids: string[];
   count: number;
   sum: number | null;
-}
-
-export function formatSavedTime(
-  timestamp: number,
-  now: Date = new Date(),
-): string {
-  const date = new Date(timestamp);
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (isToday) {
-    return `${hh}:${mm}`;
-  }
-  const dd = String(date.getDate()).padStart(2, '0');
-  const mo = String(date.getMonth() + 1).padStart(2, '0');
-  const yyyy = date.getFullYear();
-  return `${dd}.${mo}.${yyyy} ${hh}:${mm}`;
 }
 
 function formatSum(value: number): string {
@@ -282,12 +284,28 @@ class UploadErrorBoundary extends Component<
 
 function PhoneSheet() {
   const t = useTranslations();
+  const router = useRouter();
+  const {
+    user,
+    setUser,
+    accessToken,
+    setAccessToken,
+    isLoading: userLoading,
+  } = useUserContext();
   const unsent = useUnsentPrices(true);
-  const [online, setOnline] = useState(() => navigator.onLine);
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
   const [version, setVersion] = useState(0);
+  const [downloadReady, setDownloadReady] = useState(false);
+  const [sessionInvalid, setSessionInvalid] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const exportActionsRef = useRef<ExportActions | null>(null);
   const uploadRetryRef = useRef<(() => void) | null>(null);
+  const offlineCopyDoneRef = useRef(false);
+  const activeUserIdRef = useRef<string | null>(null);
+  const routerRef = useRef(router);
+  routerRef.current = router;
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -298,6 +316,141 @@ function PhoneSheet() {
       window.removeEventListener('offline', update);
     };
   }, []);
+
+  // Keep ownership in sync with useSheetSession: writeOwner only for staff,
+  // clear data for non-staff, and redirect when signed out.
+  useEffect(() => {
+    if (user != null) {
+      if (isStaffGrade(user.grade)) {
+        activeUserIdRef.current = user.id;
+        writeOwner({ id: user.id, grade: user.grade });
+      } else {
+        setSessionInvalid(true);
+        clearSheetData();
+        routerRef.current.replace('/');
+      }
+      return;
+    }
+
+    const owner = readOwner();
+    const tokenUserId = cookieUserId();
+    if (
+      owner != null &&
+      isStaffGrade(owner.grade) &&
+      tokenUserId != null &&
+      tokenUserId === owner.id
+    ) {
+      activeUserIdRef.current = owner.id;
+      return;
+    }
+
+    if (!userLoading && !getCookie(AUTH_REFRESH_COOKIE_NAME)) {
+      setSessionInvalid(true);
+      routerRef.current.replace('/user/signin');
+    }
+  }, [user, userLoading]);
+
+  // Detect sign-out or user switch in another tab on focus/visibility.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const checkSessionCookie = () => {
+      if (document.visibilityState === 'hidden') return;
+      const activeId = activeUserIdRef.current;
+      if (activeId == null) return;
+
+      if (!getCookie(AUTH_REFRESH_COOKIE_NAME)) {
+        activeUserIdRef.current = null;
+        setSessionInvalid(true);
+        routerRef.current.replace('/user/signin');
+        return;
+      }
+
+      if (cookieUserId() !== activeId) {
+        activeUserIdRef.current = null;
+        setSessionInvalid(true);
+        try {
+          window.location.reload();
+        } catch {
+          // Ignore navigation errors in non-browser test environments.
+        }
+      }
+    };
+
+    window.addEventListener('focus', checkSessionCookie);
+    document.addEventListener('visibilitychange', checkSessionCookie);
+    return () => {
+      window.removeEventListener('focus', checkSessionCookie);
+      document.removeEventListener('visibilitychange', checkSessionCookie);
+    };
+  }, []);
+
+  // Recover accessToken and user when a phone opened offline comes back online.
+  useEffect(() => {
+    if (
+      !online ||
+      accessToken ||
+      userLoading ||
+      !getCookie(AUTH_REFRESH_COOKIE_NAME)
+    ) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    fetch('/api/user', {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    })
+      .then((res) => res.json())
+      .then((raw: ResponseApi<{ accessToken: string; user: User }>) => {
+        if (
+          cancelled ||
+          !raw?.success ||
+          !raw.data?.accessToken ||
+          !raw.data?.user
+        ) {
+          return;
+        }
+        const { accessToken: fetchedToken, user: fetchedUser } = raw.data;
+        if (!isStaffGrade(fetchedUser.grade)) {
+          clearSheetData();
+          routerRef.current.replace('/');
+          return;
+        }
+        writeOwner({ id: fetchedUser.id, grade: fetchedUser.grade });
+        setAccessToken(fetchedToken);
+        setUser(fetchedUser);
+      })
+      .catch(() => {
+        // Still unreachable; keep showing the saved copy.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [online, accessToken, userLoading, setAccessToken, setUser]);
+
+  // Cache the phone page and DownloadPanel chunk once online data has loaded for staff.
+  useEffect(() => {
+    if (
+      offlineCopyDoneRef.current ||
+      !online ||
+      !downloadReady ||
+      user == null ||
+      !isStaffGrade(user.grade)
+    ) {
+      return;
+    }
+    offlineCopyDoneRef.current = true;
+    import('./DownloadPanel')
+      .then(() => keepOfflineCopy())
+      .catch(() => {
+        offlineCopyDoneRef.current = false;
+      });
+  }, [online, downloadReady, user]);
 
   const closeUpload = useCallback(() => setUploadOpen(false), []);
   const uploadChunkContext = useMemo<UploadChunkContextValue>(
@@ -310,6 +463,10 @@ function PhoneSheet() {
   );
 
   const buttonSx = { textTransform: 'none', fontSize: 15, fontWeight: 600 };
+
+  if (sessionInvalid || (user != null && !isStaffGrade(user.grade))) {
+    return null;
+  }
 
   return (
     <Box
@@ -351,14 +508,14 @@ function PhoneSheet() {
         <DownloadErrorBoundary
           message={t('priceSheetNeedsInternet')}
           retryLabel={t('priceSheetTryAgain')}
-          onError={() => {}}
+          onError={() => setDownloadReady(false)}
         >
           <DownloadPanel
             unsaved={unsent > 0}
             online={online}
             version={version}
             actionsRef={exportActionsRef}
-            onReadyChange={() => {}}
+            onReadyChange={setDownloadReady}
           />
         </DownloadErrorBoundary>
       </Paper>
@@ -390,6 +547,8 @@ function DesktopSheet() {
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const locale = router.locale || 'ru';
+  const { user, accessToken } = useUserContext();
+  const fetchWithCreds = useFetchWithCreds();
 
   const session = useSheetSession();
   const {
@@ -400,6 +559,7 @@ function DesktopSheet() {
     categories,
     edits,
     savedAt,
+    modifiedAt,
     dataVersion,
     online,
     saving,
@@ -466,6 +626,106 @@ function DesktopSheet() {
   queuedCountRef.current = queuedCount;
   const tRef = useRef(t);
   tRef.current = t;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const downloadChunkCachedRef = useRef(false);
+  const brandsPreloadedRef = useRef(false);
+
+  // Preload DownloadPanel's chunk and re-run keepOfflineCopy once live data
+  // has loaded so the exceljs bundle is cached even if the Download tab was never opened.
+  useEffect(() => {
+    if (downloadChunkCachedRef.current || !online || dataVersion === 0) {
+      return;
+    }
+    downloadChunkCachedRef.current = true;
+    import('./DownloadPanel')
+      .then(() => keepOfflineCopy())
+      .catch(() => {
+        downloadChunkCachedRef.current = false;
+      });
+  }, [online, dataVersion]);
+
+  // Fetch brands once per desktop page load in the background (without extra
+  // /api/prices requests) so brand-mode offline download works even if the
+  // Download tab was never opened online.
+  useEffect(() => {
+    if (
+      brandsPreloadedRef.current ||
+      !online ||
+      dataVersion === 0 ||
+      !accessToken
+    ) {
+      return;
+    }
+    const ownerId = resolveOfflineUserId(user);
+    if (ownerId == null) return;
+
+    brandsPreloadedRef.current = true;
+    const snapshotPrices = prices;
+    const snapshotRates = rates;
+    const snapshotCategories = categories;
+    const snapshotSavedAt = savedAt ?? Date.now();
+
+    Promise.all([
+      fetchWithCreds<BrandProps[]>({
+        accessToken,
+        path: '/api/brand',
+        method: 'GET',
+      }),
+      fetchWithCreds<Record<string, string[]>>({
+        accessToken,
+        path: '/api/prices/brands',
+        method: 'GET',
+      }),
+    ])
+      .then(([brandsRes, brandPricesRes]) => {
+        if (resolveOfflineUserId(userRef.current) !== ownerId) return undefined;
+        if (
+          brandsRes.success &&
+          brandsRes.data != null &&
+          brandPricesRes.success &&
+          brandPricesRes.data != null
+        ) {
+          const sortedBrands = [...brandsRes.data].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          );
+          return saveDownloadSnapshot(
+            ownerId,
+            {
+              prices: snapshotPrices,
+              rates: snapshotRates,
+              brands: sortedBrands,
+              brandPriceIds: brandPricesRes.data,
+              categories: snapshotCategories,
+              savedAt: snapshotSavedAt,
+            },
+            {
+              preserveCategories: snapshotCategories.length === 0,
+              canWrite: () => resolveOfflineUserId(userRef.current) === ownerId,
+            },
+          );
+        }
+        return undefined;
+      })
+      .catch(() => {
+        // Best-effort cache; category-mode download still works without brands.
+      });
+  }, [
+    online,
+    dataVersion,
+    accessToken,
+    user,
+    prices,
+    rates,
+    categories,
+    savedAt,
+    fetchWithCreds,
+  ]);
+
+  const sessionDownloadData = useMemo<SessionDownloadData>(
+    () => ({ prices, rates, categories, savedAt, modifiedAt }),
+    [prices, rates, categories, savedAt, modifiedAt],
+  );
 
   // Redirect when not signed in or not staff.
   useEffect(() => {
@@ -1171,6 +1431,8 @@ function DesktopSheet() {
           online={online}
           unsaved={hasUnsaved}
           version={dataVersion}
+          edits={edits}
+          sessionData={sessionDownloadData}
           exportActionsRef={exportActionsRef}
           onDownloadReadyChange={setDownloadReady}
           onAddRate={() => setAddRateOpen(true)}

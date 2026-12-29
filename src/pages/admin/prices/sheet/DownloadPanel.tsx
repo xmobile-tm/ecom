@@ -12,8 +12,6 @@ import {
   PriceSelectionFields,
   usePriceSelection,
 } from '@/pages/admin/prices/priceList/PriceSelection';
-import { usePriceListData } from '@/pages/admin/prices/priceList/usePriceListData';
-import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { hairline, navy } from '@/styles/theme';
 import DownloadIcon from '@mui/icons-material/Download';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
@@ -34,6 +32,10 @@ import { useRouter } from 'next/router';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { formatSavedTime } from './formatSavedTime';
+import type { SheetEdits } from './types';
+import { useDownloadData, type SessionDownloadData } from './useDownloadData';
+
 export interface ExportActions {
   download(): Promise<void>;
   mail(): Promise<void>;
@@ -43,6 +45,9 @@ export interface DownloadPanelProps {
   unsaved: boolean;
   online: boolean;
   version: number;
+  edits?: SheetEdits;
+  sessionData?: SessionDownloadData;
+  suppressNeedsInternet?: boolean;
   actionsRef: React.MutableRefObject<ExportActions | null>;
   onReadyChange: (ready: boolean) => void;
 }
@@ -70,13 +75,15 @@ export default function DownloadPanel({
   unsaved,
   online,
   version,
+  edits,
+  sessionData,
+  suppressNeedsInternet = false,
   actionsRef,
   onReadyChange,
 }: DownloadPanelProps) {
   const t = useTranslations();
   const router = useRouter();
   const locale = router.locale ?? 'tk';
-  const { categories } = useCategoryContext();
 
   const [columns, setColumns] = useState<PriceListColumns>(DEFAULT_COLUMNS);
   const [includeOutOfStock, setIncludeOutOfStock] = useState(false);
@@ -106,10 +113,22 @@ export default function DownloadPanel({
     rates,
     brands,
     brandPriceIds,
-    loading = false,
-    failed = false,
+    categories,
+    loading,
+    failed,
+    usingSaved,
+    savedAt,
+    needsInternet,
+    showTryAgain,
     retry,
-  } = usePriceListData(handleDataError, version);
+    verifyOwner,
+  } = useDownloadData({
+    online,
+    version,
+    edits,
+    sessionData,
+    onError: handleDataError,
+  });
 
   const wantsIds =
     columns.manat && columns.usd && (columns.rate || columns.rateTable);
@@ -178,7 +197,12 @@ export default function DownloadPanel({
     : undefined;
   const withIds = wantsIds && rowLimitError == null;
 
-  const ready = !loading && !failed && allPrices.length > 0 && rates.length > 0;
+  const ready =
+    !loading &&
+    !failed &&
+    !needsInternet &&
+    allPrices.length > 0 &&
+    rates.length > 0;
   const onReadyChangeRef = useRef(onReadyChange);
   onReadyChangeRef.current = onReadyChange;
 
@@ -194,10 +218,11 @@ export default function DownloadPanel({
   );
 
   const blockedReason = useMemo(() => {
+    if (usingSaved) return null;
+    if (needsInternet) return t('priceSheetNeedsInternet');
     if (unsaved) return t('priceSheetSaveFirst');
-    if (!online) return t('priceSheetNeedsInternet');
     return null;
-  }, [unsaved, online, t]);
+  }, [usingSaved, needsInternet, unsaved, t]);
 
   const runDownload = useCallback(async (): Promise<string | null> => {
     try {
@@ -242,6 +267,7 @@ export default function DownloadPanel({
   ]);
 
   const handleDownload = useCallback(async () => {
+    if (!verifyOwner()) return;
     if (blockedReason != null) {
       showSnack(blockedReason, 'warning');
       return;
@@ -257,9 +283,10 @@ export default function DownloadPanel({
       runningRef.current = false;
       setBusy(false);
     }
-  }, [blockedReason, showSnack, ready, priceCount, runDownload]);
+  }, [verifyOwner, blockedReason, showSnack, ready, priceCount, runDownload]);
 
   const handleMail = useCallback(async () => {
+    if (!verifyOwner()) return;
     if (blockedReason != null) {
       showSnack(blockedReason, 'warning');
       return;
@@ -281,7 +308,15 @@ export default function DownloadPanel({
       runningRef.current = false;
       setBusy(false);
     }
-  }, [blockedReason, showSnack, ready, priceCount, runDownload, t]);
+  }, [
+    verifyOwner,
+    blockedReason,
+    showSnack,
+    ready,
+    priceCount,
+    runDownload,
+    t,
+  ]);
 
   const downloadRef = useRef(handleDownload);
   downloadRef.current = handleDownload;
@@ -318,6 +353,12 @@ export default function DownloadPanel({
         overflowY: 'auto',
       }}
     >
+      {usingSaved && savedAt != null && (
+        <Typography sx={{ ...LABEL_SX, color: 'text.secondary' }}>
+          {t('priceSheetUpdatedAt', { time: formatSavedTime(savedAt) })}
+        </Typography>
+      )}
+
       <Box
         sx={{
           display: 'flex',
@@ -456,13 +497,13 @@ export default function DownloadPanel({
         </Alert>
       )}
 
-      {blockedReason != null && (
+      {blockedReason != null && !(suppressNeedsInternet && needsInternet) && (
         <Typography sx={{ ...LABEL_SX, color: 'warning.dark' }}>
           {blockedReason}
         </Typography>
       )}
 
-      {failed && (
+      {showTryAgain && (
         <Button
           size="small"
           variant="outlined"

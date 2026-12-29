@@ -11,6 +11,7 @@ import type { User } from '@prisma/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SHEET_SERVER_ERROR } from '@/lib/priceSheetSave';
+import { cookieUserId } from './cookieUser';
 import {
   applyChanges,
   emptyHistory,
@@ -76,6 +77,7 @@ export interface SheetSession {
   categories: ExtendedCategory[];
   edits: SheetEdits;
   savedAt: number | null;
+  modifiedAt?: number | null;
   dataVersion: number;
   online: boolean;
   saving: SheetSavingProgress | null;
@@ -136,39 +138,7 @@ const BLOCKED_NOTICES = new Set<SheetNotice>([
   'choiceGone',
 ]);
 
-/**
- * Decodes the refresh JWT cookie's payload without verifying the signature.
- * Used only to avoid showing one person's cached sheet to another person.
- */
-export function cookieUserId(): string | null {
-  try {
-    const token = getCookie(AUTH_REFRESH_COOKIE_NAME);
-    if (!token) return null;
-    const parts = token.split('.');
-    if (parts.length !== 3 || !parts[1]) return null;
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const pad = base64.length % 4;
-    const padded = pad === 0 ? base64 : base64 + '='.repeat(4 - pad);
-    const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
-    const json =
-      typeof TextDecoder !== 'undefined'
-        ? new TextDecoder().decode(bytes)
-        : binary;
-    const payload = JSON.parse(json) as unknown;
-    if (
-      payload != null &&
-      typeof payload === 'object' &&
-      typeof (payload as { userId?: unknown }).userId === 'string' &&
-      (payload as { userId: string }).userId.length > 0
-    ) {
-      return (payload as { userId: string }).userId;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
+export { cookieUserId };
 
 class RequestTimeoutError extends Error {
   constructor() {
@@ -257,6 +227,7 @@ export function useSheetSession(): SheetSession {
   >([]);
   const [edits, setEdits] = useState<SheetEdits>({});
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [modifiedAt, setModifiedAt] = useState<number | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [browserOnline, setBrowserOnline] = useState(true);
   const [connectionFailed, setConnectionFailed] = useState(false);
@@ -295,6 +266,7 @@ export function useSheetSession(): SheetSession {
   const editsRef = useRef<SheetEdits>({});
   const historyRef = useRef<History>(emptyHistory());
   const savedAtRef = useRef<number | null>(null);
+  const modifiedAtRef = useRef<number | null>(null);
   const hasDataRef = useRef(false);
   const statusRef = useRef<SheetStatus>('loading');
   statusRef.current = status;
@@ -386,6 +358,8 @@ export function useSheetSession(): SheetSession {
       updateHistory(emptyHistory());
       savedAtRef.current = null;
       setSavedAt(null);
+      modifiedAtRef.current = null;
+      setModifiedAt(null);
       hasDataRef.current = false;
       setSaving(null);
       setMessage(null);
@@ -408,7 +382,12 @@ export function useSheetSession(): SheetSession {
   }, []);
 
   const persistSnapshot = useCallback(
-    (nextPrices: SheetPrice[], nextRates: SheetRate[], nextSavedAt: number) => {
+    (
+      nextPrices: SheetPrice[],
+      nextRates: SheetRate[],
+      nextSavedAt: number,
+      nextModifiedAt?: number | null,
+    ) => {
       const cats = currentCategoriesToSave();
       snapshotCategoriesRef.current = cats;
       setSnapshotCategories(cats);
@@ -420,6 +399,7 @@ export function useSheetSession(): SheetSession {
           rates: nextRates,
           categories: cats,
           savedAt: nextSavedAt,
+          ...(nextModifiedAt != null ? { modifiedAt: nextModifiedAt } : {}),
         })
         .catch(() => {
           if (mountedRef.current) setStorageFailed(true);
@@ -514,6 +494,8 @@ export function useSheetSession(): SheetSession {
           setSnapshotCategories(snapshot.categories);
           savedAtRef.current = snapshot.savedAt;
           setSavedAt(snapshot.savedAt);
+          modifiedAtRef.current = snapshot.modifiedAt ?? null;
+          setModifiedAt(snapshot.modifiedAt ?? null);
           hasDataRef.current = true;
           setStatus('ready');
         } else if (!isBrowserOnline()) {
@@ -763,6 +745,8 @@ export function useSheetSession(): SheetSession {
             const now = Date.now();
             savedAtRef.current = now;
             setSavedAt(now);
+            modifiedAtRef.current = null;
+            setModifiedAt(null);
             setDataVersion((v) => v + 1);
             lastRefreshAtRef.current = now;
             hasDataRef.current = true;
@@ -1214,10 +1198,17 @@ export function useSheetSession(): SheetSession {
 
         if (anyChunkApplied) {
           if (!freshSnapshotPersisted && savedAtRef.current != null) {
+            const nextModifiedAt = Math.max(
+              Date.now(),
+              (modifiedAtRef.current ?? savedAtRef.current) + 1,
+            );
+            modifiedAtRef.current = nextModifiedAt;
+            setModifiedAt(nextModifiedAt);
             persistSnapshot(
               pricesRef.current,
               ratesRef.current,
               savedAtRef.current,
+              nextModifiedAt,
             );
           }
           if (!freshSnapshotPersisted) {
@@ -1760,6 +1751,7 @@ export function useSheetSession(): SheetSession {
     categories,
     edits,
     savedAt,
+    modifiedAt,
     dataVersion,
     online,
     saving,

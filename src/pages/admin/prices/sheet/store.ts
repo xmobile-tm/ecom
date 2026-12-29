@@ -1,4 +1,6 @@
-import type { ExtendedCategory } from '@/pages/lib/types';
+import type { PriceListRate } from '@/pages/admin/prices/priceList/lib';
+import type { BrandProps, ExtendedCategory } from '@/pages/lib/types';
+import type { Prices } from '@prisma/client';
 
 import type { SheetEdit, SheetEdits, SheetPrice, SheetRate } from './types';
 
@@ -7,6 +9,22 @@ export interface SheetSnapshot {
   rates: SheetRate[];
   categories: ExtendedCategory[];
   savedAt: number;
+  modifiedAt?: number;
+}
+
+export interface DownloadSnapshot {
+  prices: Prices[];
+  rates: PriceListRate[];
+  brands: BrandProps[];
+  brandPriceIds: Record<string, string[]>;
+  categories: ExtendedCategory[];
+  savedAt: number;
+}
+
+export interface SaveDownloadSnapshotOptions {
+  preserveBrands?: boolean;
+  preserveCategories?: boolean;
+  canWrite?: () => boolean;
 }
 
 export interface SheetOwner {
@@ -26,8 +44,12 @@ const OWNER_KEY = 'priceSheetOwner';
 const DB_VERSION = 1;
 const SNAPSHOT_STORE = 'snapshot';
 const SNAPSHOT_KEY = 'current';
+const DOWNLOAD_SNAPSHOT_KEY = 'download';
 const EDITS_STORE = 'edits';
 const CLEAR_TIMEOUT_MS = 2000;
+
+const downloadWriteQueues = new Map<string, Promise<unknown>>();
+let clearEpoch = 0;
 
 function dbName(userId: string): string {
   return `price-sheet-${userId}`;
@@ -281,6 +303,293 @@ export function openStore(userId: string): Promise<SheetStore> {
   });
 }
 
+export async function loadDownloadSnapshot(
+  userId: string,
+): Promise<DownloadSnapshot | null> {
+  if (!userId) return null;
+
+  const pendingWrite = downloadWriteQueues.get(userId);
+  if (pendingWrite != null) {
+    await pendingWrite.catch(() => undefined);
+  }
+
+  const idb = getIndexedDB();
+  if (!idb) return null;
+
+  return new Promise<DownloadSnapshot | null>((resolve) => {
+    let settled = false;
+    const finish = (snapshot: DownloadSnapshot | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(snapshot);
+    };
+
+    try {
+      const req = idb.open(dbName(userId), DB_VERSION);
+
+      req.onupgradeneeded = (event) => {
+        if (event.oldVersion === 0) {
+          req.transaction?.abort();
+        }
+      };
+
+      req.onerror = () => finish(null);
+      req.onblocked = () => finish(null);
+
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+        };
+
+        if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
+          db.close();
+          finish(null);
+          return;
+        }
+
+        Promise.all([
+          runReadOnly<DownloadSnapshot | undefined>(
+            db,
+            SNAPSHOT_STORE,
+            (objectStore) => objectStore.get(DOWNLOAD_SNAPSHOT_KEY),
+          ),
+          runReadOnly<SheetSnapshot | undefined>(
+            db,
+            SNAPSHOT_STORE,
+            (objectStore) => objectStore.get(SNAPSHOT_KEY),
+          ),
+        ])
+          .then(([dl, cur]) => {
+            db.close();
+            const curValid =
+              cur != null && cur.prices.length > 0 && cur.rates.length > 0;
+            const dlValid =
+              dl != null && dl.prices.length > 0 && dl.rates.length > 0;
+
+            if (!curValid && !dlValid) {
+              finish(null);
+              return;
+            }
+            const curFreshness = cur?.modifiedAt ?? cur?.savedAt ?? 0;
+            if (curValid && (!dlValid || curFreshness >= dl.savedAt)) {
+              finish({
+                prices: cur.prices,
+                rates: cur.rates,
+                categories:
+                  cur.categories.length > 0
+                    ? cur.categories
+                    : dl?.categories ?? [],
+                brands: dl?.brands ?? [],
+                brandPriceIds: dl?.brandPriceIds ?? {},
+                savedAt: cur.savedAt,
+              });
+              return;
+            }
+            finish({
+              ...dl!,
+              categories:
+                dl!.categories.length > 0
+                  ? dl!.categories
+                  : cur?.categories ?? [],
+            });
+          })
+          .catch(() => {
+            db.close();
+            finish(null);
+          });
+      };
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+function openDatabaseForWrite(userId: string): Promise<IDBDatabase> {
+  const idb = getIndexedDB();
+  if (!idb) {
+    return Promise.reject(new Error('IndexedDB is not available'));
+  }
+
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    let req: IDBOpenDBRequest;
+    try {
+      req = idb.open(dbName(userId), DB_VERSION);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
+        db.createObjectStore(SNAPSHOT_STORE);
+      }
+      if (!db.objectStoreNames.contains(EDITS_STORE)) {
+        db.createObjectStore(EDITS_STORE, { keyPath: 'id' });
+      }
+    };
+
+    req.onerror = () => {
+      reject(req.error ?? new Error('Failed to open IndexedDB'));
+    };
+
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+      };
+      resolve(db);
+    };
+  });
+}
+
+export function saveDownloadSnapshot(
+  userId: string,
+  snapshot: DownloadSnapshot,
+  options?: SaveDownloadSnapshotOptions,
+): Promise<DownloadSnapshot> {
+  if (!userId) {
+    return Promise.reject(new Error('Missing userId'));
+  }
+
+  const startEpoch = clearEpoch;
+  const stillAllowed = () =>
+    clearEpoch === startEpoch && (options?.canWrite?.() ?? true);
+
+  const run = async (): Promise<DownloadSnapshot> => {
+    if (!stillAllowed()) return snapshot;
+    const db = await openDatabaseForWrite(userId);
+    try {
+      if (!stillAllowed()) return snapshot;
+      let toSave = snapshot;
+      if (options?.preserveBrands || options?.preserveCategories) {
+        const existing = await runReadOnly<DownloadSnapshot | undefined>(
+          db,
+          SNAPSHOT_STORE,
+          (objectStore) => objectStore.get(DOWNLOAD_SNAPSHOT_KEY),
+        );
+        if (!stillAllowed()) return snapshot;
+        if (existing != null) {
+          const keepBrands =
+            Boolean(options.preserveBrands) && existing.brands.length > 0;
+          const keepCategories =
+            Boolean(options.preserveCategories) &&
+            existing.categories.length > 0;
+          if (keepBrands || keepCategories) {
+            toSave = {
+              ...snapshot,
+              brands: keepBrands ? existing.brands : snapshot.brands,
+              brandPriceIds: keepBrands
+                ? existing.brandPriceIds
+                : snapshot.brandPriceIds,
+              categories: keepCategories
+                ? existing.categories
+                : snapshot.categories,
+            };
+          }
+        }
+      }
+
+      if (!stillAllowed()) return snapshot;
+      await runReadWrite(db, SNAPSHOT_STORE, undefined, (objectStore) => {
+        objectStore.put(toSave, DOWNLOAD_SNAPSHOT_KEY);
+      });
+      return toSave;
+    } finally {
+      db.close();
+    }
+  };
+
+  const prev = downloadWriteQueues.get(userId) ?? Promise.resolve();
+  const next = prev.then(run, run);
+  const cleanup = next.catch(() => undefined);
+  downloadWriteQueues.set(userId, cleanup);
+  cleanup.finally(() => {
+    if (downloadWriteQueues.get(userId) === cleanup) {
+      downloadWriteQueues.delete(userId);
+    }
+  });
+  return next;
+}
+
+export function loadStoredEdits(userId: string): Promise<SheetEdits> {
+  if (!userId) return Promise.resolve({});
+
+  const idb = getIndexedDB();
+  if (!idb) return Promise.resolve({});
+
+  return new Promise<SheetEdits>((resolve) => {
+    let settled = false;
+    const finish = (edits: SheetEdits) => {
+      if (settled) return;
+      settled = true;
+      resolve(edits);
+    };
+
+    try {
+      const req = idb.open(dbName(userId), DB_VERSION);
+
+      req.onupgradeneeded = (event) => {
+        if (event.oldVersion === 0) {
+          req.transaction?.abort();
+        }
+      };
+
+      req.onerror = () => finish({});
+      req.onblocked = () => finish({});
+
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+        };
+
+        if (!db.objectStoreNames.contains(EDITS_STORE)) {
+          db.close();
+          finish({});
+          return;
+        }
+
+        try {
+          const tx = db.transaction(EDITS_STORE, 'readonly');
+          const getAllReq = tx.objectStore(EDITS_STORE).getAll();
+          getAllReq.onsuccess = () => {
+            const records = getAllReq.result as SheetEdit[] | undefined;
+            const edits: SheetEdits = {};
+            if (Array.isArray(records)) {
+              records.forEach((record) => {
+                if (record && typeof record.id === 'string') {
+                  edits[record.id] = record;
+                }
+              });
+            }
+            db.close();
+            finish(edits);
+          };
+          getAllReq.onerror = () => {
+            db.close();
+            finish({});
+          };
+          tx.onerror = () => {
+            db.close();
+            finish({});
+          };
+          tx.onabort = () => {
+            db.close();
+            finish({});
+          };
+        } catch {
+          db.close();
+          finish({});
+        }
+      };
+    } catch {
+      finish({});
+    }
+  });
+}
+
 export function countUnsentEdits(): Promise<number> {
   const owner = readOwner();
   if (!owner) return Promise.resolve(0);
@@ -354,6 +663,7 @@ export function countUnsentEdits(): Promise<number> {
 }
 
 export function clearSheetData(): Promise<void> {
+  clearEpoch += 1;
   const owner = readOwner();
 
   try {
@@ -382,13 +692,23 @@ export function clearSheetData(): Promise<void> {
 
     timer = setTimeout(done, CLEAR_TIMEOUT_MS);
 
-    try {
-      const req = idb.deleteDatabase(dbName(owner.id));
-      req.onsuccess = done;
-      req.onerror = done;
-      req.onblocked = done;
-    } catch {
-      done();
+    const runDelete = () => {
+      if (settled) return;
+      try {
+        const req = idb.deleteDatabase(dbName(owner.id));
+        req.onsuccess = done;
+        req.onerror = done;
+        req.onblocked = done;
+      } catch {
+        done();
+      }
+    };
+
+    const pendingWrite = downloadWriteQueues.get(owner.id);
+    if (pendingWrite != null) {
+      pendingWrite.finally(runDelete);
+    } else {
+      runDelete();
     }
   });
 }

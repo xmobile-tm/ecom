@@ -19,12 +19,13 @@ import { useTranslations } from 'next-intl';
 import dynamic, { type DynamicOptionsLoadingProps } from 'next/dynamic';
 import Link from 'next/link';
 import type React from 'react';
-import { Component, Fragment, useEffect, useState } from 'react';
+import { Component, Fragment, useCallback, useEffect, useState } from 'react';
 
 import ColumnsPanel from './ColumnsPanel';
 import type { DownloadPanelProps, ExportActions } from './DownloadPanel';
 import type { SheetColumnId } from './gridModel';
-import type { SheetRate } from './types';
+import type { SheetEdits, SheetRate } from './types';
+import type { SessionDownloadData } from './useDownloadData';
 
 export type SidebarTab = 'rates' | 'columns' | 'download';
 
@@ -38,6 +39,8 @@ export interface SheetSidebarProps {
   online: boolean;
   unsaved: boolean;
   version: number;
+  edits?: SheetEdits;
+  sessionData?: SessionDownloadData;
   exportActionsRef: React.MutableRefObject<ExportActions | null>;
   onDownloadReadyChange: (ready: boolean) => void;
   onAddRate: () => void;
@@ -187,6 +190,8 @@ export default function SheetSidebar({
   online,
   unsaved,
   version,
+  edits,
+  sessionData,
   exportActionsRef,
   onDownloadReadyChange,
   onAddRate,
@@ -195,7 +200,19 @@ export default function SheetSidebar({
   const t = useTranslations();
 
   const [downloadMounted, setDownloadMounted] = useState(false);
-  const shouldMountDownload = downloadMounted || (tab === 'download' && online);
+  const [downloadReady, setDownloadReady] = useState(false);
+  const shouldMountDownload = downloadMounted || tab === 'download';
+
+  const handleDownloadReadyChange = useCallback(
+    (ready: boolean) => {
+      setDownloadReady(ready);
+      onDownloadReadyChange(ready);
+    },
+    [onDownloadReadyChange],
+  );
+
+  const showOfflinePlaceholder =
+    tab === 'download' && !online && !downloadReady;
 
   useEffect(() => {
     if (shouldMountDownload && !downloadMounted) {
@@ -365,7 +382,7 @@ export default function SheetSidebar({
         </Box>
       )}
 
-      {tab === 'download' && !shouldMountDownload && (
+      {showOfflinePlaceholder && (
         <Box sx={{ p: 2 }}>
           <Typography
             variant="body2"
@@ -382,7 +399,8 @@ export default function SheetSidebar({
           sx={{
             flex: 1,
             minHeight: 0,
-            display: tab === 'download' ? 'flex' : 'none',
+            display:
+              tab === 'download' && !showOfflinePlaceholder ? 'flex' : 'none',
             flexDirection: 'column',
             overflow: 'hidden',
             bgcolor: '#fff',
@@ -391,14 +409,17 @@ export default function SheetSidebar({
           <DownloadErrorBoundary
             message={t('priceSheetNeedsInternet')}
             retryLabel={t('priceSheetTryAgain')}
-            onError={() => onDownloadReadyChange(false)}
+            onError={() => handleDownloadReadyChange(false)}
           >
             <DownloadPanel
               unsaved={unsaved}
               online={online}
               version={version}
+              edits={edits}
+              sessionData={sessionData}
+              suppressNeedsInternet={showOfflinePlaceholder}
               actionsRef={exportActionsRef}
-              onReadyChange={onDownloadReadyChange}
+              onReadyChange={handleDownloadReadyChange}
             />
           </DownloadErrorBoundary>
         </Box>

@@ -1019,4 +1019,161 @@ describe('public/sw.js price sheet offline support', () => {
       'end:/en/admin/prices/sheet',
     ]);
   });
+
+  it('preserves previously cached dynamic chunks across same-deploy navigation refreshes', async () => {
+    let online = true;
+    const v1Html =
+      '<script src="/_next/static/chunks/main-v1.js"></script>sheet-v1';
+
+    const { cacheStorage, dispatchMessage, dispatchFetch } = loadServiceWorker(
+      async (input) => {
+        if (!online) {
+          throw new Error('offline');
+        }
+        const url = typeof input === 'string' ? input : input.url;
+        if (url === '/admin/prices/sheet') {
+          return htmlResponse(v1Html);
+        }
+        return new Response(`asset:${url}`, { status: 200 });
+      },
+    );
+
+    // Page posts a lazily imported chunk (not referenced in the HTML)
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/download-panel.js'],
+    });
+
+    // Online reload served from cache triggers background refresh with []
+    const nav = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    await nav.responsePromise!;
+    await nav.waitForBackground();
+
+    // Lazy chunk must remain in cache and manifest
+    const cache = await cacheStorage.open(SHEET_CACHE);
+    expect(
+      await cache.match('/_next/static/chunks/download-panel.js'),
+    ).toBeDefined();
+    const manifest = await (await cache.match(
+      '/__price-sheet-assets/admin/prices/sheet',
+    ))!.json();
+    expect(manifest).toContain('/_next/static/chunks/main-v1.js');
+    expect(manifest).toContain('/_next/static/chunks/download-panel.js');
+
+    // Going offline before the page re-posts still serves the lazy chunk
+    online = false;
+    const offlineLazy = dispatchFetch({
+      url: `${ORIGIN}/_next/static/chunks/download-panel.js`,
+      referrer: `${ORIGIN}/admin/prices/sheet`,
+    });
+    expect(await (await offlineLazy.responsePromise!).text()).toBe(
+      'asset:/_next/static/chunks/download-panel.js',
+    );
+  });
+
+  it('normalizes and caps carried-over manifest assets at MAX_SHEET_ASSETS on same-deploy refresh', async () => {
+    const html =
+      '<script src="/_next/static/chunks/main.js"></script>sheet-capped';
+
+    const { cacheStorage, dispatchMessage, dispatchFetch } = loadServiceWorker(
+      async (input) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (url === '/admin/prices/sheet') {
+          return htmlResponse(html);
+        }
+        return new Response(`asset:${url}`, { status: 200 });
+      },
+    );
+
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/lazy-0.js'],
+    });
+
+    // Seed manifest with an invalid URL, a full-origin URL, and >300 entries
+    const cache = await cacheStorage.open(SHEET_CACHE);
+    const bloatedManifest = [
+      'https://evil.example/_next/static/chunks/bad.js',
+      '/api/not-a-chunk',
+      `${ORIGIN}/_next/static/chunks/lazy-0.js`,
+    ];
+    for (let i = 1; i <= 310; i += 1) {
+      const assetPath = `/_next/static/chunks/lazy-${i}.js`;
+      bloatedManifest.push(assetPath);
+      await cache.put(assetPath, new Response(`asset:${assetPath}`));
+    }
+    await cache.put(
+      '/__price-sheet-assets/admin/prices/sheet',
+      new Response(JSON.stringify(bloatedManifest), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const nav = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    await nav.responsePromise!;
+    await nav.waitForBackground();
+
+    const manifest = await (await cache.match(
+      '/__price-sheet-assets/admin/prices/sheet',
+    ))!.json();
+    expect(manifest).toHaveLength(300);
+    expect(manifest).toContain('/_next/static/chunks/main.js');
+    expect(manifest).toContain('/_next/static/chunks/lazy-0.js');
+    expect(manifest.every((u: string) => u.startsWith('/_next/static/'))).toBe(
+      true,
+    );
+  });
+
+  it('prunes old dynamic chunks when HTML changes on a new deploy', async () => {
+    let version = 1;
+    const { cacheStorage, dispatchMessage, dispatchFetch } = loadServiceWorker(
+      async (input) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (url === '/admin/prices/sheet') {
+          return htmlResponse(
+            version === 1
+              ? '<script src="/_next/static/chunks/main-v1.js"></script>sheet-v1'
+              : '<script src="/_next/static/chunks/main-v2.js"></script>sheet-v2',
+          );
+        }
+        return new Response(`asset:${url}`, { status: 200 });
+      },
+    );
+
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/download-panel-v1.js'],
+    });
+
+    // New deploy changes the HTML; background refresh must drop v1 chunks
+    version = 2;
+    const nav = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    await nav.responsePromise!;
+    await nav.waitForBackground();
+
+    const cache = await cacheStorage.open(SHEET_CACHE);
+    expect(await cache.match('/_next/static/chunks/main-v2.js')).toBeDefined();
+    expect(
+      await cache.match('/_next/static/chunks/main-v1.js'),
+    ).toBeUndefined();
+    expect(
+      await cache.match('/_next/static/chunks/download-panel-v1.js'),
+    ).toBeUndefined();
+    const manifest = await (await cache.match(
+      '/__price-sheet-assets/admin/prices/sheet',
+    ))!.json();
+    expect(manifest).toEqual(['/_next/static/chunks/main-v2.js']);
+  });
 });
