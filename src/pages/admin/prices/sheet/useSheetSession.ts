@@ -11,6 +11,7 @@ import type { User } from '@prisma/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SHEET_SERVER_ERROR } from '@/lib/priceSheetSave';
+import { isObjectResponse, isUnauthorizedResponse } from './authResponse';
 import { cookieUserId } from './cookieUser';
 import {
   applyChanges,
@@ -145,21 +146,6 @@ class RequestTimeoutError extends Error {
     super('Request timed out');
     this.name = 'RequestTimeoutError';
   }
-}
-
-function isObjectResponse(value: unknown): value is ResponseApi<unknown> {
-  if (value == null || typeof value !== 'object') return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.success === 'boolean' ||
-    typeof candidate.message === 'string'
-  );
-}
-
-function isUnauthorizedResponse(res: ResponseApi<unknown>): boolean {
-  if (res.success === true) return false;
-  const msg = res.message ?? '';
-  return msg === 'Unauthorized' || msg.startsWith('Unauthorized:');
 }
 
 function isBrowserOnline(): boolean {
@@ -517,7 +503,12 @@ export function useSheetSession(): SheetSession {
     async (
       epoch: number,
     ): Promise<
-      'ok' | 'connectionError' | 'unauthorized' | 'switched' | 'denied'
+      | 'ok'
+      | 'connectionError'
+      | 'unauthorized'
+      | 'serverError'
+      | 'switched'
+      | 'denied'
     > => {
       if (accessTokenRef.current) return 'ok';
       if (!isBrowserOnline()) {
@@ -526,13 +517,31 @@ export function useSheetSession(): SheetSession {
       }
 
       try {
-        const raw = await withTimeout(
+        const httpRes = await withTimeout(
           fetch('/api/user', {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-          }).then((res) => res.json()),
+          }),
         );
+
+        if (!mountedRef.current || ownerEpochRef.current !== epoch) {
+          return 'switched';
+        }
+
+        const httpStatus =
+          typeof httpRes.status === 'number' ? httpRes.status : null;
+        if (httpStatus === 401) {
+          setConnectionFailed(false);
+          setNeedsSignIn(true);
+          return 'unauthorized';
+        }
+        if (httpStatus != null && httpStatus >= 500) {
+          setConnectionFailed(false);
+          return 'serverError';
+        }
+
+        const raw = await withTimeout(httpRes.json());
 
         if (!mountedRef.current || ownerEpochRef.current !== epoch) {
           return 'switched';
@@ -544,9 +553,12 @@ export function useSheetSession(): SheetSession {
 
         setConnectionFailed(false);
         const res = raw as ResponseApi<UserSessionPayload>;
-        if (!res.success || !res.data?.accessToken || !res.data?.user) {
+        if (isUnauthorizedResponse(res)) {
           setNeedsSignIn(true);
           return 'unauthorized';
+        }
+        if (!res.success || !res.data?.accessToken || !res.data?.user) {
+          return 'serverError';
         }
 
         const { accessToken: fetchedToken, user: fetchedUser } = res.data;
@@ -622,9 +634,20 @@ export function useSheetSession(): SheetSession {
               setMessage({ key: 'loadFailed' });
             }
             if (!hasDataRef.current) setStatus('empty');
+          } else if (
+            tokenStatus === 'serverError' &&
+            !options.fromResume &&
+            mountedRef.current &&
+            ownerEpochRef.current === epoch
+          ) {
+            if (options.userRequested || !hasDataRef.current) {
+              setMessage({ key: 'loadFailed' });
+            }
+            if (!hasDataRef.current) setStatus('empty');
           }
           if (tokenStatus === 'connectionError') return 'connectionError';
           if (tokenStatus === 'unauthorized') return 'unauthorized';
+          if (tokenStatus === 'serverError') return 'serverError';
           return 'aborted';
         }
 
@@ -1020,6 +1043,14 @@ export function useSheetSession(): SheetSession {
             needsRebaseBeforeSendRef.current = true;
             if (!options.silent) {
               setMessage({ key: 'queued' });
+            }
+          } else if (
+            tokenStatus === 'serverError' &&
+            mountedRef.current &&
+            ownerEpochRef.current === epoch
+          ) {
+            if (!options.silent) {
+              setMessage({ key: 'saveFailed' });
             }
           }
           aborted = true;

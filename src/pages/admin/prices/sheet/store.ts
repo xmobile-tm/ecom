@@ -693,7 +693,6 @@ export function clearSheetData(): Promise<void> {
     timer = setTimeout(done, CLEAR_TIMEOUT_MS);
 
     const runDelete = () => {
-      if (settled) return;
       try {
         const req = idb.deleteDatabase(dbName(owner.id));
         req.onsuccess = done;

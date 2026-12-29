@@ -37,6 +37,7 @@ export interface SheetSidebarProps {
   hidden: ReadonlySet<SheetColumnId>;
   onToggleColumn: (id: SheetColumnId) => void;
   online: boolean;
+  needsSignIn?: boolean;
   unsaved: boolean;
   version: number;
   edits?: SheetEdits;
@@ -188,6 +189,7 @@ export default function SheetSidebar({
   hidden,
   onToggleColumn,
   online,
+  needsSignIn = false,
   unsaved,
   version,
   edits,
@@ -212,7 +214,7 @@ export default function SheetSidebar({
   );
 
   const showOfflinePlaceholder =
-    tab === 'download' && !online && !downloadReady;
+    tab === 'download' && !online && !downloadReady && !needsSignIn;
 
   useEffect(() => {
     if (shouldMountDownload && !downloadMounted) {
@@ -417,6 +419,7 @@ export default function SheetSidebar({
               version={version}
               edits={edits}
               sessionData={sessionData}
+              sessionRejected={needsSignIn}
               suppressNeedsInternet={showOfflinePlaceholder}
               actionsRef={exportActionsRef}
               onReadyChange={handleDownloadReadyChange}

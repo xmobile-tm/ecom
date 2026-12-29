@@ -51,6 +51,7 @@ import {
 } from 'react';
 
 import AddRateDialog from './AddRateDialog';
+import { isUnauthorizedResponse } from './authResponse';
 import RenameRateDialog from './RenameRateDialog';
 import AttentionDialog from './AttentionDialog';
 import { cookieUserId } from './cookieUser';
@@ -299,6 +300,7 @@ function PhoneSheet() {
   const [version, setVersion] = useState(0);
   const [downloadReady, setDownloadReady] = useState(false);
   const [sessionInvalid, setSessionInvalid] = useState(false);
+  const [sessionCheckDone, setSessionCheckDone] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const exportActionsRef = useRef<ExportActions | null>(null);
   const uploadRetryRef = useRef<(() => void) | null>(null);
@@ -307,8 +309,18 @@ function PhoneSheet() {
   const routerRef = useRef(router);
   routerRef.current = router;
 
+  const handleUnauthorized = useCallback(() => {
+    activeUserIdRef.current = null;
+    setSessionInvalid(true);
+    routerRef.current.replace('/user/signin');
+  }, []);
+
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
+    const update = () => {
+      const next = navigator.onLine;
+      setOnline(next);
+      if (!next) setSessionCheckDone(false);
+    };
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
     return () => {
@@ -387,35 +399,59 @@ function PhoneSheet() {
     };
   }, []);
 
-  // Recover accessToken and user when a phone opened offline comes back online.
+  const needsSessionCheck =
+    online &&
+    !accessToken &&
+    !userLoading &&
+    !sessionInvalid &&
+    Boolean(getCookie(AUTH_REFRESH_COOKIE_NAME));
+
+  // Recover accessToken and user when a phone opened offline comes back online,
+  // or verify the session when loaded online without an access token.
   useEffect(() => {
-    if (
-      !online ||
-      accessToken ||
-      userLoading ||
-      !getCookie(AUTH_REFRESH_COOKIE_NAME)
-    ) {
+    if (!needsSessionCheck) {
       return undefined;
     }
 
     let cancelled = false;
-    fetch('/api/user', {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-    })
-      .then((res) => res.json())
-      .then((raw: ResponseApi<{ accessToken: string; user: User }>) => {
-        if (
-          cancelled ||
-          !raw?.success ||
-          !raw.data?.accessToken ||
-          !raw.data?.user
-        ) {
+    setSessionCheckDone(false);
+
+    (async () => {
+      try {
+        const res = await fetch('/api/user', {
+          method: 'GET',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+        });
+        if (cancelled) return;
+
+        const httpStatus = typeof res.status === 'number' ? res.status : null;
+        if (httpStatus === 401) {
+          handleUnauthorized();
           return;
         }
+        if (httpStatus != null && httpStatus >= 500) {
+          return;
+        }
+
+        const raw = (await res.json()) as ResponseApi<{
+          accessToken: string;
+          user: User;
+        }>;
+        if (cancelled) return;
+
+        if (isUnauthorizedResponse(raw)) {
+          handleUnauthorized();
+          return;
+        }
+        if (!raw?.success || !raw.data?.accessToken || !raw.data?.user) {
+          return;
+        }
+
         const { accessToken: fetchedToken, user: fetchedUser } = raw.data;
         if (!isStaffGrade(fetchedUser.grade)) {
+          activeUserIdRef.current = null;
+          setSessionInvalid(true);
           clearSheetData();
           routerRef.current.replace('/');
           return;
@@ -423,15 +459,19 @@ function PhoneSheet() {
         writeOwner({ id: fetchedUser.id, grade: fetchedUser.grade });
         setAccessToken(fetchedToken);
         setUser(fetchedUser);
-      })
-      .catch(() => {
+      } catch {
         // Still unreachable; keep showing the saved copy.
-      });
+      } finally {
+        if (!cancelled) {
+          setSessionCheckDone(true);
+        }
+      }
+    })();
 
     return () => {
       cancelled = true;
     };
-  }, [online, accessToken, userLoading, setAccessToken, setUser]);
+  }, [needsSessionCheck, handleUnauthorized, setAccessToken, setUser]);
 
   // Cache the phone page and DownloadPanel chunk once online data has loaded for staff.
   useEffect(() => {
@@ -514,6 +554,9 @@ function PhoneSheet() {
             unsaved={unsent > 0}
             online={online}
             version={version}
+            sessionRejected={sessionInvalid}
+            authChecking={needsSessionCheck && !sessionCheckDone}
+            onUnauthorized={handleUnauthorized}
             actionsRef={exportActionsRef}
             onReadyChange={setDownloadReady}
           />
@@ -652,6 +695,7 @@ function DesktopSheet() {
     if (
       brandsPreloadedRef.current ||
       !online ||
+      needsSignIn ||
       dataVersion === 0 ||
       !accessToken
     ) {
@@ -712,6 +756,7 @@ function DesktopSheet() {
       });
   }, [
     online,
+    needsSignIn,
     dataVersion,
     accessToken,
     user,
@@ -1429,6 +1474,7 @@ function DesktopSheet() {
           hidden={hidden}
           onToggleColumn={toggleColumn}
           online={online}
+          needsSignIn={needsSignIn}
           unsaved={hasUnsaved}
           version={dataVersion}
           edits={edits}

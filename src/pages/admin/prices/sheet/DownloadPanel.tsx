@@ -47,6 +47,9 @@ export interface DownloadPanelProps {
   version: number;
   edits?: SheetEdits;
   sessionData?: SessionDownloadData;
+  sessionRejected?: boolean;
+  authChecking?: boolean;
+  onUnauthorized?: () => void;
   suppressNeedsInternet?: boolean;
   actionsRef: React.MutableRefObject<ExportActions | null>;
   onReadyChange: (ready: boolean) => void;
@@ -77,6 +80,9 @@ export default function DownloadPanel({
   version,
   edits,
   sessionData,
+  sessionRejected = false,
+  authChecking = false,
+  onUnauthorized,
   suppressNeedsInternet = false,
   actionsRef,
   onReadyChange,
@@ -119,6 +125,7 @@ export default function DownloadPanel({
     usingSaved,
     savedAt,
     needsInternet,
+    sessionRejected: isSessionRejected,
     showTryAgain,
     retry,
     verifyOwner,
@@ -127,6 +134,9 @@ export default function DownloadPanel({
     version,
     edits,
     sessionData,
+    sessionRejected,
+    authChecking,
+    onUnauthorized,
     onError: handleDataError,
   });
 
@@ -218,11 +228,11 @@ export default function DownloadPanel({
   );
 
   const blockedReason = useMemo(() => {
-    if (usingSaved) return null;
+    if (usingSaved || isSessionRejected) return null;
     if (needsInternet) return t('priceSheetNeedsInternet');
     if (unsaved) return t('priceSheetSaveFirst');
     return null;
-  }, [usingSaved, needsInternet, unsaved, t]);
+  }, [usingSaved, isSessionRejected, needsInternet, unsaved, t]);
 
   const runDownload = useCallback(async (): Promise<string | null> => {
     try {

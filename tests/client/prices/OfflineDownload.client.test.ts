@@ -121,6 +121,7 @@ class FakeMemoryStorage implements Storage {
 function createFakeIndexedDB() {
   const databases = new Map<string, FakeDbData>();
   const openDbs = new Map<string, Set<FakeOpenHandle>>();
+  let nextWriteHook: ((complete: () => void) => void) | null = null;
 
   function cloneValue<T>(value: T): T {
     return structuredClone(value);
@@ -237,9 +238,18 @@ function createFakeIndexedDB() {
         };
 
         if (mode === 'readwrite') {
-          queueMicrotask(() => {
+          const hook = nextWriteHook;
+          nextWriteHook = null;
+          const complete = () => {
             storeDef.records = pendingStaged;
             tx.oncomplete?.();
+          };
+          queueMicrotask(() => {
+            if (hook != null) {
+              hook(complete);
+            } else {
+              complete();
+            }
           });
         }
         return tx;
@@ -324,6 +334,9 @@ function createFakeIndexedDB() {
     factory: factory as unknown as IDBFactory,
     getDatabase: (name: string) => databases.get(name),
     hasDatabase: (name: string) => databases.has(name),
+    setNextWriteHook: (hook: ((complete: () => void) => void) | null) => {
+      nextWriteHook = hook;
+    },
   };
 }
 
@@ -1950,6 +1963,304 @@ describe('OfflineDownload', () => {
       });
 
       expect(fakeIdb.hasDatabase('price-sheet-u1')).toBe(false);
+    });
+
+    it('deletes the database after sign-out even when a pending download-snapshot write outlasts CLEAR_TIMEOUT_MS', async () => {
+      vi.useFakeTimers();
+      try {
+        writeOwner({ id: 'u1', grade: 'ADMIN' });
+        const snap: DownloadSnapshot = {
+          prices: samplePrices,
+          rates: sampleRates,
+          brands: sampleBrands,
+          brandPriceIds: sampleBrandPriceIds,
+          categories: sampleCategories,
+          savedAt: Date.now(),
+        };
+
+        let completeSlowWrite: (() => void) | null = null;
+        fakeIdb.setNextWriteHook((complete) => {
+          completeSlowWrite = complete;
+        });
+
+        const pendingWrite = saveDownloadSnapshot('u1', snap);
+        // Let openDatabaseForWrite + transaction creation microtasks run.
+        await vi.advanceTimersByTimeAsync(0);
+        expect(completeSlowWrite).not.toBeNull();
+        expect(fakeIdb.hasDatabase('price-sheet-u1')).toBe(true);
+
+        let clearedResolved = false;
+        const cleared = clearSheetData().then(() => {
+          clearedResolved = true;
+        });
+
+        // Timeout resolves the returned promise at 2s without blocking sign-out.
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(clearedResolved).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await cleared;
+        expect(clearedResolved).toBe(true);
+        expect(readOwner()).toBeNull();
+        expect(fakeIdb.hasDatabase('price-sheet-u1')).toBe(true);
+
+        // Once the slow write finally settles, deleteDatabase must still run.
+        completeSlowWrite!();
+        await pendingWrite;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fakeIdb.hasDatabase('price-sheet-u1')).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('6. Server session rejection (401) vs server error (500) vs unreachable', () => {
+    it('desktop blocks Download/Mail and serves no saved data after /api/user returns 401, even if later offline, while 500 is not a rejection', async () => {
+      const savedAt = new Date().setHours(10, 15, 0, 0);
+      writeOwner({ id: 'u1', grade: 'ADMIN' });
+      const store = await openStore('u1');
+      await store.saveSnapshot({
+        prices: samplePrices as SheetPrice[],
+        rates: sampleRates,
+        categories: sampleCategories,
+        savedAt,
+      });
+      store.close();
+      await saveDownloadSnapshot('u1', {
+        prices: samplePrices,
+        rates: sampleRates,
+        brands: sampleBrands,
+        brandPriceIds: sampleBrandPriceIds,
+        categories: sampleCategories,
+        savedAt,
+      });
+
+      setPhoneViewport(false);
+      setNavigatorOnline(true);
+      vi.mocked(useUserContext).mockReturnValue({
+        user: undefined,
+        setUser: vi.fn(),
+        accessToken: undefined,
+        setAccessToken: vi.fn(),
+        isLoading: false,
+      });
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        status: 401,
+        json: async () => ({
+          success: false,
+          message: 'Unauthorized: Refresh token expired',
+        }),
+      } as Response);
+
+      const { unmount } = render(wrapIntl(React.createElement(PriceSheet)));
+
+      // Grid stays up and shows the sign-in banner as before.
+      await waitFor(() =>
+        expect(
+          screen.getByText(enMessages.priceSheetSignIn),
+        ).toBeInTheDocument(),
+      );
+
+      // Open Download tab -> no saved data served, Download & Mail blocked.
+      const sidebar = within(screen.getByRole('complementary'));
+      fireEvent.click(sidebar.getByRole('tab', { name: 'Download' }));
+
+      const downloadBtn = await sidebar.findByRole('button', {
+        name: 'Download',
+      });
+      const mailBtn = sidebar.getByRole('button', { name: 'Send as mail' });
+      expect(downloadBtn).toBeDisabled();
+      expect(mailBtn).toBeDisabled();
+      expect(
+        sidebar.queryByText(`Prices as of ${formatSavedTime(savedAt)}`),
+      ).not.toBeInTheDocument();
+      expect(sidebar.getByText('0 prices in 0 categories')).toBeInTheDocument();
+
+      // Going offline afterwards must still not unlock saved data.
+      setNavigatorOnline(false);
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      expect(downloadBtn).toBeDisabled();
+      expect(mailBtn).toBeDisabled();
+      expect(buildBlobSpy).not.toHaveBeenCalled();
+      expect(assignSpy).not.toHaveBeenCalled();
+      unmount();
+
+      // A 500 server error from /api/user is NOT a session rejection.
+      setNavigatorOnline(true);
+      fetchSpy.mockResolvedValue({
+        status: 500,
+        json: async () => ({
+          success: false,
+          message: 'Database connection error',
+        }),
+      } as Response);
+
+      render(wrapIntl(React.createElement(PriceSheet)));
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(
+        screen.queryByText(enMessages.priceSheetSignIn),
+      ).not.toBeInTheDocument();
+
+      const sidebarAfter500 = within(screen.getByRole('complementary'));
+      fireEvent.click(sidebarAfter500.getByRole('tab', { name: 'Download' }));
+      const downloadAfter500 = await sidebarAfter500.findByRole('button', {
+        name: 'Download',
+      });
+      await waitFor(() => expect(downloadAfter500).toBeEnabled());
+    });
+
+    it('DownloadPanel does not serve saved data when authMiddleware returns 401 on live endpoints', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const savedAt = new Date().setHours(10, 30, 0, 0);
+      writeOwner({ id: 'u1', grade: 'ADMIN' });
+      await saveDownloadSnapshot('u1', {
+        prices: samplePrices,
+        rates: sampleRates,
+        brands: sampleBrands,
+        brandPriceIds: sampleBrandPriceIds,
+        categories: sampleCategories,
+        savedAt,
+      });
+
+      // authMiddleware.ts returns { message: 'Unauthorized: ...' } without `success`.
+      vi.mocked(useFetchWithCreds).mockReturnValue(
+        vi.fn(async ({ path }: { path: string }) => {
+          if (path === '/api/brand') {
+            return { success: true, data: sampleBrands };
+          }
+          return { message: 'Unauthorized: Refresh token expired' };
+        }) as unknown as ReturnType<typeof useFetchWithCreds>,
+      );
+
+      const onUnauthorized = vi.fn();
+      const onReadyChange = vi.fn();
+      const actionsRef = makeActionsRef();
+      render(
+        wrapIntl(
+          React.createElement(DownloadPanel, {
+            unsaved: false,
+            online: true,
+            version: 1,
+            onUnauthorized,
+            actionsRef,
+            onReadyChange,
+          }),
+        ),
+      );
+
+      await waitFor(() => expect(onUnauthorized).toHaveBeenCalledTimes(1));
+      expect(
+        screen.queryByText(`Prices as of ${formatSavedTime(savedAt)}`),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('0 prices in 0 categories')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: 'Send as mail' }),
+      ).toBeDisabled();
+      expect(onReadyChange).not.toHaveBeenCalledWith(true);
+
+      await act(async () => {
+        await actionsRef.current?.download();
+        await actionsRef.current?.mail();
+      });
+      expect(buildBlobSpy).not.toHaveBeenCalled();
+      expect(assignSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it('PhoneSheet redirects to /user/signin and serves no saved data on 401, but keeps saved copy on 500 or unreachable server', async () => {
+      const savedAt = new Date().setHours(12, 0, 0, 0);
+      writeOwner({ id: 'u1', grade: 'ADMIN' });
+      await saveDownloadSnapshot('u1', {
+        prices: samplePrices,
+        rates: sampleRates,
+        brands: sampleBrands,
+        brandPriceIds: sampleBrandPriceIds,
+        categories: sampleCategories,
+        savedAt,
+      });
+
+      setPhoneViewport(true);
+      setNavigatorOnline(true);
+      vi.mocked(useUserContext).mockReturnValue({
+        user: undefined,
+        setUser: vi.fn(),
+        accessToken: undefined,
+        setAccessToken: vi.fn(),
+        isLoading: false,
+      });
+
+      const replaceSpy = vi.spyOn(mockRouter, 'replace');
+
+      // 1. Server returns 401 -> redirects to /user/signin, no saved copy served.
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        status: 401,
+        json: async () => ({
+          success: false,
+          message: 'Unauthorized: Refresh token expired',
+        }),
+      } as Response);
+
+      const { unmount: unmount401 } = render(
+        wrapIntl(React.createElement(PriceSheet)),
+      );
+      await waitFor(() =>
+        expect(replaceSpy).toHaveBeenCalledWith('/user/signin'),
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Download' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Send as mail' }),
+      ).not.toBeInTheDocument();
+      expect(readOwner()).toEqual({ id: 'u1', grade: 'ADMIN' });
+      unmount401();
+
+      // 2. Server returns 500 -> NOT a rejection, does not redirect.
+      replaceSpy.mockClear();
+      fetchSpy.mockResolvedValue({
+        status: 500,
+        json: async () => ({
+          success: false,
+          message: 'Internal server error',
+        }),
+      } as Response);
+
+      const { unmount: unmount500 } = render(
+        wrapIntl(React.createElement(PriceSheet)),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled(),
+      );
+      expect(replaceSpy).not.toHaveBeenCalled();
+      unmount500();
+
+      // 3. navigator.onLine is true but server is unreachable -> saved copy keeps working.
+      replaceSpy.mockClear();
+      fetchSpy.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      const { unmount: unmountUnreachable } = render(
+        wrapIntl(React.createElement(PriceSheet)),
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByText(`Prices as of ${formatSavedTime(savedAt)}`),
+        ).toBeInTheDocument(),
+      );
+      expect(replaceSpy).not.toHaveBeenCalled();
+      const downloadBtn = screen.getByRole('button', { name: 'Download' });
+      expect(downloadBtn).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(downloadBtn);
+      });
+      await waitFor(() => expect(buildBlobSpy).toHaveBeenCalledTimes(1));
+      unmountUnreachable();
     });
   });
 });

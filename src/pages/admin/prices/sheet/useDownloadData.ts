@@ -3,12 +3,14 @@ import type { PriceListRate } from '@/pages/admin/prices/priceList/lib';
 import { usePriceListData } from '@/pages/admin/prices/priceList/usePriceListData';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { AUTH_REFRESH_COOKIE_NAME } from '@/pages/lib/constants';
+import { useFetchWithCreds } from '@/pages/lib/fetch';
 import type { BrandProps, ExtendedCategory } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { getCookie } from '@/pages/lib/utils';
 import type { Prices } from '@prisma/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { isObjectResponse, isUnauthorizedResponse } from './authResponse';
 import { applyPatch } from './edits';
 import {
   loadDownloadSnapshot,
@@ -33,6 +35,9 @@ export interface UseDownloadDataOptions {
   version: number;
   edits?: SheetEdits;
   sessionData?: SessionDownloadData;
+  sessionRejected?: boolean;
+  authChecking?: boolean;
+  onUnauthorized?: () => void;
   onError: (messageKey: string) => void;
 }
 
@@ -47,6 +52,7 @@ export interface DownloadDataResult {
   usingSaved: boolean;
   savedAt: number | null;
   needsInternet: boolean;
+  sessionRejected: boolean;
   showTryAgain: boolean;
   retry: () => void;
   verifyOwner: () => boolean;
@@ -92,6 +98,9 @@ export function useDownloadData({
   version,
   edits,
   sessionData,
+  sessionRejected = false,
+  authChecking = false,
+  onUnauthorized,
   onError,
 }: UseDownloadDataOptions): DownloadDataResult {
   const categoryContext = useCategoryContext();
@@ -101,9 +110,14 @@ export function useDownloadData({
   const user = userContext?.user;
   const accessToken = userContext?.accessToken;
   const userLoading = userContext?.isLoading ?? false;
+  const fetchWithCreds = useFetchWithCreds();
 
   const [browserOnline, setBrowserOnline] = useState(isBrowserOnline);
   const [sessionCheckTick, setSessionCheckTick] = useState(0);
+  const [probeOutcome, setProbeOutcome] = useState<
+    'connectionFailed' | 'serverError' | null
+  >(null);
+  const [rejectedToken, setRejectedToken] = useState<string | null>(null);
   const [savedState, setSavedState] = useState<SavedState>({
     ownerId: null,
     snapshot: null,
@@ -114,6 +128,10 @@ export function useDownloadData({
   const loadErrorsRef = useRef<Set<string>>(new Set());
   const errorsFlushedRef = useRef(true);
   const verifiedOwnerRef = useRef<string | null>(null);
+  const fetchWithCredsRef = useRef(fetchWithCreds);
+  fetchWithCredsRef.current = fetchWithCreds;
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
   const lastSavedRef = useRef<{
     userId: string;
     prices: Prices[];
@@ -135,7 +153,12 @@ export function useDownloadData({
     verifiedOwnerRef.current = resolvedUserId;
   }
 
+  const probeUnauthorized =
+    rejectedToken !== null && (!accessToken || accessToken === rejectedToken);
+
   const sessionLost =
+    sessionRejected ||
+    probeUnauthorized ||
     (verifiedOwnerRef.current != null && resolvedUserId == null) ||
     (user != null && !isStaffGrade(user.grade));
 
@@ -144,6 +167,7 @@ export function useDownloadData({
 
   const liveRef = useRef({
     isOffline,
+    sessionLost,
     liveLoading: false,
     liveFailed: false,
     usingSaved: false,
@@ -158,7 +182,14 @@ export function useDownloadData({
     loadErrorsRef.current.add(messageKey);
     errorsFlushedRef.current = false;
     const current = liveRef.current;
-    if (current.isOffline || !isBrowserOnline() || current.usingSaved) return;
+    if (
+      current.isOffline ||
+      !isBrowserOnline() ||
+      current.usingSaved ||
+      current.sessionLost
+    ) {
+      return;
+    }
     if (!current.liveLoading) {
       errorsFlushedRef.current = true;
       current.onError(messageKey);
@@ -208,6 +239,7 @@ export function useDownloadData({
       if (
         !current.isOffline &&
         !current.hasDesktopSession &&
+        !current.sessionLost &&
         current.liveFailed &&
         current.accessToken
       ) {
@@ -248,11 +280,12 @@ export function useDownloadData({
       returnedOnline &&
       versionUnchanged &&
       !hasDesktopSession &&
+      !sessionLost &&
       accessToken
     ) {
       retry();
     }
-  }, [isOffline, version, hasDesktopSession, accessToken, retry]);
+  }, [isOffline, version, hasDesktopSession, sessionLost, accessToken, retry]);
 
   // Load saved download snapshot (and stored edits when not provided via prop)
   // for the verified owner, clearing immediately on sign-out or user switch.
@@ -353,15 +386,70 @@ export function useDownloadData({
   }, [resolvedUserId, idbSnapshot, sessionData]);
 
   const authUnavailable =
-    !userLoading && !accessToken && livePrices.length === 0 && !liveLoading;
+    !userLoading &&
+    !authChecking &&
+    !accessToken &&
+    livePrices.length === 0 &&
+    !liveLoading;
 
   // Only treat a live failure as lack of connection when every fetch failed,
   // so single-endpoint server errors (e.g. 500) stay in online error mode.
-  const connectionFailed =
+  const allLiveFailed =
     liveFailed &&
     loadErrorsRef.current.has('fetchPricesError') &&
     loadErrorsRef.current.has('fetchRatesError') &&
     loadErrorsRef.current.has('fetchBrandsError');
+
+  const needsProbe =
+    allLiveFailed && !isOffline && Boolean(accessToken) && !sessionLost;
+  const probePending = needsProbe && probeOutcome === null;
+  const connectionFailed =
+    allLiveFailed && (isOffline || probeOutcome === 'connectionFailed');
+
+  // Distinguish a real connection failure from a server 401 rejection when all
+  // three staff endpoints fail (usePriceListData only reports message keys).
+  useEffect(() => {
+    if (!needsProbe || !accessToken) {
+      setProbeOutcome(null);
+      return undefined;
+    }
+
+    const fetcher = fetchWithCredsRef.current;
+    if (typeof fetcher !== 'function') {
+      setProbeOutcome('connectionFailed');
+      return undefined;
+    }
+
+    let cancelled = false;
+    setProbeOutcome(null);
+
+    fetcher({
+      accessToken,
+      path: '/api/prices/rate',
+      method: 'GET',
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (!isObjectResponse(res)) {
+          setProbeOutcome('connectionFailed');
+          return;
+        }
+        if (isUnauthorizedResponse(res)) {
+          setRejectedToken(accessToken);
+          onUnauthorizedRef.current?.();
+          return;
+        }
+        setProbeOutcome('serverError');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setProbeOutcome('connectionFailed');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [needsProbe, accessToken]);
 
   const usingSaved =
     !sessionLost &&
@@ -370,6 +458,7 @@ export function useDownloadData({
 
   liveRef.current = {
     isOffline,
+    sessionLost,
     liveLoading,
     liveFailed,
     usingSaved,
@@ -474,13 +563,28 @@ export function useDownloadData({
 
   // Flush buffered fetch errors only when online without falling back to saved data.
   useEffect(() => {
-    if (liveLoading || !savedLoaded || errorsFlushedRef.current) return;
+    if (
+      liveLoading ||
+      !savedLoaded ||
+      errorsFlushedRef.current ||
+      probePending
+    ) {
+      return;
+    }
     errorsFlushedRef.current = true;
-    if (isOffline || usingSaved || connectionFailed) return;
+    if (isOffline || usingSaved || connectionFailed || sessionLost) return;
 
     const lastKey = Array.from(loadErrorsRef.current).pop();
     if (lastKey) liveRef.current.onError(lastKey);
-  }, [liveLoading, savedLoaded, isOffline, usingSaved, connectionFailed]);
+  }, [
+    liveLoading,
+    savedLoaded,
+    probePending,
+    isOffline,
+    usingSaved,
+    connectionFailed,
+    sessionLost,
+  ]);
 
   // Populate CategoryContext from saved snapshot offline so PriceSelectionFields works.
   useEffect(() => {
@@ -553,6 +657,8 @@ export function useDownloadData({
     !sessionLost &&
     !usingSaved &&
     savedLoaded &&
+    !authChecking &&
+    !probePending &&
     (isOffline || connectionFailed || authUnavailable);
 
   const verifyOwner = useCallback((): boolean => {
@@ -570,12 +676,13 @@ export function useDownloadData({
     brands,
     brandPriceIds,
     categories,
-    loading: usingSaved ? false : liveLoading,
-    failed: usingSaved ? false : liveFailed,
+    loading: usingSaved ? false : liveLoading || probePending || authChecking,
+    failed: usingSaved || sessionLost ? false : liveFailed,
     usingSaved,
     savedAt: usingSaved ? effectiveSaved?.savedAt ?? null : null,
     needsInternet,
-    showTryAgain: !sessionLost && !isOffline && liveFailed,
+    sessionRejected: sessionLost,
+    showTryAgain: !sessionLost && !isOffline && !probePending && liveFailed,
     retry,
     verifyOwner,
   };
