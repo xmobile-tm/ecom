@@ -24,6 +24,8 @@ Every other admin change is refused (`HELPER_NEEDS_APPROVAL`): dollar rates, a p
 3. An Admin approves it, which makes the change live, or rejects it, optionally with a reason. All suggestions about one thing (a product with its texts, pictures and prices) are one card with **Approve all**; the arrow next to it lets the Admin tick only some. A new price is shown with the product if only one product uses it. Deletions and big price jumps ask "Are you sure?" and can't be selected together with other things.
 4. It can also end without a decision: withdrawn by the Helper, replaced by their newer change, expired after 14 days, or outdated because the live value changed meanwhile.
 
+Admin Activity shows each decision as a reply that quotes the suggestion. An accepted one is the log entry of the change it made; a declined one is logged on its own (`src/lib/suggestions/declineActivity.ts`, action `DECLINE`) and counts as one of the admin's changes. A Helper's card there counts suggestions.
+
 History is deleted 13 months after a decision. The `suggestions-cleanup` batch job expires old cards and removes unused pictures.
 
 ## New things that are still waiting
@@ -43,7 +45,7 @@ A new product, price, category or brand gets a temporary id, `new-<uuid>`. Its a
 
 ## Setup
 
-- **Database:** apply the migrations (`helper_role`, `change_suggestions`, `suggestion_dependencies`, `suggestion_user_relations`, `drop_unneeded_suggestion_indexes`).
+- **Database:** apply the migrations (`helper_role`, `change_suggestions`, `suggestion_dependencies`, `suggestion_user_relations`, `drop_unneeded_suggestion_indexes`, `activity_decline`).
 - **Batch runner:** `suggestions-cleanup` runs hourly. It reaches the VM with **Deploy Batch Runner**, not with Build and Deploy.
 - **Waiting pictures:** kept in `WAITING_IMAGES_DIR`, about 500 MB at most. Unset, it is `waiting-images/` in the folder the process starts in, which is right for the VM. The app creates it.
   - The web app and the batch runner must use the same folder. To move it, set an absolute path in `.env` and restart both.

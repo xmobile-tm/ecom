@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -161,6 +162,50 @@ describe('Category and brand suggestion handlers (integration)', () => {
       .catch(() => {});
     await prisma.$disconnect();
     teardownIntegrationWorker();
+  });
+
+  it('logs a declined order, and each new thing declined with its parent', async () => {
+    const order = await made(ann, 'category.reorder', top, 'order', [
+      childB,
+      childA,
+      childC,
+    ]);
+    await engine.rejectSuggestion(order.id, boss);
+
+    const parentId = `new-${randomUUID()}`;
+    const parent = await made(ann, 'category.create', parentId, 'create', {
+      name: JSON.stringify({ en: `Parent ${n}` }),
+      predecessorId: null,
+      popular: false,
+    });
+    await made(ann, 'category.create', `new-${randomUUID()}`, 'create', {
+      name: JSON.stringify({ en: `Child ${n}` }),
+      predecessorId: parentId,
+      popular: false,
+    });
+    await engine.rejectSuggestion(parent.id, boss);
+
+    const log = await activity();
+    expect(log.map((row) => row.action)).toEqual([
+      'DECLINE',
+      'DECLINE',
+      'DECLINE',
+    ]);
+    const byName = new Map(
+      log.map((row) => [(row.meta as { name: string }).name, row]),
+    );
+    expect(byName.get(`Top ${n}`)).toMatchObject({
+      entityId: top,
+      meta: { kind: 'REORDER_CHILDREN', suggestedAction: 'UPDATE' },
+    });
+    expect(byName.get(`Parent ${n}`)).toMatchObject({
+      entityId: null,
+      meta: { suggestedAction: 'CREATE' },
+    });
+    expect(byName.get(`Child ${n}`)!.meta).toMatchObject({
+      parent: `Parent ${n}`,
+      suggestedAction: 'CREATE',
+    });
   });
 
   it('renames one language on approval, keeps the slug and logs once', async () => {

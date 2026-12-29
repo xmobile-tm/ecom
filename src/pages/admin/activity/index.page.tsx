@@ -1,4 +1,4 @@
-import { isSuperuserGrade } from '@/lib/roles';
+import { isHelperGrade, isSuperuserGrade } from '@/lib/roles';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
 import {
@@ -304,6 +304,7 @@ export default function AdminActivityPage() {
                   to={heatmap.to}
                   days={heatmap.days}
                   selectedDay={selectedDay}
+                  isHelper={isHelperGrade(selected.grade)}
                   onSelectDay={(day) =>
                     setFilters({ ...filters, from: day, to: day })
                   }

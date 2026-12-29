@@ -73,6 +73,8 @@ export const activityTools: ToolDefinition[] = [
           ? { meta: { path: ['via'], equals: VIA_MCP.via } }
           : {}),
         entity: input.entity ?? { in: [...ENTITIES] },
+        // A declined suggestion changed nothing.
+        action: { not: 'DECLINE' },
         ...(input.since != null
           ? { createdAt: { gte: new Date(input.since) } }
           : {}),

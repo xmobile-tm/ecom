@@ -123,10 +123,37 @@ export function parseFeedQuery(
   };
 }
 
+const isHelper = async (userId: string): Promise<boolean> => {
+  const user = await dbClient.user.findUnique({
+    where: { id: userId },
+    select: { grade: true },
+  });
+  return isHelperGrade(user?.grade);
+};
+
+/** A Helper's suggestions; REPLACED ones are only drafts of a later one. */
+const whereSuggested: Prisma.SuggestionWhereInput = {
+  status: { not: 'REPLACED' },
+};
+
+/**
+ * One person's entries. A Helper's changes are logged under whoever decided on
+ * them, so theirs are the decisions on what they suggested, and anything they
+ * did themselves before becoming a Helper.
+ */
+async function whereActor(
+  userId: string,
+): Promise<Prisma.AdminActivityWhereInput> {
+  if (!(await isHelper(userId))) return { userId };
+  return {
+    OR: [{ userId }, { meta: { path: ['suggestedById'], equals: userId } }],
+  };
+}
+
 export async function getActivityFeed(params: FeedParams) {
   const range = dayRangeUtc(params.from, params.to);
   const where: Prisma.AdminActivityWhereInput = {
-    ...(params.userId ? { userId: params.userId } : {}),
+    ...(params.userId ? await whereActor(params.userId) : {}),
     ...(params.entity ? { entity: params.entity } : {}),
     ...(params.action ? { action: params.action } : {}),
     ...(range.gte || range.lt ? { createdAt: range } : {}),
@@ -177,10 +204,15 @@ export async function getStaffOverview(now: Date = new Date()) {
   if (admins.length === 0) return [];
   const ids = admins.map((admin) => admin.id);
 
-  const [changeCounts, chatCounts] = await Promise.all([
+  const [changeCounts, suggestionCounts, chatCounts] = await Promise.all([
     dbClient.adminActivity.groupBy({
       by: ['userId'],
       where: { userId: { in: ids } },
+      _count: true,
+    }),
+    dbClient.suggestion.groupBy({
+      by: ['authorId'],
+      where: { ...whereSuggested, authorId: { in: ids } },
       _count: true,
     }),
     dbClient.$queryRaw<{ senderId: string; answered: number }[]>(
@@ -201,6 +233,10 @@ export async function getStaffOverview(now: Date = new Date()) {
       row._count,
     ]),
   );
+  const suggestionsById = new Map(
+    // eslint-disable-next-line no-underscore-dangle
+    suggestionCounts.map((row) => [row.authorId, row._count]),
+  );
   const answeredById = new Map(
     chatCounts.map((row) => [row.senderId, row.answered]),
   );
@@ -216,6 +252,7 @@ export async function getStaffOverview(now: Date = new Date()) {
         lastSeenAt,
         online: isOnline(lastSeenAt, now),
         totalChanges: changesById.get(admin.id) ?? 0,
+        totalSuggestions: suggestionsById.get(admin.id) ?? 0,
         customersAnswered: answeredById.get(admin.id) ?? 0,
       };
     })
@@ -233,7 +270,8 @@ export type HeatmapDay = { date: string; changes: number; chats: number };
 /**
  * Per-day activity for one admin over the last year, bucketed by local day in
  * SQL. Only days with activity are returned. `chats` counts the customers the
- * admin answered that day, from the chat history itself.
+ * admin answered that day, from the chat history itself. For a Helper,
+ * `changes` counts what they suggested that day.
  */
 export async function getHeatmap(
   userId: string,
@@ -242,13 +280,15 @@ export async function getHeatmap(
   const to = localDay(now);
   const from = shiftDay(to, -(HEATMAP_DAYS - 1));
   const since = startOfDay(from);
+  const changesFrom = (await isHelper(userId))
+    ? Prisma.sql`"Suggestion" WHERE "authorId" = ${userId} AND "status" <> 'REPLACED'`
+    : Prisma.sql`"AdminActivity" WHERE "userId" = ${userId}`;
 
   const [changeDays, chatDays] = await Promise.all([
     dbClient.$queryRaw<{ day: string; n: number }[]>(Prisma.sql`
       SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${ADMIN_TIME_ZONE}, 'YYYY-MM-DD') AS day,
              COUNT(*)::int AS n
-      FROM "AdminActivity"
-      WHERE "userId" = ${userId} AND "createdAt" >= ${since}
+      FROM ${changesFrom} AND "createdAt" >= ${since}
       GROUP BY 1`),
     dbClient.$queryRaw<{ day: string; n: number }[]>(Prisma.sql`
       SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${ADMIN_TIME_ZONE}, 'YYYY-MM-DD') AS day,
