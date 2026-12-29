@@ -501,6 +501,58 @@ describe('Colors API (integration)', () => {
     expect(after?.hex).toBe('#0b0b0b');
   });
 
+  it('POST saves the name trimmed and refuses one of only spaces', async () => {
+    const created = await callColors('POST', {
+      name: '  IntTest Trimmed ',
+      hex: '#1a1a1a',
+    });
+    expect(created.body.data.name).toBe('IntTest Trimmed');
+
+    const blank = await callColors('POST', { name: '   ', hex: '#1b1b1b' });
+    expect(blank).toMatchObject({
+      status: 400,
+      body: { message: 'emptyField' },
+    });
+  });
+
+  it('finds colors whose stored names still carry outer spaces', async () => {
+    const old = await prisma.color.create({
+      data: { name: ' IntTest Old ', hex: '#1c1c1c', brandId: brandAId },
+    });
+    const twin = await prisma.color.create({
+      data: { name: 'IntTest Old', hex: '#1d1d1d', brandId: brandAId },
+    });
+    const dup = await callColors('POST', {
+      name: 'IntTest Old',
+      hex: '#1e1e1e',
+      brandId: brandAId,
+    });
+    expect(dup.status).toBe(409);
+
+    // Editing only the code keeps the old name, even beside its twin.
+    const recolored = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: ' IntTest Old ', hex: '#1f1f1f' }],
+    });
+    expect(recolored.status).toBe(200);
+    const kept = await prisma.color.findUnique({ where: { id: old.id } });
+    expect(kept).toMatchObject({ name: ' IntTest Old ', hex: '#1f1f1f' });
+
+    const taken = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: 'IntTest Old' }],
+    });
+    expect(taken.status).toBe(409);
+    const blank = await callColors('PUT', {
+      colorPairs: [{ id: twin.id, name: '  ' }],
+    });
+    expect(blank.body.message).toBe('emptyField');
+    const renamed = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: ' IntTest Older ' }],
+    });
+    expect(renamed.status).toBe(200);
+    const after = await prisma.color.findUnique({ where: { id: old.id } });
+    expect(after?.name).toBe('IntTest Older');
+  });
+
   it('concurrent unbranded POSTs create only one color', async () => {
     const results = await Promise.all([
       callColors('POST', { name: 'IntTest Racing Red', hex: '#0c0c0c' }),
@@ -555,6 +607,34 @@ describe('Colors API (integration)', () => {
     expect(after?.brandId).toBe(brand.id);
   });
 
+  it('deleting a brand sees a clash hidden by outer spaces', async () => {
+    const brand = await prisma.brand.create({
+      data: { name: 'IntTest Brand Spaced' },
+    });
+    // A row the name cleanup had to skip still carries its spaces.
+    await prisma.color.create({
+      data: {
+        name: ' IntTest Seeded Blue ',
+        hex: '#0d0d0d',
+        brandId: brand.id,
+      },
+    });
+    const handler = (await import('@/pages/api/brand/index.page')).default;
+    const { req, res } = createMocks({
+      method: 'DELETE',
+      url: `/api/brand?id=${brand.id}`,
+      query: { id: brand.id },
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    await handler(
+      req as unknown as NextApiRequest,
+      res as unknown as NextApiResponse,
+    );
+    expect(res._getStatusCode()).toBe(409);
+    // Its spaced name would slip past the prefix cleanup in afterAll.
+    await prisma.color.deleteMany({ where: { brandId: brand.id } });
+  });
+
   it('deleting a brand leaves its colors unbranded', async () => {
     const brand = await prisma.brand.create({
       data: { name: 'IntTest Brand Doomed' },
@@ -582,5 +662,28 @@ describe('Colors API (integration)', () => {
       res as unknown as NextApiResponse,
     );
     expect(res._getStatusCode()).toBe(405);
+  });
+
+  it('refuses a color code that is not #RRGGBB', async () => {
+    const created = await callColors('POST', {
+      name: 'IntTest Bad Hex',
+      hex: 'zzz',
+    });
+    expect(created.status).toBe(400);
+    expect(created.body.message).toBe('invalidColorHex');
+
+    // Saved before the check existed: still renamable, but not re-breakable.
+    const old = await prisma.color.create({
+      data: { name: 'IntTest Old Hex', hex: 'zzz' },
+    });
+    const renamed = await callColors('PUT', {
+      colorPairs: [{ id: old.id, name: 'IntTest Old Renamed' }],
+    });
+    expect(renamed.status).toBe(200);
+    const broken = await callColors('PUT', {
+      colorPairs: [{ id: old.id, hex: '#12' }],
+    });
+    expect(broken.status).toBe(400);
+    expect(broken.body.message).toBe('invalidColorHex');
   });
 });

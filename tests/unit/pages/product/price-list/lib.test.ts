@@ -14,6 +14,8 @@ import {
   PRICE_ID_COLUMN,
   PRICE_ID_HEADER,
   PRICE_LIST_SHEET_NAME,
+  PRICE_SALE_COLUMN,
+  PRICE_SALE_HEADER,
   toggleAllBrands,
   toggleAllCategories,
 } from '@/pages/admin/prices/priceList/lib';
@@ -308,6 +310,24 @@ describe('buildPriceListBlob', () => {
     expect(sheet.getCell('C3').value).toBe(1283);
     expect(sheet.getCell('F3').value).toBe(6415);
     expect(sheet.getCell('H3').value).toBe(null);
+  });
+
+  it('quotes a running sale, but keeps the regular price for upload', async () => {
+    const onSale = sectionsFor({
+      priceInTmt: '1960',
+      displayPriceTmt: '1960',
+      salePriceTmt: '1500',
+    });
+    const rates = [{ id: 1, name: 'Manat', rate: 19.6, isDefault: true }];
+
+    const list = await readSheet(await buildPriceListBlob(onSale, rates));
+    const upload = await readSheet(
+      await buildPriceListBlob(onSale, rates, 'PRICES', { editable: true }),
+    );
+
+    expect(list.getCell('C3').value).toBe(1500);
+    expect(list.getCell('F3').value).toMatchObject({ result: 7500 });
+    expect(upload.getCell('C3').value).toMatchObject({ result: 1960 });
   });
 
   // A legacy row whose manat figure was never a number is passed through as the
@@ -1038,5 +1058,393 @@ describe('buildPriceListBlob with columns and withIds', () => {
     );
     expect(sheet.getCell('B3').value).toBe('128gb 8gb ram (sold out)');
     expect(sheet.getCell('B3').font.color?.argb).toBe('FF808080');
+  });
+});
+
+describe('sale price round trip through buildPriceListBlob -> parsePriceSheet', () => {
+  const rates = [{ id: 1, name: 'Manat', rate: 19.6, isDefault: true }];
+  const sectionsFor = (prices: Prices[]) =>
+    buildPriceSections(prices, tree, ['phones'], 'tk', {
+      includeOutOfStock: true,
+    });
+
+  const editAndBuffer = async (
+    blob: Blob,
+    mutate: (sheet: import('exceljs').Worksheet) => void,
+  ): Promise<ArrayBuffer> => {
+    const ExcelJS = await import('exceljs');
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await blob.arrayBuffer());
+    mutate(workbook.getWorksheet(PRICE_LIST_SHEET_NAME)!);
+    return (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
+  };
+
+  it('writes a hidden sale marker column next to IDs only when ids and a sale are present', async () => {
+    const onSale = sectionsFor([
+      price({
+        id: 's1',
+        price: '100',
+        priceInTmt: '1960',
+        displayPriceTmt: '1960',
+        salePriceTmt: '1500',
+      }),
+    ]);
+
+    const withIdsSheet = await readSheet(
+      await buildPriceListBlob(onSale, rates, 'PRICES', { withIds: true }),
+    );
+    expect(withIdsSheet.getCell('C3').value).toBe(1500);
+    expect(withIdsSheet.getCell('D3').value).toBe(100);
+    expect(withIdsSheet.getColumn(PRICE_SALE_COLUMN).hidden).toBe(true);
+    expect(withIdsSheet.getCell(1, PRICE_SALE_COLUMN).value).toBe(
+      PRICE_SALE_HEADER,
+    );
+    expect(withIdsSheet.getCell(3, PRICE_SALE_COLUMN).value).toEqual(
+      expect.any(String),
+    );
+
+    const editableSheet = await readSheet(
+      await buildPriceListBlob(onSale, rates, 'PRICES', { editable: true }),
+    );
+    expect(editableSheet.getCell('C3').value).toMatchObject({
+      formula: 'ROUNDUP(D3*H3,0)',
+      result: 1960,
+    });
+    expect(editableSheet.getCell(1, PRICE_SALE_COLUMN).value).toBe(null);
+    expect(editableSheet.getCell(3, PRICE_SALE_COLUMN).value).toBe(null);
+
+    const plainSheet = await readSheet(
+      await buildPriceListBlob(onSale, rates, 'PRICES'),
+    );
+    expect(plainSheet.getCell('C3').value).toBe(1500);
+    expect(plainSheet.getCell(1, PRICE_ID_COLUMN).value).toBe(null);
+    expect(plainSheet.getCell(1, PRICE_SALE_COLUMN).value).toBe(null);
+    expect(plainSheet.getCell(3, PRICE_SALE_COLUMN).value).toBe(null);
+  });
+
+  it('round-trips a sale row whose regular price is a formula (untouched, manat edited, USD edited)', async () => {
+    const regularPrice = price({
+      id: 'formula-row',
+      price: '100',
+      priceInTmt: '1960',
+      displayPriceTmt: '1960',
+      salePriceTmt: null,
+    });
+    const salePrice = { ...regularPrice, salePriceTmt: '1500' };
+
+    const saleBlob = await buildPriceListBlob(
+      sectionsFor([salePrice]),
+      rates,
+      'PRICES',
+      { withIds: true },
+    );
+    const regularBlob = await buildPriceListBlob(
+      sectionsFor([regularPrice]),
+      rates,
+      'PRICES',
+      { withIds: true },
+    );
+
+    // Untouched: sale row restores regular formula semantics (tmt: '').
+    const untouchedSale = await parsePriceSheet(await saleBlob.arrayBuffer());
+    const untouchedRegular = await parsePriceSheet(
+      await regularBlob.arrayBuffer(),
+    );
+    expect(untouchedSale.rows).toEqual([
+      {
+        row: 3,
+        id: 'formula-row',
+        usd: '100',
+        tmt: '',
+        section: 'tk:phones',
+      },
+    ]);
+    expect(untouchedSale.rows).toEqual(untouchedRegular.rows);
+
+    // Numerically equivalent sale text ('1500.00') still counts as untouched.
+    const sameNumericSale = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('C3').value = '1500.00';
+      }),
+    );
+    expect(sameNumericSale.rows[0].tmt).toBe('');
+
+    // Manat edited: returns the typed manat figure.
+    const manatEdited = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('C3').value = 1800;
+      }),
+    );
+    expect(manatEdited.rows).toEqual([
+      {
+        row: 3,
+        id: 'formula-row',
+        usd: '100',
+        tmt: '1800',
+        section: 'tk:phones',
+      },
+    ]);
+
+    // USD edited only: yields the exact same ParsedPriceRow as on a non-sale row.
+    const usdEditedSale = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    const usdEditedRegular = await parsePriceSheet(
+      await editAndBuffer(regularBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    expect(usdEditedSale.rows).toEqual([
+      {
+        row: 3,
+        id: 'formula-row',
+        usd: '120',
+        tmt: '',
+        section: 'tk:phones',
+      },
+    ]);
+    expect(usdEditedSale.rows).toEqual(usdEditedRegular.rows);
+  });
+
+  it('round-trips a sale row whose regular price is pinned (untouched, manat edited, USD edited)', async () => {
+    const regularPrice = price({
+      id: 'pinned-row',
+      price: '100',
+      priceInTmt: '1999',
+      displayPriceTmt: '1999',
+      salePriceTmt: null,
+    });
+    const salePrice = { ...regularPrice, salePriceTmt: '1500' };
+
+    const saleBlob = await buildPriceListBlob(
+      sectionsFor([salePrice]),
+      rates,
+      'PRICES',
+      { withIds: true },
+    );
+    const regularBlob = await buildPriceListBlob(
+      sectionsFor([regularPrice]),
+      rates,
+      'PRICES',
+      { withIds: true },
+    );
+
+    // Untouched: restores the pinned regular figure.
+    const untouchedSale = await parsePriceSheet(await saleBlob.arrayBuffer());
+    const untouchedRegular = await parsePriceSheet(
+      await regularBlob.arrayBuffer(),
+    );
+    expect(untouchedSale.rows).toEqual([
+      {
+        row: 3,
+        id: 'pinned-row',
+        usd: '100',
+        tmt: '1999',
+        section: 'tk:phones',
+      },
+    ]);
+    expect(untouchedSale.rows).toEqual(untouchedRegular.rows);
+
+    // Manat edited: returns the typed manat figure.
+    const manatEdited = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('C3').value = 2100;
+      }),
+    );
+    expect(manatEdited.rows).toEqual([
+      {
+        row: 3,
+        id: 'pinned-row',
+        usd: '100',
+        tmt: '2100',
+        section: 'tk:phones',
+      },
+    ]);
+
+    // USD edited only: yields the exact same ParsedPriceRow as on a non-sale row.
+    const usdEditedSale = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    const usdEditedRegular = await parsePriceSheet(
+      await editAndBuffer(regularBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    expect(usdEditedSale.rows).toEqual([
+      {
+        row: 3,
+        id: 'pinned-row',
+        usd: '120',
+        tmt: '1999',
+        section: 'tk:phones',
+      },
+    ]);
+    expect(usdEditedSale.rows).toEqual(usdEditedRegular.rows);
+  });
+
+  it('round-trips a sale row in the no-rate branch (untouched, manat edited, USD edited)', async () => {
+    const regularPrice = price({
+      id: 'no-rate-row',
+      price: '100',
+      priceInTmt: '1960',
+      displayPriceTmt: '1960',
+      salePriceTmt: null,
+    });
+    const salePrice = { ...regularPrice, salePriceTmt: '1500' };
+
+    const saleBlob = await buildPriceListBlob(
+      sectionsFor([salePrice]),
+      [],
+      'PRICES',
+      { withIds: true },
+    );
+    const regularBlob = await buildPriceListBlob(
+      sectionsFor([regularPrice]),
+      [],
+      'PRICES',
+      { withIds: true },
+    );
+
+    // Untouched: restores stored regular priceInTmt.
+    const untouchedSale = await parsePriceSheet(await saleBlob.arrayBuffer());
+    const untouchedRegular = await parsePriceSheet(
+      await regularBlob.arrayBuffer(),
+    );
+    expect(untouchedSale.rows).toEqual([
+      {
+        row: 3,
+        id: 'no-rate-row',
+        usd: '100',
+        tmt: '1960',
+        section: 'tk:phones',
+      },
+    ]);
+    expect(untouchedSale.rows).toEqual(untouchedRegular.rows);
+
+    // Manat edited: returns the typed manat figure.
+    const manatEdited = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('C3').value = 1800;
+      }),
+    );
+    expect(manatEdited.rows).toEqual([
+      {
+        row: 3,
+        id: 'no-rate-row',
+        usd: '100',
+        tmt: '1800',
+        section: 'tk:phones',
+      },
+    ]);
+
+    // USD edited only: yields the exact same ParsedPriceRow as on a non-sale row.
+    const usdEditedSale = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    const usdEditedRegular = await parsePriceSheet(
+      await editAndBuffer(regularBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    expect(usdEditedSale.rows).toEqual([
+      {
+        row: 3,
+        id: 'no-rate-row',
+        usd: '120',
+        tmt: '1960',
+        section: 'tk:phones',
+      },
+    ]);
+    expect(usdEditedSale.rows).toEqual(usdEditedRegular.rows);
+  });
+
+  it('round-trips a sale row with non-numeric USD (untouched, manat edited, USD edited)', async () => {
+    const regularPrice = price({
+      id: 'bad-usd-row',
+      price: 'NaN',
+      priceInTmt: '1960',
+      displayPriceTmt: '1960',
+      salePriceTmt: null,
+    });
+    const salePrice = { ...regularPrice, salePriceTmt: '1500' };
+
+    const saleBlob = await buildPriceListBlob(
+      sectionsFor([salePrice]),
+      rates,
+      'PRICES',
+      { withIds: true },
+    );
+    const regularBlob = await buildPriceListBlob(
+      sectionsFor([regularPrice]),
+      rates,
+      'PRICES',
+      { withIds: true },
+    );
+
+    const untouchedSale = await parsePriceSheet(await saleBlob.arrayBuffer());
+    const untouchedRegular = await parsePriceSheet(
+      await regularBlob.arrayBuffer(),
+    );
+    expect(untouchedSale.rows).toEqual(untouchedRegular.rows);
+    expect(untouchedSale.rows[0].tmt).toBe('1960');
+
+    const manatEdited = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('C3').value = 1750;
+      }),
+    );
+    expect(manatEdited.rows[0].tmt).toBe('1750');
+
+    const usdEditedSale = await parsePriceSheet(
+      await editAndBuffer(saleBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    const usdEditedRegular = await parsePriceSheet(
+      await editAndBuffer(regularBlob, (sheet) => {
+        sheet.getCell('D3').value = 120;
+      }),
+    );
+    expect(usdEditedSale.rows).toEqual(usdEditedRegular.rows);
+  });
+
+  it('parses older downloads without the sale marker column unchanged', async () => {
+    const blob = await buildPriceListBlob(
+      sectionsFor([
+        price({
+          id: 'legacy-row',
+          price: '100',
+          priceInTmt: '1960',
+          displayPriceTmt: '1960',
+          salePriceTmt: '1500',
+        }),
+      ]),
+      rates,
+      'PRICES',
+      { withIds: true },
+    );
+
+    // Strip the sale column to simulate an older download without it.
+    const olderBuffer = await editAndBuffer(blob, (sheet) => {
+      sheet.getCell(1, PRICE_SALE_COLUMN).value = null;
+      sheet.getCell(3, PRICE_SALE_COLUMN).value = null;
+    });
+
+    const parsed = await parsePriceSheet(olderBuffer);
+    expect(parsed.rows).toEqual([
+      {
+        row: 3,
+        id: 'legacy-row',
+        usd: '100',
+        tmt: '1500',
+        section: 'tk:phones',
+      },
+    ]);
   });
 });

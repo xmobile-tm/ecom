@@ -20,7 +20,7 @@ import {
 import { UserOrder, UserOrderStatus } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import OrderCard from './components/OrderCard';
 import OrderFilters from './components/OrderFilters';
 import OrderTable from './components/OrderTable';
@@ -48,7 +48,7 @@ export default function UserOrdersPage() {
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
   // Filters
-  const [status, setStatus] = useState<UserOrderStatus | undefined>();
+  const [status, setStatus] = useState<UserOrderStatus>();
   const [searchKeyword, setSearchKeyword] = useState('');
   const [debouncedSearchKeyword, setDebouncedSearchKeyword] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -59,10 +59,13 @@ export default function UserOrdersPage() {
   const [limit, setLimit] = useState(20);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const latestRequest = useRef(0);
 
   const fetchOrders = async () => {
     if (!accessToken) return;
 
+    latestRequest.current += 1;
+    const request = latestRequest.current;
     setLoading(true);
     try {
       const result = await getOrdersList({
@@ -75,6 +78,8 @@ export default function UserOrdersPage() {
         limit,
         fetchWithCreds,
       });
+      // A newer request has started: this answer is for old filters.
+      if (request !== latestRequest.current) return;
 
       if (result.success && result.data) {
         setOrders(result.data.orders);
@@ -88,6 +93,7 @@ export default function UserOrdersPage() {
         });
       }
     } catch (error) {
+      if (request !== latestRequest.current) return;
       console.error('Error fetching orders:', error);
       setSnackbarOpen(true);
       setSnackbarMessage({
@@ -95,7 +101,7 @@ export default function UserOrdersPage() {
         severity: 'error',
       });
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
@@ -111,16 +117,27 @@ export default function UserOrdersPage() {
 
     fetchOrders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, accessToken, page, limit]);
+  }, [
+    user,
+    accessToken,
+    page,
+    limit,
+    status,
+    debouncedSearchKeyword,
+    dateFrom,
+    dateTo,
+  ]);
 
   // Debounce search keyword
   useEffect(() => {
     const timer = setTimeout(() => {
+      if (searchKeyword === debouncedSearchKeyword) return;
       setDebouncedSearchKeyword(searchKeyword);
+      setPage(1);
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchKeyword]);
+  }, [searchKeyword, debouncedSearchKeyword]);
 
   const handleClearFilters = () => {
     setStatus(undefined);
@@ -131,14 +148,13 @@ export default function UserOrdersPage() {
     setPage(1);
   };
 
-  // Fetch orders when filters change
-  useEffect(() => {
-    if (user && accessToken) {
+  // Changing a filter goes back to page 1 in the same render: one request.
+  const changeFilter =
+    <T,>(setValue: (value: T) => void) =>
+    (value: T) => {
+      setValue(value);
       setPage(1);
-      fetchOrders();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, debouncedSearchKeyword, dateFrom, dateTo]);
+    };
 
   return (
     <AdminLayout titleKey="adminNavOrders">
@@ -166,10 +182,10 @@ export default function UserOrdersPage() {
             searchKeyword={searchKeyword}
             dateFrom={dateFrom}
             dateTo={dateTo}
-            onStatusChange={setStatus}
+            onStatusChange={changeFilter(setStatus)}
             onSearchKeywordChange={setSearchKeyword}
-            onDateFromChange={setDateFrom}
-            onDateToChange={setDateTo}
+            onDateFromChange={changeFilter(setDateFrom)}
+            onDateToChange={changeFilter(setDateTo)}
             onClear={handleClearFilters}
           />
 

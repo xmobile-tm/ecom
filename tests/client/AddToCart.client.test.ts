@@ -89,3 +89,21 @@ describe('AddToCart quantity input', () => {
     expect(putBodies()).toEqual([{ id: 'c1', quantity: 999 }]);
   });
 });
+
+describe('AddToCart without a price', () => {
+  it('adds nothing while the price is still null', () => {
+    vi.mocked(fetchWithoutCreds).mockReset();
+    const { getByRole } = renderWithProviders(
+      createElement(AddToCart, {
+        cartAction: 'add',
+        productId: 'p1',
+        price: null as unknown as string,
+        setTotalPrice: vi.fn(),
+      }),
+    );
+
+    fireEvent.click(getByRole('button'));
+
+    expect(fetchWithoutCreds).not.toHaveBeenCalled();
+  });
+});

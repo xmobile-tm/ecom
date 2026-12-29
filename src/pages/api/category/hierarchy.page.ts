@@ -8,6 +8,7 @@ import {
   collectActiveSubtreeCategoryIds,
   nextSiblingSortOrder,
 } from '@/lib/categoryHierarchy';
+import { popularRootLimitReached } from '@/lib/categoryWrites';
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
 import { revalidateInBackground } from '@/lib/revalidate';
 import { categoryRevalidationPaths } from '@/lib/revalidateTargets';
@@ -16,10 +17,7 @@ import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
 import { isStaff } from '@/pages/api/utils/staffAuth';
-import {
-  POPULAR_CATEGORIES_SECTION_MAX,
-  POPULAR_ROOT_LIMIT_CODE,
-} from '@/pages/lib/popularCategoriesLayout';
+import { POPULAR_ROOT_LIMIT_CODE } from '@/pages/lib/popularCategoriesLayout';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiResponse } from 'next';
 
@@ -165,17 +163,28 @@ async function handleSetParent(
 
   const sortOrder = await nextSiblingSortOrder(newPredecessorId);
 
+  // Only a top-level category can be popular: moving under a parent clears the
+  // flag, and so does arriving at the top level with the limit already full.
+  let { popular } = cat;
+  if (newPredecessorId != null) {
+    popular = false;
+  } else if (popular && cat.predecessorId != null) {
+    popular = !(await popularRootLimitReached(categoryId));
+  }
+
   await dbClient.category.update({
     where: { id: categoryId },
     data: {
       predecessorId: newPredecessorId,
       sortOrder,
+      popular,
     },
   });
 
   recordCategoryUpdated(actorId, cat, {
     ...cat,
     predecessorId: newPredecessorId,
+    popular,
   }).catch(() => undefined);
 
   // Both parents' grids, plus the moved category itself: `/category/{slug}`
@@ -220,23 +229,11 @@ async function handleSetPopular(
     };
   }
 
-  if (popular === true && !cat.popular) {
-    const popularRootCount = await dbClient.category.count({
-      where: {
-        predecessorId: null,
-        deletedAt: null,
-        popular: true,
-      },
-    });
-    if (popularRootCount >= POPULAR_CATEGORIES_SECTION_MAX) {
-      return {
-        status: 400,
-        resp: {
-          success: false,
-          message: POPULAR_ROOT_LIMIT_CODE,
-        },
-      };
-    }
+  if (popular === true && !cat.popular && (await popularRootLimitReached())) {
+    return {
+      status: 400,
+      resp: { success: false, message: POPULAR_ROOT_LIMIT_CODE },
+    };
   }
 
   await dbClient.category.update({

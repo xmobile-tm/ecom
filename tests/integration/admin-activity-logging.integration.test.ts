@@ -181,6 +181,27 @@ describe('Admin activity logging (integration)', () => {
     expect(deleteRow.meta).toMatchObject({ name: 'ActLog Teal' });
   });
 
+  it('records a color brand change by brand names, not ids', async () => {
+    const brand = await prisma.brand.create({
+      data: { name: 'ActLog Color Brand' },
+    });
+    const color = await prisma.color.create({
+      data: { name: 'ActLog Move', hex: '#222222' },
+    });
+    await call('@/pages/api/colors/index.page', {
+      method: 'PUT',
+      url: '/api/colors',
+      body: { colorPairs: [{ id: color.id, brandId: brand.id }] },
+    });
+    const updateRow = await activityFor('COLOR', 'UPDATE', color.id);
+    expect(updateRow.meta).toEqual({
+      name: 'ActLog Move',
+      changes: { brand: { from: null, to: 'ActLog Color Brand' } },
+    });
+    await prisma.color.delete({ where: { id: color.id } });
+    await prisma.brand.delete({ where: { id: brand.id } });
+  });
+
   it('does not log a color update that changes nothing', async () => {
     const color = await prisma.color.create({
       data: { name: 'ActLog Same', hex: '#111111' },

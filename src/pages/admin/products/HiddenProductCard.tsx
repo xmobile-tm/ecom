@@ -3,20 +3,22 @@ import { parseName } from '@/pages/lib/utils';
 import { fontClassName, hairline, navy } from '@/styles/theme';
 import ImageNotSupportedOutlinedIcon from '@mui/icons-material/ImageNotSupportedOutlined';
 import { Box, Typography } from '@mui/material';
-import Link from 'next/link';
 
 /** Compact product card: photo (or an icon when there is none), name, price. */
 export default function HiddenProductCard({
   item,
   locale,
+  onEdit,
 }: {
   item: OverviewHiddenProduct;
   locale: string;
+  onEdit: (productId: string) => void;
 }) {
   return (
     <Box
-      component={Link}
-      href={`/product/${item.slug}`}
+      component="button"
+      type="button"
+      onClick={() => onEdit(item.id)}
       data-testid="hidden-product-card"
       sx={{
         display: 'flex',
@@ -24,10 +26,13 @@ export default function HiddenProductCard({
         gap: 0.75,
         p: 1,
         minWidth: 0,
+        width: '100%',
+        font: 'inherit',
+        textAlign: 'left',
+        cursor: 'pointer',
         borderRadius: 2.5,
         border: `1px solid ${hairline}`,
         color: 'inherit',
-        textDecoration: 'none',
         backgroundColor: '#fff',
         transition: 'box-shadow .15s, transform .15s',
         '&:hover': {

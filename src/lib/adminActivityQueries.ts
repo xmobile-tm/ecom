@@ -165,6 +165,8 @@ export async function getStaffPresence(now: Date = new Date()) {
   }));
 }
 
+// "Answered" means written as staff. What a person sent before being promoted
+// carries the FREE role: that was their own support chat.
 export async function getStaffOverview(now: Date = new Date()) {
   const admins = await dbClient.user.findMany({
     where: whereActiveStaff,
@@ -185,6 +187,7 @@ export async function getStaffOverview(now: Date = new Date()) {
         FROM "ChatMessage"
         WHERE "senderId" IN (${Prisma.join(ids)})
           AND "sessionId" <> ${STAFF_GROUP_SESSION_ID}
+          AND "senderRole" <> 'FREE'
         GROUP BY "senderId"`,
     ),
   ]);
@@ -247,6 +250,7 @@ export async function getHeatmap(
       WHERE "senderId" = ${userId}
         AND "createdAt" >= ${since}
         AND "sessionId" <> ${STAFF_GROUP_SESSION_ID}
+        AND "senderRole" <> 'FREE'
       GROUP BY 1`),
   ]);
 

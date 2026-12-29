@@ -16,6 +16,7 @@ import {
   categoryRevalidationPaths,
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
+import { isBlankLocaleName, trimLocaleName } from '@/lib/trimName';
 import {
   POPULAR_CATEGORIES_SECTION_MAX,
   POPULAR_ROOT_LIMIT_CODE,
@@ -64,6 +65,21 @@ type CategoryWriteActor = {
   activityMeta?: Prisma.InputJsonObject;
 };
 
+/** Whether no other top-level category can be marked popular. */
+export async function popularRootLimitReached(
+  categoryId?: string,
+): Promise<boolean> {
+  const count = await dbClient.category.count({
+    where: {
+      predecessorId: null,
+      deletedAt: null,
+      popular: true,
+      ...(categoryId != null ? { NOT: { id: categoryId } } : {}),
+    },
+  });
+  return count >= POPULAR_CATEGORIES_SECTION_MAX;
+}
+
 export async function createCategory(
   actor: CategoryWriteActor,
   input: NewCategory,
@@ -83,10 +99,10 @@ export async function createCategory(
     }
   }
 
-  const parsedName = JSON.parse(input.name || '{}');
-  const categoryEnglishName = parsedName?.en;
+  const name = trimLocaleName(input.name || '{}');
+  const categoryEnglishName = JSON.parse(name)?.en;
 
-  if (!categoryEnglishName || categoryEnglishName.trim() === '') {
+  if (!categoryEnglishName) {
     return { success: false, message: 'englishNameRequired', status: 400 };
   }
 
@@ -111,31 +127,23 @@ export async function createCategory(
   }
 
   const predecessorKey = predId != null && predId !== '' ? predId : null;
-  const { popular } = input;
+  // Only a top-level category can be popular.
+  const popular = predecessorKey === null && input.popular === true;
 
-  if (predecessorKey === null && popular === true) {
-    const count = await dbClient.category.count({
-      where: {
-        predecessorId: null,
-        deletedAt: null,
-        popular: true,
-      },
-    });
-    if (count >= POPULAR_CATEGORIES_SECTION_MAX) {
-      return { success: false, message: POPULAR_ROOT_LIMIT_CODE, status: 400 };
-    }
+  if (popular && (await popularRootLimitReached())) {
+    return { success: false, message: POPULAR_ROOT_LIMIT_CODE, status: 400 };
   }
 
   const sortOrder = await nextSiblingSortOrder(predecessorKey);
 
   const category = await dbClient.category.create({
     data: {
-      name: input.name,
+      name,
       slug: categorySlug,
       predecessorId: predecessorKey,
       sortOrder,
       imgUrl: input.image != null ? await input.image() : undefined,
-      popular: popular ?? false,
+      popular,
     },
   });
 
@@ -220,31 +228,39 @@ export async function editCategory(
     return { success: false, message: CATEGORY_NOT_FOUND, status: 404 };
   }
 
-  const { popular } = edit;
+  let { popular } = edit;
   const predId = edit.predecessorId;
 
   const willBeAtRoot =
     predId !== undefined
       ? predId === '' || predId === null
       : existingCat.predecessorId === null;
-  const isBecomingPopularAtRoot = popular === true && willBeAtRoot;
+  // A flag a nested category still carries, now coming to the top level.
+  const arrivingPopular =
+    willBeAtRoot && existingCat.predecessorId !== null && existingCat.popular;
 
-  if (isBecomingPopularAtRoot) {
-    const count = await dbClient.category.count({
-      where: {
-        predecessorId: null,
-        deletedAt: null,
-        popular: true,
-        NOT: { id: categoryId },
-      },
-    });
-    if (count >= POPULAR_CATEGORIES_SECTION_MAX) {
+  if (!willBeAtRoot) {
+    // Only a top-level category counts as popular, so a move under another one
+    // clears the flag, whatever the form's hidden checkbox says.
+    if (predId != null && predId !== existingCat.predecessorId) popular = false;
+  } else if (
+    (popular === true || (arrivingPopular && popular === undefined)) &&
+    (await popularRootLimitReached(categoryId))
+  ) {
+    // With the limit full, an old flag is dropped; a new one is refused.
+    if (!arrivingPopular) {
       return { success: false, message: POPULAR_ROOT_LIMIT_CODE, status: 400 };
     }
+    popular = false;
   }
 
   const data: Partial<Category> = {};
-  if (edit.name !== undefined) data.name = edit.name;
+  if (edit.name !== undefined) {
+    if (isBlankLocaleName(edit.name)) {
+      return { success: false, message: 'englishNameRequired', status: 400 };
+    }
+    data.name = trimLocaleName(edit.name);
+  }
   if (popular !== undefined) data.popular = popular;
 
   if (predId !== undefined) {

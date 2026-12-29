@@ -2,6 +2,7 @@ import { logAdminActivity } from '@/lib/adminActivity';
 import dbClient from '@/lib/dbClient';
 import { Revalidatable, revalidateInBackground } from '@/lib/revalidate';
 import { productRevalidationPaths } from '@/lib/revalidateTargets';
+import { trimName } from '@/lib/trimName';
 import type { Brand, Prisma } from '@prisma/client';
 
 /**
@@ -12,6 +13,7 @@ import type { Brand, Prisma } from '@prisma/client';
 /** Refusal messages the admin page shows. */
 export const BRAND_EXISTS = 'Brand already exists';
 export const BRAND_NOT_FOUND = 'brandNotFound';
+export const BRAND_NAME_REQUIRED = 'Name is required';
 
 export type BrandWriteResult = {
   success: boolean;
@@ -40,13 +42,32 @@ export async function brandProductPaths(brandId: string): Promise<string[]> {
   return productRevalidationPaths(products.map((product) => product.id));
 }
 
+/**
+ * Whether another brand has this (trimmed) name. Older rows may still hold
+ * spaces around theirs, so an exact lookup would miss them.
+ */
+async function brandNameTaken(name: string, ownId?: string): Promise<boolean> {
+  const similar = await dbClient.brand.findMany({
+    where: { name: { contains: name } },
+    select: { id: true, name: true },
+  });
+  return similar.some(
+    (brand) => brand.id !== ownId && trimName(brand.name) === name,
+  );
+}
+
 /** A new brand goes last in the storefront brand filter. */
 export async function createBrand(
   actor: BrandWriteActor,
-  name: string,
+  rawName: string,
 ): Promise<BrandWriteResult> {
-  const existing = await dbClient.brand.findUnique({ where: { name } });
-  if (existing) return { success: false, message: BRAND_EXISTS, status: 400 };
+  const name = trimName(rawName);
+  if (!name) {
+    return { success: false, message: BRAND_NAME_REQUIRED, status: 400 };
+  }
+  if (await brandNameTaken(name)) {
+    return { success: false, message: BRAND_EXISTS, status: 400 };
+  }
 
   const last = await dbClient.brand.findFirst({
     orderBy: { sortOrder: 'desc' },
@@ -69,9 +90,13 @@ export async function createBrand(
 export async function renameBrand(
   actor: BrandWriteActor,
   brandId: string,
-  name: string,
+  rawName: string,
   res: Revalidatable,
 ): Promise<BrandWriteResult> {
+  const name = trimName(rawName);
+  if (!name) {
+    return { success: false, message: BRAND_NAME_REQUIRED, status: 400 };
+  }
   const previous = await dbClient.brand.findUnique({
     where: { id: brandId },
     select: { name: true },
@@ -79,14 +104,8 @@ export async function renameBrand(
   if (previous == null) {
     return { success: false, message: BRAND_NOT_FOUND, status: 404 };
   }
-  if (previous.name !== name) {
-    const taken = await dbClient.brand.findUnique({
-      where: { name },
-      select: { id: true },
-    });
-    if (taken != null && taken.id !== brandId) {
-      return { success: false, message: BRAND_EXISTS, status: 400 };
-    }
+  if (previous.name !== name && (await brandNameTaken(name, brandId))) {
+    return { success: false, message: BRAND_EXISTS, status: 400 };
   }
 
   const brand = await dbClient.brand.update({

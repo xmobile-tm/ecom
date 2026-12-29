@@ -17,6 +17,7 @@ import {
   productIdsReferencingPrices,
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
+import { trimName } from '@/lib/trimName';
 import { squareBracketRegex } from '@/pages/lib/constants';
 import {
   cachedPriceFrom,
@@ -195,6 +196,10 @@ export async function createPrice(
       message: 'Missing required fields',
     });
   }
+  const cleanedName = trimName(String(name));
+  if (cleanedName === '') {
+    return reply(400, { success: false, message: 'emptyField' });
+  }
   const priceFields = {
     priceInTmt,
     // Derived, not pinned to priceInTmt: that is the exact conversion,
@@ -210,7 +215,7 @@ export async function createPrice(
   // product; an invalid id is caught by the foreign key.
   const newPrice = await dbClient.prices.create({
     data: {
-      name,
+      name: cleanedName,
       price,
       ...priceFields,
       categoryId: categoryId ?? null,
@@ -295,6 +300,16 @@ export async function updatePrices(
     return reply(409, { success: false, message: rejected });
   }
 
+  // A new name is saved trimmed. One sent back as stored is left alone.
+  const isRename = (price: PriceEdit) =>
+    typeof price.name === 'string' &&
+    price.name !== currentById.get(price.id as string)!.name;
+  if (
+    pricePairs.some((price) => isRename(price) && trimName(price.name!) === '')
+  ) {
+    return reply(400, { success: false, message: 'emptyField' });
+  }
+
   // Only read when a pair actually moves rate, which most saves do not.
   const rates = pricePairs.some((price) => 'dollarRateId' in price)
     ? await dbClient.dollarRate.findMany({ where: { currency: 'TMT' } })
@@ -305,7 +320,9 @@ export async function updatePrices(
   // and a rejected one leaves the whole batch unapplied.
   const planned = pricePairs.map((price) => {
     const before = currentById.get(price.id as string)!;
-    const data: any = { name: price.name };
+    const data: any = {
+      name: isRename(price) ? trimName(price.name!) : price.name,
+    };
     if (price.price != null) {
       data.price = price.price;
     }

@@ -1,5 +1,6 @@
 import {
   getCategoryMediaUrl,
+  isRemoteImageUrl,
   PRODUCT_IMAGE_FALLBACK,
 } from '@/pages/lib/mediaUrls';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
@@ -47,6 +48,15 @@ interface EditCategoriesDialogProps {
   onSuccess: (message: string, severity?: SnackbarSeverity) => void;
 }
 
+// Not `URL.canParse`, which older phone browsers lack.
+function isUrl(value: string): boolean {
+  try {
+    return Boolean(new URL(value));
+  } catch {
+    return false;
+  }
+}
+
 export default function AddEditCategoriesDialog({
   handleClose,
   editCategoriesModal: {
@@ -69,8 +79,15 @@ export default function AddEditCategoriesDialog({
   const { accessToken } = useUserContext();
   const t = useTranslations();
   const [categoryImageFile, setCategoryImageFile] = useState<File>();
-  const [categoryLogoUrl, setCategoryLogoUrl] = useState<string>();
-  const [categoryImageUrl, setCategoryImageUrl] = useState<string>();
+  // The logo as a data URL while a picked file waits to be saved.
+  const [pickedLogo, setPickedLogo] = useState<string>();
+  // What the URL field holds, which may be half typed. A stored upload is a
+  // file path, so it stays out of the field and only the trash button drops it.
+  const [urlText, setUrlText] = useState(
+    imageUrl != null && isRemoteImageUrl(imageUrl) ? imageUrl : '',
+  );
+  const [logoRemoved, setLogoRemoved] = useState(false);
+  const categoryImageUrl = isUrl(urlText) ? urlText : undefined;
   const [popularChecked, setPopularChecked] = useState(initialPopular ?? false);
   const [predecessorId, setPredecessorId] = useState<string>(
     HIGHEST_LEVEL_CATEGORY_ID,
@@ -93,23 +110,12 @@ export default function AddEditCategoriesDialog({
     setPopularChecked(initialPopular ?? false);
   }, [initialPopular]);
 
-  useEffect(() => {
-    if (imageUrl == null) return;
-    try {
-      new URL(imageUrl);
-      setCategoryImageUrl(imageUrl);
-    } catch (_) {
-      setCategoryLogoUrl(imageUrl);
-    }
-  }, [imageUrl]);
-
   const categoryPreviewSrc = useMemo(() => {
     if (categoryImageUrl) return categoryImageUrl;
-    if (!categoryLogoUrl) return undefined;
-    if (categoryLogoUrl.startsWith('data:')) return categoryLogoUrl;
-    if (categoryLogoUrl.startsWith('http')) return categoryLogoUrl;
-    return getCategoryMediaUrl(categoryLogoUrl) ?? PRODUCT_IMAGE_FALLBACK;
-  }, [categoryImageUrl, categoryLogoUrl]);
+    if (pickedLogo) return pickedLogo;
+    if (logoRemoved || !imageUrl) return undefined;
+    return getCategoryMediaUrl(imageUrl) ?? PRODUCT_IMAGE_FALLBACK;
+  }, [categoryImageUrl, pickedLogo, logoRemoved, imageUrl]);
 
   const addEditCategoryCache = useCallback(
     async (formJson: {
@@ -119,6 +125,7 @@ export default function AddEditCategoriesDialog({
         type: dialogType,
         categoryImageFile,
         categoryImageUrl,
+        removeImage: logoRemoved,
         formJson,
         setCategories,
         selectedCategoryId,
@@ -138,6 +145,7 @@ export default function AddEditCategoriesDialog({
       t,
       categoryImageFile,
       categoryImageUrl,
+      logoRemoved,
       setCategories,
       predecessorId,
     ],
@@ -255,7 +263,7 @@ export default function AddEditCategoriesDialog({
               defaultValue={parsedCategoryName.ru ?? ''}
             />
             <TextField
-              label={`${t('inEnglish')} *`}
+              label={t('inEnglish')}
               name="categoryNameInEnglish"
               required
               className={addEditCategoriesDialogClasses.textField[platform]}
@@ -302,10 +310,13 @@ export default function AddEditCategoriesDialog({
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       setCategoryImageFile(file);
+                      setPickedLogo(undefined);
                       if (file) {
+                        // A URL left in the field would win over the file.
+                        setUrlText('');
                         const reader = new FileReader();
                         reader.onload = () => {
-                          setCategoryLogoUrl(reader.result as string);
+                          setPickedLogo(reader.result as string);
                         };
                         reader.readAsDataURL(file);
                       }
@@ -319,16 +330,10 @@ export default function AddEditCategoriesDialog({
                     className={
                       addEditCategoriesDialogClasses.imgTxtField[platform]
                     }
-                    value={categoryImageUrl ?? ''}
-                    onChange={(event) => {
-                      try {
-                        const { value } = event.target;
-                        new URL(value);
-                        setCategoryImageUrl(value);
-                      } catch (_) {
-                        // do nothing
-                      }
-                    }}
+                    // The browser refuses to submit an unfinished URL.
+                    type="url"
+                    value={urlText}
+                    onChange={(event) => setUrlText(event.target.value)}
                   />
                 </Box>
               </Box>
@@ -346,9 +351,10 @@ export default function AddEditCategoriesDialog({
                   <IconButton
                     className={addEditCategoriesDialogClasses.icon}
                     onClick={() => {
-                      setCategoryLogoUrl(undefined);
-                      setCategoryImageUrl(undefined);
+                      setPickedLogo(undefined);
+                      setUrlText('');
                       setCategoryImageFile(undefined);
+                      setLogoRemoved(true);
                     }}
                   >
                     <DeleteOutlined fontSize="medium" color="error" />

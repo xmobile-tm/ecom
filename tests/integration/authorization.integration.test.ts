@@ -142,6 +142,34 @@ describe('Role-gated API routes (integration)', () => {
     await prisma.user.delete({ where: { id: su.id } });
   });
 
+  it('PUT /api/app-version returns 400 when the hard minimum is higher', async () => {
+    const su = await prisma.user.create({
+      data: {
+        email: `su-order-${Date.now()}@test.local`,
+        name: 'SU',
+        password: 'placeholder',
+        grade: UserRole.SUPERUSER,
+      },
+    });
+    const { generateTokens } = await import('@/pages/api/utils/tokenUtils');
+    const { accessToken } = generateTokens(su.id, UserRole.SUPERUSER);
+
+    const handler = (await import('@/pages/api/app-version.page')).default;
+    const { req, res } = createMocks({
+      method: 'PUT',
+      url: '/api/app-version',
+      headers: { authorization: `Bearer ${accessToken}` },
+      body: { hardMinVersion: '5.0.0', softMinVersion: '1.0.0' },
+    });
+    await handler(
+      req as unknown as NextApiRequest,
+      res as unknown as NextApiResponse,
+    );
+    expect(res._getStatusCode()).toBe(400);
+
+    await prisma.user.delete({ where: { id: su.id } });
+  });
+
   it('POST /api/prices returns 401 for FREE user', async () => {
     const session = await signupTestUser('price-free');
     const prices = (await import('@/pages/api/prices/index.page')).default;

@@ -13,8 +13,9 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import mockRouter from 'next-router-mock';
 import { createElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { renderWithProviders } from '../helpers/renderWithProviders';
 
@@ -200,6 +201,15 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     });
   });
 
+  it('remembers the page size under its own storage key', async () => {
+    window.localStorage.setItem('updatePricesPageSize', '50');
+    await renderPage();
+    expect(
+      screen.getByRole('combobox', { name: 'Rows per page' }).textContent,
+    ).toBe('50');
+    window.localStorage.clear();
+  });
+
   it('keeps the category filter after adding a price', async () => {
     const user = userEvent.setup();
     await renderPage();
@@ -279,6 +289,103 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
       expect(priceReads().at(-1)).toBe('/api/prices?searchKeyword=iph'),
     );
     expect(screen.queryByText('Cable')).toBeNull();
+  });
+
+  it.each([
+    ['Manat · 20', 'all 2 prices'],
+    ['Bazar · 25', 'Recalculate 0 prices'],
+  ])(
+    'counts every price the rate %s rewrites while searching',
+    async (chip, text) => {
+      const user = userEvent.setup();
+      await renderPage();
+      await search('iph');
+      await user.click(screen.getByRole('button', { name: chip }));
+      await user.clear(screen.getByRole('spinbutton'));
+      await user.type(screen.getByRole('spinbutton'), '30');
+      await user.click(
+        screen.getByTestId('CheckCircleOutlineIcon').closest('button')!,
+      );
+
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain(text);
+    },
+  );
+
+  it('names the price in the delete confirmation', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+
+    expect(screen.getByRole('dialog').textContent).toContain('«iPhone»');
+  });
+
+  it('says a rate name is taken without sending it', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: '+ Add rate' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Rate name'), 'Bazar ');
+    await user.type(within(dialog).getByLabelText('Rate'), '22');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(
+      screen.getByText('A rate with this name already exists.'),
+    ).toBeTruthy();
+    expect(sentWith('POST')).toBeUndefined();
+  });
+
+  const leaveTo = async (url: string) => {
+    let held = false;
+    await act(async () => {
+      await mockRouter.push(url).catch(() => {
+        held = true;
+      });
+    });
+    return held;
+  };
+
+  it('holds a way out while edits are unsaved, until discarded', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getAllByRole('checkbox')[0]);
+
+    expect(await leaveTo('/admin/brands')).toBe(true);
+    expect(mockRouter.asPath).toBe('/admin/prices/update');
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+
+    await waitFor(() => expect(mockRouter.asPath).toBe('/admin/brands'));
+    expect(sentWith('PUT')).toBeUndefined();
+  });
+
+  it('saves first when asked to on the way out', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await leaveTo('/admin/brands');
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }),
+    );
+
+    await waitFor(() => expect(mockRouter.asPath).toBe('/admin/brands'));
+    expect(sentWith('PUT')).toBeDefined();
+  });
+
+  it('lets a way out through when nothing is unsaved', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    await renderPage();
+
+    expect(await leaveTo('/admin/brands')).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('renames a rate without sending a rate value', async () => {
@@ -741,5 +848,40 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
     expect(await screen.findByText('iPhone')).toBeTruthy();
+  });
+
+  it('gives the name column all the room the other columns leave on desktop', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query.includes('min-width'),
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        }) as never,
+    );
+    onTestFinished(() => media.mockRestore());
+    await renderPage();
+
+    const table = screen.getByRole('table');
+    const widths = Array.from(table.querySelectorAll('col'), (col) =>
+      parseInt(col.style.width || '0', 10),
+    );
+    expect(widths).toHaveLength(
+      within(table).getAllByRole('columnheader').length,
+    );
+    expect(widths[0]).toBe(0);
+    expect(widths.slice(1).every((width) => width > 0)).toBe(true);
+    // 1366px screen, less the side menu (264), page margins (32) and a
+    // scrollbar (17): the name still gets a comfortable column.
+    const others = widths.reduce((sum, width) => sum + width, 0);
+    expect(1366 - 264 - 32 - 17 - others).toBeGreaterThanOrEqual(230);
+  });
+
+  it('leaves the phone table to size its own columns', async () => {
+    await renderPage();
+    expect(screen.getByRole('table').querySelector('col')).toBeNull();
   });
 });

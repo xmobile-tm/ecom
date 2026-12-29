@@ -37,8 +37,9 @@ import {
   categoryListingPaths,
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
+import { isBlankLocaleName, trimLocaleName } from '@/lib/trimName';
 import { RECOMMENDED_FULL_MESSAGE } from '@/pages/lib/constants';
-import { baseCachedPriceFrom } from '@/pages/lib/priceDisplay';
+import { baseCachedPriceFrom, storedPrice } from '@/pages/lib/priceDisplay';
 import { slugify } from '@/pages/lib/utils';
 import { parseVariantTag } from '@/pages/product/utils';
 import { Prisma, Product } from '@prisma/client';
@@ -136,10 +137,10 @@ export async function createProduct(
     return refuse(brandError ?? 'brandRequired', 400);
   }
 
-  const parsedName = JSON.parse(input.name || '{}');
-  const productEnglishName = parsedName?.en;
+  const name = trimLocaleName(input.name || '{}');
+  const productEnglishName = JSON.parse(name)?.en;
 
-  if (!productEnglishName || productEnglishName.trim() === '') {
+  if (!productEnglishName) {
     return refuse('englishNameRequired', 400);
   }
 
@@ -159,7 +160,7 @@ export async function createProduct(
     return refuse('duplicateProductError', 400);
   }
 
-  const basePrice = input.price || null;
+  const basePrice = storedPrice(input.price);
   const basePriceRow = await getPrice(basePrice);
   const cachedPrice = baseCachedPriceFrom(basePrice, basePriceRow);
   const productTags = input.tags;
@@ -183,7 +184,7 @@ export async function createProduct(
       if (wantsRecommended) await lockRecommendedList(tx);
       let created = await tx.product.create({
         data: {
-          name: input.name,
+          name,
           slug: productSlug,
           categoryId,
           brandId,
@@ -289,14 +290,17 @@ export async function editProduct(
     data.categoryId = edit.categoryId;
   }
   if (edit.name !== undefined) {
-    data.name = edit.name;
+    if (isBlankLocaleName(edit.name)) {
+      return refuse('englishNameRequired', 400);
+    }
+    data.name = trimLocaleName(edit.name);
   }
   if (edit.description !== undefined) {
     data.description = edit.description;
   }
   if (edit.price !== undefined) {
     // Empty clears the base price; the form always posts the field.
-    data.price = edit.price || null;
+    data.price = storedPrice(edit.price);
     const basePriceRow = await getPrice(data.price);
     data.cachedPrice = baseCachedPriceFrom(data.price, basePriceRow);
   }

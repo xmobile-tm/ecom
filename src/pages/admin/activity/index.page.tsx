@@ -22,7 +22,10 @@ import {
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import ActivityFeed, { ActivityFilters } from './ActivityFeed';
+import ActivityFeed, {
+  ActivityFilters,
+  isDateRangeInvalid,
+} from './ActivityFeed';
 import ActivityHeatmap from './ActivityHeatmap';
 import RolesPanel from './RolesPanel';
 import StaffCards from './StaffCards';
@@ -154,6 +157,13 @@ export default function AdminActivityPage() {
       if (!token) return;
       feedRequestId.current += 1;
       const requestId = feedRequestId.current;
+      // The server refuses such a range; the date field says why instead.
+      if (isDateRangeInvalid(filters)) {
+        setFeed({ items: [], nextCursor: null });
+        setError('feed', false);
+        setFeedLoading(false);
+        return;
+      }
       setFeedLoading(true);
       try {
         const response = await fetchWithCreds<FeedPage>({

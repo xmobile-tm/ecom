@@ -1,4 +1,7 @@
-import { writeCategoryWebp } from '@/lib/categoryImage';
+import {
+  deleteUnusedCategoryImage,
+  writeCategoryWebp,
+} from '@/lib/categoryImage';
 import { categorySiblingOrderBy } from '@/lib/categoryHierarchy';
 import {
   CategoryEdit,
@@ -17,7 +20,6 @@ import { localeOptions } from '@/pages/lib/constants';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { ExtendedCategory, ResponseApi } from '@/pages/lib/types';
 import { sanitizeCategoryLocale } from '@/pages/lib/utils';
-import fs from 'fs';
 import multiparty from 'multiparty';
 import { NextApiRequest, NextApiResponse } from 'next';
 
@@ -222,24 +224,37 @@ function handleEditCategory(
         resolve({ success: false, message: err.message, status: 500 });
         return;
       }
+      // The image this save takes off the category, if any.
+      let removed: string | null = null;
       try {
         const edit: CategoryEdit = {
           popular: parsePopularField(fields),
           predecessorId: fields.predecessorId?.[0],
           image: async (existing) => {
             if (files.imageUrl?.length > 0) {
-              if (existing.imgUrl != null && fs.existsSync(existing.imgUrl)) {
-                fs.unlinkSync(existing.imgUrl);
-              }
+              removed = existing.imgUrl;
               return storeCategoryImage(files.imageUrl[0].path);
             }
-            return fields.imageUrl?.length > 0 ? fields.imageUrl[0] : undefined;
+            // An empty value removes the image; no value keeps it.
+            if (fields.imageUrl?.[0] === '') {
+              removed = existing.imgUrl;
+              return null;
+            }
+            return fields.imageUrl?.[0];
           },
         };
         if (fields.name?.length > 0) edit.name = fields.name[0];
-        resolve(
-          await editCategory({ userId }, categoryId as string, edit, res),
+        const result = await editCategory(
+          { userId },
+          categoryId as string,
+          edit,
+          res,
         );
+        // Only once saved: the file stays if another category still uses it.
+        if (result.success && removed != null) {
+          await deleteUnusedCategoryImage(removed);
+        }
+        resolve(result);
       } catch (error) {
         reject(error);
       }
