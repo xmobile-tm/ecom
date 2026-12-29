@@ -1,5 +1,13 @@
 import { PrismaClient } from '@prisma/client';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import type * as Engine from '@/lib/suggestions/engine';
 import type * as Registry from '@/lib/suggestions/registry';
@@ -362,6 +370,108 @@ describe('Product and price suggestion handlers (integration)', () => {
     });
     expect(await approve(card.id, true)).toMatchObject({ ok: true });
     expect((await priceRow()).priceInTmt).toBe('2310');
+  });
+
+  it('compares and describes each price at its own rate, reading the rates once', async () => {
+    const own = await prisma.dollarRate.create({
+      data: { rate: 19, name: `${RUN} own ${n}` },
+    });
+    try {
+      await prisma.prices.update({
+        where: { id: freePriceId },
+        data: { price: '100', priceInTmt: '1900', dollarRateId: own.id },
+      });
+      const onDefault = await made(ann, 'price.edit', priceId, 'amount', {
+        price: '110',
+      });
+      const onOwn = await made(ann, 'price.edit', freePriceId, 'amount', {
+        price: '110',
+      });
+      // Both rates move, each price following its own.
+      await prisma.dollarRate.update({
+        where: { id: rateId },
+        data: { rate: 21 },
+      });
+      await prisma.dollarRate.update({
+        where: { id: own.id },
+        data: { rate: 30 },
+      });
+      await prisma.prices.update({
+        where: { id: priceId },
+        data: { priceInTmt: '2100' },
+      });
+      await prisma.prices.update({
+        where: { id: freePriceId },
+        data: { priceInTmt: '3000' },
+      });
+      await engine.refreshSuggestions();
+      expect(await statusOf(onDefault.id)).toBe('WAITING');
+      expect(await statusOf(onOwn.id)).toBe('WAITING');
+
+      const { sharedReads } = await import('@/lib/suggestions/sharedReads');
+      const { default: client } = await import('@/lib/dbClient');
+      const reads = sharedReads();
+      const { describe: words } = registry.getSuggestionHandler('price.edit')!;
+      const rateReads = vi.spyOn(client.dollarRate, 'findMany');
+      try {
+        expect((await words(onDefault, reads)).lines).toContainEqual({
+          label: 'approvalFieldPriceTmt',
+          from: '2100',
+          to: '2310',
+        });
+        expect((await words(onOwn, reads)).lines).toContainEqual({
+          label: 'approvalFieldPriceTmt',
+          from: '3000',
+          to: '3300',
+        });
+        expect(rateReads).toHaveBeenCalledTimes(1);
+      } finally {
+        rateReads.mockRestore();
+      }
+    } finally {
+      await prisma.dollarRate.delete({ where: { id: own.id } });
+    }
+  });
+
+  it('stays waiting when the rate changes in the middle of a recheck', async () => {
+    await prisma.prices.update({
+      where: { id: freePriceId },
+      data: { price: '100', priceInTmt: '2000' },
+    });
+    const cards = [
+      await made(ann, 'price.edit', priceId, 'amount', { price: '110' }),
+      await made(ann, 'price.edit', freePriceId, 'amount', { price: '110' }),
+    ];
+    const handler = registry.getSuggestionHandler('price.edit')!;
+    const real = handler.readLive;
+    let changed = false;
+    const spy = vi
+      .spyOn(handler, 'readLive')
+      .mockImplementation(async (...args) => {
+        const live = await real.apply(handler, args);
+        if (!changed) {
+          changed = true;
+          await prisma.dollarRate.update({
+            where: { id: rateId },
+            data: { rate: 21 },
+          });
+          await prisma.prices.updateMany({
+            where: { id: { in: [priceId, freePriceId] } },
+            data: { priceInTmt: '2100' },
+          });
+        }
+        return live;
+      });
+    try {
+      await engine.refreshSuggestions({
+        id: { in: cards.map((card) => card.id) },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(changed).toBe(true);
+    expect(await statusOf(cards[0].id)).toBe('WAITING');
+    expect(await statusOf(cards[1].id)).toBe('WAITING');
   });
 
   it('checks sale prices and names, and saves them', async () => {

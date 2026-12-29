@@ -35,7 +35,8 @@ import { APPROVAL } from './handlers/common';
 import { withLiveLines } from './liveLines';
 import { CREATE_FIELD, isPlaceholder } from './placeholders';
 import { getSuggestionHandler } from './registry';
-import type { SuggestionDescription } from './types';
+import { sharedReads } from './sharedReads';
+import type { SharedReads, SuggestionDescription } from './types';
 import { isWaitingRef, waitingImageExists } from './waitingImageFiles';
 
 export const APPROVAL_PAGE_SIZE = 20;
@@ -166,10 +167,13 @@ async function approvalAuthors(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function describe(row: Suggestion): Promise<SuggestionDescription> {
+async function describe(
+  row: Suggestion,
+  reads: SharedReads,
+): Promise<SuggestionDescription> {
   try {
     const handler = getSuggestionHandler(row.action);
-    if (handler) return await handler.describe(row);
+    if (handler) return await handler.describe(row, reads);
   } catch (error) {
     console.warn('[suggestions] could not describe', row.id, error);
   }
@@ -446,8 +450,9 @@ export async function approvalCards(
   const productById = new Map(products.map((p) => [p.id, p]));
   // Several cards may share a new thing or wait for the same one.
   const described = new Map<string, SuggestionDescription>();
+  const reads = sharedReads();
   const describeOnce = async (row: Suggestion) => {
-    const known = described.get(row.id) ?? (await describe(row));
+    const known = described.get(row.id) ?? (await describe(row, reads));
     described.set(row.id, known);
     return known;
   };
@@ -479,7 +484,7 @@ export async function approvalCards(
     // Pictures show theirs as a list of its own instead.
     const live =
       recorded.has(row.id) && !description.pictures
-        ? (await describe({ ...row, oldValue: row.liveValue })).lines
+        ? (await describe({ ...row, oldValue: row.liveValue }, reads)).lines
         : null;
     const picture = pictureOf(row, description.pictureUrl);
     const waitsFor: ApprovalCard['waitsFor'] = [];

@@ -1,5 +1,5 @@
 import type { Revalidatable } from '@/lib/revalidate';
-import type { Prisma, Suggestion } from '@prisma/client';
+import type { DollarRate, Prisma, Suggestion } from '@prisma/client';
 
 /**
  * What a kind of Helper change (an "action") must tell the engine. The engine
@@ -95,6 +95,12 @@ export type SuggestionDescription = {
   pictures?: { before: string[]; after: string[]; owned: string[] };
 };
 
+/** Reads that are the same for every suggestion of one pass over many. */
+export type SharedReads = {
+  /** Every manat rate; each price still picks its own from them. */
+  tmtRates(): Promise<DollarRate[]>;
+};
+
 export type ValidateStage = 'suggest' | 'approve';
 
 export type SuggestionHandler = {
@@ -106,9 +112,14 @@ export type SuggestionHandler = {
    * (also the live value of a thing that is to be created, including a child of
    * a parent that does not exist yet). `undefined` means the thing is gone.
    * Never called for a placeholder `itemId`; the wanted value may still hold
-   * placeholders, as may what `keys` and `validate` are given.
+   * placeholders, as may what `keys` and `validate` are given. Without
+   * `reads`, everything is read fresh.
    */
-  readLive(target: SuggestionTarget, newValue: Json): Promise<Json | undefined>;
+  readLive(
+    target: SuggestionTarget,
+    newValue: Json,
+    reads?: SharedReads,
+  ): Promise<Json | undefined>;
 
   keys(target: SuggestionTarget, newValue: Json): Promise<SuggestionKeys>;
 
@@ -143,5 +154,8 @@ export type SuggestionHandler = {
     context: ApplyContext,
   ): Promise<ApplyResult>;
 
-  describe(suggestion: Suggestion): Promise<SuggestionDescription>;
+  describe(
+    suggestion: Suggestion,
+    reads?: SharedReads,
+  ): Promise<SuggestionDescription>;
 };

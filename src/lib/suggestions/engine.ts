@@ -23,10 +23,12 @@ import {
   replacePlaceholders,
 } from './placeholders';
 import { getSuggestionHandler } from './registry';
+import { sharedReads } from './sharedReads';
 import type {
   Json,
   Person,
   ProposedChange,
+  SharedReads,
   SuggestionHandler,
   SuggestionKeys,
   SuggestionTarget,
@@ -164,10 +166,11 @@ const readNow = async (
   handler: SuggestionHandler,
   target: SuggestionTarget,
   newValue: Json,
+  reads?: SharedReads,
 ): Promise<Json | undefined> =>
   findPlaceholders(target.itemId).length > 0
     ? null
-    : handler.readLive(target, newValue);
+    : handler.readLive(target, newValue, reads);
 
 /** Placeholder -> real id, for the given ones that have been approved. */
 async function madeIds(placeholders: string[]): Promise<Map<string, string>> {
@@ -1128,6 +1131,7 @@ export async function refreshSuggestions(
     include: { parents: true },
     orderBy: { createdAt: 'asc' },
   });
+  const shared = sharedReads();
   for (const { parents, ...found } of rows) {
     const handler = getSuggestionHandler(found.action);
     const dead = parents.find((p) => DEAD_PARENT.includes(p.status));
@@ -1140,13 +1144,22 @@ export async function refreshSuggestions(
     } else if (handler && !parents.some(notApproved)) {
       // A child of a not yet approved parent has nothing live to compare with.
       try {
-        const row = await rebase(found);
-        // Still naming a thing that was never made: left for the approval.
-        const current =
-          neededBy(row).length > 0
-            ? row.oldValue
-            : await readNow(handler, targetOf(row), row.newValue);
-        const live = current === undefined ? undefined : plain(current);
+        // Without a parent there are no placeholders to replace.
+        const row = parents.length > 0 ? await rebase(found) : found;
+        const readRow = async (reads?: SharedReads) => {
+          // Still naming a thing that was never made: left for the approval.
+          const current =
+            neededBy(row).length > 0
+              ? row.oldValue
+              : await readNow(handler, targetOf(row), row.newValue, reads);
+          return current === undefined ? undefined : plain(current);
+        };
+        let live = await readRow(shared);
+        // A rate changed since `shared` read it makes a price look edited by
+        // hand, so a card is only closed on a fresh read.
+        if (live === undefined || !equalBy(handler, live, row.oldValue)) {
+          live = await readRow();
+        }
         const decidedAt = new Date();
         if (live !== undefined && equalBy(handler, live, row.newValue)) {
           await move(row.id, ['WAITING'], {

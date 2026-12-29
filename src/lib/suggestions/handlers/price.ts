@@ -22,9 +22,11 @@ import {
 import { Prices, Prisma, Suggestion } from '@prisma/client';
 
 import { isPlaceholder } from '../placeholders';
+import { readTmtRates } from '../sharedReads';
 import type {
   Json,
   ProposedChange,
+  SharedReads,
   SuggestionDescription,
   SuggestionHandler,
   SuggestionTarget,
@@ -74,11 +76,8 @@ const sameAmount = (a: unknown, b: unknown): boolean =>
   (textOrNull(a) != null && textOrNull(b) != null && Number(a) === Number(b));
 
 /** What the dollar amount comes to at the price's current rate, as MCP does. */
-async function manatFor(row: Prices, usd: string) {
-  const rates = await dbClient.dollarRate.findMany({
-    where: { currency: 'TMT' },
-  });
-  const rate = rateForPrice(row, rates);
+async function manatFor(row: Prices, usd: string, tmtRates = readTmtRates) {
+  const rate = rateForPrice(row, await tmtRates());
   return rate ? recomputedPriceFields(usd, rate.rate) : null;
 }
 
@@ -90,11 +89,9 @@ async function manatFor(row: Prices, usd: string) {
 async function untouchedAmounts(
   row: Prices,
   asked: string[],
+  tmtRates = readTmtRates,
 ): Promise<Untouched> {
-  const rates = await dbClient.dollarRate.findMany({
-    where: { currency: 'TMT' },
-  });
-  const rate = rateForPrice(row, rates)?.rate;
+  const rate = rateForPrice(row, await tmtRates())?.rate;
   const usd = Number(row.price);
   const fromRate = rate ? recomputedPriceFields(row.price, rate) : null;
   const follows: Record<AmountKey, boolean> = {
@@ -184,11 +181,14 @@ async function editFor(
   row: Prices,
   field: string,
   value: Json,
+  tmtRates = readTmtRates,
 ): Promise<PriceEdit> {
   if (field !== 'amount') return { id: row.id, [field]: value };
   const amount = value as Amount;
   const manat =
-    amount.price != null ? await manatFor(row, amount.price) : undefined;
+    amount.price != null
+      ? await manatFor(row, amount.price, tmtRates)
+      : undefined;
   // Figures the Helper typed outrank the ones the rate gives.
   return { id: row.id, ...manat, ...amount } as PriceEdit;
 }
@@ -304,6 +304,7 @@ function shownJump(row: Prices, edit: PriceEdit) {
 async function amountLines(
   suggestion: Suggestion,
   row: Prices | null,
+  reads?: SharedReads,
 ): Promise<{ lines: SuggestionDescription['lines']; warnings: string[] }> {
   const before = suggestion.oldValue as Amount;
   const after = suggestion.newValue as Amount;
@@ -318,7 +319,7 @@ async function amountLines(
   let saleStops = false;
   // Only while waiting: later the row no longer shows what it was.
   if (row && suggestion.status === 'WAITING') {
-    const edit = await editFor(row, 'amount', after);
+    const edit = await editFor(row, 'amount', after, reads?.tmtRates);
     if (after.price != null && after.priceInTmt == null && edit.priceInTmt) {
       lines.push({
         label: APPROVAL.priceTmt,
@@ -345,7 +346,9 @@ async function amountLines(
     const now = (suggestion.liveValue as LiveAmount | null)?.untouched ?? {};
     const then = (suggestion.oldValue as LiveAmount).untouched ?? {};
     const wanted: Amount | null =
-      after.price != null ? await manatFor(row, after.price) : null;
+      after.price != null
+        ? await manatFor(row, after.price, reads?.tmtRates)
+        : null;
     AMOUNT_KEYS.filter((key) => now[key]?.followsRate === false).forEach(
       (key) => {
         const from = then[key]?.value ?? APPROVAL.none;
@@ -374,6 +377,7 @@ const EDIT_LABELS: Record<string, string> = {
 
 async function describePrice(
   suggestion: Suggestion,
+  reads?: SharedReads,
 ): Promise<SuggestionDescription> {
   const row = await findPrice(suggestion.itemId);
   const { field, oldValue, newValue } = suggestion;
@@ -419,7 +423,7 @@ async function describePrice(
   }
 
   if (field === 'amount') {
-    return { ...head, ...(await amountLines(suggestion, row)) };
+    return { ...head, ...(await amountLines(suggestion, row, reads)) };
   }
 
   const format = async (value: Json) => {
@@ -457,7 +461,7 @@ async function describePrice(
 const priceEdit: SuggestionHandler = {
   action: PRICE_EDIT,
 
-  async readLive(target, newValue) {
+  async readLive(target, newValue, reads) {
     const row = await findPrice(target.itemId);
     if (!row) return undefined;
     switch (target.field) {
@@ -469,7 +473,7 @@ const priceEdit: SuggestionHandler = {
             asked.map((key) => [key, row[key as AmountKey] ?? null]),
           ),
           // Looked at by `equals` only: the others, for a hand edit.
-          untouched: await untouchedAmounts(row, asked),
+          untouched: await untouchedAmounts(row, asked, reads?.tmtRates),
         };
       }
       case 'name':
@@ -668,13 +672,13 @@ const hasCreateShape = (value: unknown): value is PriceCreateValue =>
  * What `createPrice` would be given today: manat left open is worked out at the
  * rate in force now. Null when there is no rate to do it with.
  */
-export async function newPriceBody(value: PriceCreateValue) {
+export async function newPriceBody(
+  value: PriceCreateValue,
+  tmtRates = readTmtRates,
+) {
   let { priceInTmt } = value;
   if (priceInTmt == null) {
-    const rates = await dbClient.dollarRate.findMany({
-      where: { currency: 'TMT' },
-    });
-    const rate = rateForPrice(value, rates);
+    const rate = rateForPrice(value, await tmtRates());
     priceInTmt = rate
       ? recomputedPriceFields(value.price, rate.rate)?.priceInTmt ?? null
       : null;
@@ -752,12 +756,15 @@ async function newPriceError(
 
 async function describeNewPrice(
   suggestion: Suggestion,
+  reads?: SharedReads,
 ): Promise<SuggestionDescription> {
   const value = suggestion.newValue as PriceCreateValue;
   const { categoryId, productId, salePriceTmt: sale } = value;
   // Only while waiting does today's rate say what it will come to.
   const body =
-    suggestion.status === 'WAITING' ? await newPriceBody(value) : value;
+    suggestion.status === 'WAITING'
+      ? await newPriceBody(value, reads?.tmtRates)
+      : value;
   const tmt = body?.priceInTmt ?? null;
   const shown =
     value.displayPriceTmt ?? (tmt == null ? null : derivedDisplayFrom(tmt));
