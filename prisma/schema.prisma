@@ -780,11 +780,6 @@ model Suggestion {
   locks         SuggestionLock[]
 
   @@index([status, createdAt])
-  @@index([authorId, status])
-  @@index([groupId])
-  @@index([itemType, itemId])
-  @@index([scopeKeys], type: Gin)
-  @@index([deletesKeys], type: Gin)
 }
 
 // One waiting change per thing and field: the primary key enforces it. Rows are
@@ -793,6 +788,4 @@ model SuggestionLock {
   key          String     @id
   suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
   suggestionId String
-
-  @@index([suggestionId])
 }
