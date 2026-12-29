@@ -1,10 +1,12 @@
 import { fill, hairline, navy } from '@/styles/theme';
 import AddIcon from '@mui/icons-material/Add';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
   Box,
   Button,
   Chip,
   CircularProgress,
+  IconButton,
   Tab,
   Table,
   TableBody,
@@ -39,6 +41,7 @@ export interface SheetSidebarProps {
   exportActionsRef: React.MutableRefObject<ExportActions | null>;
   onDownloadReadyChange: (ready: boolean) => void;
   onAddRate: () => void;
+  onRenameRate: (rate: SheetRate) => void;
 }
 
 function DownloadChunkFallback({
@@ -187,6 +190,7 @@ export default function SheetSidebar({
   exportActionsRef,
   onDownloadReadyChange,
   onAddRate,
+  onRenameRate,
 }: SheetSidebarProps) {
   const t = useTranslations();
 
@@ -268,6 +272,16 @@ export default function SheetSidebar({
                         }}
                       >
                         <span>{rate.name}</span>
+                        <IconButton
+                          size="small"
+                          aria-label={t('renameRate')}
+                          title={t('renameRate')}
+                          disabled={!online}
+                          onClick={() => onRenameRate(rate)}
+                          sx={{ p: 0.25 }}
+                        >
+                          <EditOutlinedIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
                         {rate.isDefault && (
                           <Chip
                             size="small"

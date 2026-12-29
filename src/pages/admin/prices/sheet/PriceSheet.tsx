@@ -44,6 +44,7 @@ import {
 } from 'react';
 
 import AddRateDialog from './AddRateDialog';
+import RenameRateDialog from './RenameRateDialog';
 import AttentionDialog from './AttentionDialog';
 import type { ExportActions } from './DownloadPanel';
 import { applyPatch, reviewReasons, type ReviewReason } from './edits';
@@ -71,7 +72,7 @@ import SheetSidebar, {
   type SidebarTab,
 } from './SheetSidebar';
 import SheetToolbar from './SheetToolbar';
-import type { CellChange, SheetEdits } from './types';
+import type { CellChange, SheetEdits, SheetRate } from './types';
 import type { UploadDialogProps } from './UploadDialog';
 import { useHiddenColumns } from './useHiddenColumns';
 import { useSheetSession } from './useSheetSession';
@@ -431,6 +432,7 @@ function DesktopSheet() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('rates');
   const [downloadReady, setDownloadReady] = useState(false);
   const [addRateOpen, setAddRateOpen] = useState(false);
+  const [renamingRate, setRenamingRate] = useState<SheetRate | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadMounted, setUploadMounted] = useState(false);
 
@@ -1172,6 +1174,7 @@ function DesktopSheet() {
           exportActionsRef={exportActionsRef}
           onDownloadReadyChange={setDownloadReady}
           onAddRate={() => setAddRateOpen(true)}
+          onRenameRate={setRenamingRate}
         />
       </Box>
 
@@ -1329,6 +1332,12 @@ function DesktopSheet() {
         open={addRateOpen}
         onClose={() => setAddRateOpen(false)}
         onAdded={handleExternalDataChanged}
+      />
+
+      <RenameRateDialog
+        rate={renamingRate}
+        onClose={() => setRenamingRate(null)}
+        onRenamed={handleExternalDataChanged}
       />
 
       {uploadMounted && (
