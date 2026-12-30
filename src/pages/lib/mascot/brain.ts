@@ -4,8 +4,6 @@ import { clamp, mix, type Surface } from '@/pages/lib/mascot/world';
 
 /** Longest pause that is caught up, in seconds. */
 const MAX_CATCH_UP = 0.05;
-/** Pause after standing up, and between tries when there is no free place. */
-const SHORT_REST = 0.3;
 /** He tries at most this many places before giving up, as each needs a route. */
 const TRIES = 6;
 
@@ -226,11 +224,12 @@ export class Brain {
   }
 
   private comeBack() {
-    this.rest = Math.min(this.rest, SHORT_REST) - TICK;
-    if (this.rest > 0) return;
-    this.rest = SHORT_REST;
     const { body } = this;
-    const { world } = body;
+    const { world, settings } = body;
+    this.rest = Math.min(this.rest, settings.shortRest) - TICK;
+    if (this.rest > 0) return;
+    // Until the next try, if there is no free place.
+    this.rest = settings.shortRest;
     const places = this.places(world.surfaces);
     this.nowhere = places.length === 0;
     if (this.nowhere) return;
@@ -260,7 +259,7 @@ export class Brain {
     if (body.state === 'sit') {
       // First up on his feet, then he thinks again.
       body.stand();
-      this.rest = SHORT_REST;
+      this.rest = settings.shortRest;
       return;
     }
     const strolls = world

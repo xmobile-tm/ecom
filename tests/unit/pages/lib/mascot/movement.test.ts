@@ -593,6 +593,35 @@ describe('a tap', () => {
     },
   );
 
+  describe.each<[string, Measured, string, number]>([
+    ['cards', grid(0), '1-0', 130],
+    ['only the floor', { ...grid(0), surfaces: [], avoid: [] }, 'floor', 180],
+  ])(
+    'at the limits of the settings, on a page with %s',
+    (_, measured, id, x) => {
+      const limits = (['min', 'max'] as const).flatMap((end) => [
+        ...SETTING_ROWS.map(
+          (row) =>
+            [`${row.key} at its ${end}`, { [row.key]: row[end] }] as const,
+        ),
+        [`everything at its ${end}`, atEnd(end)] as const,
+      ]);
+
+      it.each(limits)('makes him hop away and land: %s', (__, settings) => {
+        const max = setUp(measured, {
+          size: settings.heightPhone,
+          settings: { ...settings, ...PATIENT },
+        });
+        place(max, id === 'floor' ? max.world.floor : max.surface(id), x);
+        max.brain.tap();
+        const left = () => ['air', 'away'].includes(max.body.state);
+        expect(run(max, 4, left)).toBe(true);
+        // Out at the bottom and back in from the top is fine, too.
+        expect(run(max, 8, () => max.body.on != null)).toBe(true);
+      });
+    },
+  );
+
   it('works while he sits and while he walks', () => {
     const max = setUp(grid(0), { settings: PATIENT });
     place(max, max.world.floor, 40);

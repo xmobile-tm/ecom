@@ -34,12 +34,12 @@ vi.mock('@/pages/components/mascot/drawMax', () => ({
 
 const settings = { ...STARTING_SETTINGS, sleepAfter: 5 };
 
-const stage = (dialog = false) =>
+const stage = (dialog = false, used = settings) =>
   createElement(
     Fragment,
     null,
     createElement('input', { 'aria-label': 'search' }),
-    createElement(MascotStage, { settings }),
+    createElement(MascotStage, { settings: used }),
     // eslint-disable-next-line react/no-children-prop
     createElement(Dialog, { open: dialog, children: 'filters' }),
   );
@@ -95,8 +95,8 @@ const setTabHidden = (hidden: boolean) => {
   fireEvent(document, new Event('visibilitychange'));
 };
 
-const start = async () => {
-  const view = renderWithProviders(stage());
+const start = async (used = settings) => {
+  const view = renderWithProviders(stage(false, used));
   // Drops in and lands on the floor.
   await wait(2500);
   return view;
@@ -487,6 +487,20 @@ describe('MascotStage', () => {
       expect(hideButton()).toBeNull();
       expect(isMascotHidden()).toBe(false);
     });
+
+    it.each([2, 10])(
+      'keeps the "x" for the set %i seconds',
+      async (hideTime) => {
+        await start({ ...settings, hideTime });
+        finger('Down');
+        await wait(700);
+        finger('Up');
+        await wait(hideTime * 1000 - 100);
+        expect(hideButton()).toBeVisible();
+        await wait(200);
+        expect(hideButton()).toBeNull();
+      },
+    );
 
     it('is dragged when the finger moves after a long press', async () => {
       await start();

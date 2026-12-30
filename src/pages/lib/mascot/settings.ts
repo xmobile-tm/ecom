@@ -180,6 +180,23 @@ export const SETTING_ROWS = [
     min: 0.1,
     max: 1,
   },
+  // From standing to full walking speed, and back.
+  {
+    key: 'startTime',
+    group: 'walking',
+    unit: 'seconds',
+    start: 0.25,
+    min: 0.05,
+    max: 1,
+  },
+  {
+    key: 'stopTime',
+    group: 'walking',
+    unit: 'seconds',
+    start: 0.22,
+    min: 0.05,
+    max: 1,
+  },
 
   {
     key: 'restMin',
@@ -196,6 +213,15 @@ export const SETTING_ROWS = [
     start: 9,
     min: 2,
     max: 120,
+  },
+  // After standing up, and before he drops in from the top.
+  {
+    key: 'shortRest',
+    group: 'behaviour',
+    unit: 'seconds',
+    start: 0.3,
+    min: 0.1,
+    max: 3,
   },
   {
     key: 'sitWeight',
@@ -254,6 +280,15 @@ export const SETTING_ROWS = [
     start: 0.6,
     min: 0.3,
     max: 2,
+  },
+  // How long the "x" stays after the finger has let go.
+  {
+    key: 'hideTime',
+    group: 'touch',
+    unit: 'seconds',
+    start: 5,
+    min: 2,
+    max: 30,
   },
   {
     key: 'throwSpeed',

@@ -24,9 +24,6 @@ export type Stride = (run: number) => number;
 /** One movement step, in seconds. */
 export const TICK = 1 / 120;
 
-// Seconds to reach full swing, and to come to a stop.
-const START_TIME = 0.25;
-const STOP_TIME = 0.22;
 /** He walks only once he has turned this far. */
 const TURNED = 0.55;
 /** He is where he wanted to be, in body heights. */
@@ -395,7 +392,8 @@ export class Body {
 
   /** Pixels he still moves if he stops walking now. */
   private get braking() {
-    return (this.speed * this.swing * this.swing * STOP_TIME) / 2;
+    const { stopTime } = this.settings;
+    return (this.speed * this.swing * this.swing * stopTime) / 2;
   }
 
   /** Where he comes to a stop if he stops walking now. */
@@ -485,7 +483,11 @@ export class Body {
       this.turn += clamp(this.face - this.turn, -most, most);
     }
     const walking = want && this.turn * want > TURNED ? 1 : 0;
-    this.swing += clamp(walking - this.swing, -dt / STOP_TIME, dt / START_TIME);
+    this.swing += clamp(
+      walking - this.swing,
+      -dt / settings.stopTime,
+      dt / settings.startTime,
+    );
     this.run = mix(
       this.run,
       this.wantsRun && want ? 1 : 0,

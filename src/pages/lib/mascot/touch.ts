@@ -6,8 +6,6 @@ import { clamp } from '@/pages/lib/mascot/world';
 const TOUCH_WIDTH = 0.64;
 /** Size of the "x" to touch, in pixels. */
 export const HIDE_BUTTON = 44;
-/** How long the "x" stays after the finger has let go, in ms. */
-const HIDE_BUTTON_TIME = 5000;
 /** Closest the "x" comes to the sides and the app bar, in pixels. */
 const MARGIN = 4;
 
@@ -184,7 +182,10 @@ export class Touch {
     if (press.kind === 'drag') brain.release(ms);
     // While the "x" is there he goes on waiting.
     if (this.asking) {
-      this.closeTimer = window.setTimeout(() => this.close(), HIDE_BUTTON_TIME);
+      this.closeTimer = window.setTimeout(
+        () => this.close(),
+        brain.body.settings.hideTime * 1000,
+      );
     } else brain.hold(false);
   }
 
