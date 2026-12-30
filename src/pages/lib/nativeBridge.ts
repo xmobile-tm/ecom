@@ -25,6 +25,7 @@ export type RNWindow = Window & {
   ReactNativeWebView?: { postMessage: (message: string) => void };
   __XMOBILE_NATIVE_FILES__?: number;
   __XMOBILE_NATIVE_SHARE__?: number;
+  __XMOBILE_WEB_BANNER__?: number;
 };
 /* eslint-enable no-underscore-dangle */
 

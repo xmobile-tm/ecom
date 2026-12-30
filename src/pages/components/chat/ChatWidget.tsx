@@ -1,4 +1,3 @@
-import { isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useOpenChat } from '@/pages/lib/hooks/useOpenChat';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
@@ -11,9 +10,9 @@ import { MessageCircle } from 'lucide-react';
 import { useRouter } from 'next/router';
 
 /**
- * Floating chat bubble for web customers and guests. Hidden on mobile (the
- * bottom bar has the Chat tab), on /chat itself, while the popup is open, and
- * for staff (who work in /admin/chat).
+ * Floating chat bubble on the store's web pages: support for customers and
+ * guests, their chats for staff. Hidden on mobile (the bottom bar has the Chat
+ * tab), on /chat itself and while the popup is open.
  */
 const ChatWidget = () => {
   const { user } = useUserContext();
@@ -23,12 +22,7 @@ const ChatWidget = () => {
   const router = useRouter();
   const openChat = useOpenChat();
 
-  if (
-    platform === 'mobile' ||
-    isStaffGrade(user?.grade) ||
-    router.pathname === '/chat' ||
-    isChatPopupOpen
-  ) {
+  if (platform === 'mobile' || router.pathname === '/chat' || isChatPopupOpen) {
     return null;
   }
 

@@ -2,6 +2,7 @@
 
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { PRICE_SEARCH_DELAY_MS } from '@/pages/product/components/PriceSearchBox';
 import UpdatePrices from '@/pages/admin/prices/update.page';
@@ -201,6 +202,250 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     });
   });
 
+  const signInAsHelper = () =>
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'HELPER' } as never,
+      setUser: vi.fn(),
+      accessToken: 'token',
+      setAccessToken: vi.fn(),
+      isLoading: false,
+    });
+
+  // Writes are answered the way fetchWithCreds hands back a Helper's refusal.
+  const refuseWrites = () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request) =>
+      request.method === 'GET'
+        ? answer(request)
+        : {
+            success: false,
+            code: 'HELPER_NEEDS_APPROVAL',
+            message: 'helperChangeRefused',
+          },
+    );
+  };
+
+  const leaveTo = async (url: string) => {
+    let held = false;
+    await act(async () => {
+      await mockRouter.push(url).catch(() => {
+        held = true;
+      });
+    });
+    return held;
+  };
+
+  // Writes answered as fetchWithCreds hands back a Helper's answer, the layout
+  // snackbar and the waiting note included.
+  const answerWrites = (code: string) => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request) =>
+      request.method === 'GET'
+        ? answer(request)
+        : reportHelperRefusal({ success: false, code }),
+    );
+  };
+
+  const typeDollars = async (value: string) => {
+    const cell = screen.getAllByText('10')[0];
+    cell.textContent = value;
+    fireEvent.input(cell);
+    fireEvent.blur(cell);
+    await screen.findByText(/unsaved changes/);
+  };
+
+  const waitingReads = () =>
+    fetchMock.mock.calls.filter(([{ path }]) =>
+      path.startsWith('/api/approvals/item?itemType=price'),
+    ).length;
+
+  it("clears a Helper's edits once they are sent for approval", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    await typeDollars('15');
+    const readsBefore = waitingReads();
+
+    await userEvent.setup().click(saveChangesButton());
+
+    await waitFor(() =>
+      expect(screen.queryByText(/unsaved changes/)).toBeNull(),
+    );
+    expect(screen.queryByText('15')).toBeNull();
+    expect(screen.getAllByText('10')).toHaveLength(2);
+    expect(screen.queryByText('Prices updated successfully!')).toBeNull();
+    expect(screen.queryByText('Failed to update prices.')).toBeNull();
+    expect(await leaveTo('/admin/orders')).toBe(false);
+    await waitFor(() => expect(waitingReads()).toBeGreaterThan(readsBefore));
+  });
+
+  it("closes a Helper's add dialog once the price is sent", async () => {
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    const dialog = await fillAddDialog();
+
+    await userEvent
+      .setup()
+      .click(within(dialog).getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Charger')).toBeNull();
+    // Only the layout's word: no "added", no error.
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Sent for approval. Not live yet.',
+    );
+  });
+
+  it("closes a Helper's delete confirmation and keeps the price", async () => {
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    await typeDollars('15');
+    const user = userEvent.setup();
+
+    fireEvent.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('iPhone')).toBeTruthy();
+    expect(screen.getByText('Cable')).toBeTruthy();
+    // Its unsaved edit went with it.
+    expect(screen.queryByText(/unsaved changes/)).toBeNull();
+    expect(screen.queryByText('15')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Sent for approval. Not live yet.',
+    );
+  });
+
+  it("keeps a Helper's edits while someone else's change waits", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    answerWrites('SUGGESTION_HELD');
+    await renderPage();
+    await typeDollars('15');
+
+    await userEvent.setup().click(saveChangesButton());
+
+    await waitFor(() => expect(sentWith('PUT')).toBeTruthy());
+    await waitFor(() =>
+      expect((saveChangesButton() as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(screen.getByText('15')).toBeTruthy();
+    // Only the layout's word on why, no error of the screen's own.
+    expect(screen.queryByText('Failed to update prices.')).toBeNull();
+    expect(await leaveTo('/admin/orders')).toBe(true);
+  });
+
+  it('says why a save was rejected, in the user’s language', async () => {
+    fetchMock.mockImplementation(
+      ((answer) => async (request: { method: string }) =>
+        request.method === 'PUT'
+          ? { success: false, message: 'Price not found' }
+          : answer(request))(fetchMock.getMockImplementation()!),
+    );
+    await renderPage();
+    await typeDollars('15');
+
+    await userEvent.setup().click(saveChangesButton());
+
+    expect(
+      await screen.findByText('Price not found. It may have been deleted.'),
+    ).toBeTruthy();
+    expect(screen.getByText('15')).toBeTruthy();
+  });
+
+  it('offers a Helper no dollar rate controls', async () => {
+    signInAsHelper();
+    await renderPage();
+    // Picking a rate is how the editor opens for staff.
+    fireEvent.click(screen.getByRole('button', { name: 'Bazar · 25' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All rates' }));
+
+    expect(screen.queryByRole('button', { name: '+ Add rate' })).toBeNull();
+    // A row's rate is plain text: clicking it opens no picker.
+    fireEvent.click(screen.getAllByText('Manat (20)')[0]);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rename rate' })).toBeNull();
+    expect(screen.queryByText('$1 =')).toBeNull();
+  });
+
+  it('lets a Helper neither refile a price nor mark it checked', async () => {
+    signInAsHelper();
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Phones', { selector: 'td *' }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    screen.getAllByTestId('RefreshIcon').forEach((icon) => {
+      expect(icon.closest('button')!.disabled).toBe(true);
+    });
+  });
+
+  it("keeps a Helper's edits pending and warns on the way out", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await user.click(saveChangesButton());
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+
+    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    expect(await leaveTo('/admin/brands')).toBe(true);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mockRouter.asPath).toBe('/admin/prices/update');
+    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it("keeps a Helper's refused new price in its dialog", async () => {
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    const dialog = await fillAddDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(sentWith('POST')).toBeDefined());
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(
+      (within(dialog).getByPlaceholderText('Product Name') as HTMLInputElement)
+        .value,
+    ).toBe('Charger');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the price a Helper may not delete', async () => {
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sentWith('DELETE')).toBeDefined());
+
+    expect(screen.getByRole('dialog').textContent).toContain('«iPhone»');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('iPhone')).toBeTruthy();
+  });
+
   it('remembers the page size under its own storage key', async () => {
     window.localStorage.setItem('updatePricesPageSize', '50');
     await renderPage();
@@ -335,16 +580,6 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     ).toBeTruthy();
     expect(sentWith('POST')).toBeUndefined();
   });
-
-  const leaveTo = async (url: string) => {
-    let held = false;
-    await act(async () => {
-      await mockRouter.push(url).catch(() => {
-        held = true;
-      });
-    });
-    return held;
-  };
 
   it('holds a way out while edits are unsaved, until discarded', async () => {
     mockRouter.setCurrentUrl('/admin/prices/update');

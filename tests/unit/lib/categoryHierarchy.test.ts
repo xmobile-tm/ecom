@@ -5,6 +5,7 @@ import {
   categorySiblingOrderBy,
   collectActiveSubtreeCategoryIds,
   nextSiblingSortOrder,
+  stepSiblingOrder,
 } from '@/lib/categoryHierarchy';
 
 vi.mock('@/lib/dbClient', () => ({
@@ -112,5 +113,26 @@ describe('collectActiveSubtreeCategoryIds', () => {
       'a1',
       'b',
     ]);
+  });
+});
+
+describe('stepSiblingOrder', () => {
+  it('swaps one step up or down', () => {
+    expect(stepSiblingOrder(['a', 'b', 'c'], 'c', 'up')).toEqual([
+      'a',
+      'c',
+      'b',
+    ]);
+    expect(stepSiblingOrder(['a', 'b', 'c'], 'a', 'down')).toEqual([
+      'b',
+      'a',
+      'c',
+    ]);
+  });
+
+  it('gives null at either end or for an unknown id', () => {
+    expect(stepSiblingOrder(['a', 'b'], 'a', 'up')).toBeNull();
+    expect(stepSiblingOrder(['a', 'b'], 'b', 'down')).toBeNull();
+    expect(stepSiblingOrder(['a', 'b'], 'z', 'down')).toBeNull();
   });
 });

@@ -1,5 +1,10 @@
 import dbClient from '@/lib/dbClient';
+import type { ChatReaction } from '@/lib/chatReactions';
+import { mentionedUserIds } from '@/lib/chatMentions';
+import { isStaffGrade } from '@/lib/roles';
+import { isStaffDmSession } from '@/lib/staffDirectChat';
 import { isStaffGroupSession } from '@/lib/staffGroupChat';
+import { internalAuthHeaders } from '@/ws-server/lib/internalAuth';
 import {
   ChatMessageProps,
   HistoryResponseMessage,
@@ -35,13 +40,20 @@ function withoutReplyStaffName(replyTo: any) {
   return { ...replyTo, senderName: undefined };
 }
 
+const withoutReactionNames = (reactions?: ChatReaction[]) =>
+  reactions?.map(({ userId, emoji }) => ({ userId, emoji }));
+
 // Customers must not learn which staff member replied.
 function withoutStaffName(message: any) {
+  if (message?.type === 'reactions') {
+    return { ...message, reactions: withoutReactionNames(message.reactions) };
+  }
   if (message?.type === 'message') {
     return {
       ...message,
       senderName: undefined,
       replyTo: withoutReplyStaffName(message.replyTo),
+      reactions: withoutReactionNames(message.reactions),
     };
   }
   if (message?.type === 'ack') {
@@ -78,6 +90,17 @@ export function broadcastToSession(
   session: ChatSessionWithUsers,
   message: ChatMessageProps,
 ) {
+  if (isStaffDmSession(session.id)) {
+    session.users
+      .filter((member) => isStaffGrade(member.grade))
+      .forEach((member) => {
+        connectionsMap
+          .get(member.id)
+          ?.forEach((conn) => sendMessage(conn, message));
+      });
+    return;
+  }
+
   const sentUserIds = new Set<string>();
 
   // 1. Send to all formal participants in the DB
@@ -169,6 +192,18 @@ export async function verifySessionParticipant(
   const effectiveGrade = currentUser?.grade ?? userGrade;
 
   let session: ChatSessionWithUsers | null;
+
+  // One-to-one staff chats: only the two members, and only while they are
+  // staff. Superusers get no exception.
+  if (isStaffDmSession(sessionId)) {
+    session = isStaffGrade(effectiveGrade)
+      ? ((await dbClient.chatSession.findFirst({
+          where: { id: sessionId, users: { some: { id: userId } } },
+          include: { users: true },
+        })) as ChatSessionWithUsers | null)
+      : null;
+    return { session, isParticipant: session != null };
+  }
 
   if (
     effectiveGrade === UserRole.SUPERUSER ||
@@ -277,10 +312,25 @@ export async function createNotificationsForSession(
     }
 
     let recipientIds: string[] = [];
+    let mentioned = new Set<string>();
 
     if (isGroup) {
-      const adminIds = await getAllAdminUsers();
-      recipientIds = adminIds.filter((id) => id !== senderId);
+      const staff = await dbClient.user.findMany({
+        where: {
+          grade: { in: [UserRole.ADMIN, UserRole.SUPERUSER] },
+          deletedAt: null,
+        },
+        select: { id: true, name: true },
+      });
+      recipientIds = staff.map((s) => s.id).filter((id) => id !== senderId);
+      mentioned = mentionedUserIds(content, staff);
+    } else if (isStaffDmSession(sessionId)) {
+      recipientIds = session.users
+        .filter(
+          (u) =>
+            isStaffGrade(u.grade) && u.deletedAt == null && u.id !== senderId,
+        )
+        .map((u) => u.id);
     } else if (sender?.grade === 'FREE') {
       // Message from customer: Notify all admins
       const adminIds = await getAllAdminUsers();
@@ -305,7 +355,10 @@ export async function createNotificationsForSession(
             userId: recipientId,
             sessionId,
             type: NotificationType.CHAT_MESSAGE,
-            title: notificationTitle,
+            title:
+              mentioned.has(recipientId) && sender?.name
+                ? `${sender.name} упоминает вас · Чат админов`
+                : notificationTitle,
             content,
             isRead: false,
           },
@@ -730,6 +783,7 @@ export async function sendNotificationToWebSocketServer(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...internalAuthHeaders(),
       },
       body: JSON.stringify({
         userId,

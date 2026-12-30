@@ -1,7 +1,10 @@
+import { isStaffGrade } from '@/lib/roles';
+import { isStaffDmSession } from '@/lib/staffDirectChat';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { useEffect } from 'react';
+import { useWebSocketContext } from '@/pages/lib/WebSocketContext';
+import { useCallback, useEffect } from 'react';
 
 const MARK_READ_DEBOUNCE_MS = 1000;
 
@@ -13,6 +16,21 @@ export function useMarkChatRead(sessionId?: string): void {
   const { messages } = useChatContext();
   const { markSessionAsRead } = useNotificationContext();
   const { user } = useUserContext();
+
+  const { isConnected, send } = useWebSocketContext();
+  const isStaff = isStaffGrade(user?.grade);
+
+  const markRead = useCallback(
+    (id: string) => {
+      markSessionAsRead(id).catch(() => {});
+      // "Seen" is for staff messages only: read by the customer or by the
+      // other admin of a one-to-one chat.
+      if (isConnected && (!isStaff || isStaffDmSession(id))) {
+        send({ type: 'messages_seen', sessionId: id });
+      }
+    },
+    [markSessionAsRead, isConnected, isStaff, send],
+  );
 
   let latestIncomingMessageId: string | undefined;
   if (sessionId) {
@@ -37,22 +55,22 @@ export function useMarkChatRead(sessionId?: string): void {
     }
     const timer = setTimeout(() => {
       if (document.visibilityState === 'visible') {
-        markSessionAsRead(sessionId).catch(() => {});
+        markRead(sessionId);
       }
     }, MARK_READ_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [sessionId, latestIncomingMessageId, markSessionAsRead]);
+  }, [sessionId, latestIncomingMessageId, markRead]);
 
   useEffect(() => {
     if (!sessionId || typeof document === 'undefined') return undefined;
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        markSessionAsRead(sessionId).catch(() => {});
+        markRead(sessionId);
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [sessionId, markSessionAsRead]);
+  }, [sessionId, markRead]);
 }

@@ -19,7 +19,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../helpers/renderWithProviders';
 
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
-vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
+vi.mock('@/pages/lib/fetch', () => ({
+  useFetchBlobWithCreds: vi.fn(),
+  useFetchWithCreds: vi.fn(),
+}));
 vi.mock('@/pages/lib/CategoryContext', () => ({
   useCategoryContext: vi.fn(),
 }));
@@ -71,7 +74,8 @@ const rowNames = () =>
 const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
 
 const outOfStockBox = (name: string) =>
-  within(rowOf(name)).getAllByRole('checkbox')[0] as HTMLInputElement;
+  // The first checkbox of a row ticks it for a bulk move.
+  within(rowOf(name)).getAllByRole('checkbox')[1] as HTMLInputElement;
 
 const goToPage = (page: number) =>
   fireEvent.click(
@@ -120,7 +124,12 @@ beforeEach(() => {
     user: { grade: 'ADMIN' },
     accessToken: 'token',
   } as never);
-  vi.mocked(useFetchWithCreds).mockReturnValue(listMock as never);
+  // Only the product list is counted; waiting suggestions are read too.
+  const fetchWithCreds = async ({ path }: { path: string }) =>
+    path === '/api/product/admin-list'
+      ? listMock()
+      : { success: true, data: { items: [], total: 0 } };
+  vi.mocked(useFetchWithCreds).mockReturnValue(fetchWithCreds as never);
   vi.mocked(useCategoryContext).mockReturnValue({ categories: [] } as never);
   vi.mocked(fetchBrands).mockResolvedValue([]);
   vi.mocked(fetchProducts).mockResolvedValue([products[20]] as never);

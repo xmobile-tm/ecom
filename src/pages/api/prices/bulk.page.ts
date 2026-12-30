@@ -11,8 +11,11 @@ import {
   type PriceSheetRow,
 } from '@/lib/priceSheetPlan';
 import { updatePrices } from '@/lib/priceWrites';
+import { isHelperGrade } from '@/lib/roles';
+import { priceSheetRequest } from '@/lib/suggestions/requests';
 import addCors from '@/pages/api/utils/addCors';
-import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
+import { sendForApproval } from '@/pages/api/utils/helperGate';
+import { requireSuggesterBearerAuth } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 
 const filepath = 'src/pages/api/prices/bulk.page.ts';
@@ -37,7 +40,7 @@ const bodySchema = z.object({
 export type PriceBulkBody = z.infer<typeof bodySchema>;
 
 /** A change as the review screen gets it: no write payload. */
-export type PriceBulkChange = Omit<PriceSheetChange, 'data'>;
+export type PriceBulkChange = Omit<PriceSheetChange, 'data' | 'pinned'>;
 
 export interface PriceBulkPreview {
   changes: PriceBulkChange[];
@@ -59,7 +62,9 @@ const sameAmounts = (a: PriceSheetAmounts, b: PriceSheetAmounts) =>
  * against the live rows, refuses the whole upload if any change no longer
  * starts from what the preview showed, and otherwise saves through
  * `updatePrices` — the same path as the update-prices page, so the activity
- * log, the products' cached prices and the page rebuilds all follow.
+ * log, the products' cached prices and the page rebuilds all follow. A Helper
+ * gets the same preview; their apply becomes one `price.edit` suggestion per
+ * changed price, all in one group, and saves nothing.
  */
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
@@ -69,7 +74,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       .json({ success: false, message: 'Method not allowed' });
   }
 
-  const actor = await requireStaffBearerAuth(req, res);
+  const actor = await requireSuggesterBearerAuth(req, res);
   if (actor == null) return undefined;
 
   const parsed = bodySchema.safeParse(req.body);
@@ -141,6 +146,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
     if (stale.length > 0) {
       const data: PriceBulkApplied = { updatedCount: 0, errors: stale };
       return res.status(200).json({ success: true, message: 'Stale', data });
+    }
+
+    if (isHelperGrade(actor.grade)) {
+      return await sendForApproval(res, actor.userId, async () =>
+        priceSheetRequest(
+          plan.changes,
+          new Map(current.map((price) => [price.id, price])),
+        ),
+      );
     }
 
     if (plan.changes.length > 0) {

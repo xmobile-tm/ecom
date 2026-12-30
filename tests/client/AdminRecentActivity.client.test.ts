@@ -61,6 +61,31 @@ describe('RecentActivity', () => {
     ).toBe('/admin/activity');
   });
 
+  it('says who suggested what on a decision', async () => {
+    fetchMock.mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            ...row('a1', 'Aman'),
+            action: 'DECLINE',
+            meta: {
+              name: 'Phone',
+              suggestedAction: 'CREATE',
+              suggestedBy: 'Dowlet',
+            },
+          },
+        ],
+      },
+    });
+    renderWithProviders(createElement(RecentActivity), { locale: 'en' });
+    expect(
+      await screen.findByText(
+        'declined: Dowlet suggested: Adding product Phone',
+      ),
+    ).toBeTruthy();
+  });
+
   it('shows an empty message and an error message', async () => {
     fetchMock.mockResolvedValue({ success: true, data: { items: [] } });
     const { unmount } = renderWithProviders(createElement(RecentActivity), {

@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 
+import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { useUserContext } from '@/pages/lib/UserContext';
 import AddPrice from '@/pages/product/components/AddPrice';
 import type { DollarRate } from '@prisma/client';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from '../helpers/renderWithProviders';
+
+vi.mock('next/router', () => ({ useRouter: () => ({ locale: 'en' }) }));
+vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
+vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
+
+const fetchWithCreds = vi.fn();
 
 const rates = [
   { id: 1, name: 'Manat', rate: 20, isDefault: true },
@@ -48,6 +56,56 @@ describe('AddPrice', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     handleCreate.mockResolvedValue(true);
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'ADMIN' },
+      accessToken: 'token',
+    } as never);
+    vi.mocked(useFetchWithCreds).mockReturnValue(fetchWithCreds as never);
+  });
+
+  it("offers a Helper's waiting new category, marked, and files under it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'HELPER' },
+      accessToken: 'token',
+    } as never);
+    fetchWithCreds.mockResolvedValue({
+      success: true,
+      data: {
+        total: 1,
+        items: [
+          {
+            id: 's1',
+            action: 'category.create',
+            status: 'WAITING',
+            isMine: true,
+            itemId: 'new-1',
+            itemName: 'Watches',
+            createdAt: '2026-01-01T00:00:00Z',
+            wantedValue: { predecessorId: 'phones' },
+          },
+        ],
+      },
+    });
+    renderWithProviders(dialog({ rates, defaultRateId: 1 }));
+    await waitFor(() => expect(fetchWithCreds).toHaveBeenCalled());
+
+    await user.click(
+      within(
+        screen.getByText('Category', { selector: 'label' })
+          .parentElement as HTMLElement,
+      ).getByRole('combobox'),
+    );
+    await user.click(
+      within(screen.getByRole('listbox')).getByText(
+        'Watches (waiting for approval)',
+      ),
+    );
+    await user.type(screen.getByPlaceholderText('Product Name'), 'Band');
+    await user.type(screen.getByPlaceholderText('Price in dollars'), '1');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(handleCreate).toHaveBeenCalledWith('Band', '1', '20', 'new-1', 1);
   });
 
   it('starts on the rate it is given', () => {

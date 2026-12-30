@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import ProductImagesEditor, {
   isValidUrl,
   ProductImage,
@@ -5,6 +6,8 @@ import ProductImagesEditor, {
 } from '@/pages/components/ProductImagesEditor';
 import TikTokIcon from '@/pages/components/TikTokIcon';
 import { fetchBrands, fetchColors, fetchPrices } from '@/pages/lib/apis';
+import { isHelperRefusal, isSentForApproval } from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { groupColorsByBrand } from '@/pages/lib/colorGroups';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
@@ -28,6 +31,14 @@ import {
   ExtendedCategory,
   PriceWithOwner,
 } from '@/pages/lib/types';
+import useBrandOptions from '@/pages/components/admin/approvals/useBrandOptions';
+import useWaitingNewThings, {
+  mergeWaitingNewThings,
+  WaitingNewThing,
+} from '@/pages/components/admin/approvals/useWaitingNewThings';
+import useWaitingPictures from '@/pages/components/admin/approvals/useWaitingPictures';
+import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
+import { WaitingSuggestionsView } from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   addEditBrand,
@@ -49,8 +60,10 @@ import RadioButtonCheckedIcon from '@mui/icons-material/RadioButtonChecked';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { LoadingButton } from '@mui/lab';
 import {
+  Alert,
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogContent,
   FormControlLabel,
@@ -65,13 +78,40 @@ import {
 import type { Color, Product } from '@prisma/client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 interface AddEditProductDialogProps {
   handleClose: () => void;
   args: AddEditProductProps;
   snackbarErrorHandler?: (message: string) => void;
   setProduct?: (product: Product) => void;
+}
+
+const liveImages = (urls: string[] | undefined): ProductImage[] =>
+  (urls ?? []).map((imageUrl, index) => ({
+    key: `existing-${index}`,
+    kind: 'existing',
+    stored: imageUrl,
+    src: isValidUrl(imageUrl)
+      ? imageUrl
+      : getProductMediaUrl('original', imageUrl) ?? imageUrl,
+  }));
+
+/** A Helper's waiting new price as the pickers' own rows are shaped. */
+function waitingPriceOption({ id, label, value }: WaitingNewThing) {
+  const fields = (value ?? {}) as Record<string, string | null | undefined>;
+  return {
+    id,
+    name: label,
+    price: fields.price ?? '',
+    // Left open, the manat figure is worked out at approval.
+    priceInTmt: fields.priceInTmt ?? '',
+    displayPriceTmt: fields.displayPriceTmt ?? null,
+    salePriceTmt: fields.salePriceTmt ?? null,
+    outOfStockAt: null,
+    categoryId: fields.categoryId ?? null,
+    productId: fields.productId ?? null,
+  } as PriceWithOwner;
 }
 
 // Searchable price dropdown: a Select with a filter box pinned to the top of
@@ -117,6 +157,12 @@ function PriceSelect({
       ? parseName(price.product.name, locale)
       : null;
 
+  // A waiting price may have no manat figure yet; its dollars are shown then.
+  const amountOf = (price: PriceWithOwner) => {
+    const tmt = displayPriceOf(price);
+    return tmt ? `${tmt} ${t('manat')}` : `$${price.price}`;
+  };
+
   return (
     <Select
       size="small"
@@ -144,11 +190,7 @@ function PriceSelect({
       }}
       renderValue={(selected) => {
         const p = priceOptions.find((o) => o.id === selected);
-        return p ? (
-          `${p.name} — ${displayPriceOf(p)} ${t('manat')}`
-        ) : (
-          <em>{t('price')}</em>
-        );
+        return p ? `${p.name} — ${amountOf(p)}` : <em>{t('price')}</em>;
       }}
     >
       <ListSubheader sx={{ p: 1 }}>
@@ -177,7 +219,7 @@ function PriceSelect({
             key={priceOpt.id}
             disabled={owner != null}
           >
-            {priceOpt.name} — {displayPriceOf(priceOpt)} {t('manat')}
+            {priceOpt.name} — {amountOf(priceOpt)}
             {owner != null && ` (${t('takenBy')} ${owner})`}
           </MenuItem>
         );
@@ -242,23 +284,56 @@ export default function AddEditProductDialog({
   const { setProducts, setSelectedProduct } = useProductContext();
   const { categories, selectedCategoryId } = useCategoryContext();
   const { setPrevCategory, setPrevProducts } = usePrevProductContext();
-  const { accessToken } = useUserContext();
+  const { user, accessToken } = useUserContext();
+  // Buttons for changes a Helper may ask for stay; the server refuses them.
+  // What they can't ask for at all is turned off here.
+  const isHelper = isHelperGrade(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
 
   const t = useTranslations();
   const router = useRouter();
   const platform = usePlatform();
 
-  const [productImages, setProductImages] = useState<ProductImage[]>([]);
-  const [deletedImageUrls, setDeletedImageUrls] = useState<string[]>([]);
+  // `base` is the Helper's waiting suggestion the list started from, if it did:
+  // the list, what was dropped from it and the base always belong together.
+  const [pictures, setPictures] = useState<{
+    base?: string;
+    images: ProductImage[];
+    deleted: string[];
+  }>({ images: [], deleted: [] });
+  const productSuggestions = useWaitingSuggestions({
+    itemType: 'product',
+    ids: dialogType === 'edit' ? id : undefined,
+  });
+  const waitingPictures = useWaitingPictures({
+    data: productSuggestions,
+    action: 'product.images',
+    itemId: dialogType === 'edit' ? id : undefined,
+  });
   const [tags, setTags] = useState<string[]>([]);
   const parsedProductName = JSON.parse(name ?? '{}');
   const parsedProductDescription = JSON.parse(description ?? '{}');
   const [videoUrls, setVideoUrls] = useState<string[]>(initVideoUrls);
   const [categoryId, setCategoryId] = useState(initCategoryId || '');
   const [flattenedCats, setFlattenedCats] = useState<
-    { id: string; name: string }[]
+    { id: string; name: string; level: number }[]
   >([]);
+  // A Helper's own new categories and prices can be picked before approval.
+  const waitingCategories = useWaitingNewThings('category');
+  const waitingPrices = useWaitingNewThings('price');
+  const categoryOptions = useMemo(
+    () =>
+      mergeWaitingNewThings(
+        flattenedCats,
+        waitingCategories,
+        ({ id: waitingId, label }, level) => ({
+          id: waitingId,
+          name: label,
+          level,
+        }),
+      ),
+    [flattenedCats, waitingCategories],
+  );
 
   const [isOutOfStock, setIsOutOfStock] = useState(initIsOutOfStock ?? false);
   const [isRecommended, setIsRecommended] = useState(
@@ -269,6 +344,15 @@ export default function AddEditProductDialog({
   const [brandSearch, setBrandSearch] = useState('');
   const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
   const [editBrandName, setEditBrandName] = useState('');
+  const brandSuggestions = useWaitingSuggestions({
+    itemType: 'brand',
+    ids: 'all',
+  });
+  const {
+    options: brandOptions,
+    addSent: addSentBrand,
+    forget: forgetBrand,
+  } = useBrandOptions(brands, brandSuggestions.cards);
 
   const [colorOptions, setColorOptions] = useState<Color[]>([]);
   // The pool the pickers offer: every price sitting in the product's own
@@ -321,7 +405,8 @@ export default function AddEditProductDialog({
     (async () => {
       // A product being created has no id yet, so it starts with nothing
       // connected; picks made below are staged and written after it is created.
-      if (id != null) {
+      // Nor does a Helper's new product that still waits (`new-…`).
+      if (id != null && !id.startsWith('new-')) {
         setConnectedPrices(
           await fetchPrices({ accessToken, fetchWithCreds, productId: id }),
         );
@@ -348,8 +433,20 @@ export default function AddEditProductDialog({
     // Connected wins on collision: it carries this product as the owner, which
     // is what keeps the row selectable rather than greyed out as "taken".
     connectedPrices.forEach((option) => merged.set(option.id, option));
+    waitingPrices
+      .map(waitingPriceOption)
+      // For this category or none, and not meant for another product.
+      .filter(
+        (option) =>
+          !!categoryId &&
+          (option.categoryId == null || option.categoryId === categoryId) &&
+          (option.productId == null || option.productId === id),
+      )
+      .forEach((option) => {
+        if (!merged.has(option.id)) merged.set(option.id, option);
+      });
     return [...merged.values()];
-  }, [categoryPrices, connectedPrices]);
+  }, [categoryPrices, connectedPrices, waitingPrices, categoryId, id]);
 
   // Picking a price only stages it. Ownership is written by the product save,
   // which links the prices the saved tags carry (or the base price, when no
@@ -395,7 +492,7 @@ export default function AddEditProductDialog({
   const handleCreateBrand = async () => {
     const trimmedBrandSearch = brandSearch.trim();
     if (!trimmedBrandSearch) return;
-    const existing = brands.find(
+    const existing = brandOptions.find(
       (b) => b.name.toLowerCase() === trimmedBrandSearch.toLowerCase(),
     );
     if (existing) {
@@ -422,8 +519,18 @@ export default function AddEditProductDialog({
       await loadBrands();
       setBrandId(res.data.id);
       setBrandSearch('');
-    } else if (snackbarErrorHandler) {
-      snackbarErrorHandler(res.message || t('createBrandError'));
+    } else if (isSentForApproval(res)) {
+      const placeholderId = res.data?.placeholderIds?.[0];
+      if (placeholderId) {
+        addSentBrand(placeholderId, trimmedBrandSearch);
+        setBrandId(placeholderId);
+      }
+      setBrandSearch('');
+    } else if (!isHelperRefusal(res)) {
+      // Any other refusal of a Helper's is already told, and the draft stays.
+      snackbarErrorHandler?.(
+        serverMessageKey(res.message) ?? 'createBrandError',
+      );
     }
   };
 
@@ -444,12 +551,15 @@ export default function AddEditProductDialog({
     });
     setLoading(false);
 
-    if (res.success) {
-      await loadBrands();
+    if (res.success || isSentForApproval(res)) {
+      // A rename that waits for approval leaves the live name.
+      if (res.success) await loadBrands();
       setEditingBrandId(null);
       setEditBrandName('');
-    } else if (snackbarErrorHandler) {
-      snackbarErrorHandler(res.message || t('updateBrandError'));
+    } else if (!isHelperRefusal(res)) {
+      snackbarErrorHandler?.(
+        serverMessageKey(res.message) ?? 'updateBrandError',
+      );
     }
   };
 
@@ -486,17 +596,47 @@ export default function AddEditProductDialog({
 
   useEffect(() => {
     if (imageUrls == null || imageUrls.length === 0) return;
-    setProductImages(
-      imageUrls.map((imageUrl, index) => ({
-        key: `existing-${index}`,
-        kind: 'existing',
-        stored: imageUrl,
-        src: isValidUrl(imageUrl)
-          ? imageUrl
-          : getProductMediaUrl('original', imageUrl) ?? imageUrl,
-      })),
+    setPictures((prev) =>
+      prev.base ? prev : { ...prev, images: liveImages(imageUrls) },
     );
   }, [imageUrls]);
+
+  // A card that disappears by itself leaves the draft: the server then refuses
+  // the old base and asks to reload.
+  useEffect(() => {
+    const base = waitingPictures.suggestionId;
+    if (!base) return;
+    setPictures({
+      base,
+      images: waitingPictures.pictures.map(({ stored }, index) => ({
+        key: `waiting-${base}-${index}`,
+        kind: 'existing',
+        stored,
+        src: '',
+      })),
+      deleted: [],
+    });
+  }, [waitingPictures.suggestionId]);
+
+  // Set when a save was answered "nothing changed", which can mean that it
+  // withdrew the suggestion this list is built on.
+  const nothingChanged = useRef(false);
+  useEffect(() => {
+    if (!nothingChanged.current) return;
+    nothingChanged.current = false;
+    if (pictures.base && !waitingPictures.suggestionId) {
+      setPictures({ images: liveImages(imageUrls), deleted: [] });
+    }
+  }, [productSuggestions.cards]);
+
+  // The waiting pictures' thumbnails arrive one by one.
+  const shownImages = pictures.images.map((image) => {
+    const waiting =
+      image.kind === 'existing' && pictures.base
+        ? waitingPictures.pictures.find((p) => p.stored === image.stored)
+        : undefined;
+    return waiting ? { ...image, ...waiting } : image;
+  });
 
   useEffect(() => {
     setTags(initTags ?? []);
@@ -510,25 +650,26 @@ export default function AddEditProductDialog({
 
   useEffect(() => {
     if (categories == null || categories.length === 0) return;
-    const queue: ExtendedCategory[] = [];
-    const flatCats: { id: string; name: string }[] = [];
+    const queue: { category: ExtendedCategory; level: number }[] = [];
+    const flatCats: { id: string; name: string; level: number }[] = [];
     categories.forEach((category) => {
-      queue.push(category);
+      queue.push({ category, level: 0 });
       while (queue.length > 0) {
-        const currCat = queue.pop();
+        const { category: currCat, level } = queue.pop()!;
         flatCats.push({
           id: currCat.id,
           name: parseName(currCat.name, router.locale),
+          level,
         });
         currCat.successorCategories?.forEach((succCat) => {
-          queue.push(succCat);
+          queue.push({ category: succCat, level: level + 1 });
         });
       }
     });
     setFlattenedCats(flatCats);
   }, [categories]);
 
-  const filteredBrands = brands.filter((b) =>
+  const filteredBrands = brandOptions.filter((b) =>
     b.name.toLowerCase().includes(brandSearch.toLowerCase()),
   );
 
@@ -537,6 +678,13 @@ export default function AddEditProductDialog({
       <Dialog
         open
         fullScreen
+        // Every button of the form is big enough for a thumb.
+        sx={{
+          '& .MuiButton-root, & .MuiIconButton-root': {
+            minWidth: 44,
+            minHeight: 44,
+          },
+        }}
         onClose={handleClose}
         component="form"
         onSubmit={async (event) => {
@@ -559,7 +707,7 @@ export default function AddEditProductDialog({
               event.currentTarget as unknown as HTMLFormElement,
             );
 
-            const imagesPayload = productImagesPayload(productImages);
+            const imagesPayload = productImagesPayload(pictures.images);
             const updatedProduct = await addEditProduct({
               formJson: Object.fromEntries(formData.entries()),
               categoryId,
@@ -570,7 +718,8 @@ export default function AddEditProductDialog({
               productImageFiles: imagesPayload.files,
               productImageUrls: imagesPayload.pastedUrls,
               imageOrder: imagesPayload.order,
-              deleteImageUrls: deletedImageUrls,
+              deleteImageUrls: pictures.deleted,
+              imagesBase: pictures.base,
               type: dialogType,
               tags,
               videoUrls,
@@ -590,14 +739,25 @@ export default function AddEditProductDialog({
             }
           } catch (error: any) {
             setLoading(false);
-            if (snackbarErrorHandler) {
-              snackbarErrorHandler(
-                error.message ||
-                  (dialogType === 'add'
-                    ? 'createProductError'
-                    : 'editProductError'),
-              );
+            // A Helper's change now waits: the form is done with, and the admin
+            // layout says it is not live yet.
+            if (isSentForApproval(error)) {
+              handleClose();
+              return;
             }
+            // Any other answer to a Helper is told too, and the draft stays.
+            if (isHelperRefusal(error)) {
+              if (error.message === 'helperNothingChanged') {
+                nothingChanged.current = true;
+              }
+              return;
+            }
+            const fallback =
+              dialogType === 'add' ? 'createProductError' : 'editProductError';
+            snackbarErrorHandler?.(
+              serverMessageKey(error.message) ??
+                ((!isHelper && error.message) || fallback),
+            );
             return;
           }
 
@@ -610,6 +770,8 @@ export default function AddEditProductDialog({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            // On a phone the buttons go under a long title, not off screen.
+            flexWrap: 'wrap',
             gap: 1,
             px: { xs: 1.5, md: 3 },
             py: 1.5,
@@ -621,7 +783,7 @@ export default function AddEditProductDialog({
           <Typography variant="h6" component="h2">
             {dialogType === 'add' ? t('addNewProduct') : t('editProduct')}
           </Typography>
-          <Box sx={{ display: 'flex', gap: 1 }}>
+          <Box sx={{ display: 'flex', gap: 1, ml: 'auto' }}>
             <Button variant="outlined" color="error" onClick={handleClose}>
               {t('cancel')}
             </Button>
@@ -631,6 +793,20 @@ export default function AddEditProductDialog({
           </Box>
         </Box>
         <DialogContent sx={{ p: { xs: 1, md: 3 }, bgcolor: '#f4f5f7' }}>
+          {/* The product's own waiting changes and those of its prices. */}
+          <WaitingSuggestionsView
+            data={productSuggestions}
+            onWithdrawn={(card) => {
+              // The new product itself: there is nothing left to edit.
+              if (card.action === 'product.create' && card.itemId === id) {
+                handleClose();
+                return;
+              }
+              if (card.id !== pictures.base) return;
+              setPictures({ images: liveImages(imageUrls), deleted: [] });
+            }}
+            sx={{ maxWidth: 1400, mx: 'auto', mb: 2 }}
+          />
           <Box
             sx={{
               display: 'grid',
@@ -695,13 +871,50 @@ export default function AddEditProductDialog({
               </FormCard>
 
               <FormCard>
-                <ProductImagesEditor
-                  images={productImages}
-                  onChange={setProductImages}
-                  onRemoveExisting={(stored) =>
-                    setDeletedImageUrls((prev) => [...prev, stored])
-                  }
-                />
+                {/* Not before it is known which list to show: a change made
+                to the live one meanwhile would be replaced. */}
+                {waitingPictures.status === 'loading' && (
+                  <Box display="flex" justifyContent="center" p={3}>
+                    <CircularProgress />
+                  </Box>
+                )}
+                {waitingPictures.status === 'failed' && (
+                  <Alert
+                    severity="error"
+                    action={
+                      <Button
+                        color="inherit"
+                        onClick={waitingPictures.retry}
+                        sx={{ minHeight: 44 }}
+                      >
+                        {t('tryAgain')}
+                      </Button>
+                    }
+                  >
+                    {t('waitingPicturesLoadError')}
+                  </Alert>
+                )}
+                {waitingPictures.status === 'ready' && (
+                  <>
+                    {pictures.base && (
+                      <Alert severity="warning">
+                        {t('waitingPicturesNote')}
+                      </Alert>
+                    )}
+                    <ProductImagesEditor
+                      images={shownImages}
+                      onChange={(images) =>
+                        setPictures((prev) => ({ ...prev, images }))
+                      }
+                      onRemoveExisting={(stored) =>
+                        setPictures((prev) => ({
+                          ...prev,
+                          deleted: [...prev.deleted, stored],
+                        }))
+                      }
+                    />
+                  </>
+                )}
               </FormCard>
 
               <FormCard title={t('productDescription')}>
@@ -953,9 +1166,9 @@ export default function AddEditProductDialog({
                   <MenuItem value="" disabled>
                     {t('selectCategory')}
                   </MenuItem>
-                  {flattenedCats.map((cat) => (
+                  {categoryOptions.map((cat) => (
                     <MenuItem value={cat.id} key={cat.id}>
-                      {parseName(cat.name, router.locale)}
+                      {cat.name}
                     </MenuItem>
                   ))}
                 </Select>
@@ -1022,6 +1235,7 @@ export default function AddEditProductDialog({
                   control={
                     <Switch
                       checked={isRecommended}
+                      disabled={isHelper}
                       onChange={(e) => setIsRecommended(e.target.checked)}
                     />
                   }
@@ -1030,6 +1244,16 @@ export default function AddEditProductDialog({
               </FormCard>
 
               <FormCard title={t('brand')}>
+                {/* Brands are created and renamed right here. */}
+                <WaitingSuggestionsView
+                  data={brandSuggestions}
+                  onWithdrawn={(card) => {
+                    if (card.action !== 'brand.create') return;
+                    forgetBrand(card.itemId);
+                    if (brandId === card.itemId) setBrandId('');
+                  }}
+                  sx={{ mb: 1 }}
+                />
                 <Box display="flex" gap={1} mb={1}>
                   <TextField
                     fullWidth
@@ -1131,11 +1355,14 @@ export default function AddEditProductDialog({
                                 fontSize="small"
                               />
                             )}
-                            <Typography>{brand.name}</Typography>
+                            <Typography
+                              sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+                            >
+                              {brand.label}
+                            </Typography>
                           </Box>
                           <Box>
                             <IconButton
-                              size="small"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setEditingBrandId(brand.id);
@@ -1144,15 +1371,20 @@ export default function AddEditProductDialog({
                             >
                               <Edit fontSize="small" />
                             </IconButton>
-                            <IconButton
-                              size="small"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteBrand(brand);
-                              }}
-                            >
-                              <DeleteOutlined fontSize="small" color="error" />
-                            </IconButton>
+                            {!isHelper && (
+                              <IconButton
+                                aria-label={t('delete')}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteBrand(brand);
+                                }}
+                              >
+                                <DeleteOutlined
+                                  fontSize="small"
+                                  color="error"
+                                />
+                              </IconButton>
+                            )}
                           </Box>
                         </>
                       )}

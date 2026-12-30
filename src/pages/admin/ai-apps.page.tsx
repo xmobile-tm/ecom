@@ -49,7 +49,10 @@ type Grant = {
 
 type Pending = { kind: 'one'; grant: Grant } | { kind: 'all' } | null;
 
-export const getServerSideProps = adminServerSideProps();
+// Not for Helpers: connecting AI apps stays with admins and superusers.
+export const getServerSideProps = adminServerSideProps(false, {
+  staffOnly: true,
+});
 
 /**
  * AI apps connected to the MCP server (`/api/mcp`). A superuser sees and

@@ -28,6 +28,7 @@ describe('Mascot settings API (integration)', () => {
   let prisma: PrismaClient;
   let superuser: StaffPrincipal;
   let admin: StaffPrincipal;
+  let helper: StaffPrincipal;
   let customer: StaffPrincipal;
 
   const call = async (
@@ -60,6 +61,7 @@ describe('Mascot settings API (integration)', () => {
     await prisma.$connect();
     superuser = await createStaffPrincipal(prisma, 'SUPERUSER');
     admin = await createStaffPrincipal(prisma, 'ADMIN');
+    helper = await createStaffPrincipal(prisma, 'HELPER');
     customer = await createStaffPrincipal(prisma, 'FREE');
   }, 180_000);
 
@@ -71,7 +73,7 @@ describe('Mascot settings API (integration)', () => {
     await prisma.mascotConfig.deleteMany();
     await prisma.user.deleteMany({
       where: {
-        id: { in: [superuser.userId, admin.userId, customer.userId] },
+        id: { in: [superuser, admin, helper, customer].map((p) => p.userId) },
       },
     });
     await prisma.$disconnect();
@@ -95,11 +97,12 @@ describe('Mascot settings API (integration)', () => {
       { token: undefined, status: 401 },
       { token: 'garbage', status: 401 },
       { token: customer.accessToken, status: 401 },
+      { token: helper.accessToken, status: 403 },
     ];
     for (const { token, status } of refused) {
       const res = await call('PUT', { token, body: CHANGED });
       expect(res.status).toBe(status);
-      expect(res.body).toEqual({
+      expect(res.body).toMatchObject({
         success: false,
         message: expect.any(String),
       });

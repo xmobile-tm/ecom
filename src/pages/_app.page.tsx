@@ -5,6 +5,7 @@ import {
 } from '@/lib/analytics/client';
 import { recordNavigation } from '@/pages/lib/inAppHistory';
 import ChatPopup from '@/pages/components/chat/ChatPopup';
+import InAppBanner from '@/pages/components/InAppBanner';
 import Loader from '@/pages/components/Loader';
 import Mascot from '@/pages/components/mascot/Mascot';
 import NotificationPromptProvider from '@/pages/components/NotificationPrompt';
@@ -353,6 +354,7 @@ export default function App({ Component, pageProps }: AppProps) {
                                       <Component {...pageProps} />
                                       <ChatPopup />
                                       <Mascot />
+                                      <InAppBanner />
                                     </FavoritesContextProvider>
                                   </StalePricesContextProvider>
                                   {isLoading && <Loader />}

@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout, {
   TOPBAR_HEIGHT,
 } from '@/pages/components/admin/AdminLayout';
@@ -66,7 +66,7 @@ const toSettings = (typed: Typed) =>
   ) as MascotSettings;
 
 export const getServerSideProps: GetServerSideProps = async (ctx) => {
-  // Staff only: the shared guard redirects everyone else.
+  // The shared guard redirects whoever may not see the admin panel.
   const guarded = await adminServerSideProps()(ctx);
   if (!('props' in guarded)) return guarded;
   const { props: guardedProps } = guarded as { props: object };
@@ -87,7 +87,9 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
 
 function MascotForm({ initialConfig }: { initialConfig: MascotConfig }) {
   const t = useTranslations();
-  const { accessToken } = useUserContext();
+  const { user, accessToken } = useUserContext();
+  // A Helper only looks.
+  const canEdit = isStaffGrade(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
   const [master, setMaster] = useState(initialConfig.master);
   const [typed, setTyped] = useState(() => toTyped(initialConfig.settings));
@@ -212,6 +214,7 @@ function MascotForm({ initialConfig }: { initialConfig: MascotConfig }) {
             }}
             error={Boolean(errors[key])}
             size="small"
+            disabled={!canEdit}
             autoComplete="off"
             inputProps={{
               inputMode: 'decimal',
@@ -274,6 +277,7 @@ function MascotForm({ initialConfig }: { initialConfig: MascotConfig }) {
             <FormControlLabel
               key={value}
               value={value}
+              disabled={!canEdit}
               control={<Radio />}
               label={t(`mascotMaster_${value}`)}
             />
@@ -296,33 +300,35 @@ function MascotForm({ initialConfig }: { initialConfig: MascotConfig }) {
         </Box>
       ))}
 
-      <Box className="flex flex-wrap gap-3">
-        <Button
-          variant="contained"
-          onClick={handleSave}
-          disabled={saving}
-          sx={{
-            textTransform: 'none',
-            minWidth: 120,
-            minHeight: 44,
-            backgroundColor: colors.main,
-            '&:hover': { backgroundColor: colors.buttonHoverBg },
-          }}
-          startIcon={
-            saving ? <CircularProgress size={16} color="inherit" /> : null
-          }
-        >
-          {saving ? t('loading') : t('save')}
-        </Button>
-        <Button
-          variant="outlined"
-          onClick={handleReset}
-          disabled={saving}
-          sx={{ textTransform: 'none', minHeight: 44 }}
-        >
-          {t('mascotReset')}
-        </Button>
-      </Box>
+      {canEdit && (
+        <Box className="flex flex-wrap gap-3">
+          <Button
+            variant="contained"
+            onClick={handleSave}
+            disabled={saving}
+            sx={{
+              textTransform: 'none',
+              minWidth: 120,
+              minHeight: 44,
+              backgroundColor: colors.main,
+              '&:hover': { backgroundColor: colors.buttonHoverBg },
+            }}
+            startIcon={
+              saving ? <CircularProgress size={16} color="inherit" /> : null
+            }
+          >
+            {saving ? t('loading') : t('save')}
+          </Button>
+          <Button
+            variant="outlined"
+            onClick={handleReset}
+            disabled={saving}
+            sx={{ textTransform: 'none', minHeight: 44 }}
+          >
+            {t('mascotReset')}
+          </Button>
+        </Box>
+      )}
 
       <Snackbar
         open={noticeOpen}
@@ -351,7 +357,7 @@ export default function MascotConfigPage({ initialConfig }: Props) {
   const router = useRouter();
   const t = useTranslations();
   const { user, isLoading } = useUserContext();
-  const isAuthorized = isStaffGrade(user?.grade);
+  const isAuthorized = canViewAdminPanel(user?.grade);
 
   // The server already blocks everyone else; this covers a session that ends
   // while the page is open.

@@ -116,4 +116,47 @@ describe('RolesPanel', () => {
       expect(within(row).getByRole('combobox').textContent).toBe('Customer'),
     );
   });
+
+  it('explains the Helper role and saves it', async () => {
+    renderWithProviders(createElement(RolesPanel, { onRoleChanged: vi.fn() }));
+    const row = (await screen.findByText('Aman')).closest('li') as HTMLElement;
+    const hint = 'Like an admin, but changes need approval.';
+
+    await userEvent.click(within(row).getByRole('combobox'));
+    const option = screen.getByRole('option', { name: /Helper/ });
+    expect(within(option).getByText(hint)).toBeTruthy();
+    await userEvent.click(option);
+
+    expect(
+      screen.getByText("Change Aman's role from Admin to Helper?"),
+    ).toBeTruthy();
+    expect(screen.getByText(hint)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(within(row).getByRole('combobox').textContent).toBe('Helper'),
+    );
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: { userId: 'u2', grade: 'HELPER' } }),
+    );
+  });
+
+  it('warns before promoting a Helper to Admin, and can be cancelled', async () => {
+    fetchMock.mockResolvedValue({
+      success: true,
+      data: { items: [{ ...users[1], grade: 'HELPER' }], nextCursor: null },
+    });
+    renderWithProviders(createElement(RolesPanel, { onRoleChanged: vi.fn() }));
+    const row = (await screen.findByText('Aman')).closest('li') as HTMLElement;
+
+    await userEvent.click(within(row).getByRole('combobox'));
+    await userEvent.click(screen.getByRole('option', { name: 'Admin' }));
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Their changes will go live at once, without approval.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

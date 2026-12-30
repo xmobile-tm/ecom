@@ -218,6 +218,17 @@ describe('Max settings page', () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  it('lets a Helper look, but change nothing', () => {
+    setGrade('HELPER');
+    open();
+
+    expect(field('heightPhone')).toBeDisabled();
+    expect(screen.getByLabelText(texts.mascotMaster_on)).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByText(texts.mascotReset)).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
   it('sends a customer away', () => {
     setGrade('FREE');
     open();

@@ -2,6 +2,7 @@ import { fileToken } from '@/lib/productImageOrder';
 import { VisuallyHiddenInput } from '@/pages/lib/utils';
 import {
   AddLink,
+  BrokenImageOutlined,
   ChevronLeft,
   ChevronRight,
   CloudUpload,
@@ -12,6 +13,7 @@ import {
 import {
   Box,
   Button,
+  CircularProgress,
   IconButton,
   TextField,
   Tooltip,
@@ -22,9 +24,16 @@ import { DragEvent, useEffect, useRef, useState } from 'react';
 
 // `existing` is already saved on the product, `url` was pasted in this session
 // and `file` is a pending upload. `stored` is the value the API knows the
-// image by, `src` what the thumbnail shows.
+// image by, `src` what the thumbnail shows. An existing one with an empty
+// `src` is still loading, unless it is `unavailable`.
 export type ProductImage =
-  | { key: string; kind: 'existing' | 'url'; stored: string; src: string }
+  | {
+      key: string;
+      kind: 'existing' | 'url';
+      stored: string;
+      src: string;
+      unavailable?: boolean;
+    }
   | { key: string; kind: 'file'; file: File; src: string };
 
 // Splits the list into what the product API takes: uploads, pasted URLs and
@@ -59,6 +68,9 @@ const move = <T,>(list: T[], from: number, to: number): T[] => {
 };
 
 const tileButtonSx = {
+  // Big enough for a thumb; the grid's tiles are wide enough for three.
+  width: 44,
+  height: 44,
   bgcolor: 'background.paper',
   boxShadow: 1,
   '&:hover': { bgcolor: 'background.paper' },
@@ -219,8 +231,7 @@ export default function ProductImagesEditor({
         sx={{
           display: 'grid',
           gridTemplateColumns: {
-            xs: 'repeat(auto-fill, minmax(104px, 1fr))',
-            sm: 'repeat(auto-fill, minmax(132px, 1fr))',
+            xs: 'repeat(auto-fill, minmax(140px, 1fr))',
           },
           gap: 1.5,
           minHeight: 104,
@@ -282,19 +293,40 @@ export default function ProductImagesEditor({
                 },
               }}
             >
-              <Box
-                component="img"
-                src={image.src}
-                alt=""
-                draggable={false}
-                loading="lazy"
-                sx={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  pointerEvents: 'none',
-                }}
-              />
+              {image.src ? (
+                <Box
+                  component="img"
+                  src={image.src}
+                  alt=""
+                  draggable={false}
+                  loading="lazy"
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    pointerEvents: 'none',
+                  }}
+                />
+              ) : (
+                <Box
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {image.kind !== 'file' && image.unavailable ? (
+                    <BrokenImageOutlined
+                      color="disabled"
+                      titleAccess={t('approvalPictureUnavailable')}
+                    />
+                  ) : (
+                    <CircularProgress size={24} />
+                  )}
+                </Box>
+              )}
 
               <Box
                 sx={{

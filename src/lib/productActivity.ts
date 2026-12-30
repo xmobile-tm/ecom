@@ -49,12 +49,15 @@ export function buildProductUpdateActivity(
   after: ProductSnapshot,
   names: { category: NamePair; brand: NamePair },
   recommended?: RecommendedChange,
+  /** For a name edit the English-first label doesn't show. */
+  nameChange?: FieldChange,
 ): { action: AdminActivityAction; meta: Prisma.InputJsonObject } | null {
   const changes: Record<string, FieldChange> = changedFields(
     { name: categoryLabel(before.name) },
     { name: categoryLabel(after.name) },
     ['name'],
   );
+  if (nameChange != null && changes.name == null) changes.name = nameChange;
   // Positions rather than a yes/no, so the entry reads the same as one
   // written by the recommended screen.
   if (recommended != null) changes.recommended = recommended;
@@ -143,6 +146,7 @@ export async function recordProductUpdated(
   after: ProductSnapshot,
   recommended?: RecommendedChange,
   extraMeta?: Prisma.InputJsonObject,
+  nameChange?: FieldChange,
 ): Promise<void> {
   const categoryMoved = before.categoryId !== after.categoryId;
   const brandMoved = before.brandId !== after.brandId;
@@ -160,6 +164,7 @@ export async function recordProductUpdated(
       brand: { from: brandFrom, to: brandTo },
     },
     recommended,
+    nameChange,
   );
   if (activity == null) return;
   logAdminActivity({

@@ -1,5 +1,6 @@
 import { AUTHORIZE_PARAM_NAMES, McpScope } from '@/lib/mcp/config';
 import { scopeLabelKey } from '@/lib/mcp/scopeLabels';
+import { isStaffGrade } from '@/lib/roles';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { fontClassName, navy } from '@/styles/theme';
@@ -14,7 +15,6 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { UserRole } from '@prisma/client';
 import { GetServerSideProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
@@ -149,10 +149,7 @@ export default function AuthorizePage({ request, params }: Props) {
         </Button>
       </>
     );
-  } else if (
-    user.grade !== UserRole.ADMIN &&
-    user.grade !== UserRole.SUPERUSER
-  ) {
+  } else if (!isStaffGrade(user.grade)) {
     body = (
       <>
         <Typography>{t('mcpConnectNotStaff')}</Typography>

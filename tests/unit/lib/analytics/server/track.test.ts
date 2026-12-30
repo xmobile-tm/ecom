@@ -231,6 +231,15 @@ describe('trackServer', () => {
       },
     );
 
+    it('records a HELPER like any customer', async () => {
+      findUnique.mockResolvedValue({ grade: 'HELPER', deletedAt: null });
+      trackServer(req(), 'signup', {}, { userId: 'h1' });
+      await flushAnalyticsBuffer();
+      expect(writtenRows()).toEqual([
+        expect.objectContaining({ name: 'signup', userId: 'h1' }),
+      ]);
+    });
+
     it('queues a cached FREE user synchronously', async () => {
       trackServer(req(), 'signup', {}, { userId: 'u1' });
       await flushAnalyticsBuffer();

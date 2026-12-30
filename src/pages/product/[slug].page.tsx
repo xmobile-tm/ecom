@@ -6,6 +6,7 @@ import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import FavoriteButton from '@/pages/components/FavoriteButton';
 import Layout from '@/pages/components/Layout';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import ProductImageGallery from '@/pages/components/ProductImageGallery';
 import ProductImageLightbox from '@/pages/components/ProductImageLightbox';
 import SaleBadge from '@/pages/components/sale/SaleBadge';
@@ -1197,13 +1198,18 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                   className={detailPageClasses.floatingIcon[platform]}
                 />
               </IconButton>
-              <IconButton
-                aria-label={t('share')}
-                className={detailPageClasses.floatingButton[platform]}
-                onClick={handleShare}
-              >
-                <Share2 className={detailPageClasses.floatingIcon[platform]} />
-              </IconButton>
+              <Box className="flex items-center gap-[10px]">
+                <MobileCartButton className="mt-1 mb-2" />
+                <IconButton
+                  aria-label={t('share')}
+                  className={detailPageClasses.floatingButton[platform]}
+                  onClick={handleShare}
+                >
+                  <Share2
+                    className={detailPageClasses.floatingIcon[platform]}
+                  />
+                </IconButton>
+              </Box>
             </Box>
             {/* images */}
             <Box className={detailPageClasses.boxes.images[platform]}>

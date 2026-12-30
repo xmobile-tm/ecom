@@ -7,16 +7,20 @@ import {
   categorySiblingOrderBy,
   collectActiveSubtreeCategoryIds,
   nextSiblingSortOrder,
+  stepSiblingOrder,
 } from '@/lib/categoryHierarchy';
 import { popularRootLimitReached } from '@/lib/categoryWrites';
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
 import { revalidateInBackground } from '@/lib/revalidate';
+import { isHelperGrade } from '@/lib/roles';
+import { categoryHierarchyRequest } from '@/lib/suggestions/requests';
 import { categoryRevalidationPaths } from '@/lib/revalidateTargets';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
-import { isStaff } from '@/pages/api/utils/staffAuth';
+import { sendForApproval } from '@/pages/api/utils/helperGate';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { POPULAR_ROOT_LIMIT_CODE } from '@/pages/lib/popularCategoriesLayout';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiResponse } from 'next';
@@ -59,16 +63,15 @@ async function handleReorderSibling(
   });
 
   const ids = siblings.map((s) => s.id);
-  const idx = ids.indexOf(categoryId);
-  if (idx < 0) {
+  if (!ids.includes(categoryId)) {
     return {
       status: 500,
       resp: { success: false, message: 'Category not in sibling list' },
     };
   }
 
-  const swapWith = direction === 'up' ? idx - 1 : idx + 1;
-  if (swapWith < 0 || swapWith >= ids.length) {
+  const newOrder = stepSiblingOrder(ids, categoryId, direction);
+  if (newOrder == null) {
     return {
       status: 400,
       resp: {
@@ -80,9 +83,6 @@ async function handleReorderSibling(
       },
     };
   }
-
-  const newOrder = [...ids];
-  [newOrder[idx], newOrder[swapWith]] = [newOrder[swapWith], newOrder[idx]];
 
   await dbClient.$transaction(
     newOrder.map((id, sortOrder) =>
@@ -262,11 +262,18 @@ async function handler(
       .json({ success: false, message: 'Method not allowed' });
   }
 
-  if (!isStaff(req.grade)) {
-    return res.status(401).json({
-      success: false,
-      message: 'Unauthorized',
-    });
+  if (isHelperGrade(req.grade)) {
+    return sendForApproval(res, req.userId, () =>
+      categoryHierarchyRequest(req.body, req.userId!),
+    );
+  }
+
+  if (
+    !passStaffGate(req, res, req.grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   try {

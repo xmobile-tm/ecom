@@ -30,8 +30,10 @@ export default function OrderCard({ order }: OrderCardProps) {
       className={userOrdersComponentClasses.orderCard[platform]}
       onClick={() => router.push(`/admin/orders/${order.id}`)}
     >
-      <Box className="flex flex-row justify-between items-start mb-2">
-        <Typography className={`${fontClassName.className} font-bold text-lg`}>
+      <Box className="flex flex-row justify-between items-start gap-2 mb-2">
+        <Typography
+          className={`${fontClassName.className} font-bold text-lg whitespace-nowrap`}
+        >
           {order.orderNumber}
         </Typography>
         <OrderStatusBadge status={order.status} />

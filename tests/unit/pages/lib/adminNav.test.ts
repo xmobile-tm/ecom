@@ -23,6 +23,7 @@ describe('adminNav', () => {
     expect(hrefs(true)).toEqual([
       '/admin',
       '/admin/orders',
+      '/admin/approvals',
       '/admin/chat',
       '/admin/prices',
       '/admin/products',
@@ -47,6 +48,19 @@ describe('adminNav', () => {
     const system = visibleAdminNav(false)[1].items.map((i) => i.href);
     expect(system).toEqual(['/admin/ai-apps', '/admin/mascot']);
     expect(adminHrefs).toContain('/admin/prices');
+  });
+
+  it('calls the Approvals page My suggestions for a Helper, uncounted', () => {
+    const entry = (superuser: boolean, helper: boolean) =>
+      visibleAdminNav(superuser, helper)[0].items.find(
+        (i) => i.href === '/admin/approvals',
+      );
+    [entry(true, false), entry(false, false)].forEach((item) => {
+      expect(item?.labelKey).toBe('approvalsTitle');
+      expect(item?.badge).toBe('approvals');
+    });
+    expect(entry(false, true)?.labelKey).toBe('mySuggestionsTitle');
+    expect(entry(false, true)?.badge).toBeUndefined();
   });
 
   it('nests the three price tools under Prices', () => {
@@ -75,6 +89,7 @@ describe('adminNav', () => {
     expect(products?.children?.map((c) => c.href)).toEqual([
       '/admin/products/edit',
       '/admin/products/hidden',
+      '/admin/products/deleted',
       '/admin/bulk-edit',
     ]);
   });
@@ -107,6 +122,7 @@ describe('adminNav', () => {
         ...(g.titleKey ? [g.titleKey] : []),
         ...g.items.flatMap((i) => [
           i.labelKey,
+          ...(i.helperLabelKey ? [i.helperLabelKey] : []),
           ...(i.children ?? []).map((c) => c.labelKey),
         ]),
       ]),
