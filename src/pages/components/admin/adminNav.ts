@@ -2,6 +2,7 @@ import AnalyticsOutlinedIcon from '@mui/icons-material/BarChartOutlined';
 import BrandingWatermarkOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
 import CategoryOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import ChatOutlinedIcon from '@mui/icons-material/ChatBubbleOutlineOutlined';
+import DirectionsRunOutlinedIcon from '@mui/icons-material/DirectionsRunOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
@@ -179,6 +180,12 @@ export const adminNav: AdminNavGroup[] = [
         href: '/admin/push-retry-config',
         superuserOnly: true,
         icon: NotificationsActiveOutlinedIcon,
+      },
+      {
+        labelKey: 'mascotConfig',
+        href: '/admin/mascot',
+        superuserOnly: true,
+        icon: DirectionsRunOutlinedIcon,
       },
       {
         labelKey: 'serverLogs',

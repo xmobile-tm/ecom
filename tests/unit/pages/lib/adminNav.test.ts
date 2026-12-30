@@ -37,6 +37,7 @@ describe('adminNav', () => {
       '/admin/procurement',
       '/admin/app-version',
       '/admin/push-retry-config',
+      '/admin/mascot',
       '/admin/server-logs',
     ]);
   });
