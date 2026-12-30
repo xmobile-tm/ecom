@@ -72,10 +72,9 @@ const open = (
     { locale: 'en' },
   );
 
+// By label, as searching this long page by role takes seconds.
 const field = (key: SettingKey) =>
-  screen.getByRole<HTMLInputElement>('textbox', {
-    name: texts[`mascotValue_${key}`],
-  });
+  screen.getByLabelText<HTMLInputElement>(texts[`mascotValue_${key}`]);
 const type = (key: SettingKey, value: string) =>
   fireEvent.change(field(key), { target: { value } });
 const press = (name: string) =>
@@ -83,20 +82,19 @@ const press = (name: string) =>
 
 describe('Max settings page', () => {
   it('shows every value with its unit, explanation and range', () => {
-    open({ heightPhone: 95 }, 'on');
+    const { container } = open({ heightPhone: 95 }, 'on');
+    // Read once: searching this long page for every text takes seconds.
+    const shown = container.textContent;
 
-    expect(screen.getAllByRole('textbox')).toHaveLength(SETTING_ROWS.length);
+    expect(container.querySelectorAll('input[type="text"]')).toHaveLength(
+      SETTING_ROWS.length,
+    );
     SETTING_ROWS.forEach(({ key, unit, min, max, start }) => {
-      expect(field(key)).toHaveValue(
-        String(key === 'heightPhone' ? 95 : start),
-      );
-      expect(field(key)).toHaveAccessibleDescription(
-        `Allowed: ${min} to ${max}`,
-      );
-      expect(screen.getByText(texts[`mascotHelp_${key}`])).toBeVisible();
-      expect(
-        screen.getAllByText(texts[`mascotUnit_${unit}`]).length,
-      ).toBeGreaterThan(0);
+      const input = field(key);
+      expect(input).toHaveValue(String(key === 'heightPhone' ? 95 : start));
+      expect(input).toHaveAccessibleDescription(`Allowed: ${min} to ${max}`);
+      expect(shown).toContain(texts[`mascotHelp_${key}`]);
+      expect(shown).toContain(texts[`mascotUnit_${unit}`]);
     });
     expect(screen.getByRole('radio', { name: 'Everyone' })).toBeChecked();
   });
