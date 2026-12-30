@@ -1,6 +1,6 @@
 import dbClient from '@/lib/dbClient';
 import addCors from '@/pages/api/utils/addCors';
-import { requireSuperuserBearerAuth } from '@/pages/api/utils/staffAuth';
+import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
 import { completeSettings, completeSwitch } from '@/pages/lib/mascot/settings';
 import {
   masterSwitchSchema,
@@ -51,7 +51,7 @@ export default async function handler(
   }
 
   if (req.method === 'PUT') {
-    if (!(await requireSuperuserBearerAuth(req, res))) return undefined;
+    if (!(await requireStaffBearerAuth(req, res))) return undefined;
 
     const body = BodySchema.safeParse(req.body);
     if (!body.success) {

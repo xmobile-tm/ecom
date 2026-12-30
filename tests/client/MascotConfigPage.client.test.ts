@@ -210,8 +210,16 @@ describe('Max settings page', () => {
     expect(router.replace).toHaveBeenCalledWith('/admin/mascot');
   });
 
-  it.each(['ADMIN', 'FREE'])('sends %s away', (grade) => {
-    setGrade(grade);
+  it('lets an admin in', () => {
+    setGrade('ADMIN');
+    open();
+
+    expect(field('heightPhone')).toBeVisible();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('sends a customer away', () => {
+    setGrade('FREE');
     open();
 
     expect(screen.queryByRole('textbox')).toBeNull();
@@ -235,7 +243,8 @@ describe('Max settings page on the server', () => {
         },
       },
     });
-    expect(guard).toHaveBeenCalledWith(true);
+    // Not superuser-only.
+    expect(guard).toHaveBeenCalledWith(undefined);
   });
 
   it('gives the starting ones when nothing is saved yet', async () => {

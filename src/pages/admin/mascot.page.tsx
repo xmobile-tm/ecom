@@ -1,4 +1,4 @@
-import { isSuperuserGrade } from '@/lib/roles';
+import { isStaffGrade } from '@/lib/roles';
 import AdminLayout, {
   TOPBAR_HEIGHT,
 } from '@/pages/components/admin/AdminLayout';
@@ -66,8 +66,8 @@ const toSettings = (typed: Typed) =>
   ) as MascotSettings;
 
 export const getServerSideProps: GetServerSideProps = async (ctx) => {
-  // Superuser-only: the shared guard redirects everyone else.
-  const guarded = await adminServerSideProps(true)(ctx);
+  // Staff only: the shared guard redirects everyone else.
+  const guarded = await adminServerSideProps()(ctx);
   if (!('props' in guarded)) return guarded;
   const { props: guardedProps } = guarded as { props: object };
 
@@ -351,7 +351,7 @@ export default function MascotConfigPage({ initialConfig }: Props) {
   const router = useRouter();
   const t = useTranslations();
   const { user, isLoading } = useUserContext();
-  const isAuthorized = isSuperuserGrade(user?.grade);
+  const isAuthorized = isStaffGrade(user?.grade);
 
   // The server already blocks everyone else; this covers a session that ends
   // while the page is open.

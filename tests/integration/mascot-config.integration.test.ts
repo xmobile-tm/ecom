@@ -90,12 +90,11 @@ describe('Mascot settings API (integration)', () => {
     expect(await prisma.mascotConfig.count()).toBe(0);
   });
 
-  it('lets only a superuser save', async () => {
+  it('lets only staff save', async () => {
     const refused = [
       { token: undefined, status: 401 },
       { token: 'garbage', status: 401 },
-      { token: customer.accessToken, status: 403 },
-      { token: admin.accessToken, status: 403 },
+      { token: customer.accessToken, status: 401 },
     ];
     for (const { token, status } of refused) {
       const res = await call('PUT', { token, body: CHANGED });
@@ -106,6 +105,12 @@ describe('Mascot settings API (integration)', () => {
       });
     }
     expect(await prisma.mascotConfig.count()).toBe(0);
+  });
+
+  it('saves for an admin', async () => {
+    const res = await call('PUT', { token: admin.accessToken, body: CHANGED });
+    expect(res.status).toBe(200);
+    expect((await call('GET')).body.data).toEqual(CHANGED);
   });
 
   it('saves for a superuser, again over the same row, and GET returns it', async () => {

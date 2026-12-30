@@ -184,7 +184,6 @@ export const adminNav: AdminNavGroup[] = [
       {
         labelKey: 'mascotConfig',
         href: '/admin/mascot',
-        superuserOnly: true,
         icon: DirectionsRunOutlinedIcon,
       },
       {

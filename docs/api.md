@@ -30,7 +30,7 @@ REST API lives under **`src/pages/api/`**. File name `*.page.ts` → route by pa
 | FCM           | `api/fcm/token`                                                  | Register FCM token (auth)                                                       |
 | Procurement   | `api/procurement/supplier`, `product`, `api/procurement/order/*` | Suppliers, products, orders (auth)                                              |
 | App version   | `api/app-version`                                                | Min versions for mobile (auth)                                                  |
-| Mascot        | `api/mascot-config`                                              | `GET` Max's settings (public); `PUT { master, settings }` (superuser)           |
+| Mascot        | `api/mascot-config`                                              | `GET` Max's settings (public); `PUT { master, settings }` (staff)               |
 | Server logs   | `api/server-logs`, `api/server-logs/[filename]`                  | Admin log access                                                                |
 | Telekom       | `api/telekom/balance`                                            | `POST { balance }` with `Bearer TELEKOM_BALANCE_PUSH_SECRET` (laptop pusher)    |
 | Health        | `api/ping`                                                       | No auth                                                                         |
