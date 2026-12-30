@@ -11,6 +11,12 @@ import {
   isNotificationsActive,
   isNotificationsSupported,
 } from '@/pages/lib/fcm/fcmClient';
+import { setMascotHidden, useMascotHidden } from '@/pages/lib/mascot/choice';
+import {
+  canMascotAppear,
+  useMascotSettings,
+  useReducedMotion,
+} from '@/pages/lib/mascot/useMascotSettings';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -31,6 +37,7 @@ import {
 } from '@mui/material';
 import {
   Bell,
+  Bot,
   Check,
   ChevronRight,
   Headphones,
@@ -126,6 +133,7 @@ function MenuCard({
                 onChange={row.toggle.onChange}
                 disabled={row.toggle.disabled}
                 sx={navySwitchSx}
+                inputProps={{ 'aria-label': row.label }}
               />
             ) : (
               <ChevronRight className={profileClasses.chevron} />
@@ -180,6 +188,10 @@ export default function Profile() {
     { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
   ];
   const isAdmin = isStaffGrade(user?.grade);
+  const mascotHidden = useMascotHidden();
+  // Not when he can't appear here anyway: the switch would do nothing.
+  const mascotConfig = useMascotSettings(!useReducedMotion());
+  const showMascotRow = canMascotAppear(mascotConfig, user?.grade);
 
   useEffect(() => {
     if (router.locale && router.locale !== router.defaultLocale) {
@@ -329,6 +341,23 @@ export default function Profile() {
 
   const currentLangName = lang.find((l) => l.val === selectedLocale)?.name;
 
+  // Last in its card: it waits for a request, and must not push the other rows
+  // away from under a finger.
+  const mascotRows = (tone: MenuRow['tone']): MenuRow[] =>
+    showMascotRow
+      ? [
+          {
+            icon: <Bot className={profileClasses.icon[tone]} />,
+            label: t('mascotToggle'),
+            tone,
+            toggle: {
+              checked: !mascotHidden,
+              onChange: () => setMascotHidden(!mascotHidden),
+            },
+          },
+        ]
+      : [];
+
   const accountRows: MenuRow[] = [
     // Staff manage orders inside the admin panel.
     ...(isAdmin
@@ -363,6 +392,7 @@ export default function Profile() {
       label: t('appLanguage'),
       onClick: handleToggleLang,
     },
+    ...mascotRows('primary'),
   ];
 
   const moreRows: MenuRow[] = [
@@ -408,6 +438,7 @@ export default function Profile() {
       onClick: () => router.push('/privacy-policy'),
       tone: 'muted',
     },
+    ...mascotRows('muted'),
   ];
 
   // Sign out / delete account / language + the permission snackbar. Shared by

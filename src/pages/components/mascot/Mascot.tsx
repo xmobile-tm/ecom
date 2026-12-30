@@ -2,9 +2,9 @@ import { useMascotHidden } from '@/pages/lib/mascot/choice';
 import {
   canMascotAppear,
   useMascotSettings,
+  useReducedMotion,
 } from '@/pages/lib/mascot/useMascotSettings';
 import { useUserContext } from '@/pages/lib/UserContext';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
@@ -58,9 +58,7 @@ export default function Mascot() {
   const { user } = useUserContext();
   const idle = usePageIdle();
   const hidden = useMascotHidden();
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {
-    defaultMatches: true,
-  });
+  const reducedMotion = useReducedMotion();
 
   // First everything that needs no network.
   const wanted = idle && PAGES.has(pathname) && !hidden && !reducedMotion;

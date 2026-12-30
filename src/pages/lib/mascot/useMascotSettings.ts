@@ -1,6 +1,7 @@
 import { isStaffGrade } from '@/lib/roles';
 // Only types: this file is in the bundle of every page.
 import type { MascotSettings, MasterSwitch } from '@/pages/lib/mascot/settings';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { useEffect, useState } from 'react';
 
 export interface MascotConfig {
@@ -57,6 +58,13 @@ export function useMascotSettings(wanted: boolean): MascotConfig | null {
   }, [wanted]);
   return wanted ? config : null;
 }
+
+/**
+ * Whether the device asks for less motion, which always keeps him hidden. Also
+ * true until the browser has told.
+ */
+export const useReducedMotion = () =>
+  useMediaQuery('(prefers-reduced-motion: reduce)', { defaultMatches: true });
 
 /** Whether this person could see Max on this device. Only in the browser. */
 export function canMascotAppear(
