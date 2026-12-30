@@ -12,11 +12,7 @@ import {
   isNotificationsSupported,
 } from '@/pages/lib/fcm/fcmClient';
 import { setMascotHidden, useMascotHidden } from '@/pages/lib/mascot/choice';
-import {
-  canMascotAppear,
-  useMascotSettings,
-  useReducedMotion,
-} from '@/pages/lib/mascot/useMascotSettings';
+import { useMascotRow } from '@/pages/lib/mascot/useMascotRow';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -189,9 +185,7 @@ export default function Profile() {
   ];
   const isAdmin = isStaffGrade(user?.grade);
   const mascotHidden = useMascotHidden();
-  // Not when he can't appear here anyway: the switch would do nothing.
-  const mascotConfig = useMascotSettings(!useReducedMotion());
-  const showMascotRow = canMascotAppear(mascotConfig, user?.grade);
+  const showMascotRow = useMascotRow();
 
   useEffect(() => {
     if (router.locale && router.locale !== router.defaultLocale) {
@@ -341,8 +335,8 @@ export default function Profile() {
 
   const currentLangName = lang.find((l) => l.val === selectedLocale)?.name;
 
-  // Last in its card: it waits for a request, and must not push the other rows
-  // away from under a finger.
+  // Last in its card: on the first visit it waits for a request, and must not
+  // push the other rows away from under a finger.
   const mascotRows = (tone: MenuRow['tone']): MenuRow[] =>
     showMascotRow
       ? [

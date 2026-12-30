@@ -170,6 +170,65 @@ describe('Max on the profile page', () => {
     expect(row()).toBeNull();
   });
 
+  describe('on a later visit, before the settings are here', () => {
+    /** The settings of the next page load come only when this is called. */
+    const holdAnswer = () => {
+      let release: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const respond = request.getMockImplementation();
+      request.mockImplementation(async (...args) => {
+        await held;
+        return respond(...args);
+      });
+      return () =>
+        act(async () => {
+          release();
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        });
+    };
+
+    it('is there from the start when it was there last time', async () => {
+      const { unmount } = await open();
+      unmount();
+
+      const release = holdAnswer();
+      await open();
+      expect(row()).toBeChecked();
+      await release();
+      expect(row()).toBeChecked();
+    });
+
+    it('goes away, also for the next visit, when the owner turned him off', async () => {
+      const { unmount } = await open();
+      unmount();
+
+      answer('off');
+      const release = holdAnswer();
+      const second = await open();
+      expect(row()).toBeInTheDocument();
+      await release();
+      expect(row()).toBeNull();
+      second.unmount();
+
+      holdAnswer();
+      await open();
+      expect(row()).toBeNull();
+    });
+
+    it('is not there with reduced motion', async () => {
+      const { unmount } = await open();
+      unmount();
+
+      setReducedMotion(true);
+      await open();
+      expect(row()).toBeNull();
+    });
+  });
+
   it('is not there, and asks nothing, with reduced motion', async () => {
     setReducedMotion(true);
     await open();
