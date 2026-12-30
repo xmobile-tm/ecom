@@ -323,7 +323,7 @@ model ChatSession {
   notifications   InAppNotification[]
 
   pinnedMessage   ChatMessage?  @relation("ChatSessionPinned", references: [id], fields: [pinnedMessageId], onDelete: SetNull)
-  pinnedMessageId String?
+  pinnedMessageId String?       @unique
 
   ratedGood       Boolean?
   ratingComment   String?
@@ -331,8 +331,6 @@ model ChatSession {
 
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
-
-  @@index([pinnedMessageId])
 }
 
 model ChatMessage {
@@ -356,7 +354,7 @@ model ChatMessage {
   session         ChatSession   @relation("ChatSessionMessages", references: [id], fields: [sessionId], onDelete: Cascade)
   sessionId       String
 
-  pinnedIn        ChatSession[] @relation("ChatSessionPinned")
+  pinnedIn        ChatSession?  @relation("ChatSessionPinned")
   reactions       ChatMessageReaction[]
 
   createdAt       DateTime      @default(now())
