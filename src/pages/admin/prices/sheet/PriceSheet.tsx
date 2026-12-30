@@ -510,6 +510,7 @@ function PhoneSheet() {
 
   return (
     <Box
+      component="main"
       className={fontClassName.className}
       sx={{
         minHeight: '100dvh',
@@ -1286,6 +1287,7 @@ function DesktopSheet() {
   if (status === 'loading' || status === 'signedOut' || status === 'denied') {
     return (
       <Box
+        component="main"
         className={fontClassName.className}
         sx={{
           height: '100dvh',
@@ -1307,6 +1309,7 @@ function DesktopSheet() {
   if (status === 'busy' || status === 'empty') {
     return (
       <Box
+        component="main"
         className={fontClassName.className}
         sx={{
           height: '100dvh',
@@ -1417,6 +1420,7 @@ function DesktopSheet() {
 
       {/* Main area: grid + narrow read-only rates panel */}
       <Box
+        component="main"
         sx={{
           flex: 1,
           minHeight: 0,
