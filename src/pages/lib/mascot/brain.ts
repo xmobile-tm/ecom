@@ -125,13 +125,12 @@ export class Brain {
     this.goal = null;
     const jumps = this.shuffle(world.surfaces)
       .map((surface): Jump | null => {
-        const spots = world
-          .restSpots(surface)
-          .filter(
-            (spot) =>
-              Math.abs(spot - x) > 0.8 * world.size ||
-              Math.abs(surface.top - on.top) > 1.1 * world.size,
-          );
+        const spots = world.restSpots(surface).filter((spot) => {
+          const gap = Math.abs(spot - x) / world.size;
+          // In one hop, as he doesn't come down before the goal here.
+          if (surface === on) return gap > 0.8 && gap <= settings.longestGap;
+          return gap > 0.8 || Math.abs(surface.top - on.top) > 1.1 * world.size;
+        });
         if (!spots.length) return null;
         const goalX = this.pick(spots);
         const jump = bestJump(world, settings, on, surface, x, goalX, true);

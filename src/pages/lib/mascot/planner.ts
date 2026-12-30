@@ -133,7 +133,10 @@ export function bestJump(
   const gravity = settings.gravity * size;
 
   const takeoffs = here ? [{ x, covering: 0 }] : spotsOn(world, from, all, x);
-  const landings = spotsOn(world, to, all, goalX);
+  // Along the same surface there is no reason to come down anywhere else, and
+  // the shortest hop, which is the cheapest, would take him nowhere.
+  const landings =
+    to === from ? [{ x: goalX, covering: 0 }] : spotsOn(world, to, all, goalX);
   const pairs = takeoffs
     .flatMap((a) =>
       landings.map((b) => {

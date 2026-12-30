@@ -546,6 +546,39 @@ describe('a finger resting on him', () => {
 });
 
 describe('a tap', () => {
+  // The top of a product page: the floor is all there is, with the price and
+  // the heart button just above it.
+  it.each([
+    ['a phone', 80, 384, 164],
+    ['a computer', 110, 1280, 600],
+  ])(
+    'makes him hop along the floor when there is nothing else, on %s',
+    (_, size, width, x) => {
+      const floor = 584;
+      const measured: Measured = {
+        width,
+        floor,
+        bottom: 704,
+        ceiling: 0,
+        surfaces: [],
+        avoid: [
+          { left: 16, right: 123, top: 578, bottom: 604 },
+          { left: 324, right: 368, top: 524, bottom: 568 },
+        ],
+      };
+      for (let seed = 1; seed <= 20; seed += 1) {
+        const max = setUp(measured, { size, settings: PATIENT, seed });
+        place(max, max.world.floor, x);
+        max.brain.tap();
+        expect(run(max, 1, () => max.body.state === 'air')).toBe(true);
+        run(max, 2, () => max.body.state !== 'air');
+        expect(max.body.state).toBe('land');
+        expect(Math.abs(max.body.x - x)).toBeGreaterThan(0.7 * size);
+        expect(max.world.canRest(max.world.floor, max.body.x)).toBe(true);
+      }
+    },
+  );
+
   it.each([1, 2, 3, 4, 5, 6, 7, 8])(
     'makes him hop away at once (%i)',
     (seed) => {
