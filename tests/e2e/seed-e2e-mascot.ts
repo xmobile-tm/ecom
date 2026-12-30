@@ -1,3 +1,4 @@
+import { STARTING_SETTINGS } from '@/pages/lib/mascot/settings';
 import { PrismaClient } from '@prisma/client';
 
 import { E2E_MASCOT } from './fixtures/mascot';
@@ -16,6 +17,9 @@ async function withPrisma(run: (prisma: PrismaClient) => Promise<void>) {
   }
 }
 
+/** By himself he hardly ever stands still, and a finger has to find him. */
+const CALM = { ...STARTING_SETTINGS, restMin: 10, restMax: 20 };
+
 const inCategory = { categoryId: E2E_MASCOT.categoryId };
 
 const remove = async (prisma: PrismaClient) => {
@@ -23,6 +27,7 @@ const remove = async (prisma: PrismaClient) => {
   await prisma.product.deleteMany({ where: inCategory });
   await prisma.prices.deleteMany({ where: { id: E2E_MASCOT.priceId } });
   await prisma.category.deleteMany({ where: { id: E2E_MASCOT.categoryId } });
+  await prisma.mascotConfig.deleteMany();
 };
 
 export const removeE2eMascot = () => withPrisma(remove);
@@ -31,6 +36,7 @@ export const removeE2eMascot = () => withPrisma(remove);
 export const seedE2eMascot = () =>
   withPrisma(async (prisma) => {
     await remove(prisma);
+    await prisma.mascotConfig.create({ data: { settings: CALM } });
     await prisma.category.create({
       data: {
         id: E2E_MASCOT.categoryId,
