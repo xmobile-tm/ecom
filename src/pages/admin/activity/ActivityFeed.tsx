@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import {
   ACTIVITY_ACTION_LABEL_KEYS,
   ACTIVITY_ACTIONS,
@@ -81,7 +82,9 @@ export default function ActivityFeed({
           <MenuItem value={ALL}>{t('activityAllAdmins')}</MenuItem>
           {staff.map((member) => (
             <MenuItem key={member.id} value={member.id}>
-              {member.name}
+              {isHelperGrade(member.grade)
+                ? `${member.name} (${t('roleHelper')})`
+                : member.name}
             </MenuItem>
           ))}
         </TextField>
@@ -190,6 +193,19 @@ export default function ActivityFeed({
               )}
               {` ${activitySentence(row, translate)}`}
             </Typography>
+            {row.meta?.suggestedBy && row.meta?.approvedBy && (
+              <Typography
+                fontSize={13}
+                color={muted}
+                className={fontClassName.className}
+                sx={{ overflowWrap: 'anywhere' }}
+              >
+                {t('activityApprovedSuggestion', {
+                  approvedBy: String(row.meta.approvedBy),
+                  suggestedBy: String(row.meta.suggestedBy),
+                })}
+              </Typography>
+            )}
           </Box>
         ))}
         {!loading && items.length === 0 && (

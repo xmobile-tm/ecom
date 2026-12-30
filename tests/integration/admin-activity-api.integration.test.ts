@@ -304,7 +304,22 @@ describe('Admin activity read APIs (integration)', () => {
           },
         },
       });
-      sessionIds.push(first.id, second.id, ownSupportChat.id);
+      // The same, written while they were a Helper.
+      const helperChat = await prisma.chatSession.create({
+        data: {
+          messages: {
+            create: [
+              {
+                senderId: busyAdminId,
+                senderRole: 'HELPER',
+                content: 'do you have it in blue',
+                createdAt: sessionAt(3),
+              },
+            ],
+          },
+        },
+      });
+      sessionIds.push(first.id, second.id, ownSupportChat.id, helperChat.id);
     });
 
     it('shows ADMIN and SUPERUSER staff, with presence, change and chat counts', async () => {
@@ -395,6 +410,19 @@ describe('Admin activity read APIs (integration)', () => {
         },
       });
       sessionIds.push(ownSupportChat.id);
+      const helperChat = await prisma.chatSession.create({
+        data: {
+          messages: {
+            create: {
+              senderId: adminId,
+              senderRole: 'HELPER',
+              content: 'own question as a helper',
+              createdAt: lateUtc,
+            },
+          },
+        },
+      });
+      sessionIds.push(helperChat.id);
       const session = await prisma.chatSession.create({
         data: {
           messages: {

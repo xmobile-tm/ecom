@@ -2,14 +2,20 @@ import { logAdminActivity } from '@/lib/adminActivity';
 import { brandProductPaths, createBrand, renameBrand } from '@/lib/brandWrites';
 import dbClient from '@/lib/dbClient';
 import { revalidateInBackground } from '@/lib/revalidate';
+import { isHelperGrade } from '@/lib/roles';
+import {
+  brandCreateRequest,
+  brandRenameRequest,
+} from '@/lib/suggestions/requests';
 import { trimName } from '@/lib/trimName';
 import { hasUnbrandedClash, lockUnbrandedColors } from '@/lib/unbrandedColors';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { sendForApproval } from '@/pages/api/utils/helperGate';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { BrandProps, ResponseApi } from '@/pages/lib/types';
-import { UserRole } from '@prisma/client';
 import { NextApiResponse } from 'next';
 import { z } from 'zod';
 
@@ -32,11 +38,25 @@ async function handler(
       return res.status(200).json({ success: true, data: brands });
     }
 
-    if (grade !== UserRole.ADMIN && grade !== UserRole.SUPERUSER) {
-      return res.status(401).json({
-        success: false,
-        message: 'Unauthorized',
-      });
+    // A HELPER's new brand or rename waits for approval.
+    if (isHelperGrade(grade) && method === 'POST') {
+      return await sendForApproval(res, req.userId, () =>
+        brandCreateRequest(body),
+      );
+    }
+    if (isHelperGrade(grade) && method === 'PUT') {
+      return await sendForApproval(res, req.userId, () =>
+        brandRenameRequest(body, req.userId!),
+      );
+    }
+
+    // A HELPER's other changes stop here; their reads returned above.
+    if (
+      !passStaffGate(req, res, grade, () =>
+        res.status(401).json({ success: false, message: 'Unauthorized' }),
+      )
+    ) {
+      return undefined;
     }
 
     if (method === 'POST') {

@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import AdminLayout, {
   TOPBAR_HEIGHT,
 } from '@/pages/components/admin/AdminLayout';
@@ -91,12 +91,15 @@ import { useRouter } from 'next/router';
 
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { isHelperRefusal, isSentForApproval } from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import AddPrice from '@/pages/product/components/AddPrice';
 import PriceSearchBox from '@/pages/product/components/PriceSearchBox';
 import {
   categoryMenuItems,
   flattenCategories,
 } from '@/pages/product/components/categoryOptions';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import SaleFeedback from '@/pages/product/components/SaleFeedback';
 import SelectCell from '@/pages/product/components/SelectCell';
 import TablePaginationBar from '@/pages/components/admin/TablePaginationBar';
@@ -170,6 +173,8 @@ export default function UpdatePrices() {
   const updatedPricesRef = useRef<Record<string, PriceEdit>>({});
   const [discardCount, setDiscardCount] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
+  // Counted up when an Admin's own change may have outdated suggestions.
+  const [waitingKey, setWaitingKey] = useState(0);
   const [showDleteDialog, setShowDeleteDialog] = useState(false);
   const [selectedPrice, setSelectedPrice] = useState<string>();
   const [showCreatePriceDialog, setShowCreatePriceDialog] = useState(false);
@@ -699,7 +704,7 @@ export default function UpdatePrices() {
         } else {
           setSnackbarOpen(true);
           setSnackbarMessage({
-            message,
+            message: serverMessageKey(message) ?? 'fetchPricesError',
             severity: 'error',
           });
         }
@@ -718,7 +723,13 @@ export default function UpdatePrices() {
   );
 
   const pendingCount = Object.keys(updatedPrices).length;
-  const hasEditsToLose = pendingCount > 0 && isStaffGrade(user?.grade);
+  // A Helper's edits are never saved, so leaving warns them as well.
+  const hasEditsToLose = pendingCount > 0 && canViewAdminPanel(user?.grade);
+  // Dollar rates are changed by staff only; anyone may filter by them.
+  const canManageRates = isStaffGrade(user?.grade);
+  // Refiling a price or marking it checked is not a price edit a Helper may
+  // ask for, so both are view only for them.
+  const canFilePrices = isStaffGrade(user?.grade);
 
   // Leaving through the side menu (or any other link) would silently drop the
   // unsaved edits, so it waits for the same dialog as a page change. Back and
@@ -831,7 +842,7 @@ export default function UpdatePrices() {
     );
   };
 
-  // Resolves true when the edits were saved.
+  // Resolves true when the edits were saved or sent for approval.
   const handleSave = async (): Promise<boolean> => {
     if (hasInvalidSaleEdit(allPrices, updatedPrices)) {
       setSnackbarOpen(true);
@@ -841,12 +852,22 @@ export default function UpdatePrices() {
     let saved = false;
     setIsSaving(true);
     try {
-      const { success, message } = await fetchWithCreds<Prices[]>({
+      const response = await fetchWithCreds<Prices[]>({
         accessToken,
         path: `/api/prices`,
         method: 'PUT',
         body: { pricePairs: Object.values(updatedPrices) },
       });
+      // A Helper's edits now wait for approval: nothing is pending any more and
+      // the rows go back to the live values. The admin layout says so, and the
+      // waiting note reloads itself.
+      if (isSentForApproval(response)) {
+        handleDiscard();
+        return true;
+      }
+      // The admin layout says why; the edits stay pending.
+      if (isHelperRefusal(response)) return false;
+      const { success, message } = response;
 
       if (success) {
         // Fold saved edits into the master list so re-derives keep showing
@@ -863,16 +884,14 @@ export default function UpdatePrices() {
         updatedPricesRef.current = {};
         // Saved or refreshed prices may clear warnings on the product cards.
         refreshStalePrices();
+        setWaitingKey((key) => key + 1);
         setSnackbarOpen(true);
         setSnackbarMessage({ message: 'pricesUpdated', severity: 'success' });
         saved = true;
       } else {
         setSnackbarOpen(true);
         setSnackbarMessage({
-          message:
-            message === 'salePriceInvalid' || message === 'emptyField'
-              ? message
-              : 'updatePricesError',
+          message: serverMessageKey(message) ?? 'updatePricesError',
           severity: 'error',
         });
       }
@@ -888,7 +907,7 @@ export default function UpdatePrices() {
 
   return (
     <AdminLayout titleKey="updatePrices" fullWidth>
-      {isStaffGrade(user?.grade) && (
+      {canViewAdminPanel(user?.grade) && (
         <Box
           sx={{
             px: isMdUp ? 0 : 1,
@@ -896,6 +915,12 @@ export default function UpdatePrices() {
           className="flex flex-col gap-8 w-full h-full"
         >
           <Box className="flex flex-col w-full gap-3">
+            <WaitingSuggestionsNote
+              itemType="price"
+              ids="all"
+              refreshKey={waitingKey}
+            />
+
             {/* Rates: picking one both filters the table to it and chooses the
                 rate the editor below changes, since they were always the same
                 thing. "All" shows every price. */}
@@ -920,15 +945,17 @@ export default function UpdatePrices() {
                   onClick={() => setRateFilter(String(rate.id))}
                 />
               ))}
-              <Chip
-                label={`+ ${t('addRate')}`}
-                variant="outlined"
-                onClick={() => {
-                  setNewRateName('');
-                  setNewRateValue('');
-                  setShowAddRateDialog(true);
-                }}
-              />
+              {canManageRates && (
+                <Chip
+                  label={`+ ${t('addRate')}`}
+                  variant="outlined"
+                  onClick={() => {
+                    setNewRateName('');
+                    setNewRateValue('');
+                    setShowAddRateDialog(true);
+                  }}
+                />
+              )}
               <Button
                 variant="contained"
                 startIcon={<AddIcon />}
@@ -940,7 +967,7 @@ export default function UpdatePrices() {
             </Box>
 
             {/* The editor only appears once a rate is picked. */}
-            {selectedRate != null && (
+            {canManageRates && selectedRate != null && (
               <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
                 <Box className="flex flex-row flex-wrap items-center gap-3">
                   <Box className="flex flex-row items-center gap-1">
@@ -1106,7 +1133,8 @@ export default function UpdatePrices() {
             {/* Temporarily hidden: admins mistook this for a way to edit a
                 rate's value and bulk-moved products by accident. Flip
                 SHOW_BULK_ASSIGN_TO_RATE to bring it back. */}
-            {SHOW_BULK_ASSIGN_TO_RATE &&
+            {canManageRates &&
+              SHOW_BULK_ASSIGN_TO_RATE &&
               tableData.length > 1 &&
               rates.length > 0 && (
                 <Paper
@@ -1352,6 +1380,15 @@ export default function UpdatePrices() {
                                   );
                                 }
                                 if (cellIndex === PRICE_CATEGORY_IDX) {
+                                  if (!canFilePrices) {
+                                    return (
+                                      <Typography variant="body2">
+                                        {flattenedCats.find(
+                                          ({ id }) => id === cell,
+                                        )?.name ?? t('noCategory')}
+                                      </Typography>
+                                    );
+                                  }
                                   return (
                                     <SelectCell
                                       id={row[PRICE_ID_IDX] as string}
@@ -1372,6 +1409,15 @@ export default function UpdatePrices() {
                                 }
                                 if (cellIndex === PRICE_RATE_IDX) {
                                   const priceId = row[PRICE_ID_IDX] as string;
+                                  if (!canManageRates) {
+                                    return (
+                                      <Typography variant="body2">
+                                        {rateOptions.find(
+                                          ({ id }) => id === String(cell),
+                                        )?.name ?? t('defaultRate')}
+                                      </Typography>
+                                    );
+                                  }
                                   return (
                                     <SelectCell
                                       id={priceId}
@@ -1466,6 +1512,7 @@ export default function UpdatePrices() {
                                   disableRipple
                                   size="small"
                                   aria-label={t('refreshPrice')}
+                                  disabled={!canFilePrices}
                                   onClick={() =>
                                     handleToggleChecked(
                                       row[PRICE_ID_IDX] as string,
@@ -1589,32 +1636,45 @@ export default function UpdatePrices() {
               handleDelete={async () => {
                 if (selectedPrice == null) return;
                 try {
-                  const { success } = await fetchWithCreds<Prices>({
+                  const response = await fetchWithCreds<Prices>({
                     accessToken,
                     path: `/api/prices?id=${selectedPrice}`,
                     method: 'DELETE',
                   });
-                  if (success) {
+                  const sent = isSentForApproval(response);
+                  // A refusal keeps the confirm dialog open.
+                  if (!sent && isHelperRefusal(response)) return;
+                  if (sent || response.success) {
                     // Forget its unsaved edit too, or the next save would
-                    // send a price that no longer exists.
+                    // send a price that no longer exists, or is refused while
+                    // its deletion waits.
                     setUpdatedPrices((prev) => {
                       const next = { ...prev };
                       delete next[selectedPrice];
                       updatedPricesRef.current = next;
                       return next;
                     });
-                    setAllPrices((prev) =>
-                      prev.filter((p) => p.id !== selectedPrice),
-                    );
-                    setSnackbarOpen(true);
-                    setSnackbarMessage({
-                      message: 'priceDeleteSuccess',
-                      severity: 'success',
-                    });
+                    if (sent) {
+                      // Still live: only its pending edit leaves the row.
+                      setAllPrices((prev) => [...prev]);
+                      setDiscardCount((n) => n + 1);
+                    } else {
+                      setWaitingKey((key) => key + 1);
+                      setAllPrices((prev) =>
+                        prev.filter((p) => p.id !== selectedPrice),
+                      );
+                      setSnackbarOpen(true);
+                      setSnackbarMessage({
+                        message: 'priceDeleteSuccess',
+                        severity: 'success',
+                      });
+                    }
                   } else {
                     setSnackbarOpen(true);
                     setSnackbarMessage({
-                      message: 'priceDeleteFailed',
+                      message:
+                        serverMessageKey(response.message) ??
+                        'priceDeleteFailed',
                       severity: 'error',
                     });
                   }
@@ -1625,9 +1685,8 @@ export default function UpdatePrices() {
                     message: 'priceDeleteFailed',
                     severity: 'error',
                   });
-                } finally {
-                  setShowDeleteDialog(false);
                 }
+                setShowDeleteDialog(false);
               }}
             />
           )}
@@ -2000,7 +2059,7 @@ export default function UpdatePrices() {
                   return false;
                 }
                 try {
-                  const { success, data } = await fetchWithCreds<Prices>({
+                  const response = await fetchWithCreds<Prices>({
                     accessToken,
                     path: `/api/prices`,
                     method: 'POST',
@@ -2012,6 +2071,11 @@ export default function UpdatePrices() {
                       dollarRateId,
                     },
                   });
+                  // Sent for approval closes the dialog, as a save would.
+                  if (isSentForApproval(response)) return true;
+                  // The dialog stays open with what was typed.
+                  if (isHelperRefusal(response)) return false;
+                  const { success, data, message } = response;
 
                   if (success && data != null) {
                     setAllPrices((prev) => [data, ...prev]);
@@ -2024,7 +2088,7 @@ export default function UpdatePrices() {
                   }
                   setSnackbarOpen(true);
                   setSnackbarMessage({
-                    message: 'priceCreateFailed',
+                    message: serverMessageKey(message) ?? 'priceCreateFailed',
                     severity: 'error',
                   });
                   return false;

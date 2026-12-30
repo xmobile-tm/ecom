@@ -13,7 +13,13 @@ import {
   ProductEdit,
   ProductWriteResult,
 } from '@/lib/productWrites';
+import { isHelperGrade } from '@/lib/roles';
 import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
+import {
+  productCreateRequest,
+  productDeleteRequest,
+  productEditRequest,
+} from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
 import {
   listingOrderBy,
@@ -26,8 +32,12 @@ import {
 } from '@/pages/api/product/productWhere';
 import addCors from '@/pages/api/utils/addCors';
 import {
+  readHelperPictureForm,
+  sendForApproval,
+} from '@/pages/api/utils/helperGate';
+import {
   hasStaffBearer,
-  requireStaffBearerAuth,
+  requireSuggesterBearerAuth,
 } from '@/pages/api/utils/staffAuth';
 import {
   PRODUCTS_PER_PAGE,
@@ -473,8 +483,16 @@ export default async function handler(
   addCors(res);
   const { method, query } = req;
   if (method === 'POST') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
+    // A HELPER's new product waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          productCreateRequest(form, actor.userId!),
+        ),
+      );
+    }
     try {
       const retData = await createProduct(req, res, actor.userId);
       return res.status(retData.status).json(retData);
@@ -502,8 +520,14 @@ export default async function handler(
       };
     }
   } else if (method === 'DELETE') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
+    // A HELPER's delete waits for approval.
+    if (isHelperGrade(actor.grade) && query.productId != null) {
+      return sendForApproval(res, actor.userId, () =>
+        productDeleteRequest(query.productId, actor.userId!),
+      );
+    }
     try {
       const { productId } = query;
       if (productId == null) {
@@ -544,7 +568,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't delete the product" });
     }
   } else if (method === 'PUT') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
     const { productId } = query;
     if (productId == null) {
@@ -552,6 +576,15 @@ export default async function handler(
       return res
         .status(404)
         .json({ success: false, message: 'No product id provided' });
+    }
+
+    // A HELPER's edit waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          productEditRequest(productId as string, form, actor.userId!),
+        ),
+      );
     }
 
     try {

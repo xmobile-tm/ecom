@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import { ADMIN_PANEL_ROLES, isHelperGrade, STAFF_ROLES } from '@/lib/roles';
 import { STAFF_GROUP_SESSION_ID } from '@/lib/staffGroupChat';
 import {
   AdminActivityAction,
@@ -144,7 +145,7 @@ export async function getActivityFeed(params: FeedParams) {
 }
 
 const whereActiveStaff: Prisma.UserWhereInput = {
-  grade: { in: ['ADMIN', 'SUPERUSER'] },
+  grade: { in: STAFF_ROLES },
   deletedAt: null,
 };
 
@@ -166,10 +167,11 @@ export async function getStaffPresence(now: Date = new Date()) {
 }
 
 // "Answered" means written as staff. What a person sent before being promoted
-// carries the FREE role: that was their own support chat.
+// carries the FREE (or HELPER) role: that was their own support chat.
 export async function getStaffOverview(now: Date = new Date()) {
+  // Helpers are listed too, so they can be told apart and looked up.
   const admins = await dbClient.user.findMany({
-    where: whereActiveStaff,
+    where: { ...whereActiveStaff, grade: { in: ADMIN_PANEL_ROLES } },
     select: { id: true, name: true, grade: true, lastSeenAt: true },
   });
   if (admins.length === 0) return [];
@@ -187,7 +189,7 @@ export async function getStaffOverview(now: Date = new Date()) {
         FROM "ChatMessage"
         WHERE "senderId" IN (${Prisma.join(ids)})
           AND "sessionId" <> ${STAFF_GROUP_SESSION_ID}
-          AND "senderRole" <> 'FREE'
+          AND "senderRole" IN ('ADMIN', 'SUPERUSER')
         GROUP BY "senderId"`,
     ),
   ]);
@@ -204,17 +206,22 @@ export async function getStaffOverview(now: Date = new Date()) {
   );
 
   return admins
-    .map((admin) => ({
-      id: admin.id,
-      name: admin.name,
-      grade: admin.grade,
-      lastSeenAt: admin.lastSeenAt,
-      online: isOnline(admin.lastSeenAt, now),
-      totalChanges: changesById.get(admin.id) ?? 0,
-      customersAnswered: answeredById.get(admin.id) ?? 0,
-    }))
+    .map((admin) => {
+      // Presence is only recorded for staff, so a Helper has none to show.
+      const lastSeenAt = isHelperGrade(admin.grade) ? null : admin.lastSeenAt;
+      return {
+        id: admin.id,
+        name: admin.name,
+        grade: admin.grade,
+        lastSeenAt,
+        online: isOnline(lastSeenAt, now),
+        totalChanges: changesById.get(admin.id) ?? 0,
+        customersAnswered: answeredById.get(admin.id) ?? 0,
+      };
+    })
     .sort(
       (a, b) =>
+        Number(isHelperGrade(a.grade)) - Number(isHelperGrade(b.grade)) ||
         Number(b.online) - Number(a.online) ||
         (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0) ||
         a.name.localeCompare(b.name),
@@ -250,7 +257,7 @@ export async function getHeatmap(
       WHERE "senderId" = ${userId}
         AND "createdAt" >= ${since}
         AND "sessionId" <> ${STAFF_GROUP_SESSION_ID}
-        AND "senderRole" <> 'FREE'
+        AND "senderRole" IN ('ADMIN', 'SUPERUSER')
       GROUP BY 1`),
   ]);
 

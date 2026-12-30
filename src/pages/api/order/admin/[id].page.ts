@@ -8,6 +8,7 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiRequest, NextApiResponse } from 'next';
 import {
@@ -16,19 +17,22 @@ import {
   updateDeliveryPriceController,
   updateOrderStatusController,
 } from '../controllers/adminOrderController';
-import { checkAdmin } from '../utils/checkAdmin';
 
 const filepath = 'src/pages/api/order/admin/[id].page.ts';
 
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
   const { method, query, body } = req;
-  const { userId } = req as AuthenticatedRequest;
+  const { userId, grade } = req as AuthenticatedRequest;
   const orderId = query.id as string;
 
-  // Check admin permissions
-  if (!userId || !(await checkAdmin(userId))) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  // A Helper may look; their changes need approval
+  if (
+    !passStaffGate(req, res, grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   if (!orderId) {

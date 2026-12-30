@@ -1,5 +1,5 @@
 import { chatPath } from '@/lib/chatLinks';
-import { isStaffGrade } from '@/lib/roles';
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -18,6 +18,8 @@ export function useOpenChat(): (sessionId?: string) => void {
         router.push('/user/signin');
         return;
       }
+      // A Helper can't open a customer chat yet.
+      if (isHelperGrade(user.grade)) return;
       const isStaff = isStaffGrade(user.grade);
       // Admin pages have no corner window; staff there use the chat page.
       if (

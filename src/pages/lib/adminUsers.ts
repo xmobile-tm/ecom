@@ -2,6 +2,7 @@ import { UserRole } from '@prisma/client';
 
 export const ROLE_LABEL_KEYS: Record<UserRole, string> = {
   FREE: 'roleFree',
+  HELPER: 'roleHelper',
   ADMIN: 'roleAdmin',
   SUPERUSER: 'roleSuperuser',
 };

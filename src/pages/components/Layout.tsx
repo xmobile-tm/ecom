@@ -1,4 +1,5 @@
 import BASE_URL from '@/lib/ApiEndpoints';
+import { isHelperGrade } from '@/lib/roles';
 import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog';
 import AppInstallBar from '@/pages/components/AppInstallBar';
 import CustomAppBar from '@/pages/components/Appbar';
@@ -71,7 +72,7 @@ export default function Layout({
     severity: SnackbarSeverity;
   }>({ open: false, message: '', severity: 'success' });
   const t = useTranslations();
-  const { accessToken } = useUserContext();
+  const { accessToken, user } = useUserContext();
   const { setCategories, setSelectedCategoryId, categories } =
     useCategoryContext();
   const { setProducts } = useProductContext();
@@ -269,7 +270,8 @@ export default function Layout({
           </Typography>
         </Box>
       </Snackbar>
-      <ChatWidget />
+      {/* A Helper can't open a customer chat yet. */}
+      {!isHelperGrade(user?.grade) && <ChatWidget />}
     </Box>
   );
 }

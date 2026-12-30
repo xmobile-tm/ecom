@@ -1,15 +1,27 @@
 // @vitest-environment jsdom
 
+import { HELPER_NEEDS_APPROVAL } from '@/lib/roles';
+import { useAdminBadgeCounts } from '@/pages/components/admin/AdminBadgesContext';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
 import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
 
-const routerState = vi.hoisted(() => ({ pathname: '/admin' }));
+const routerState = vi.hoisted(() => ({
+  pathname: '/admin',
+  replace: vi.fn(),
+}));
 const screenState = vi.hoisted(() => ({ isDesktop: true }));
 
 vi.mock('next/router', () => ({
@@ -19,7 +31,7 @@ vi.mock('next/router', () => ({
     query: {},
     locale: 'en',
     defaultLocale: 'ru',
-    replace: vi.fn(),
+    replace: routerState.replace,
     push: vi.fn(),
   }),
 }));
@@ -53,8 +65,10 @@ const renderAs = (grade: string, pathname = '/admin') => {
 describe('AdminLayout', () => {
   beforeEach(() => {
     screenState.isDesktop = true;
+    routerState.replace.mockClear();
     vi.mocked(useAdminBadges).mockReturnValue({
       orders: 3,
+      approvals: 7,
       chat: 0,
       prices: 120,
     });
@@ -83,6 +97,85 @@ describe('AdminLayout', () => {
     expect(screen.getByText('Connected AI apps')).toBeTruthy();
     expect(screen.queryByText('Admin Activity')).toBeNull();
     expect(screen.queryByText('Server Logs')).toBeNull();
+  });
+
+  it('lets a Helper in, labelled Helper, with the Admin menu but no AI apps', () => {
+    renderAs('HELPER');
+    expect(routerState.replace).not.toHaveBeenCalled();
+    expect(screen.getByText('Helper')).toBeTruthy();
+    expect(screen.getByText('Analytics')).toBeTruthy();
+    expect(screen.queryByText('Connected AI apps')).toBeNull();
+    expect(screen.queryByText('System')).toBeNull();
+    expect(screen.queryByText('Admin Activity')).toBeNull();
+  });
+
+  it.each(['ADMIN', 'SUPERUSER'])(
+    'links %s to Approvals with a counter',
+    (grade) => {
+      renderAs(grade);
+      const link = screen.getByRole('link', { name: /Approvals/ });
+      expect(link.getAttribute('href')).toBe('/admin/approvals');
+      expect(
+        within(link).getByTestId('admin-badge-approvals').textContent,
+      ).toBe('7');
+    },
+  );
+
+  it('links a Helper to My suggestions, without a counter', () => {
+    renderAs('HELPER');
+    const link = screen.getByRole('link', { name: 'My suggestions' });
+    expect(link.getAttribute('href')).toBe('/admin/approvals');
+    expect(screen.queryByRole('link', { name: /Approvals/ })).toBeNull();
+    expect(screen.queryByTestId('admin-badge-approvals')).toBeNull();
+  });
+
+  it('hands the counters to the page content', () => {
+    const Probe = () =>
+      createElement('p', null, `waiting ${useAdminBadgeCounts().approvals}`);
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'u', name: 'Aman', grade: 'ADMIN' },
+      isLoading: false,
+    } as never);
+    renderWithProviders(
+      createElement(AdminLayout, { titleKey: 'prices' }, createElement(Probe)),
+    );
+    expect(screen.getByText('waiting 7')).toBeTruthy();
+  });
+
+  it('tells only a Helper that the panel is view only', () => {
+    const { unmount } = renderAs('HELPER');
+    expect(screen.getByTestId('helper-view-only-hint').textContent).toBe(
+      'Helper: products, prices, categories and brands need approval. The rest is view only.',
+    );
+    unmount();
+    renderAs('ADMIN');
+    expect(screen.queryByTestId('helper-view-only-hint')).toBeNull();
+  });
+
+  it('does not call My suggestions view only', () => {
+    renderAs('HELPER', '/admin/approvals');
+    expect(screen.queryByTestId('helper-view-only-hint')).toBeNull();
+  });
+
+  it('warns when the server refuses a change, over an open dialog too', () => {
+    renderAs('HELPER');
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => {
+      reportHelperRefusal({ success: false, code: HELPER_NEEDS_APPROVAL });
+    });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain(
+      'This change needs approval and was not saved.',
+    );
+    // Portalled out of the page, which an open dialog hides.
+    expect(screen.getByRole('main').contains(alert)).toBe(false);
+    fireEvent.click(within(alert).getByRole('button'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('sends a customer back to the shop', () => {
+    renderAs('FREE');
+    expect(routerState.replace).toHaveBeenCalledWith('/');
   });
 
   it('titles the first group Main and puts Prices 4th, AI apps in System', () => {
@@ -135,6 +228,7 @@ describe('AdminLayout', () => {
   it('shows no sub-page badge when no price is stale', () => {
     vi.mocked(useAdminBadges).mockReturnValue({
       orders: 0,
+      approvals: 0,
       chat: 0,
       prices: 0,
     });

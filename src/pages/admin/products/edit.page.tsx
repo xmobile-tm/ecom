@@ -1,12 +1,30 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isHelperGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
+import useBrandOptions from '@/pages/components/admin/approvals/useBrandOptions';
+import useWaitingNewThings, {
+  mergeWaitingNewThings,
+} from '@/pages/components/admin/approvals/useWaitingNewThings';
+import useWaitingSuggestions from '@/pages/components/admin/approvals/useWaitingSuggestions';
+import WaitingSuggestionsNote, {
+  WaitingSuggestionsView,
+} from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
+import DeleteConfirmPanel, {
+  deleteOutcome,
+} from '@/pages/components/admin/DeleteConfirmPanel';
+import MoveProductsBar from '@/pages/components/admin/MoveProductsBar';
 import TablePaginationBar from '@/pages/components/admin/TablePaginationBar';
 import UnsavedEditsDialog from '@/pages/components/admin/UnsavedEditsDialog';
 import { useTablePagination } from '@/pages/components/admin/useTablePagination';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
+import {
+  isHelperRefusal,
+  isSentForApproval,
+  reportHelperRefusal,
+} from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { fetchBrands, fetchProducts } from '@/pages/lib/apis';
 import {
@@ -21,7 +39,7 @@ import {
   SnackbarProps,
 } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { addEditBrand, parseName } from '@/pages/lib/utils';
+import { addEditBrand, deleteProduct, parseName } from '@/pages/lib/utils';
 import SelectCell from '@/pages/product/components/SelectCell';
 import {
   categoryMenuItems,
@@ -37,6 +55,7 @@ import {
   sortOverviewProducts,
 } from '@/pages/admin/productsLib';
 import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import EditIcon from '@mui/icons-material/Edit';
 import {
   Alert,
@@ -45,6 +64,7 @@ import {
   Checkbox,
   Chip,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputLabel,
   MenuItem,
@@ -69,6 +89,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export const getServerSideProps = adminServerSideProps();
 
+// As MAX_PRODUCTS_PER_MOVE of the move route, which is server code.
+const MAX_SELECTED = 50;
+
 // Admin view over products and the prices connected to each: browse, filter by
 // stock, add a product, edit one, and manage its price connections — without
 // hunting for it in the storefront grid.
@@ -80,6 +103,7 @@ export default function ProductsOverview() {
   const { user, accessToken } = useUserContext();
   const { categories } = useCategoryContext();
   const fetchWithCreds = useFetchWithCreds();
+  const isHelper = isHelperGrade(user?.grade);
 
   const [products, setProducts] = useState<AdminProductListItem[]>([]);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
@@ -98,12 +122,38 @@ export default function ProductsOverview() {
     Record<string, ProductEdit>
   >({});
   const [savingEdits, setSavingEdits] = useState(false);
+  const [productToDelete, setProductToDelete] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  // Ticked rows, to move into one category together.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionLimitHit, setSelectionLimitHit] = useState(false);
+  // Counted up when the waiting suggestions may have changed.
+  const [waitingKey, setWaitingKey] = useState(0);
+  // A Helper's waiting brands; an Admin is not shown them here.
+  const brandSuggestions = useWaitingSuggestions({
+    itemType: 'brand',
+    ids: isHelper ? 'all' : undefined,
+  });
+  const {
+    options: brandOptions,
+    addSent: addSentBrand,
+    forget: forgetBrand,
+  } = useBrandOptions(brands, brandSuggestions.cards);
+  const brandCellOptions = useMemo(
+    () => brandOptions.map(({ id, label }) => ({ id, name: label })),
+    [brandOptions],
+  );
   const [addEditProductDialog, setAddEditProductDialog] =
     useState<AddEditProductProps>({ open: false, imageUrls: [] });
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
   const notify = (message: string, severity: SnackbarProps['severity']) => {
+    // A refused save from the product dialog: the admin layout already says why.
+    if (isHelperRefusal({ message })) return;
     setSnackbarOpen(true);
     setSnackbarMessage({ message, severity });
   };
@@ -111,6 +161,17 @@ export default function ProductsOverview() {
   const flattenedCats = useMemo(
     () => flattenCategories(categories, router.locale ?? 'tk'),
     [categories, router.locale],
+  );
+  // What a row can be moved to: for a Helper also their waiting new categories.
+  const waitingCategories = useWaitingNewThings('category');
+  const categoryCellOptions = useMemo(
+    () =>
+      mergeWaitingNewThings(
+        flattenedCats.map((option) => ({ ...option, level: option.depth })),
+        waitingCategories,
+        ({ id, label }, level) => ({ id, name: label, depth: level, level }),
+      ),
+    [flattenedCats, waitingCategories],
   );
 
   const loadProducts = async () => {
@@ -201,6 +262,64 @@ export default function ProductsOverview() {
     .map((product) => ({ ...product, ...updatedProducts[product.id] }));
   const hasPendingEdits = Object.keys(updatedProducts).length > 0;
 
+  // Only rows on screen stay ticked: nothing is moved that can't be seen.
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const kept = prev.filter((id) =>
+        pageProducts.some((product) => product.id === id),
+      );
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [pageProducts]);
+
+  const selectableCount = Math.min(pageProducts.length, MAX_SELECTED);
+  const allSelected =
+    selectableCount > 0 && selectedIds.length >= selectableCount;
+
+  const clearSelection = () => {
+    setSelectedIds([]);
+    setSelectionLimitHit(false);
+  };
+
+  const toggleSelected = (productId: string) => {
+    const ticked = selectedIds.includes(productId);
+    const full = !ticked && selectedIds.length >= MAX_SELECTED;
+    setSelectionLimitHit(full);
+    if (full) return;
+    setSelectedIds(
+      ticked
+        ? selectedIds.filter((id) => id !== productId)
+        : [...selectedIds, productId],
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      clearSelection();
+      return;
+    }
+    setSelectionLimitHit(pageProducts.length > MAX_SELECTED);
+    setSelectedIds(
+      pageProducts.slice(0, MAX_SELECTED).map((product) => product.id),
+    );
+  };
+
+  // A staged category pick of a moved row would undo the move on Save.
+  const handleMoved = (productIds: string[]) => {
+    setUpdatedProducts((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).flatMap(([productId, edit]) => {
+          if (!productIds.includes(productId)) return [[productId, edit]];
+          const rest = { ...edit };
+          delete rest.categoryId;
+          return Object.keys(rest).length > 0 ? [[productId, rest]] : [];
+        }),
+      ),
+    );
+    setWaitingKey((key) => key + 1);
+    loadProducts();
+  };
+
   // The row cells are memoized, so these have to keep a stable identity across
   // renders or every keystroke in the search box would re-render all of them.
   const handleCategoryChange = useCallback(
@@ -229,8 +348,8 @@ export default function ProductsOverview() {
   // edit stores a brand id, so the brand has to exist before there is anything
   // to stage. Returning the id hands the cell what it needs to select it.
   const handleCreateBrand = useCallback(
-    async (name: string): Promise<string | null> => {
-      const selection = resolveBrandSelection(brands, name);
+    async (name: string): Promise<string | null | false> => {
+      const selection = resolveBrandSelection(brandOptions, name);
       if (selection.kind === 'noop') return null;
       // Typing the name of a brand that already exists picks it instead of
       // failing on the unique index.
@@ -243,9 +362,17 @@ export default function ProductsOverview() {
         accessToken,
         fetchWithCreds,
       });
+      if (isSentForApproval(res)) {
+        const placeholderId: string | undefined = res.data?.placeholderIds?.[0];
+        if (placeholderId == null) return null;
+        addSentBrand(placeholderId, selection.name);
+        return placeholderId;
+      }
+      // Refused: the admin layout says why, and the typed name stays put.
+      if (isHelperRefusal(res)) return false;
       const created = res.data as BrandProps | undefined;
       if (!res.success || created == null) {
-        notify('createBrandError', 'error');
+        notify(serverMessageKey(res.message) ?? 'createBrandError', 'error');
         return null;
       }
       // Added locally rather than refetched: the brand column resolves ids to
@@ -253,8 +380,23 @@ export default function ProductsOverview() {
       setBrands((prev) => [...prev, { id: created.id, name: created.name }]);
       return created.id;
     },
-    [brands, accessToken, fetchWithCreds],
+    [brandOptions, accessToken, fetchWithCreds, addSentBrand],
   );
+
+  // A withdrawn new brand can't stay picked in a row.
+  const handleBrandWithdrawn = (brandId: string) => {
+    forgetBrand(brandId);
+    setUpdatedProducts((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).flatMap(([productId, edit]) => {
+          if (edit.brandId !== brandId) return [[productId, edit]];
+          const rest = { ...edit };
+          delete rest.brandId;
+          return Object.keys(rest).length > 0 ? [[productId, rest]] : [];
+        }),
+      ),
+    );
+  };
 
   const handleOutOfStockChange = useCallback(
     (productId: string, isOutOfStock: boolean) => {
@@ -306,7 +448,9 @@ export default function ProductsOverview() {
                   : undefined,
               },
             );
-            const json: ResponseApi<Product> = await response.json();
+            const json: ResponseApi<Product> = reportHelperRefusal(
+              await response.json(),
+            );
             return { productId, ...json };
           } catch (error) {
             console.error(error);
@@ -321,6 +465,10 @@ export default function ProductsOverview() {
       );
 
       const succeeded = results.filter((result) => result.success);
+      // A Helper's rows now wait for approval: nothing left to save in them.
+      const done = [...succeeded, ...results.filter(isSentForApproval)];
+      // An Admin's own change can make a suggestion outdated.
+      if (succeeded.length > 0) setWaitingKey((key) => key + 1);
       setProducts((prev) =>
         prev.map((product) => {
           const result = succeeded.find((r) => r.productId === product.id);
@@ -340,7 +488,7 @@ export default function ProductsOverview() {
       );
       setUpdatedProducts((prev) => {
         const remaining = { ...prev };
-        succeeded.forEach(({ productId }) => delete remaining[productId]);
+        done.forEach(({ productId }) => delete remaining[productId]);
         return remaining;
       });
 
@@ -348,14 +496,51 @@ export default function ProductsOverview() {
       // gets its own message: the fix is on the recommended screen.
       if (results.some((r) => r.message === RECOMMENDED_FULL_MESSAGE)) {
         notify(RECOMMENDED_FULL_MESSAGE, 'error');
-      } else if (succeeded.length < results.length) {
-        notify('updateProductsError', 'error');
-      } else {
+      } else if (results.some((r) => !r.success && !isHelperRefusal(r))) {
+        const failed = results.find((r) => !r.success && !isHelperRefusal(r));
+        notify(
+          serverMessageKey(failed?.message) ?? 'updateProductsError',
+          'error',
+        );
+      } else if (succeeded.length === results.length) {
         notify('productsUpdated', 'success');
       }
       return succeeded.length === results.length;
     } finally {
       setSavingEdits(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (productToDelete == null) return;
+    const { id } = productToDelete;
+    setDeleting(true);
+    try {
+      const outcome = deleteOutcome(
+        await deleteProduct(id, accessToken),
+        'deleteProductSuccess',
+        'deleteProductError',
+      );
+      if (outcome.message) notify(outcome.message, outcome.severity);
+      if (outcome.gone) {
+        setProducts((prev) => prev.filter((product) => product.id !== id));
+        setUpdatedProducts((prev) => {
+          const remaining = { ...prev };
+          delete remaining[id];
+          return remaining;
+        });
+        // Its waiting suggestions may be outdated now.
+        setWaitingKey((key) => key + 1);
+      } else if (outcome.message === 'productNotFound') {
+        // Deleted by someone else meanwhile.
+        loadProducts();
+      }
+    } catch (error) {
+      console.error(error);
+      notify('deleteProductError', 'error');
+    } finally {
+      setDeleting(false);
+      setProductToDelete(null);
     }
   };
 
@@ -399,7 +584,7 @@ export default function ProductsOverview() {
           p: 2,
         }}
       >
-        {isStaffGrade(user?.grade) && (
+        {canViewAdminPanel(user?.grade) && (
           <Box className="flex flex-col gap-2">
             <Box className="flex flex-row items-center justify-between gap-2">
               <Typography
@@ -425,6 +610,24 @@ export default function ProductsOverview() {
                 {t('addNewProduct')}
               </Button>
             </Box>
+
+            <WaitingSuggestionsNote
+              itemType="product"
+              ids="all"
+              refreshKey={waitingKey}
+            />
+            {/* A Helper can add a brand from a row. An Admin is not told here:
+                two counts side by side would not say which is which. */}
+            {isHelper && (
+              <WaitingSuggestionsView
+                data={brandSuggestions}
+                onWithdrawn={(card) => {
+                  if (card.action === 'brand.create') {
+                    handleBrandWithdrawn(card.itemId);
+                  }
+                }}
+              />
+            )}
 
             <Box className="flex flex-row flex-wrap gap-2">
               <TextField
@@ -529,7 +732,54 @@ export default function ProductsOverview() {
               )}
             </Box>
 
-            <Table size="small">
+            {visibleProducts.length > 0 && (
+              <FormControlLabel
+                sx={{ alignSelf: 'flex-start', ml: 0, minHeight: 44 }}
+                label={t('selectAllProducts')}
+                control={
+                  <Checkbox
+                    checked={allSelected}
+                    indeterminate={!allSelected && selectedIds.length > 0}
+                    onChange={toggleSelectAll}
+                    sx={{ width: 44, height: 44 }}
+                  />
+                }
+              />
+            )}
+
+            <Table
+              size="small"
+              sx={{
+                // Phones: each product is a block of labelled lines, so
+                // nothing has to be scrolled sideways.
+                [theme.breakpoints.down('sm')]: {
+                  display: 'block',
+                  '& thead': { display: 'none' },
+                  '& tbody, & tr': { display: 'block' },
+                  '& tr': {
+                    py: 1,
+                    borderBottom: 1,
+                    borderColor: 'divider',
+                  },
+                  '& td': {
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 1,
+                    minWidth: 0,
+                    border: 0,
+                    px: 0,
+                    py: 0.25,
+                    overflowWrap: 'anywhere',
+                  },
+                  '& td[data-label]::before': {
+                    content: 'attr(data-label)',
+                    color: 'text.secondary',
+                    flexShrink: 0,
+                  },
+                },
+              }}
+            >
               <TableHead>
                 <TableRow>
                   <TableCell>{t('productName')}</TableCell>
@@ -546,37 +796,59 @@ export default function ProductsOverview() {
                 {pageProducts.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
-                      {parseName(product.name, router.locale ?? 'tk')}
-                      {product.staleTier != null && (
-                        <Tooltip
-                          title={
-                            product.staleTier === 'red'
-                              ? t('staleRedHint')
-                              : t('staleOrangeHint')
-                          }
-                        >
-                          <Chip
-                            size="small"
-                            sx={{ ml: 1 }}
-                            color={
-                              product.staleTier === 'red' ? 'error' : 'warning'
-                            }
-                            label={t('daysShort', { days: product.staleDays })}
-                            tabIndex={0}
-                            aria-label={`${
-                              product.staleTier === 'red'
-                                ? t('staleRedHint')
-                                : t('staleOrangeHint')
-                            }: ${t('daysShort', { days: product.staleDays })}`}
-                          />
-                        </Tooltip>
-                      )}
+                      <Box className="flex flex-row items-center gap-1">
+                        <Checkbox
+                          size="small"
+                          checked={selectedIds.includes(product.id)}
+                          onChange={() => toggleSelected(product.id)}
+                          inputProps={{
+                            'aria-label': t('selectProductNamed', {
+                              name: parseName(
+                                product.name,
+                                router.locale ?? 'tk',
+                              ),
+                            }),
+                          }}
+                          sx={{ width: 44, height: 44, flexShrink: 0 }}
+                        />
+                        <span>
+                          {parseName(product.name, router.locale ?? 'tk')}
+                          {product.staleTier != null && (
+                            <Tooltip
+                              title={
+                                product.staleTier === 'red'
+                                  ? t('staleRedHint')
+                                  : t('staleOrangeHint')
+                              }
+                            >
+                              <Chip
+                                size="small"
+                                sx={{ ml: 1 }}
+                                color={
+                                  product.staleTier === 'red'
+                                    ? 'error'
+                                    : 'warning'
+                                }
+                                label={t('daysShort', {
+                                  days: product.staleDays,
+                                })}
+                                tabIndex={0}
+                                aria-label={`${
+                                  product.staleTier === 'red'
+                                    ? t('staleRedHint')
+                                    : t('staleOrangeHint')
+                                }: ${t('daysShort', { days: product.staleDays })}`}
+                              />
+                            </Tooltip>
+                          )}
+                        </span>
+                      </Box>
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('category')}>
                       <SelectCell
                         id={product.id}
                         value={product.categoryId}
-                        options={flattenedCats}
+                        options={categoryCellOptions}
                         emptyLabel={t('noCategory')}
                         allowEmpty={false}
                         dirty={
@@ -585,13 +857,13 @@ export default function ProductsOverview() {
                         onChange={handleCategoryChange}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('brand')}>
                       {/* A new brand can be created by typing its name rather
                           than opening the product form just to add one. */}
                       <SelectCell
                         id={product.id}
                         value={product.brandId}
-                        options={brands}
+                        options={brandCellOptions}
                         emptyLabel={t('noBrand')}
                         allowEmpty={false}
                         dirty={'brandId' in (updatedProducts[product.id] ?? {})}
@@ -601,7 +873,7 @@ export default function ProductsOverview() {
                         createPlaceholder={t('brandName')}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('price')}>
                       {/* A dead reference is called out rather than shown as a
                           blank: it renders as a permanent spinner on the
                           storefront, so it needs fixing, not just filling in. */}
@@ -620,10 +892,11 @@ export default function ProductsOverview() {
                         />
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('outOfStock')}>
                       <Checkbox
                         size="small"
                         checked={product.isOutOfStock}
+                        inputProps={{ 'aria-label': t('outOfStock') }}
                         onChange={(e) =>
                           handleOutOfStockChange(product.id, e.target.checked)
                         }
@@ -636,12 +909,15 @@ export default function ProductsOverview() {
                         }
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('recommended')}>
                       {/* Ticking adds to the end of the home row; the order
                           itself is set on the recommended screen. */}
                       <Checkbox
                         size="small"
                         checked={product.isRecommended}
+                        inputProps={{ 'aria-label': t('recommended') }}
+                        // The recommended list is not a Helper's to change.
+                        disabled={isHelper}
                         onChange={(e) =>
                           handleRecommendedChange(product.id, e.target.checked)
                         }
@@ -652,7 +928,7 @@ export default function ProductsOverview() {
                         }
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label={t('lastEdited')}>
                       {/* ISO, not a locale format: the table spans five locales
                           and an admin scanning for stale rows needs one shape
                           they can compare at a glance. Same call the price
@@ -661,15 +937,34 @@ export default function ProductsOverview() {
                         {product.updatedAt.slice(0, 10)}
                       </Typography>
                     </TableCell>
-                    <TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
                       {/* Connecting prices lives in the edit form, so this row
                           only opens that one dialog. */}
                       <IconButton
-                        size="small"
                         title={t('edit')}
                         onClick={() => openEditDialog(product.id)}
+                        sx={{ width: 44, height: 44 }}
                       >
                         <EditIcon color="primary" fontSize="small" />
+                      </IconButton>
+                      <IconButton
+                        title={t('delete')}
+                        aria-label={`${t('delete')}: ${parseName(
+                          product.name,
+                          router.locale ?? 'tk',
+                        )}`}
+                        onClick={() =>
+                          setProductToDelete({
+                            id: product.id,
+                            name: parseName(
+                              product.name,
+                              router.locale ?? 'tk',
+                            ),
+                          })
+                        }
+                        sx={{ width: 44, height: 44 }}
+                      >
+                        <DeleteOutlinedIcon color="error" fontSize="small" />
                       </IconButton>
                     </TableCell>
                   </TableRow>
@@ -688,6 +983,23 @@ export default function ProductsOverview() {
                 }
               />
             )}
+
+            <MoveProductsBar
+              selected={pageProducts
+                .filter((product) => selectedIds.includes(product.id))
+                .map((product) => ({
+                  id: product.id,
+                  name: parseName(product.name, router.locale ?? 'tk'),
+                }))}
+              max={MAX_SELECTED}
+              limitHit={selectionLimitHit}
+              options={categoryCellOptions}
+              isHelper={isHelper}
+              accessToken={accessToken}
+              onClear={clearSelection}
+              onMoved={handleMoved}
+              onError={(message) => notify(message, 'error')}
+            />
           </Box>
         )}
 
@@ -711,9 +1023,24 @@ export default function ProductsOverview() {
               // and the form can add, rename and delete brands.
               loadProducts();
               fetchBrands().then(setBrands);
+              brandSuggestions.reload();
+              // Saved, or a suggestion withdrawn in the form.
+              setWaitingKey((key) => key + 1);
             }}
           />
         )}
+
+        <DeleteConfirmPanel
+          open={productToDelete != null}
+          title={t('deleteProduct')}
+          question={`${productToDelete?.name ?? ''} \u2014 ${t(
+            'confirmDeleteProduct',
+          )}`}
+          isHelper={isHelper}
+          busy={deleting}
+          onCancel={() => setProductToDelete(null)}
+          onConfirm={confirmDelete}
+        />
 
         <Snackbar
           open={snackbarOpen}

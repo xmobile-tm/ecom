@@ -1,4 +1,3 @@
-import { isStaffGrade } from '@/lib/roles';
 import dbClient from '@/lib/dbClient';
 import { assignPricesToRate, RateError } from '@/lib/dollarRateService';
 import { recordPricesAssignedToRate } from '@/lib/priceActivity';
@@ -8,6 +7,7 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -18,7 +18,7 @@ const filepath = 'src/pages/api/prices/assign-rate.page.ts';
 // dollars, so a stale table cannot write manat that disagree with the rate.
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
-  const { method, userId } = req as AuthenticatedRequest;
+  const { method, userId, grade } = req as AuthenticatedRequest;
 
   if (method !== 'PUT') {
     console.error(`${filepath}: Method not allowed`);
@@ -27,9 +27,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       .json({ success: false, message: 'Method not allowed' });
   }
 
-  const user = await dbClient.user.findUnique({ where: { id: userId } });
-  if (user == null || !isStaffGrade(user.grade)) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  if (
+    !passStaffGate(req, res, grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   try {

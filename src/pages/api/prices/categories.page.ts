@@ -4,8 +4,8 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
-import { UserRole } from '@prisma/client';
 import type { NextApiResponse } from 'next';
 
 const filepath = 'src/pages/api/prices/categories.page.ts';
@@ -30,8 +30,12 @@ async function handler(
       .json({ success: false, message: 'Method not allowed' });
   }
 
-  if (req.grade !== UserRole.ADMIN && req.grade !== UserRole.SUPERUSER) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  if (
+    !passStaffGate(req, res, req.grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   try {

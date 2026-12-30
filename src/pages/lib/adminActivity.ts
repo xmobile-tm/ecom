@@ -39,7 +39,7 @@ export type ActivityRow = {
 export type StaffMember = {
   id: string;
   name: string;
-  grade: 'ADMIN' | 'SUPERUSER';
+  grade: 'HELPER' | 'ADMIN' | 'SUPERUSER';
   lastSeenAt: string | null;
   online: boolean;
   totalChanges: number;

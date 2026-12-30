@@ -9,11 +9,18 @@ import {
   pricesWhere,
   updatePrices,
 } from '@/lib/priceWrites';
+import { isHelperGrade } from '@/lib/roles';
+import {
+  priceCreateRequest,
+  priceDeleteRequest,
+  priceEditRequest,
+} from '@/lib/suggestions/requests';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
-import { isStaff } from '@/pages/api/utils/staffAuth';
+import { sendForApproval } from '@/pages/api/utils/helperGate';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -63,8 +70,8 @@ async function sendPrice(
   }
 }
 
-// Everything else is staff only, reading the list included: it is the whole
-// price table, dollar prices and all.
+// Everything else is staff only (a HELPER may read it too), reading the list
+// included: it is the whole price table, dollar prices and all.
 async function staffHandler(
   req: AuthenticatedRequest,
   res: NextApiResponse<ResponseApi>,
@@ -72,8 +79,27 @@ async function staffHandler(
   addCors(res);
   const { method, userId, grade } = req;
 
-  if (!isStaff(grade)) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  // A HELPER's new prices, edits and deletions wait for approval.
+  if (isHelperGrade(grade) && method === 'POST') {
+    return sendForApproval(res, userId, () => priceCreateRequest(req.body));
+  }
+  if (isHelperGrade(grade) && method === 'PUT') {
+    return sendForApproval(res, userId, () =>
+      priceEditRequest(req.body, userId!),
+    );
+  }
+  if (isHelperGrade(grade) && method === 'DELETE') {
+    return sendForApproval(res, userId, () =>
+      priceDeleteRequest(req.query.id, userId!),
+    );
+  }
+
+  if (
+    !passStaffGate(req, res, grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   if (method === 'POST') {

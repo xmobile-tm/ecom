@@ -12,10 +12,20 @@ import {
 } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
 import { whereActiveCategory } from '@/lib/prismaActiveScope';
+import { isHelperGrade } from '@/lib/roles';
 import { withSale } from '@/lib/saleProducts';
+import {
+  categoryCreateRequest,
+  categoryDeleteRequest,
+  categoryEditRequest,
+} from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
 import addCors from '@/pages/api/utils/addCors';
-import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
+import {
+  readHelperPictureForm,
+  sendForApproval,
+} from '@/pages/api/utils/helperGate';
+import { requireSuggesterBearerAuth } from '@/pages/api/utils/staffAuth';
 import { localeOptions } from '@/pages/lib/constants';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { ExtendedCategory, ResponseApi } from '@/pages/lib/types';
@@ -279,9 +289,17 @@ export default async function handler(
         .json({ success: false, message: "Couldn't get categories" });
     }
   } else if (method === 'POST') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) {
       return undefined;
+    }
+    // A HELPER's new category waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          categoryCreateRequest(form, actor.userId!),
+        ),
+      );
     }
     try {
       const { status, success, data, message } = await handlePostCategory(
@@ -300,7 +318,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't create a new category" });
     }
   } else if (method === 'PUT') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) {
       return undefined;
     }
@@ -310,6 +328,14 @@ export default async function handler(
       return res
         .status(400)
         .json({ success: false, message: 'Category ID not provided' });
+    }
+    // A HELPER's edit waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          categoryEditRequest(categoryId, form, actor.userId!),
+        ),
+      );
     }
     try {
       const { status, success, data, message } = await handleEditCategory(
@@ -328,7 +354,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't edit the category" });
     }
   } else if (method === 'DELETE') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) {
       return undefined;
     }
@@ -338,6 +364,12 @@ export default async function handler(
       return res
         .status(400)
         .json({ success: false, message: 'Category ID not provided' });
+    }
+    // A HELPER's delete waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        categoryDeleteRequest(categoryId, actor.userId!),
+      );
     }
     try {
       const result = await deleteCategoryTree(

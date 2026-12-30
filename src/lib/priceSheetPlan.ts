@@ -64,6 +64,8 @@ export interface PriceSheetChange {
   /** Only the columns that change, ready for `updatePrices`. */
   data: { price?: string; priceInTmt?: string; displayPriceTmt?: string };
   bigChange: boolean;
+  /** The manat figure was typed, not left to the dollar formula. */
+  pinned: boolean;
   /** The new regular price no longer sits above the active sale price. */
   saleEnds: boolean;
 }
@@ -237,6 +239,7 @@ export function planPriceSheet(
       from: { usd: current.price, tmt: current.priceInTmt },
       to: { usd: data.price ?? current.price, tmt: after.priceInTmt },
       data,
+      pinned,
       bigChange: isBigChange(current.priceInTmt, after.priceInTmt),
       saleEnds: salePriceOf(before) != null && salePriceOf(after) == null,
     });

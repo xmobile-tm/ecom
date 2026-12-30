@@ -2,10 +2,10 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiRequest, NextApiResponse } from 'next';
 import { getAdminOrdersController } from '../controllers/adminOrderController';
-import { checkAdmin } from '../utils/checkAdmin';
 import { getAdminOrdersQuerySchema } from '../validators/orderValidators';
 
 const filepath = 'src/pages/api/order/admin/index.page.ts';
@@ -13,11 +13,15 @@ const filepath = 'src/pages/api/order/admin/index.page.ts';
 async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   addCors(res);
   const { method, query } = req;
-  const { userId } = req as AuthenticatedRequest;
+  const { grade } = req as AuthenticatedRequest;
 
-  // Check admin permissions
-  if (!userId || !(await checkAdmin(userId))) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  // A Helper may look; their changes need approval
+  if (
+    !passStaffGate(req, res, grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   if (method === 'GET') {

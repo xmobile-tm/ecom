@@ -214,15 +214,15 @@ export const MIN_STORED_IMAGE_SIDE = 100;
 export class ProductImageError extends Error {}
 
 /**
- * How many `storeProductImage` calls decode at once. Each can hold a few
- * hundred MB, on a 4 GB VM that also runs the shop and Postgres; the rest wait
- * their turn.
+ * How many image stores (`storeProductImage`, waiting pictures) decode at once.
+ * Each can hold a few hundred MB, on a 4 GB VM that also runs the shop and
+ * Postgres; the rest wait their turn.
  */
 const MAX_CONCURRENT_STORES = 2;
 let activeStores = 0;
 const waitingStores: (() => void)[] = [];
 
-async function withStoreSlot<T>(run: () => Promise<T>): Promise<T> {
+export async function withImageSlot<T>(run: () => Promise<T>): Promise<T> {
   if (activeStores < MAX_CONCURRENT_STORES) {
     activeStores += 1;
   } else {
@@ -240,9 +240,16 @@ async function withStoreSlot<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function storeOneImage(buffer: Buffer): Promise<string> {
-  const dir = process.env.PRODUCT_IMAGES_DIR;
-  if (!dir) throw new Error('PRODUCT_IMAGES_DIR is not set');
+export const imageExtension = (format: StoredImageFormat): string =>
+  format === 'jpeg' ? 'jpg' : format;
+
+/**
+ * Checks an upload and decodes and re-encodes it in its own format, so only
+ * pixels are kept. Run it inside `withImageSlot`.
+ */
+export async function reencodeImage(
+  buffer: Buffer,
+): Promise<{ output: Buffer; format: StoredImageFormat }> {
   const format = sniffImageFormat(buffer);
   if (format == null) {
     throw new ProductImageError('Only JPEG, PNG and WebP images are accepted');
@@ -291,10 +298,17 @@ async function storeOneImage(buffer: Buffer): Promise<string> {
     if (error instanceof ProductImageError) throw error;
     throw new ProductImageError('The file could not be read as an image');
   }
+  return { output, format };
+}
 
-  await fs.promises.mkdir(dir, { recursive: true });
-  const ext = format === 'jpeg' ? 'jpg' : format;
-  const storedPath = path.join(dir, `mcp-${crypto.randomUUID()}.${ext}`);
+/**
+ * Writes `output` as a new file at `storedPath`, in the product images
+ * directory, plus its `bad` and `good` compressed copies: all three or none.
+ */
+export async function writeImageWithCopies(
+  storedPath: string,
+  output: Buffer,
+): Promise<void> {
   await fs.promises.writeFile(storedPath, new Uint8Array(output), {
     flag: 'wx',
   });
@@ -307,6 +321,18 @@ async function storeOneImage(buffer: Buffer): Promise<string> {
     deleteProductImageFiles(storedPath);
     throw new Error('Could not create the compressed copies');
   }
+}
+
+async function storeOneImage(buffer: Buffer): Promise<string> {
+  const dir = process.env.PRODUCT_IMAGES_DIR;
+  if (!dir) throw new Error('PRODUCT_IMAGES_DIR is not set');
+  const { output, format } = await reencodeImage(buffer);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const storedPath = path.join(
+    dir,
+    `mcp-${crypto.randomUUID()}.${imageExtension(format)}`,
+  );
+  await writeImageWithCopies(storedPath, output);
   return storedPath;
 }
 
@@ -319,5 +345,5 @@ async function storeOneImage(buffer: Buffer): Promise<string> {
  * At most `MAX_CONCURRENT_STORES` run at once. Returns the stored path, which is what `Product.imgUrls` holds.
  */
 export async function storeProductImage(buffer: Buffer): Promise<string> {
-  return withStoreSlot(() => storeOneImage(buffer));
+  return withImageSlot(() => storeOneImage(buffer));
 }

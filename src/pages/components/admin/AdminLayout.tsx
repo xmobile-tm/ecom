@@ -1,4 +1,8 @@
-import { isStaffGrade, isSuperuserGrade } from '@/lib/roles';
+import {
+  canViewAdminPanel,
+  isHelperGrade,
+  isSuperuserGrade,
+} from '@/lib/roles';
 import NotificationBadge from '@/pages/components/NotificationBadge';
 import NotificationMenu from '@/pages/components/NotificationMenu';
 import useAdminBadges from '@/pages/lib/hooks/useAdminBadges';
@@ -7,6 +11,7 @@ import { fontClassName, hairline, fill, muted, navy } from '@/styles/theme';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LayoutDashboardIcon from '@mui/icons-material/DashboardOutlined';
 import MenuIcon from '@mui/icons-material/Menu';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Avatar,
   Box,
@@ -26,6 +31,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Fragment, ReactNode, useEffect, useState } from 'react';
+import { AdminBadgesContext } from './AdminBadgesContext';
 import AdminLanguageSelect from './AdminLanguageSelect';
 import {
   AdminNavItem,
@@ -33,6 +39,7 @@ import {
   isNavPathActive,
   visibleAdminNav,
 } from './adminNav';
+import HelperRefusalSnackbar from './HelperRefusalSnackbar';
 
 const SIDEBAR_WIDTH = 264;
 export const TOPBAR_HEIGHT = 64;
@@ -82,16 +89,19 @@ export default function AdminLayout({
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isSuperuser = isSuperuserGrade(user?.grade);
-  const isStaff = isStaffGrade(user?.grade);
+  const isHelper = isHelperGrade(user?.grade);
+  const canView = canViewAdminPanel(user?.grade);
+  let roleKey = isHelper ? 'roleHelper' : 'roleAdmin';
+  if (isSuperuser) roleKey = 'roleSuperuser';
   const badges = useAdminBadges();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [bellAnchor, setBellAnchor] = useState<null | HTMLElement>(null);
 
-  // The server already blocks non-staff; this covers a session that ends
+  // The server already blocks everyone else; this covers a session that ends
   // while the page is open.
   useEffect(() => {
-    if (!isLoading && !isStaff) router.replace('/');
-  }, [isLoading, isStaff, router]);
+    if (!isLoading && !canView) router.replace('/');
+  }, [isLoading, canView, router]);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -123,7 +133,7 @@ export default function AdminLayout({
       component="nav"
       sx={{ px: 1.5, py: 2, overflowY: 'auto', height: '100%' }}
     >
-      {visibleAdminNav(isSuperuser).map((group) => (
+      {visibleAdminNav(isSuperuser, isHelper).map((group) => (
         <Box key={group.titleKey} sx={{ mb: 2 }}>
           <Typography
             sx={{
@@ -367,7 +377,7 @@ export default function AdminLayout({
               {user?.name}
             </Typography>
             <Typography sx={{ fontSize: 12, color: muted }}>
-              {isSuperuser ? t('roleSuperuser') : t('roleAdmin')}
+              {t(roleKey)}
             </Typography>
           </Box>
         </Link>
@@ -412,9 +422,33 @@ export default function AdminLayout({
             maxWidth: fullWidth ? 'none' : 1400,
           }}
         >
-          {children}
+          {/* Their suggestions page is where they do act: not said there. */}
+          {isHelper && router.pathname !== '/admin/approvals' && (
+            // Sits partly in the top padding: full-height screens have no room.
+            <Box
+              data-testid="helper-view-only-hint"
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                mt: { xs: -1, md: fullWidth ? -1 : -3 },
+                mb: { xs: 1.5, md: 0.75 },
+                color: muted,
+              }}
+            >
+              <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
+              <Typography sx={{ fontSize: 13, lineHeight: 1.4 }}>
+                {t('helperViewOnlyHint')}
+              </Typography>
+            </Box>
+          )}
+          <AdminBadgesContext.Provider value={badges}>
+            {children}
+          </AdminBadgesContext.Provider>
         </Box>
       </Box>
+
+      <HelperRefusalSnackbar />
     </Box>
   );
 }
