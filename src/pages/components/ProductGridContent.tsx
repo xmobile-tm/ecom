@@ -7,6 +7,7 @@ import FilterSheet from '@/pages/components/FilterSheet';
 import FilterEmptyState from '@/pages/components/FilterEmptyState';
 import FilterSidebar from '@/pages/components/FilterSidebar';
 import Layout from '@/pages/components/Layout';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import ProductCard from '@/pages/components/ProductCard';
 import SimpleBreadcrumbs from '@/pages/components/SimpleBreadcrumbs';
 import SortDropdown from '@/pages/components/SortDropdown';
@@ -692,16 +693,19 @@ export default function ProductGridContent({
           </IconButton>
 
           {platform === 'mobile' && (
-            <Box className="flex-1">
-              <SearchBar
-                searchKeyword={localSearchKeyword}
-                searchPlaceholder={t('search')}
-                setSearchKeyword={setLocalSearchKeyword}
-                showFilter
-                onFilterClick={() => setMobileFilterOpen(true)}
-                formClassName="flex flex-1 items-center gap-2.5"
-              />
-            </Box>
+            <>
+              <Box className="flex-1 min-w-0">
+                <SearchBar
+                  searchKeyword={localSearchKeyword}
+                  searchPlaceholder={t('search')}
+                  setSearchKeyword={setLocalSearchKeyword}
+                  showFilter
+                  onFilterClick={() => setMobileFilterOpen(true)}
+                  formClassName="flex flex-1 items-center gap-2.5"
+                />
+              </Box>
+              <MobileCartButton />
+            </>
           )}
         </Box>
         <FilterSheet

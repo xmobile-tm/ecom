@@ -2,7 +2,7 @@ import { isStaffGrade } from '@/lib/roles';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { hairline, navy } from '@/styles/theme';
+import { fontClassName, hairline, navy } from '@/styles/theme';
 import { Box, CircularProgress } from '@mui/material';
 import { useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
@@ -19,27 +19,32 @@ const isHiddenPathname = (pathname: string): boolean => {
   );
 };
 
+const Loading = () => (
+  <Box
+    sx={{
+      flexGrow: 1,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+    }}
+  >
+    <CircularProgress size={28} sx={{ color: navy }} />
+  </Box>
+);
+
+// next/dynamic needs its options written out in place.
 const CustomerChat = dynamic(
   () => import('@/pages/components/chat/CustomerChat'),
-  {
-    ssr: false,
-    loading: () => (
-      <Box
-        sx={{
-          flexGrow: 1,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <CircularProgress size={28} sx={{ color: navy }} />
-      </Box>
-    ),
-  },
+  { ssr: false, loading: Loading },
+);
+// Its own chunk, so customers never download the staff chat.
+const AdminChatPanel = dynamic(
+  () => import('@/pages/components/admin/AdminChatPanel'),
+  { ssr: false, loading: Loading },
 );
 
 export default function ChatPopup() {
-  const { isChatPopupOpen, chatPopupSessionId, closeChatPopup } =
+  const { isChatPopupOpen, chatPopupSessionId, openChatPopup, closeChatPopup } =
     useChatContext();
   const { user } = useUserContext();
   const platform = usePlatform();
@@ -47,10 +52,11 @@ export default function ChatPopup() {
   const t = useTranslations();
   const windowRef = useRef<HTMLDivElement>(null);
 
+  const isStaff = isStaffGrade(user?.grade);
+
   const visible =
     isChatPopupOpen &&
     Boolean(user) &&
-    !isStaffGrade(user?.grade) &&
     platform === 'web' &&
     !isHiddenPathname(router.pathname);
 
@@ -81,7 +87,8 @@ export default function ChatPopup() {
     <Box
       ref={windowRef}
       role="dialog"
-      aria-label={t('chatCustomerSupport')}
+      aria-label={t(isStaff ? 'adminNavChat' : 'chatCustomerSupport')}
+      className={isStaff ? fontClassName.className : undefined}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       sx={{
@@ -100,12 +107,25 @@ export default function ChatPopup() {
         display: 'flex',
         flexDirection: 'column',
         outline: 'none',
+        ...(isStaff && {
+          '& .MuiTypography-root': { fontFamily: 'inherit' },
+        }),
       }}
     >
-      <CustomerChat
-        requestedSessionId={chatPopupSessionId}
-        onClose={closeChatPopup}
-      />
+      {isStaff ? (
+        <AdminChatPanel
+          popup={{
+            sessionId: chatPopupSessionId,
+            onNavigate: openChatPopup,
+            onClose: closeChatPopup,
+          }}
+        />
+      ) : (
+        <CustomerChat
+          requestedSessionId={chatPopupSessionId}
+          onClose={closeChatPopup}
+        />
+      )}
     </Box>
   );
 }

@@ -1,4 +1,5 @@
 import Layout from '@/pages/components/Layout';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import { OrderListSkeleton } from '@/pages/components/SkeletonLoader';
 import { fetchWithoutCreds, useFetchWithCreds } from '@/pages/lib/fetch';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -17,7 +18,6 @@ import {
   Typography,
 } from '@mui/material';
 import { UserOrderStatus } from '@prisma/client';
-import { ArrowLeft } from 'lucide-react';
 import { GetStaticProps } from 'next';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
@@ -330,25 +330,18 @@ export default function OrdersPage() {
   }
 
   return (
-    <Layout handleHeaderBackButton={handleBackButton}>
+    <Layout>
       <Box className={ordersIndexClasses.container[platform]}>
         {/* Mobile header + tabs */}
         {platform === 'mobile' && (
           <Box className={ordersIndexClasses.headerWrap.mobile}>
-            <Box className="flex items-center gap-3.5">
-              <button
-                type="button"
-                onClick={handleBackButton}
-                className={ordersIndexClasses.backButton.mobile}
-                aria-label="back"
-              >
-                <ArrowLeft size={20} className="text-[#20166E]" />
-              </button>
+            <Box className="flex items-center justify-between gap-3">
               <Typography
                 className={`${fontClassName.className} ${ordersIndexClasses.title.mobile}`}
               >
                 {t('myOrders')}
               </Typography>
+              <MobileCartButton />
             </Box>
             <Box className={ordersIndexClasses.tabs.mobile}>
               {tabs.map((tab) => (

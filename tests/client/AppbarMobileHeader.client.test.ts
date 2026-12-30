@@ -81,6 +81,15 @@ describe('mobile home header', () => {
     expect(screen.queryByLabelText('notifications')).toBeNull();
   });
 
+  it('shows the cart link for a guest', () => {
+    setUser(undefined);
+    renderHeader();
+
+    expect(
+      screen.getByRole('link', { name: 'Cart' }).getAttribute('href'),
+    ).toBe('/cart');
+  });
+
   it('shows the logo and the bell for a signed-in user', () => {
     setUser({ id: 1, name: 'Test User' });
     renderHeader();

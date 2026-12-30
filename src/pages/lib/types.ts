@@ -1,3 +1,4 @@
+import type { ChatReaction } from '@/lib/chatReactions';
 import {
   Brand,
   CartItem,
@@ -114,6 +115,7 @@ export interface ChatMessage {
   timestamp?: string;
   updatedAt?: Date | string;
   createdAt?: Date | string;
+  reactions?: ChatReaction[];
   status?: 'sending' | 'sent' | 'error';
 }
 
@@ -124,12 +126,33 @@ export interface ChatSession {
   updatedAt: string | Date;
   users?: ProtectedUser[];
   messages?: Partial<ChatMessage>[];
+  match?: string;
+  ratedGood?: boolean | null;
+  ratingComment?: string | null;
+}
+
+export interface ChatPinnedMessage {
+  messageId: string;
+  content: string;
+  senderName?: string;
+}
+
+export interface CustomerNoteInfo {
+  id: string;
+  content: string;
+  createdAt: Date | string;
+  authorId: string | null;
+  authorName: string | null;
 }
 
 export interface HistoryResponseMessage {
   type: 'history';
   sessionId: string;
+  /** The cursor that was asked for; null for the newest page. */
+  cursorId?: string | null;
   messages: ChatMessage[];
+  /** Staff group only, with its newest page. */
+  pinned?: ChatPinnedMessage | null;
 }
 
 export interface InAppNotification {
@@ -197,8 +220,29 @@ export type ChatEvent =
   | {
       type: 'typing';
       sessionId: string;
-      userId: string;
-      isTyping: boolean;
+      senderName?: string; // staff recipients only
+    }
+  /** Staff messages read by the customer, or by the other admin in a DM. */
+  | {
+      type: 'messages_seen';
+      sessionId: string;
+      messageIds: string[];
+    }
+  | {
+      type: 'reactions';
+      sessionId: string;
+      messageId: string;
+      reactions: ChatReaction[];
+    }
+  | {
+      type: 'pinned_message';
+      sessionId: string;
+      pinned: ChatPinnedMessage | null;
+    }
+  | {
+      type: 'forward_ack';
+      tempId?: string;
+      success: boolean;
     }
   | {
       type: 'error';

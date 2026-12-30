@@ -187,12 +187,15 @@ const NOT_ADMIN_ROUTES: Record<string, string> = {
   'mcp/well-known/protected-resource': 'AI client protocol',
   // Chat is excluded: it belongs to another engineer. A Helper is refused chat
   // status changes by the shared auth (helper-product-routes test); message
-  // edits are still open to any signed-in account.
+  // read marks are still open to any signed-in account.
   'chat/group': 'chat (excluded)',
   'chat/message': 'chat (excluded)',
+  'chat/notes': 'chat (excluded), staff only',
   'chat/orders': 'chat (excluded)',
   'chat/products': 'chat (excluded)',
+  'chat/rating': 'chat (excluded), customers only',
   'chat/session': 'chat (excluded)',
+  'chat/staff': 'chat (excluded), staff only',
 };
 
 const API_DIR = path.resolve(__dirname, '../../src/pages/api');

@@ -8,6 +8,10 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockUseUserContext = vi.fn();
+vi.mock('@/pages/components/chat/CustomerNotes', () => ({
+  default: (): null => null,
+}));
+
 vi.mock('@/pages/lib/UserContext', () => ({
   useUserContext: () => mockUseUserContext(),
 }));

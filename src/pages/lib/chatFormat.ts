@@ -88,6 +88,8 @@ export function buildChatRows(
     myId?: string;
     isAdminView: boolean;
     isStaffGroup?: boolean;
+    /** One-to-one staff chat: both people are known, so no name labels. */
+    isDirect?: boolean;
     now: Date;
     locale: string;
     labels: { today: string; yesterday: string };
@@ -126,7 +128,11 @@ export function buildChatRows(
         ? message.senderRole !== 'FREE'
         : isMe;
     const showSender =
-      opts.isAdminView && !isMe && message.senderRole !== 'FREE' && firstInRun;
+      opts.isAdminView &&
+      !opts.isDirect &&
+      !isMe &&
+      message.senderRole !== 'FREE' &&
+      firstInRun;
 
     rows.push({
       kind: 'message',
@@ -142,3 +148,57 @@ export function buildChatRows(
 
   return rows;
 }
+
+export const formatLastActiveDate = (
+  dateString: string,
+  locale: string = 'en',
+) => {
+  const date = new Date(dateString);
+  const now = new Date();
+
+  // map 'ch' locale to 'tk' (Turkmen)
+  const activeLocale = locale === 'ch' ? 'tk' : locale;
+
+  const isToday =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  if (isToday) {
+    return date.toLocaleTimeString(activeLocale, {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+  if (date.getFullYear() === now.getFullYear()) {
+    if (activeLocale === 'tk') {
+      // for Turkmen, use custom short month names
+      const month = TK_MONTHS_SHORT[date.getMonth()];
+      const day = date.getDate();
+      return `${month} ${day}`;
+    }
+
+    return date.toLocaleDateString(activeLocale, {
+      month: 'short',
+      day: 'numeric',
+    });
+  }
+
+  // show full date for previous years
+  return date.toLocaleDateString(activeLocale, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+};
+
+export const getInitials = (name?: string | null): string => {
+  if (!name) return '?';
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  return words
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase();
+};

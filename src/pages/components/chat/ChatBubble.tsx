@@ -1,3 +1,9 @@
+import { splitMentions, type MentionPerson } from '@/lib/chatMentions';
+import { orderUpdateStatus } from '@/lib/orderUpdateMessage';
+import type { ChatReaction } from '@/lib/chatReactions';
+import ChatMessageMenu from '@/pages/components/chat/ChatMessageMenu';
+import { copyText } from '@/pages/lib/copyText';
+import { useLongPress } from '@/pages/lib/hooks/useLongPress';
 import ChatOrderCard from '@/pages/components/chat/ChatOrderCard';
 import ChatProductCard from '@/pages/components/chat/ChatProductCard';
 import ChatReplyQuote from '@/pages/components/chat/ChatReplyQuote';
@@ -7,9 +13,27 @@ import type { ChatMessage } from '@/pages/lib/types';
 import { linkify } from '@/pages/lib/utils';
 import { chatBubbleOut, chatError, chatMeta, ink, navy } from '@/styles/theme';
 import { Box, IconButton, Typography } from '@mui/material';
-import { AlertCircle, Check, Clock, Reply } from 'lucide-react';
+import type { UserOrderStatus } from '@prisma/client';
+import {
+  AlertCircle,
+  Check,
+  CheckCheck,
+  Clock,
+  Forward,
+  Reply,
+  SmilePlus,
+} from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { KeyboardEvent, useCallback } from 'react';
+import Link from 'next/link';
+import {
+  Fragment,
+  KeyboardEvent,
+  ReactNode,
+  TouchEvent,
+  useCallback,
+  useRef,
+  useState,
+} from 'react';
 
 export interface ChatBubbleProps {
   message: ChatMessage;
@@ -24,6 +48,78 @@ export interface ChatBubbleProps {
   onReply?: (m: ChatMessage) => void;
   onJumpToReply?: (messageId: string) => void;
   highlighted?: boolean;
+  onForward?: (m: ChatMessage) => void;
+  onReact?: (messageId: string, emoji: string | null) => void;
+  onPin?: (messageId: string | null) => void;
+  isPinned?: boolean;
+  /** People whose "@Name" is highlighted. */
+  mentionPeople?: MentionPerson[];
+  myId?: string;
+  /** Customer chat a forwarded message came from. */
+  sourceChatHref?: string;
+}
+
+function renderText(
+  content: string,
+  people?: MentionPerson[],
+  myId?: string,
+): ReactNode {
+  if (!people?.length) return linkify(content);
+  return splitMentions(content, people).map((part, i) =>
+    part.userIds ? (
+      <Box
+        // eslint-disable-next-line react/no-array-index-key
+        key={i}
+        component="span"
+        sx={{
+          color: navy,
+          fontWeight: 600,
+          ...(myId && part.userIds.includes(myId)
+            ? {
+                backgroundColor: 'rgba(32, 22, 110, 0.14)',
+                borderRadius: '4px',
+                px: '3px',
+              }
+            : {}),
+        }}
+      >
+        {part.text}
+      </Box>
+    ) : (
+      // eslint-disable-next-line react/no-array-index-key
+      <Fragment key={i}>{linkify(part.text)}</Fragment>
+    ),
+  );
+}
+
+const ORDER_STATUS_LABEL_KEY: Record<UserOrderStatus, string> = {
+  PENDING: 'pending',
+  IN_PROGRESS: 'inProgress',
+  ON_THE_WAY: 'onTheWay',
+  COMPLETED: 'completed',
+  USER_CANCELLED: 'userCancelled',
+  ADMIN_CANCELLED: 'adminCancelled',
+};
+
+/** Reactions grouped by emoji, in the order each emoji first appeared. */
+function groupReactions(reactions: ChatReaction[], myId?: string) {
+  const groups = new Map<
+    string,
+    { emoji: string; count: number; mine: boolean; names: string[] }
+  >();
+  reactions.forEach(({ emoji, userId, name }) => {
+    const group = groups.get(emoji) ?? {
+      emoji,
+      count: 0,
+      mine: false,
+      names: [],
+    };
+    group.count += 1;
+    if (userId === myId) group.mine = true;
+    if (name) group.names.push(name);
+    groups.set(emoji, group);
+  });
+  return Array.from(groups.values());
 }
 
 function getBubbleRadius(outgoing: boolean, firstInRun: boolean): string {
@@ -46,6 +142,13 @@ const ChatBubble = ({
   onReply,
   onJumpToReply,
   highlighted,
+  onForward,
+  onReact,
+  onPin,
+  isPinned,
+  mentionPeople,
+  myId,
+  sourceChatHref,
 }: ChatBubbleProps) => {
   const locale = useLocale();
   const t = useTranslations();
@@ -81,6 +184,12 @@ const ChatBubble = ({
 
   const time = formatChatTime(messageDate(message), locale);
   const hasStatusIcon = isMe && Boolean(effectiveStatus);
+  const updateStatus = orderUpdateStatus(message);
+  const bodyContent = updateStatus
+    ? `${t('orderStatus')}: ${t(ORDER_STATUS_LABEL_KEY[updateStatus])}`
+    : renderText(message.content, mentionPeople, myId);
+  // On a customer's own message isRead means "answered", not "seen".
+  const isSeen = Boolean(message.isRead) && message.senderRole !== 'FREE';
 
   const hasQuote = Boolean(message.replyToId || message.replyTo);
   const hasOrder = Boolean(message.orderId || message.order);
@@ -113,6 +222,36 @@ const ChatBubble = ({
     onReply: handleSwipeReply,
   });
 
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const { messageId } = message;
+  const hasMenu =
+    Boolean(messageId) && !isFailed && Boolean(onReact || onForward || onPin);
+  const longPress = useLongPress(
+    hasMenu ? () => setMenuAnchor(bubbleRef.current) : undefined,
+  );
+  const touchHandlers = {
+    ...handlers,
+    onTouchStart: (e: TouchEvent<HTMLDivElement>) => {
+      handlers.onTouchStart(e);
+      longPress.onTouchStart(e);
+    },
+    onTouchMove: (e: TouchEvent<HTMLDivElement>) => {
+      handlers.onTouchMove(e);
+      longPress.onTouchMove(e);
+    },
+    onTouchEnd: (e: TouchEvent<HTMLDivElement>) => {
+      handlers.onTouchEnd(e);
+      longPress.onTouchEnd();
+    },
+    onTouchCancel: (e: TouchEvent<HTMLDivElement>) => {
+      handlers.onTouchCancel(e);
+      longPress.onTouchEnd();
+    },
+  };
+  const reactionGroups = groupReactions(message.reactions ?? [], myId);
+  const myReaction = reactionGroups.find((group) => group.mine)?.emoji;
+
   let bubbleBoxShadow = '0 1px 1px rgba(0,0,0,.04)';
   if (highlighted) {
     bubbleBoxShadow = `0 0 0 2px ${navy}`;
@@ -136,7 +275,7 @@ const ChatBubble = ({
   return (
     <Box
       ref={rowRef}
-      {...handlers}
+      {...touchHandlers}
       data-message-id={message.messageId || undefined}
       data-highlighted={highlighted ? 'true' : undefined}
       sx={{
@@ -211,6 +350,7 @@ const ChatBubble = ({
         }}
       >
         <Box
+          ref={bubbleRef}
           role={isFailed ? 'button' : undefined}
           tabIndex={isFailed ? 0 : undefined}
           aria-label={isFailed ? t('chatNotSent') : undefined}
@@ -227,6 +367,14 @@ const ChatBubble = ({
             px: '10px',
             py: '6px',
             cursor: isFailed ? 'pointer' : 'default',
+            // Pressing and holding opens the menu instead of selecting text.
+            ...(hasMenu && {
+              '@media (pointer: coarse)': {
+                userSelect: 'none',
+                WebkitUserSelect: 'none',
+                WebkitTouchCallout: 'none',
+              },
+            }),
             ...tailSx,
           }}
         >
@@ -265,6 +413,26 @@ const ChatBubble = ({
             </Box>
           )}
 
+          {sourceChatHref && (
+            <Typography
+              component={Link}
+              href={sourceChatHref}
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                minHeight: 32,
+                fontSize: '13px',
+                fontWeight: 600,
+                color: navy,
+                textDecoration: 'none',
+              }}
+            >
+              <Forward size={14} aria-hidden="true" />
+              {t('chatOpenCustomerChat')}
+            </Typography>
+          )}
+
           <Typography
             component="div"
             sx={{
@@ -276,7 +444,7 @@ const ChatBubble = ({
               whiteSpace: 'pre-wrap',
             }}
           >
-            {linkify(message.content)}
+            {bodyContent}
             <Box
               component="span"
               aria-hidden="true"
@@ -318,10 +486,18 @@ const ChatBubble = ({
               <Box
                 component="span"
                 role="img"
-                aria-label={t('chatSent')}
-                sx={{ display: 'inline-flex', alignItems: 'center' }}
+                aria-label={t(isSeen ? 'chatSeen' : 'chatSent')}
+                sx={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  ...(isSeen ? { color: '#1565C0' } : {}),
+                }}
               >
-                <Check size={14} aria-hidden="true" />
+                {isSeen ? (
+                  <CheckCheck size={14} aria-hidden="true" />
+                ) : (
+                  <Check size={14} aria-hidden="true" />
+                )}
               </Box>
             )}
             {isFailed && (
@@ -359,7 +535,72 @@ const ChatBubble = ({
             <Reply size={16} aria-hidden="true" />
           </IconButton>
         )}
+        {hasMenu && (
+          <IconButton
+            className="chat-reply-btn"
+            aria-label={t('chatMoreActions')}
+            onClick={(e) => setMenuAnchor(e.currentTarget)}
+            sx={{
+              width: 36,
+              height: 36,
+              flexShrink: 0,
+              color: chatMeta,
+              '&:hover': {
+                color: navy,
+                backgroundColor: 'rgba(32, 22, 110, 0.08)',
+              },
+            }}
+          >
+            <SmilePlus size={16} aria-hidden="true" />
+          </IconButton>
+        )}
       </Box>
+
+      {reactionGroups.length > 0 && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '4px', mt: '3px' }}>
+          {reactionGroups.map(({ emoji, count, mine, names }) => (
+            <Box
+              key={emoji}
+              component="button"
+              type="button"
+              disabled={!onReact}
+              title={names.join(', ') || undefined}
+              aria-label={[emoji, count, ...names].join(' ')}
+              aria-pressed={mine}
+              onClick={() =>
+                messageId && onReact?.(messageId, mine ? null : emoji)
+              }
+              sx={{
+                minHeight: 28,
+                px: '8px',
+                borderRadius: '999px',
+                border: `1px solid ${mine ? navy : 'transparent'}`,
+                backgroundColor: '#fff',
+                color: ink,
+                font: 'inherit',
+                fontSize: '13px',
+                cursor: onReact ? 'pointer' : 'default',
+              }}
+            >
+              {count > 1 ? `${emoji} ${count}` : emoji}
+            </Box>
+          ))}
+        </Box>
+      )}
+
+      {menuAnchor && messageId && (
+        <ChatMessageMenu
+          anchorEl={menuAnchor}
+          onClose={() => setMenuAnchor(null)}
+          myReaction={myReaction}
+          onReact={onReact && ((emoji) => onReact(messageId, emoji))}
+          onReply={onReply && (() => onReply(message))}
+          onCopy={() => copyText(message.content)}
+          onForward={onForward && (() => onForward(message))}
+          onPin={onPin && (() => onPin(isPinned ? null : messageId))}
+          isPinned={isPinned}
+        />
+      )}
 
       {isFailed && (
         <Typography

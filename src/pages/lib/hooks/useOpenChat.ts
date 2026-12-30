@@ -20,12 +20,17 @@ export function useOpenChat(): (sessionId?: string) => void {
       }
       // A Helper can't open a customer chat yet.
       if (isHelperGrade(user.grade)) return;
-      if (isStaffGrade(user.grade)) {
-        router.push(sessionId ? chatPath(sessionId, true) : '/admin/chat');
+      const isStaff = isStaffGrade(user.grade);
+      // Admin pages have no corner window; staff there use the chat page.
+      if (
+        platform === 'web' &&
+        !(isStaff && router.pathname.startsWith('/admin'))
+      ) {
+        openChatPopup(sessionId);
         return;
       }
-      if (platform === 'web') {
-        openChatPopup(sessionId);
+      if (isStaff) {
+        router.push(sessionId ? chatPath(sessionId, true) : '/admin/chat');
         return;
       }
       router.push(sessionId ? chatPath(sessionId, false) : '/chat');

@@ -284,6 +284,92 @@ describe('Footer mobile chat tab', () => {
   });
 });
 
+describe('Footer mobile orders tab', () => {
+  beforeEach(() => {
+    mockRouter.setCurrentUrl('/');
+    mockRouter.locale = 'en';
+    vi.clearAllMocks();
+
+    vi.mocked(useCategoryContext).mockReturnValue({
+      categories: [],
+      setCategories: vi.fn(),
+      selectedCategoryId: undefined,
+      setSelectedCategoryId: vi.fn(),
+    });
+    vi.mocked(useProductContext).mockReturnValue({
+      setProducts: vi.fn(),
+    } as never);
+    vi.mocked(useStalePrices).mockReturnValue({
+      staleByProductId: {},
+      staleCount: 0,
+      refresh: vi.fn(),
+    });
+    vi.mocked(useUserContext).mockReturnValue({
+      user: undefined,
+      setUser: vi.fn(),
+      accessToken: '',
+      setAccessToken: vi.fn(),
+      isLoading: false,
+    });
+    vi.mocked(useNotificationContext).mockReturnValue({
+      notifications: [],
+    } as never);
+    vi.mocked(useChatContext).mockReturnValue({
+      openChatPopup: mockOpenChatPopup,
+    } as never);
+    vi.mocked(usePlatform).mockReturnValue('mobile');
+  });
+
+  it('has no Cart button in the bottom bar', () => {
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    expect(bar.queryByRole('button', { name: 'Cart' })).not.toBeInTheDocument();
+  });
+
+  it('routes a guest to /orders', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    await user.click(bar.getByRole('button', { name: 'Orders' }));
+    expect(mockRouter.asPath).toBe('/orders');
+  });
+
+  it('routes a customer to /orders', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'u1', grade: 'FREE' },
+    } as never);
+    const user = userEvent.setup();
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    await user.click(bar.getByRole('button', { name: 'Orders' }));
+    expect(mockRouter.asPath).toBe('/orders');
+  });
+
+  it('routes ADMIN to /admin/orders', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 's1', grade: 'ADMIN' },
+    } as never);
+    const user = userEvent.setup();
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+
+    await user.click(bar.getByRole('button', { name: 'Orders' }));
+    expect(mockRouter.asPath).toBe('/admin/orders');
+  });
+
+  it('marks Orders active on /orders/abc', () => {
+    mockRouter.setCurrentUrl('/orders/abc');
+    renderWithProviders(createElement(Footer));
+    const bar = within(screen.getByRole('navigation'));
+    const ordersButton = bar.getByRole('button', { name: 'Orders' });
+
+    expect(ordersButton.className).toContain(footerClasses.navItem.active);
+  });
+});
+
 describe('Footer desktop help chat link', () => {
   beforeEach(() => {
     mockRouter.setCurrentUrl('/');
