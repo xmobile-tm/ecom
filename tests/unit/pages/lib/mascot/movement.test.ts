@@ -547,6 +547,61 @@ describe('a tap', () => {
   });
 });
 
+describe('sitting', () => {
+  const CARD: Measured = {
+    width: 375,
+    floor: 736,
+    bottom: 800,
+    ceiling: 0,
+    surfaces: [card('a', 20, 400, 300)],
+  };
+  /** Stands on the card at 170, then the page looks like `next`. */
+  const seated = (next: Partial<Measured> = {}, sitFirst = false) => {
+    const max = setUp(CARD, { settings: PATIENT });
+    place(max, max.surface('a'), 170);
+    if (sitFirst) max.body.sit();
+    max.world.update({ ...CARD, ...next });
+    if (sitFirst) max.body.follow();
+    else max.body.sit();
+    return max;
+  };
+
+  it('sits down where his boots cover nothing', () => {
+    expect(seated().body.state).toBe('sit');
+    // Beside his boots, though in the reach of his arms.
+    const heart = { left: 188, right: 220, top: 405, bottom: 437 };
+    expect(seated({ avoid: [heart] }).body.state).toBe('sit');
+  });
+
+  it('stays standing where his boots would cover a button', () => {
+    const button = { left: 160, right: 200, top: 410, bottom: 440 };
+    const max = seated({ avoid: [button] });
+    expect(max.world.canRest(max.body.on, max.body.x)).toBe(true);
+    expect(max.body.state).toBe('idle');
+  });
+
+  it('never sits on the floor, above the bottom menu', () => {
+    const max = setUp(CARD, { settings: PATIENT });
+    place(max, max.world.floor, 170);
+    max.body.sit();
+    expect(max.body.state).toBe('idle');
+  });
+
+  it('stands up when his card comes down to the bottom menu', () => {
+    const at = (top: number) => ({ surfaces: [card('a', 20, top, 300)] });
+    expect(seated(at(700), true).body.state).toBe('sit');
+    expect(seated(at(725), true).body.state).toBe('idle');
+    const sunk = seated(at(760), true);
+    expect(sunk.body.on).toBe(sunk.world.floor);
+    expect(sunk.body.state).toBe('idle');
+  });
+
+  it('stays seated on a card that leaves at the top', () => {
+    const max = seated({ surfaces: [card('a', 20, 30, 300)] }, true);
+    expect(max.body.state).toBe('sit');
+  });
+});
+
 describe('living on his own', () => {
   const live = (
     max: Setup,
@@ -584,6 +639,9 @@ describe('living on his own', () => {
         if (!body.free || brain.goal || body.time < 2 * TICK) return;
         rested += 1;
         expect(world.canRest(body.on, body.x)).toBe(true);
+        if (body.state === 'sit') {
+          expect(world.canSit(body.on, body.x)).toBe(true);
+        }
       });
       expect(rested).toBeGreaterThan(1000);
     },

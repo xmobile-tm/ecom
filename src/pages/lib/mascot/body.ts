@@ -185,8 +185,10 @@ export class Body {
     if (this.state === 'crouch' || this.state === 'push') this.enter('idle');
   }
 
+  /** Sits down if his boots would cover nothing. If not, he stays standing. */
   sit() {
-    if (this.free && this.state === 'idle') this.enter('sit');
+    const { free, state, world, on, x } = this;
+    if (free && state === 'idle' && world.canSit(on, x)) this.enter('sit');
   }
 
   stand() {
@@ -306,6 +308,10 @@ export class Body {
     const [left, right] = world.range(world.floor);
     this.x = clamp(this.x, left, right);
     if (this.on !== world.floor && !world.over(on, this.x)) this.fall();
+    // E.g. his card came down to the bottom menu.
+    else if (this.state === 'sit' && !world.canSit(this.on, this.x)) {
+      this.stand();
+    }
   }
 
   /** One fixed step. Use `Brain.advance`, which makes them from real time. */

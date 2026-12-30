@@ -681,7 +681,10 @@ export default function ProductGridContent({
   return (
     <Layout handleHeaderBackButton={handleBackButton}>
       <Box>
-        <Box className={productIndexPageClasses.boxes.searchAppbar[platform]}>
+        <Box
+          className={productIndexPageClasses.boxes.searchAppbar[platform]}
+          data-mascot-ceiling
+        >
           {/* Back button — matches the product detail page */}
           <IconButton
             aria-label="Back"

@@ -16,7 +16,11 @@ import {
   STARTING_SETTINGS,
   type MascotSettings,
 } from '@/pages/lib/mascot/settings';
-import { World } from '@/pages/lib/mascot/world';
+import {
+  SEATED_BOOTS_HALF,
+  SEATED_DROP,
+  World,
+} from '@/pages/lib/mascot/world';
 import { describe, expect, it } from 'vitest';
 
 const SIZE = 100;
@@ -137,14 +141,23 @@ describe('walking', () => {
 
 describe('poses', () => {
   it('sits on the edge with the boots below it', () => {
-    const { body, pose, run, standAt } = setup();
-    standAt(300);
+    const { world, body, pose, run } = setup();
+    body.dropIn(world.surfaces[1], 250);
+    run(4);
     body.sit();
     run(1);
-    const boots = pose.legs.map((leg) => lowest(leg) + pose.down - GROUND);
-    boots.forEach((below) => {
-      expect(below / TALL).toBeGreaterThan(0.12);
-      expect(below / TALL).toBeLessThan(0.3);
+    // As long as his legs dangle, within what `canSit` keeps free.
+    run(20, () => {
+      expect(body.state).toBe('sit');
+      pose.legs.forEach((leg) => {
+        const below = lowest(leg) + pose.down - GROUND;
+        expect(below / TALL).toBeGreaterThan(0.12);
+        expect(below / TALL).toBeLessThan(SEATED_DROP);
+        SOLE.forEach((point) => {
+          const aside = Math.abs(onLeg(point, leg)[0] - MIDDLE);
+          expect(aside / TALL).toBeLessThan(SEATED_BOOTS_HALF);
+        });
+      });
     });
     body.stand();
     run(1);

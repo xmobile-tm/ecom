@@ -298,7 +298,13 @@ export default function ProductCard({
               onRemove={onFavoriteRemove}
             />
           )}
-          <Box className={productCardClasses.boxes.detail[platform]}>
+          <Box
+            className={productCardClasses.boxes.detail[platform]}
+            // The end of the picture. On top of the card, the price and button
+            // of the card above and the heart of this one often leave Max no
+            // room to stand or sit. Here only the picture is behind him.
+            data-mascot-surface
+          >
             {/* With no image box to sit on, the badge leads the details. */}
             {cardImageSrc == null && saleBadge != null && (
               <Box className="flex mb-1">{saleBadge}</Box>

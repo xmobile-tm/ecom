@@ -54,6 +54,10 @@ const EDGE = 0.2;
 const MIN_WIDTH = 0.6;
 /** Slack for planned stops, as he may stop slightly off. */
 const REST_MARGIN = 0.08;
+/** How far his boots hang below the edge he sits on, with some slack. */
+export const SEATED_DROP = 0.25;
+/** How far they reach to each side of his middle. */
+export const SEATED_BOOTS_HALF = 0.2;
 /** Highest his feet go: his head may leave the screen, his feet may not. */
 const HIGHEST_FEET = 0.15;
 
@@ -140,16 +144,35 @@ export class World {
 
   /** Whether he would cover nothing important when standing at x. */
   canRest(surface: Surface, x: number, margin = 0) {
-    const half = (BODY_HALF + margin) * this.size;
     return (
       this.usable(surface) &&
-      !this.avoid.some(
-        (area) =>
-          area.left < x + half &&
-          area.right > x - half &&
-          area.top < surface.top &&
-          area.bottom > surface.top - this.size,
-      )
+      this.isFree(x, BODY_HALF + margin, surface.top - this.size, surface.top)
+    );
+  }
+
+  /**
+   * The same for sitting, where his boots hang in front of what is below. So
+   * never on the floor: they would cover the bottom menu or leave the screen.
+   */
+  canSit({ top }: Surface, x: number) {
+    const boots = top + SEATED_DROP * this.size;
+    return (
+      boots <= this.floor.top &&
+      this.isFree(x, BODY_HALF, top - this.size, top) &&
+      this.isFree(x, SEATED_BOOTS_HALF, top, boots)
+    );
+  }
+
+  /** Whether nothing important is in a box around x, `half` heights wide. */
+  private isFree(x: number, half: number, top: number, bottom: number) {
+    const left = x - half * this.size;
+    const right = x + half * this.size;
+    return !this.avoid.some(
+      (area) =>
+        area.left < right &&
+        area.right > left &&
+        area.top < bottom &&
+        area.bottom > top,
     );
   }
 

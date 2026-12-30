@@ -128,6 +128,17 @@ describe('ProductGridContent listing products without photos', () => {
     expect(apis.fetchProductFilterOptions).toHaveBeenCalledWith(staffQuery);
   });
 
+  it('marks the pinned search row as the ceiling for the mascot', () => {
+    session.current = { user: admin, accessToken: 'token', isLoading: false };
+    renderWithProviders(grid({}));
+
+    expect(
+      screen
+        .getByRole('button', { name: 'Back' })
+        .closest('[data-mascot-ceiling]'),
+    ).not.toBeNull();
+  });
+
   it('waits for the session instead of asking without a token', async () => {
     session.current = { user: null, isLoading: true };
     const { rerender } = renderWithProviders(grid({}));

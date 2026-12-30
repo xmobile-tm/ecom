@@ -105,8 +105,8 @@ export const SETTING_ROWS = [
     min: 1,
     max: 6,
   },
-  // One row of product cards is about 240-255px on a phone (3.0-3.2 heights)
-  // and 320-365px on a desktop (2.9-3.3 heights).
+  // Must clear one row of product cards. Measured: 220-251px on a phone (2.8-3.1
+  // heights) and 277-340px on a desktop (2.5-3.1), the most with a sale price.
   {
     key: 'highestJump',
     group: 'jumping',

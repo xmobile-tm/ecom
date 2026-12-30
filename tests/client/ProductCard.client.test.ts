@@ -418,6 +418,17 @@ describe('ProductCard', () => {
       expect(price).toHaveAttribute('data-mascot-avoid');
     });
 
+    it('marks the end of the picture and the heart', async () => {
+      const { container } = renderCard(makeProduct({ price: '350' }));
+
+      const [, details] = container.querySelectorAll('[data-mascot-surface]');
+      expect(details).toContainElement(await screen.findByText('350'));
+      expect(details.querySelector('img')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Add to favorites' }),
+      ).toHaveAttribute('data-mascot-avoid');
+    });
+
     it('marks both prices of a card on sale', async () => {
       renderCard(
         makeProduct({
