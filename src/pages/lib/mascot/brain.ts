@@ -6,6 +6,10 @@ import { clamp, mix, type Surface } from '@/pages/lib/mascot/world';
 const MAX_CATCH_UP = 0.05;
 /** He tries at most this many places before giving up, as each needs a route. */
 const TRIES = 6;
+/** Less room than this, in body heights, and he runs on the floor instead. */
+const RUNWAY = 3;
+
+type Idea = 'sit' | 'stroll' | 'jump' | 'run';
 
 interface Place {
   surface: Surface;
@@ -31,6 +35,18 @@ interface Place {
 export class Brain {
   /** Where he is heading. */
   goal: Place | null = null;
+
+  /**
+   * Set it when nobody has touched the page for a while: he finishes what he is
+   * doing and starts nothing new, so that the drawing can go to sleep.
+   */
+  tired = false;
+
+  /** He is on his way to the floor, to run across it. */
+  private toRunway = false;
+
+  /** What he did last, as he does something else next. */
+  private last: Idea | null = null;
 
   private rest = 0;
 
@@ -89,6 +105,7 @@ export class Brain {
     body.step(TICK);
     // Whatever threw him off his feet also ended his plan.
     if (body.state === 'away' || body.state === 'dragged') this.goal = null;
+    if (!this.goal) this.toRunway = false;
   }
 
   /* ---------- What the page tells him ---------- */
@@ -120,6 +137,7 @@ export class Brain {
     const { body } = this;
     const { world, on, stopsAt: x, settings } = body;
     if (!on || body.state === 'crouch' || body.state === 'push') return;
+    this.toRunway = false;
     this.goal = null;
     const jumps = this.shuffle(world.surfaces)
       .map((surface): Jump | null => {
@@ -188,6 +206,11 @@ export class Brain {
     const { body } = this;
     const { on, world, x } = body;
     if (this.goal) {
+      // Down on the floor: off he runs, from wherever he landed.
+      if (this.toRunway && on === world.floor) {
+        this.toRunway = false;
+        if (this.runAcross()) return;
+      }
       const { surface, x: goalX } = this.goal;
       const there = surface === on && Math.abs(goalX - x) <= 0.05 * world.size;
       const going =
@@ -204,7 +227,7 @@ export class Brain {
       return;
     }
     this.rest -= TICK;
-    if (this.rest <= 0) this.decide();
+    if (this.rest <= 0 && !this.tired) this.decide();
   }
 
   /** He may not stay here: the nearest free place will do. */
@@ -239,8 +262,9 @@ export class Brain {
   }
 
   /**
-   * His next idea: sit, stroll, jump or run. One he can't carry out here is
-   * dropped for another, as he would only stand around for one more rest.
+   * His next idea: sit, stroll, jump or run, but not what he just did if
+   * anything else works. One he can't carry out here is dropped for another, as
+   * he would only stand around for one more rest.
    */
   private decide() {
     const { body } = this;
@@ -249,9 +273,13 @@ export class Brain {
     const strolls = world
       .restSpots(on)
       .filter((spot) => Math.abs(spot - x) > 0.4 * world.size);
-    const move = (possible: boolean, go: () => boolean) => () => {
+    const did = (name: Idea, worked: boolean) => {
+      if (worked) this.last = name;
+      return worked;
+    };
+    const move = (name: Idea, possible: boolean, go: () => boolean) => () => {
       if (!possible) return false;
-      if (body.state !== 'sit') return go();
+      if (body.state !== 'sit') return did(name, go());
       // First up on his feet, then he thinks again.
       body.stand();
       this.rest = settings.shortRest;
@@ -260,42 +288,87 @@ export class Brain {
     // Each tells whether it worked out.
     let ideas = [
       {
+        name: 'sit',
         weight: settings.sitWeight,
         act: () => {
           body.sit();
-          return body.state === 'sit';
+          return did('sit', body.state === 'sit');
         },
       },
       {
+        name: 'stroll',
         weight: settings.strollWeight,
-        act: move(strolls.length > 0, () => this.goTo(on, this.pick(strolls))),
+        act: move('stroll', strolls.length > 0, () =>
+          this.goTo(on, this.pick(strolls)),
+        ),
       },
       {
+        name: 'jump',
         weight: settings.jumpWeight,
-        act: move(this.elsewhere().length > 0, () => this.goElsewhere()),
+        act: move('jump', this.elsewhere().length > 0, () =>
+          this.goElsewhere(),
+        ),
       },
       {
+        name: 'run',
         weight: settings.runWeight,
-        act: move(strolls.length > 0, () => {
-          const farthest = strolls.reduce((a, b) =>
-            Math.abs(b - x) > Math.abs(a - x) ? b : a,
-          );
-          return this.goTo(on, farthest, true);
-        }),
+        act: move(
+          'run',
+          strolls.length > 0 || on !== world.floor,
+          () => this.goToRunway() || this.runAcross(),
+        ),
       },
     ].filter(({ weight }) => weight > 0);
     while (ideas.length) {
-      const total = ideas.reduce((sum, { weight }) => sum + weight, 0);
+      const fresh = ideas.filter(({ name }) => name !== this.last);
+      const choice = fresh.length ? fresh : ideas;
+      const total = choice.reduce((sum, { weight }) => sum + weight, 0);
       let dice = this.random() * total;
       const idea =
-        ideas.find(({ weight }) => {
+        choice.find(({ weight }) => {
           dice -= weight;
           return dice < 0;
-        }) ?? ideas[ideas.length - 1];
+        }) ?? choice[choice.length - 1];
       if (idea.act()) return;
       ideas = ideas.filter((other) => other !== idea);
     }
     // Nothing works here, or every weight is zero: he just stands.
+  }
+
+  /** Runs to the far end of what he stands on. False if there is no room. */
+  private runAcross() {
+    const { on, world, x } = this.body;
+    const farthest = this.farthest(on);
+    return (
+      Math.abs(farthest - x) > 0.4 * world.size && this.goTo(on, farthest, true)
+    );
+  }
+
+  /**
+   * On a card too short to run on, he goes down to the nearer end of the floor
+   * first. False if he can run here, or if the floor is no better.
+   */
+  private goToRunway() {
+    const { on, world, x } = this.body;
+    const { floor, size } = world;
+    if (on === floor || Math.abs(this.farthest(on) - x) >= RUNWAY * size) {
+      return false;
+    }
+    const spots = world.restSpots(floor);
+    if (!spots.length) return false;
+    const left = Math.min(...spots);
+    const right = Math.max(...spots);
+    if (right - left < RUNWAY * size) return false;
+    this.toRunway = this.goTo(floor, x - left < right - x ? left : right);
+    return this.toRunway;
+  }
+
+  /** The free place farthest from him on a surface, or where he is. */
+  private farthest(surface: Surface) {
+    const { world, x } = this.body;
+    return world
+      .restSpots(surface)
+      .reduce((a, b) => (Math.abs(b - x) > Math.abs(a - x) ? b : a), x);
   }
 
   /** One free place on each surface but his own. */

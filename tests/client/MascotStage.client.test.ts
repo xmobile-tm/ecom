@@ -33,6 +33,8 @@ vi.mock('@/pages/components/mascot/drawMax', () => ({
 }));
 
 const settings = { ...STARTING_SETTINGS, sleepAfter: 5 };
+/** Stays where he lands, for looking at him closely. */
+const patient = { ...settings, restMin: 60, restMax: 120 };
 
 const stage = (dialog = false, used = settings) =>
   createElement(
@@ -247,6 +249,20 @@ describe('MascotStage', () => {
     expect(await framesIn(500)).toBeGreaterThan(20);
   });
 
+  it('keeps going while the mouse moves, and wakes when it does', async () => {
+    await start();
+    for (let i = 0; i < 10; i += 1) {
+      fireEvent.pointerMove(document.body);
+      // eslint-disable-next-line no-await-in-loop
+      await wait(4000);
+    }
+    expect(await framesIn(500)).toBeGreaterThan(20);
+    await wait(40_000);
+    expect(await framesIn(5000)).toBe(0);
+    fireEvent.pointerMove(document.body);
+    expect(await framesIn(500)).toBeGreaterThan(20);
+  });
+
   it('wakes when the floor moves under him', async () => {
     await start();
     await wait(40_000);
@@ -334,7 +350,7 @@ describe('MascotStage', () => {
 
   describe('touching him', () => {
     it('takes touches on his body only, and none while he is away', async () => {
-      const { rerender } = renderWithProviders(stage());
+      const { rerender } = renderWithProviders(stage(false, patient));
       expect(area()).not.toBeVisible();
       await wait(2500);
       expect(area()).toBeVisible();
@@ -349,10 +365,10 @@ describe('MascotStage', () => {
         .map(Number);
       expect(x).toBeCloseTo(body().x - 0.32 * 110);
       expect(y).toBeCloseTo(body().y - 110);
-      rerender(stage(true));
+      rerender(stage(true, patient));
       await wait(100);
       expect(area()).not.toBeVisible();
-      rerender(stage(false));
+      rerender(stage(false, patient));
       await wait(1000);
       expect(area()).toBeVisible();
       await act(() => mockRouter.push('/cart'));
@@ -382,7 +398,9 @@ describe('MascotStage', () => {
     });
 
     it('hops away on a tap, and frees what he covered at once', async () => {
-      await start();
+      const { rerender } = await start();
+      rerender(stage(false, patient));
+      await wait(2500);
       finger('Down');
       // A finger is never quite still.
       finger('Move', { clientX: 504 });
@@ -390,7 +408,7 @@ describe('MascotStage', () => {
       finger('Up');
       expect(area()).not.toBeVisible();
       // He turns and crouches first.
-      await wait(650);
+      await wait(450);
       expect(body().state).toBe('air');
       expect(area()).not.toBeVisible();
       await wait(2500);

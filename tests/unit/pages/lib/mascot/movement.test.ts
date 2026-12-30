@@ -825,7 +825,10 @@ describe('living on his own', () => {
   };
 
   it('does everything, and faces the customer when still', () => {
-    const max = setUp(DEMO, { size: 110 });
+    const max = setUp(DEMO, {
+      size: 110,
+      settings: { sitWeight: 45, restMin: 1, restMax: 3 },
+    });
     let since = 0;
     const seen = live(max, 900, () => {
       since = max.body.free && !max.brain.goal ? since + TICK : 0;
@@ -834,6 +837,88 @@ describe('living on his own', () => {
     expect([...seen].sort()).toEqual(
       ['air', 'crouch', 'idle', 'land', 'push', 'sit', 'walk'].sort(),
     );
+  });
+
+  describe.each([
+    ['phone', grid(0), 80],
+    ['scrolled phone', grid(130), 80],
+    ['desktop', DEMO, 110],
+  ] as const)('in a hurry, as he starts out: %s', (_, measured, size) => {
+    it('never sits, hardly stands, and often runs across the floor', () => {
+      const max = setUp(measured, { size });
+      const { body, brain, world } = max;
+      run(max, 5, () => body.on != null);
+      let waiting = 0;
+      let longest = 0;
+      let crossings = 0;
+      let from: number | null = null;
+      const seen = live(max, 300, () => {
+        waiting = body.free && !brain.goal ? waiting + TICK : 0;
+        longest = Math.max(longest, waiting);
+        const running =
+          body.on === world.floor && body.state === 'walk' && body.run > 0.5;
+        if (running) from ??= body.x;
+        else if (from != null) {
+          if (Math.abs(body.x - from) > 1.5 * size) crossings += 1;
+          from = null;
+        }
+      });
+      expect(seen).not.toContain('sit');
+      expect(seen).toContain('air');
+      expect(longest).toBeLessThan(STARTING_SETTINGS.restMax + 0.1);
+      // At least one every 15 seconds.
+      expect(crossings).toBeGreaterThan(20);
+    });
+  });
+
+  it('comes down from a short card to run, but not from a long one', () => {
+    const settings = { sitWeight: 0, strollWeight: 0, jumpWeight: 0 };
+    const onCard = (width: number) => {
+      const max = setUp(
+        { ...DEMO, surfaces: [card('a', 100, 500, width)] },
+        { settings },
+      );
+      place(max, max.surface('a'), 150);
+      return max;
+    };
+    const short = onCard(160);
+    expect(run(short, 5, () => short.body.on === short.world.floor)).toBe(true);
+    expect(run(short, 5, () => short.body.run > 0.8)).toBe(true);
+    const long = onCard(700);
+    expect(run(long, 10, () => long.body.on !== long.surface('a'))).toBe(false);
+  });
+
+  it('does not do the same thing twice in a row', () => {
+    const max = setUp(DEMO, {
+      size: 110,
+      settings: {
+        sitWeight: 50,
+        strollWeight: 50,
+        jumpWeight: 0,
+        runWeight: 0,
+      },
+    });
+    place(max, max.surface('c1'), 80);
+    const done: string[] = [];
+    let before = '';
+    live(max, 60, () => {
+      const { state } = max.body;
+      if (state !== before && (state === 'sit' || state === 'walk'))
+        done.push(state);
+      before = state;
+    });
+    expect(done.length).toBeGreaterThan(10);
+    done.slice(1).forEach((what, i) => expect(what).not.toBe(done[i]));
+  });
+
+  it('starts nothing new when tired, until he is not', () => {
+    const max = setUp(DEMO, { size: 110 });
+    run(max, 10);
+    max.brain.tired = true;
+    expect(run(max, 15, () => max.brain.resting)).toBe(true);
+    expect(run(max, 60, () => !max.brain.resting)).toBe(false);
+    max.brain.tired = false;
+    expect(run(max, 2, () => !max.brain.resting)).toBe(true);
   });
 
   it.each([0, 40, 90, 130, 170, 210, 250])(

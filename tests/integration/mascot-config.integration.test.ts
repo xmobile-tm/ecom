@@ -22,7 +22,7 @@ import {
 const STARTING = { master: STARTING_SWITCH, settings: STARTING_SETTINGS };
 const CHANGED = {
   master: 'on' as const,
-  settings: { ...STARTING_SETTINGS, heightPhone: 95, restMin: 4 },
+  settings: { ...STARTING_SETTINGS, heightPhone: 95, restMin: 0.2 },
 };
 
 describe('Mascot settings API (integration)', () => {

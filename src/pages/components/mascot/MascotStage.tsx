@@ -93,6 +93,8 @@ class Show {
     // time (the brands on the home page), and he rides along with those anyway.
     window.addEventListener('scroll', this.scrolled, { passive: true });
     window.addEventListener('pointerdown', this.touched, { passive: true });
+    // On a computer people watch him with the mouse, without clicking.
+    window.addEventListener('pointermove', this.touched, { passive: true });
     window.addEventListener('resize', this.wake);
     document.addEventListener('visibilitychange', this.startOrStop);
     this.stopWatching = watchCovered((covered) => {
@@ -119,6 +121,7 @@ class Show {
     this.layer.style.clipPath = '';
     window.removeEventListener('scroll', this.scrolled);
     window.removeEventListener('pointerdown', this.touched);
+    window.removeEventListener('pointermove', this.touched);
     window.removeEventListener('resize', this.wake);
     document.removeEventListener('visibilitychange', this.startOrStop);
   }
@@ -192,7 +195,11 @@ class Show {
     const measured = page.measure();
     const ratio = window.devicePixelRatio;
 
+    const idle = now - this.lastTouch > this.settings.sleepAfter * 1000;
+
     world.update(measured);
+    // His pauses can be shorter than `CALM`, so he has to be told to stop.
+    brain.tired = idle;
     brain.advance(seconds);
     pose.update(seconds);
     if (ratio !== this.ratio) {
@@ -210,7 +217,6 @@ class Show {
 
     // Not in the middle of a blink either.
     if (!brain.resting || pose.face.open < 0.9) this.lastMove = now;
-    const idle = now - this.lastTouch > this.settings.sleepAfter * 1000;
     if (idle && now - this.lastMove > CALM) this.sleep();
     else this.frame = requestAnimationFrame(this.next);
   };
