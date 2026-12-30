@@ -1,0 +1,301 @@
+import { TICK, type Body } from '@/pages/lib/mascot/body';
+import { bestJump, route, type Jump } from '@/pages/lib/mascot/planner';
+import { clamp, mix, type Surface } from '@/pages/lib/mascot/world';
+
+/** Longest pause that is caught up, in seconds. */
+const MAX_CATCH_UP = 0.05;
+/** Pause after standing up, and between tries when there is no free place. */
+const SHORT_REST = 0.3;
+/** He tries at most this many places before giving up, as each needs a route. */
+const TRIES = 6;
+
+interface Place {
+  surface: Surface;
+  x: number;
+}
+
+/**
+ * Decides what Max does next. Use it like this:
+ *
+ *   const world = new World(height);
+ *   const brain = new Brain(new Body(world, settings, stride));
+ *   // every frame: read positions, then think, then draw `brain.body`
+ *   world.update(measured);
+ *   brain.advance(secondsSinceLastFrame);
+ *
+ * He starts off screen and drops in from the top by himself. Tell him about the
+ * page with `scrolled` and `pageJumped`, and about fingers with `tap`, `grab`,
+ * `dragTo` and `release`.
+ *
+ * If every place on screen would cover a price or a cart button, he drops out
+ * of the bottom and comes back when there is a free one.
+ */
+export class Brain {
+  /** Where he is heading. */
+  goal: Place | null = null;
+
+  private rest = 0;
+
+  private scrollWait = 0;
+
+  private left = 0;
+
+  private nowhere = false;
+
+  readonly body: Body;
+
+  private readonly random: () => number;
+
+  /** @param random swap it to make him predictable in tests. */
+  constructor(body: Body, random: () => number = Math.random) {
+    this.body = body;
+    this.random = random;
+  }
+
+  /**
+   * Nothing will move until his next idea, so the drawing may go to sleep
+   * (after `settings.sleepAfter`). Wake it on touch, scroll or page changes.
+   */
+  get resting() {
+    const { body } = this;
+    if (this.scrollWait > 0) return false;
+    if (body.state === 'away') return this.nowhere;
+    return body.free && !this.goal && body.turn === 0 && this.fine;
+  }
+
+  /** Whether he may stay where he is. */
+  private get fine() {
+    const { on, world, x } = this.body;
+    return on != null && world.canRest(on, x);
+  }
+
+  /** Moves everything on by real time, in fixed steps. */
+  advance(seconds: number) {
+    this.body.follow();
+    this.left += Math.min(Math.max(seconds, 0), MAX_CATCH_UP);
+    while (this.left >= TICK) {
+      this.left -= TICK;
+      this.step();
+    }
+  }
+
+  step() {
+    const { body } = this;
+    if (this.scrollWait > 0) this.scrollWait -= TICK;
+    else if (body.state === 'away') this.comeBack();
+    else if (body.free) this.think();
+    body.step(TICK);
+    // Whatever threw him off his feet also ended his plan.
+    if (body.state === 'away' || body.state === 'dragged') this.goal = null;
+  }
+
+  /* ---------- What the page tells him ---------- */
+
+  /** Call on every scroll event. He starts nothing new until it is over. */
+  scrolled() {
+    this.scrollWait = this.body.settings.scrollWait;
+    this.goal = null;
+    this.body.stop();
+  }
+
+  /** The page changed under him (navigation, restored scroll, filters). */
+  pageJumped() {
+    if (this.body.state === 'dragged') return;
+    this.scrolled();
+    this.body.vanish();
+  }
+
+  /** A quick tap: he hops away, so what he covered is free at once. */
+  tap() {
+    const { body } = this;
+    const { world, on, stopsAt: x, settings } = body;
+    if (!on || body.state === 'crouch' || body.state === 'push') return;
+    this.goal = null;
+    const jumps = this.shuffle(world.surfaces)
+      .map((surface): Jump | null => {
+        const spots = world
+          .restSpots(surface)
+          .filter(
+            (spot) =>
+              Math.abs(spot - x) > 0.8 * world.size ||
+              Math.abs(surface.top - on.top) > 1.1 * world.size,
+          );
+        if (!spots.length) return null;
+        const goalX = this.pick(spots);
+        const jump = bestJump(world, settings, on, surface, x, goalX, true);
+        // It may come down short of the goal, but not where he is now.
+        const gone =
+          jump &&
+          (Math.abs(jump.landing - x) > 0.7 * world.size ||
+            Math.abs(surface.top - on.top) > 1.1 * world.size);
+        if (!gone) return null;
+        this.goal ??= { surface, x: goalX };
+        return jump;
+      })
+      .filter(Boolean);
+    if (jumps.length) {
+      body.stop();
+      body.jumpTo(jumps[0]);
+    } else body.leave();
+  }
+
+  /** A drag starts. x, y: the finger on the screen; ms: the event's time. */
+  grab(x: number, y: number, ms: number) {
+    this.goal = null;
+    this.body.grab(x, y, ms);
+  }
+
+  dragTo(x: number, y: number, ms: number) {
+    this.body.dragTo(x, y, ms);
+  }
+
+  release(ms: number) {
+    this.body.release(ms);
+  }
+
+  /** Send him somewhere. Returns false if there is no way. */
+  goTo(surface: Surface, x: number, hurry = false) {
+    const { body } = this;
+    const { world, on, settings } = body;
+    if (!on) return false;
+    const [left, right] = world.range(surface);
+    x = clamp(x, left, right);
+    if (surface === on) {
+      this.goal = { surface, x };
+      body.walkTo(x, hurry);
+      return true;
+    }
+    const jump = route(world, settings, on, body.x, surface, x);
+    if (!jump) return false;
+    this.goal = { surface, x };
+    body.jumpTo(jump);
+    return true;
+  }
+
+  /* ---------- Thinking ---------- */
+
+  /** He stands or sits, has nothing to do, and the page is still. */
+  private think() {
+    const { body } = this;
+    const { on, world, x } = body;
+    if (this.goal) {
+      const { surface, x: goalX } = this.goal;
+      const there = surface === on && Math.abs(goalX - x) <= 0.05 * world.size;
+      const going =
+        !there &&
+        world.has(surface) &&
+        world.canRest(surface, goalX) &&
+        this.goTo(surface, goalX);
+      if (going) return;
+      this.goal = null;
+      this.restAWhile();
+    }
+    if (!this.fine) {
+      this.moveOn();
+      return;
+    }
+    this.rest -= TICK;
+    if (this.rest <= 0) this.decide();
+  }
+
+  /** He may not stay here: the nearest free place will do. */
+  private moveOn() {
+    const { body } = this;
+    const { world, on, x } = body;
+    // His card went off the top: he comes back in from there.
+    if (body.y <= world.ceiling) {
+      body.vanish();
+      return;
+    }
+    const near = world
+      .restSpots(on)
+      .sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0];
+    if (near != null) this.goTo(on, near);
+    else if (!this.goElsewhere()) body.leave();
+  }
+
+  private comeBack() {
+    this.rest = Math.min(this.rest, SHORT_REST) - TICK;
+    if (this.rest > 0) return;
+    this.rest = SHORT_REST;
+    const { body } = this;
+    const { world } = body;
+    const places = this.places(world.surfaces);
+    this.nowhere = places.length === 0;
+    if (this.nowhere) return;
+    const { surface, x } = this.pick(places);
+    this.restAWhile();
+    body.dropIn(surface, x);
+  }
+
+  /** His next idea: sit, stroll, jump or run. */
+  private decide() {
+    const { body } = this;
+    const { world, on, x, settings } = body;
+    const { sitWeight, strollWeight, jumpWeight, runWeight } = settings;
+    this.restAWhile();
+    let dice =
+      this.random() * (sitWeight + strollWeight + jumpWeight + runWeight);
+    const chosen = (weight: number) => {
+      dice -= weight;
+      return dice < 0;
+    };
+    if (chosen(sitWeight)) {
+      body.sit();
+      return;
+    }
+    // Zero weights everywhere: he just stands.
+    if (dice >= strollWeight + jumpWeight + runWeight) return;
+    if (body.state === 'sit') {
+      // First up on his feet, then he thinks again.
+      body.stand();
+      this.rest = SHORT_REST;
+      return;
+    }
+    const strolls = world
+      .restSpots(on)
+      .filter((spot) => Math.abs(spot - x) > 0.4 * world.size);
+    if (chosen(strollWeight)) {
+      if (strolls.length) this.goTo(on, this.pick(strolls));
+    } else if (chosen(jumpWeight)) this.goElsewhere();
+    else if (strolls.length) {
+      const farthest = strolls.reduce((a, b) =>
+        Math.abs(b - x) > Math.abs(a - x) ? b : a,
+      );
+      this.goTo(on, farthest, true);
+    }
+  }
+
+  private goElsewhere() {
+    const { world, on } = this.body;
+    return this.shuffle(this.places(world.surfaces.filter((s) => s !== on)))
+      .slice(0, TRIES)
+      .some(({ surface, x }) => this.goTo(surface, x));
+  }
+
+  /** One free place on each surface that has any. */
+  private places(surfaces: Surface[]): Place[] {
+    return surfaces.flatMap((surface) => {
+      const spots = this.body.world.restSpots(surface);
+      return spots.length ? [{ surface, x: this.pick(spots) }] : [];
+    });
+  }
+
+  private restAWhile() {
+    const { restMin, restMax } = this.body.settings;
+    this.rest = mix(restMin, restMax, this.random());
+  }
+
+  private pick<T>(list: T[]): T {
+    return list[
+      Math.min(Math.floor(this.random() * list.length), list.length - 1)
+    ];
+  }
+
+  private shuffle<T>(list: T[]): T[] {
+    return list
+      .map((item) => ({ item, order: this.random() }))
+      .sort((a, b) => a.order - b.order)
+      .map(({ item }) => item);
+  }
+}
