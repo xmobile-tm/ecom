@@ -897,6 +897,33 @@ describe('Staff group chat (integration)', () => {
       );
       expect(foreignAck.success).toBe(false);
       expect(foreignAck.error).toBe('invalid_order');
+
+      // 10. Only status changes by staff are passed on, with the real status
+      const events = [
+        { type: 'notifications_resolved', notificationIds: ['x'] },
+        { type: 'support_presence', supportOnline: false },
+        { type: 'session_update', status: 'CLOSED' },
+      ];
+      const isListed = (m: Record<string, any>) =>
+        m.sessionId === customerSession.id &&
+        events.some((event) => event.type === m.type);
+      events.forEach((event) =>
+        customerWs.sendJson({ ...event, sessionId: customerSession.id }),
+      );
+      await expect(adminBWs.nextMatching(isListed, 500)).rejects.toThrow(
+        /Timed out/,
+      );
+      events.forEach((event) =>
+        adminAWs.sendJson({ ...event, sessionId: customerSession.id }),
+      );
+      expect(await customerWs.nextMatching(isListed)).toEqual({
+        type: 'session_update',
+        sessionId: customerSession.id,
+        status: 'ACTIVE',
+      });
+      await expect(customerWs.nextMatching(isListed, 500)).rejects.toThrow(
+        /Timed out/,
+      );
     } finally {
       await Promise.all([
         adminAWs?.close(),
