@@ -434,14 +434,21 @@ model PushRetryConfig {
   updatedAt         DateTime @updatedAt
 }
 
+// Who sees Max: nobody, staff only, or everyone.
+enum MascotMaster {
+  off
+  staff
+  on
+}
+
 // The owner's settings for Max, the character on the shop's pages. One row
 // (id 1), written on the first save. What the values mean, their limits and
 // their starting values are in src/pages/lib/mascot/settings.ts.
 model MascotConfig {
-  id        Int      @id @default(1)
-  master    String   @default("staff") // off | staff | on
-  settings  Json     @default("{}")
-  updatedAt DateTime @updatedAt
+  id        Int          @id @default(1)
+  master    MascotMaster @default(staff)
+  settings  Json         @default("{}")
+  updatedAt DateTime     @updatedAt
 }
 
 // The Telekom API refuses the VM's IP, so a laptop inside Turkmenistan reads the

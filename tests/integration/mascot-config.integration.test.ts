@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   STARTING_SETTINGS,
   STARTING_SWITCH,
+  type MasterSwitch,
 } from '@/pages/lib/mascot/settings';
 import { resetPrismaGlobalSingleton } from './helpers/reset-prisma-global';
 import {
@@ -20,7 +21,7 @@ import {
 
 const STARTING = { master: STARTING_SWITCH, settings: STARTING_SETTINGS };
 const CHANGED = {
-  master: 'on',
+  master: 'on' as const,
   settings: { ...STARTING_SETTINGS, heightPhone: 95, restMin: 4 },
 };
 
@@ -52,7 +53,7 @@ describe('Mascot settings API (integration)', () => {
     };
   };
 
-  const saveRaw = (master: string, settings: Prisma.InputJsonValue) =>
+  const saveRaw = (master: MasterSwitch, settings: Prisma.InputJsonValue) =>
     prisma.mascotConfig.create({ data: { id: 1, master, settings } });
 
   beforeAll(async () => {
@@ -197,8 +198,16 @@ describe('Mascot settings API (integration)', () => {
     }
   });
 
+  it('can not hold an unknown switch, even when changed by hand', async () => {
+    await saveRaw('on', {});
+    await expect(
+      prisma.$executeRaw`UPDATE "MascotConfig" SET "master" = 'everyone'`,
+    ).rejects.toThrow('MascotMaster');
+    expect((await call('GET')).body.data.master).toBe('on');
+  });
+
   it('replaces only the broken parts of what was saved', async () => {
-    await saveRaw('everyone', {
+    await saveRaw('on', {
       heightPhone: 95,
       heightDesktop: 5000,
       gravity: 'heavy',
@@ -209,7 +218,7 @@ describe('Mascot settings API (integration)', () => {
     const res = await call('GET');
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({
-      master: STARTING_SWITCH,
+      master: 'on',
       settings: { ...STARTING_SETTINGS, heightPhone: 95 },
     });
   });
