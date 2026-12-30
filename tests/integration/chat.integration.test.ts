@@ -411,8 +411,8 @@ describe('Chat API (integration)', () => {
     await prisma.chatSession.delete({ where: { id: session.id } });
   });
 
-  it('PATCH /api/chat/message resets isRead to false when a customer edits their message content', async () => {
-    const free = await signupTestUser('chat-edit-resets-read');
+  it('PATCH /api/chat/message rejects content edits with 403 and leaves the row unchanged', async () => {
+    const free = await signupTestUser('chat-edit-blocked');
     const session = await prisma.chatSession.create({
       data: {
         status: 'ACTIVE',
@@ -440,15 +440,17 @@ describe('Chat API (integration)', () => {
       patch.req as unknown as NextApiRequest,
       patch.res as unknown as NextApiResponse,
     );
-    expect(patch.res._getStatusCode()).toBe(200);
-    const updated = JSON.parse(patch.res._getData() as string).data;
-    expect(updated.content).toBe('actually one more thing');
-    expect(updated.isRead).toBe(false);
+    expect(patch.res._getStatusCode()).toBe(403);
+    const unchanged = await prisma.chatMessage.findUnique({
+      where: { id: msg.id },
+    });
+    expect(unchanged?.content).toBe('thanks');
+    expect(unchanged?.isRead).toBe(true);
 
     await prisma.chatSession.delete({ where: { id: session.id } });
   });
 
-  it('DELETE message forbidden for FREE, allowed for SUPERUSER', async () => {
+  it('DELETE /api/chat/message returns 403 for FREE and SUPERUSER and leaves the row unchanged', async () => {
     const free = await signupTestUser('chat-del');
     const su = await createStaffPrincipal(prisma, UserRole.SUPERUSER);
     const session = await prisma.chatSession.create({
@@ -490,7 +492,12 @@ describe('Chat API (integration)', () => {
       asSu.req as unknown as NextApiRequest,
       asSu.res as unknown as NextApiResponse,
     );
-    expect(asSu.res._getStatusCode()).toBe(200);
+    expect(asSu.res._getStatusCode()).toBe(403);
+
+    const unchanged = await prisma.chatMessage.findUnique({
+      where: { id: msg.id },
+    });
+    expect(unchanged?.content).toBe('delme');
 
     await prisma.chatSession.delete({ where: { id: session.id } });
     await prisma.user.delete({ where: { id: su.userId } });
@@ -567,7 +574,7 @@ describe('Chat API (integration)', () => {
     await prisma.user.delete({ where: { id: admin.userId } });
   });
 
-  it('SUPERUSER can DELETE chat session', async () => {
+  it('DELETE /api/chat/session returns 403 for SUPERUSER and leaves the session unchanged', async () => {
     const free = await signupTestUser('chat-su-del');
     const su = await createStaffPrincipal(prisma, UserRole.SUPERUSER);
     const sessionHandler = (await import('@/pages/api/chat/session.page'))
@@ -594,8 +601,13 @@ describe('Chat API (integration)', () => {
       del.req as unknown as NextApiRequest,
       del.res as unknown as NextApiResponse,
     );
-    expect(del.res._getStatusCode()).toBe(200);
+    expect(del.res._getStatusCode()).toBe(403);
+    const unchanged = await prisma.chatSession.findUnique({
+      where: { id: sessionId },
+    });
+    expect(unchanged).not.toBeNull();
 
+    await prisma.chatSession.delete({ where: { id: sessionId } });
     await prisma.user.delete({ where: { id: su.userId } });
   });
 

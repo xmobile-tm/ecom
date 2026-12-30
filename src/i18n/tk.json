@@ -658,6 +658,7 @@
   "chatSend": "Iber",
   "chatBack": "Yza",
   "chatNotSent": "Iberilmedi. Täzeden synanyşmak üçin basyň",
+  "chatHistoryLoadError": "Habarlary ýükläp bolmady.",
   "chatSending": "Iberilýär",
   "chatSent": "Iberildi",
   "chatScrollToLatest": "Soňky habarlara geç",

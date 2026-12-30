@@ -30,6 +30,7 @@ const sampleProduct: ChatProductRef = {
 
 describe('ChatInput', () => {
   afterEach(() => {
+    localStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -244,5 +245,38 @@ describe('ChatInput', () => {
       screen.getByRole('button', { name: enMessages.chatRemoveProduct }),
     );
     expect(onCancelProduct).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts from initialText and notifies onTextChange on typing, mention insert, and send', async () => {
+    const user = userEvent.setup();
+    const onSendMessage = vi.fn();
+    const onTextChange = vi.fn();
+
+    renderWithProviders(
+      createElement(ChatInput, {
+        onSendMessage,
+        disabled: false,
+        initialText: 'Hello',
+        onTextChange,
+        mentionPeople: [{ id: 'staff-1', name: 'Aman' }],
+      }),
+      { locale: 'en' },
+    );
+
+    const field = screen.getByRole('textbox');
+    expect(field).toHaveValue('Hello');
+    expect(onTextChange).not.toHaveBeenCalled();
+
+    await user.type(field, ' @Am');
+    expect(onTextChange).toHaveBeenLastCalledWith('Hello @Am');
+
+    await user.click(screen.getByRole('option', { name: 'Aman' }));
+    expect(field).toHaveValue('Hello @Aman ');
+    expect(onTextChange).toHaveBeenLastCalledWith('Hello @Aman ');
+
+    await user.click(screen.getByRole('button', { name: enMessages.chatSend }));
+    expect(onSendMessage).toHaveBeenCalledWith('Hello @Aman');
+    expect(field).toHaveValue('');
+    expect(onTextChange).toHaveBeenLastCalledWith('');
   });
 });

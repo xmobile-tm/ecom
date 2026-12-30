@@ -33,6 +33,8 @@ export interface ChatInputProps {
   onTyping?: () => void;
   /** People offered after typing "@". */
   mentionPeople?: MentionPerson[];
+  initialText?: string;
+  onTextChange?: (text: string) => void;
 }
 
 const MENTION_LIMIT = 6;
@@ -50,8 +52,14 @@ const ChatInput = ({
   onAttach,
   onTyping,
   mentionPeople,
+  initialText,
+  onTextChange,
 }: ChatInputProps) => {
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(initialText ?? '');
+  const updateMessage = (next: string) => {
+    setMessage(next);
+    onTextChange?.(next);
+  };
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const prevReplyDraftRef = useRef<ChatReplyDraft | null | undefined>(
     replyDraft,
@@ -109,7 +117,7 @@ const ChatInput = ({
     const at = message.slice(0, caret).lastIndexOf('@');
     if (at < 0) return;
     const head = `${message.slice(0, at)}@${person.name.trim()} `;
-    setMessage(head + message.slice(caret));
+    updateMessage(head + message.slice(caret));
     setMentionQuery(null);
     requestAnimationFrame(() => {
       input?.focus();
@@ -126,7 +134,7 @@ const ChatInput = ({
   const handleSend = () => {
     if (!canSend) return;
     onSendMessage(message.trim());
-    setMessage('');
+    updateMessage('');
     setMentionQuery(null);
     inputRef.current?.focus();
   };
@@ -353,7 +361,7 @@ const ChatInput = ({
             maxRows={5}
             value={message}
             onChange={(e) => {
-              setMessage(e.target.value);
+              updateMessage(e.target.value);
               updateMentionQuery(e.target.value, e.target.selectionStart);
               if (e.target.value.trim()) onTyping?.();
             }}

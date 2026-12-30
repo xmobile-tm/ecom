@@ -658,6 +658,7 @@
   "chatSend": "Отправить",
   "chatBack": "Назад",
   "chatNotSent": "Не отправлено. Нажмите, чтобы повторить",
+  "chatHistoryLoadError": "Не удалось загрузить сообщения.",
   "chatSending": "Отправка",
   "chatSent": "Отправлено",
   "chatScrollToLatest": "Прокрутить к последним сообщениям",

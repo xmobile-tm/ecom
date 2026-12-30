@@ -283,33 +283,10 @@ async function handler(
       return res.status(400).json({ success: false, message: error.message });
     }
   } else if (method === 'DELETE') {
-    try {
-      const sessionId = req.body?.sessionId;
-      if (isStaffOnlySession(sessionId)) {
-        return res.status(403).json({
-          success: false,
-          message: 'Staff chats cannot be deleted',
-        });
-      }
-      if (grade !== 'SUPERUSER') {
-        return res
-          .status(403)
-          .json({ success: false, message: 'Unauthorized' });
-      }
-      await dbClient.chatSession.delete({
-        where: {
-          id: sessionId,
-        },
-      });
-
-      return res.status(200).json({ success: true });
-    } catch (error) {
-      console.error(
-        filepath,
-        `Couldn't delete session. sessionId: ${req.body?.sessionId}. Error: ${error}`,
-      );
-      return res.status(400).json({ success: false, message: error.message });
-    }
+    return res.status(403).json({
+      success: false,
+      message: 'Deleting chats is turned off',
+    });
   } else {
     console.error(`${filepath}: Method not allowed`);
     return res

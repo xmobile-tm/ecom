@@ -822,4 +822,52 @@ describe('one-to-one staff chats, typing, seen and forwarding (integration)', ()
     );
     expect(await post('/notify', internalAuthHeaders())).toBe(200);
   });
+
+  it('answers a get_messages frame sent immediately on open before presence_state', async () => {
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${port}?accessToken=${encodeURIComponent(customer.accessToken)}`,
+    );
+    try {
+      const history = await new Promise<Record<string, any>>(
+        (resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error('Timed out waiting for history frame')),
+            10_000,
+          );
+          ws.once('error', (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+          ws.on('message', (raw) => {
+            const parsed = JSON.parse(raw.toString()) as Record<string, any>;
+            if (parsed.type === 'history') {
+              clearTimeout(timer);
+              resolve(parsed);
+            }
+          });
+          ws.once('open', () => {
+            ws.send(
+              JSON.stringify({
+                type: 'get_messages',
+                sessionId: customerSessionId,
+              }),
+            );
+          });
+        },
+      );
+      expect(history.sessionId).toBe(customerSessionId);
+      expect(history.cursorId).toBeNull();
+      expect(Array.isArray(history.messages)).toBe(true);
+    } finally {
+      if (
+        ws.readyState === WebSocket.OPEN ||
+        ws.readyState === WebSocket.CONNECTING
+      ) {
+        await new Promise<void>((res) => {
+          ws.once('close', () => res());
+          ws.close();
+        });
+      }
+    }
+  });
 });

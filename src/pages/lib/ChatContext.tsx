@@ -3,6 +3,7 @@ import { isStaffGrade } from '@/lib/roles';
 /* eslint-disable no-use-before-define */
 import BASE_URL from '@/lib/ApiEndpoints';
 import { unansweredMessageId } from '@/pages/lib/adminBadges';
+import { clearChatDrafts } from '@/pages/lib/chatDrafts';
 import { CHAT_MESSAGES_PAGE_SIZE } from '@/pages/lib/constants';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { useWebSocketContext } from '@/pages/lib/WebSocketContext';
@@ -27,6 +28,16 @@ import { v4 as uuidv4 } from 'uuid';
 
 export const CHAT_SEND_TIMEOUT_MS = 15000;
 export const CHAT_LOAD_OLDER_TIMEOUT_MS = 15000;
+export const CHAT_HISTORY_TIMEOUT_MS = 8000;
+export const CHAT_HISTORY_MAX_TRIES = 3;
+export const CHAT_CACHE_SESSIONS = 10;
+
+export type ChatHistoryStatus = 'idle' | 'loading' | 'ready' | 'failed';
+
+interface CachedSessionHistory {
+  messages: ChatMessage[];
+  hasOlder: boolean;
+}
 
 const toWirePayload = (message: ChatMessage) => ({
   type: 'message' as const,
@@ -95,6 +106,7 @@ interface ChatContextProps {
   currentSession: ChatSession | undefined;
   hasOlder: boolean;
   isLoadingOlder: boolean;
+  historyStatus: ChatHistoryStatus;
   sendMessage: (
     content: string,
     refs?: {
@@ -133,6 +145,7 @@ const ChatContext = createContext<ChatContextProps>({
   currentSession: undefined,
   hasOlder: false,
   isLoadingOlder: false,
+  historyStatus: 'idle',
   sendMessage: () => {},
   retryMessage: () => {},
   reactToMessage: () => {},
@@ -162,6 +175,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   const [currentSession, setCurrentSession] = useState<ChatSession>();
   const [hasOlder, setHasOlder] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [historyStatus, setHistoryStatus] = useState<ChatHistoryStatus>('idle');
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(
     () => new Set<string>(),
   );
@@ -185,10 +199,19 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   const sessionRef = useRef<ChatSession | undefined>(currentSession);
   const sessionsRef = useRef<ChatSession[]>(sessions);
   const messagesRef = useRef<ChatMessage[]>(messages);
+  const hasOlderRef = useRef(hasOlder);
+  const historyStatusRef = useRef<ChatHistoryStatus>(historyStatus);
+  const isConnectedRef = useRef(isConnected);
   const unsentRef = useRef<Map<string, ChatMessage[]>>(new Map());
+  const historyCacheRef = useRef<Map<string, CachedSessionHistory>>(new Map());
   const sendTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
   );
+  const pendingHistoryRef = useRef<{
+    sessionId: string;
+    attempt: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
   const pendingOlderRef = useRef(false);
   const loadOlderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasConnectedRef = useRef(false);
@@ -198,6 +221,9 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   isAdminRef.current = !!user && isStaffGrade(user.grade);
   sessionRef.current = currentSession;
   messagesRef.current = messages;
+  hasOlderRef.current = hasOlder;
+  historyStatusRef.current = historyStatus;
+  isConnectedRef.current = isConnected;
 
   useEffect(() => {
     sessionsRef.current = sessions;
@@ -216,6 +242,90 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     sendTimersRef.current.forEach((timer) => clearTimeout(timer));
     sendTimersRef.current.clear();
   }, []);
+
+  const updateHasOlder = useCallback((value: boolean) => {
+    hasOlderRef.current = value;
+    setHasOlder(value);
+  }, []);
+
+  const updateHistoryStatus = useCallback(
+    (
+      next:
+        | ChatHistoryStatus
+        | ((prev: ChatHistoryStatus) => ChatHistoryStatus),
+    ) => {
+      if (typeof next === 'function') {
+        const resolved = next(historyStatusRef.current);
+        historyStatusRef.current = resolved;
+        setHistoryStatus(resolved);
+      } else {
+        historyStatusRef.current = next;
+        setHistoryStatus(next);
+      }
+    },
+    [],
+  );
+
+  const clearPendingHistory = useCallback(() => {
+    const pending = pendingHistoryRef.current;
+    if (pending?.timer !== null && pending?.timer !== undefined) {
+      clearTimeout(pending.timer);
+    }
+    pendingHistoryRef.current = null;
+  }, []);
+
+  const requestHistory = useCallback(
+    (
+      sessionId: string,
+      payload: {
+        type: 'get_messages';
+        sessionId: string;
+        cursorId?: undefined;
+      },
+    ) => {
+      if (!isConnectedRef.current) return;
+      if (pendingHistoryRef.current?.sessionId === sessionId) return;
+      if (pendingHistoryRef.current) {
+        clearPendingHistory();
+      }
+
+      const alreadyReady =
+        historyStatusRef.current === 'ready' &&
+        sessionRef.current?.id === sessionId;
+      updateHistoryStatus(alreadyReady ? 'ready' : 'loading');
+
+      const scheduleAttempt = (attempt: number) => {
+        const timer = setTimeout(() => {
+          const current = pendingHistoryRef.current;
+          if (
+            !current ||
+            current.sessionId !== sessionId ||
+            current.attempt !== attempt
+          ) {
+            return;
+          }
+          if (!isConnectedRef.current || sessionRef.current?.id !== sessionId) {
+            clearPendingHistory();
+            return;
+          }
+          if (attempt < CHAT_HISTORY_MAX_TRIES) {
+            scheduleAttempt(attempt + 1);
+            return;
+          }
+          clearPendingHistory();
+          updateHistoryStatus((prev) =>
+            prev === 'ready' ? 'ready' : 'failed',
+          );
+        }, CHAT_HISTORY_TIMEOUT_MS);
+
+        pendingHistoryRef.current = { sessionId, attempt, timer };
+        send(payload);
+      };
+
+      scheduleAttempt(1);
+    },
+    [clearPendingHistory, send, updateHistoryStatus],
+  );
 
   const resetLoadOlder = useCallback(() => {
     if (loadOlderTimerRef.current !== null) {
@@ -271,26 +381,76 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     [findUnsentSession],
   );
 
-  const stashAndRestoreUnsent = useCallback((targetSessionId: string) => {
-    const map = unsentRef.current;
-    messagesRef.current.forEach((m) => {
-      if (
-        m.type === 'message' &&
-        m.tempId &&
-        !m.messageId &&
-        (m.status === 'sending' || m.status === 'error')
-      ) {
-        const existing = map.get(m.sessionId) ?? [];
-        if (!existing.some((e) => e.tempId === m.tempId)) {
-          map.set(m.sessionId, [...existing, m]);
+  const stashAndRestoreUnsent = useCallback(
+    (targetSessionId: string): boolean => {
+      const unsentMap = unsentRef.current;
+      const serverBySession = new Map<string, ChatMessage[]>();
+
+      messagesRef.current.forEach((m) => {
+        if (
+          m.type === 'message' &&
+          m.tempId &&
+          !m.messageId &&
+          (m.status === 'sending' || m.status === 'error')
+        ) {
+          const existing = unsentMap.get(m.sessionId) ?? [];
+          if (!existing.some((e) => e.tempId === m.tempId)) {
+            unsentMap.set(m.sessionId, [...existing, m]);
+          }
+          return;
         }
+        if (m.messageId && m.sessionId) {
+          const list = serverBySession.get(m.sessionId);
+          if (list) {
+            list.push(m);
+          } else {
+            serverBySession.set(m.sessionId, [m]);
+          }
+        }
+      });
+
+      const cache = historyCacheRef.current;
+      // Only cache transcripts whose history actually loaded; a lone live
+      // message arriving before the first page is not a usable cache entry.
+      if (historyStatusRef.current === 'ready') {
+        serverBySession.forEach((list, sid) => {
+          const trimmed = list.length > CHAT_MESSAGES_PAGE_SIZE;
+          const messagesToStore = trimmed
+            ? list.slice(-CHAT_MESSAGES_PAGE_SIZE)
+            : list;
+          const hasOlderToStore = trimmed ? true : hasOlderRef.current;
+          cache.delete(sid);
+          cache.set(sid, {
+            messages: messagesToStore,
+            hasOlder: hasOlderToStore,
+          });
+          while (cache.size > CHAT_CACHE_SESSIONS) {
+            const oldestKey = cache.keys().next().value;
+            if (oldestKey === undefined) break;
+            cache.delete(oldestKey);
+          }
+        });
       }
-    });
-    const restored = map.get(targetSessionId) ?? [];
-    map.delete(targetSessionId);
-    messagesRef.current = restored;
-    setMessages(restored);
-  }, []);
+
+      const cached = cache.get(targetSessionId);
+      if (cached) {
+        cache.delete(targetSessionId);
+        cache.set(targetSessionId, cached);
+      }
+
+      const restoredUnsent = unsentMap.get(targetSessionId) ?? [];
+      unsentMap.delete(targetSessionId);
+
+      const restored = cached
+        ? [...cached.messages, ...restoredUnsent]
+        : restoredUnsent;
+      messagesRef.current = restored;
+      setMessages(restored);
+      updateHasOlder(cached ? cached.hasOlder : false);
+      return Boolean(cached && cached.messages.length > 0);
+    },
+    [updateHasOlder],
+  );
 
   const startSendTimer = useCallback(
     (tempId: string) => {
@@ -314,23 +474,35 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
   useEffect(
     () => () => {
       clearAllSendTimers();
+      clearPendingHistory();
       if (loadOlderTimerRef.current !== null) {
         clearTimeout(loadOlderTimerRef.current);
         loadOlderTimerRef.current = null;
       }
     },
-    [clearAllSendTimers],
+    [clearAllSendTimers, clearPendingHistory],
   );
+
+  useEffect(() => {
+    const pending = pendingHistoryRef.current;
+    if (pending && pending.sessionId !== currentSession?.id) {
+      clearPendingHistory();
+    }
+  }, [currentSession?.id, clearPendingHistory]);
 
   // Reset all chat state when the signed-in user changes (e.g. sign-out then sign-in as different user)
   useEffect(() => {
     clearAllSendTimers();
+    clearPendingHistory();
     unsentRef.current.clear();
+    historyCacheRef.current.clear();
     resetLoadOlder();
-    setHasOlder(false);
+    updateHasOlder(false);
+    updateHistoryStatus('idle');
     setSessions([]);
     messagesRef.current = [];
     setMessages([]);
+    sessionRef.current = undefined;
     setCurrentSession(undefined);
     // Presence is scoped to who you are: an admin's roster must not survive
     // into a customer session on the same device.
@@ -341,9 +513,17 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     if (popupUserIdRef.current && popupUserIdRef.current !== user?.id) {
       setIsChatPopupOpen(false);
       setChatPopupSessionId(undefined);
+      clearChatDrafts();
     }
     popupUserIdRef.current = user?.id;
-  }, [user?.id, clearAllSendTimers, resetLoadOlder]);
+  }, [
+    user?.id,
+    clearAllSendTimers,
+    clearPendingHistory,
+    resetLoadOlder,
+    updateHasOlder,
+    updateHistoryStatus,
+  ]);
 
   const loadSessions = useCallback(async (): Promise<ChatSession[] | null> => {
     try {
@@ -365,17 +545,25 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
 
   const loadMessages = useCallback(
     async (sessionId: string, cursorId?: string) => {
-      if (isConnected) {
+      if (!isConnected) {
+        console.warn('WebSocket not connected, cannot load messages');
+        return;
+      }
+      if (cursorId !== undefined) {
         send({
           type: 'get_messages',
           sessionId,
           cursorId,
         });
-      } else {
-        console.warn('WebSocket not connected, cannot load messages');
+        return;
       }
+      requestHistory(sessionId, {
+        type: 'get_messages',
+        sessionId,
+        cursorId: undefined,
+      });
     },
-    [isConnected, send],
+    [isConnected, send, requestHistory],
   );
 
   // Presence subscriptions are registered at mount, NOT gated on isConnected.
@@ -433,6 +621,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       // In-flight timers won't get an ack on a dead socket; status stays
       // 'sending' so reconnect will resend them and restart their timers.
       clearAllSendTimers();
+      clearPendingHistory();
       resetLoadOlder();
       wasConnectedRef.current = false;
       needsResyncRef.current = hasConnectedRef.current;
@@ -542,31 +731,54 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         });
 
         const pageLength = incomingMessages.length;
-        const wasPendingOlder = pendingOlderRef.current;
-        const hadServerMessages = messagesRef.current.some((m) =>
-          Boolean(m.messageId),
-        );
-
-        if (wasPendingOlder) {
-          resetLoadOlder();
-          setHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
-        } else if (!hadServerMessages) {
-          setHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
-        }
+        const isOlderPage =
+          'cursorId' in data ? data.cursorId != null : pendingOlderRef.current;
 
         const incomingByTempId = new Map<string, ChatMessage>();
+        const incomingByMessageId = new Map<string, ChatMessage>();
         incomingMessages.forEach((msg) => {
           if (msg.tempId) {
             incomingByTempId.set(msg.tempId, msg);
           }
+          if (msg.messageId) {
+            incomingByMessageId.set(msg.messageId, msg);
+          }
         });
+
+        const prevServerMessages = messagesRef.current.filter((m) =>
+          Boolean(m.messageId),
+        );
+        const hadServerMessages = prevServerMessages.length > 0;
+        const hadHistory = historyStatusRef.current === 'ready';
+        const hasGap =
+          !isOlderPage &&
+          hadHistory &&
+          pageLength >= CHAT_MESSAGES_PAGE_SIZE &&
+          hadServerMessages &&
+          !prevServerMessages.some(
+            (m) => m.messageId != null && incomingByMessageId.has(m.messageId),
+          );
+
+        if (isOlderPage) {
+          resetLoadOlder();
+          updateHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
+        } else {
+          clearPendingHistory();
+          updateHistoryStatus('ready');
+          if (hasGap) {
+            updateHasOlder(true);
+          } else if (!hadHistory || !hadServerMessages) {
+            updateHasOlder(pageLength >= CHAT_MESSAGES_PAGE_SIZE);
+          }
+        }
 
         setMessages((prev) => {
           const matchedIncomingIds = new Set<string>();
           const seenMessageIds = new Set<string>();
           const updatedPrev: ChatMessage[] = [];
+          const basePrev = hasGap ? prev.filter((m) => !m.messageId) : prev;
 
-          prev.forEach((m) => {
+          basePrev.forEach((m) => {
             const matchedByTempId = m.tempId
               ? incomingByTempId.get(m.tempId)
               : undefined;
@@ -584,6 +796,30 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
                 messageId: matchedByTempId.messageId,
                 date:
                   matchedByTempId.date ?? matchedByTempId.createdAt ?? m.date,
+                reactions: matchedByTempId.reactions,
+                status: 'sent',
+              });
+              return;
+            }
+            const matchedByMessageId =
+              m.type === 'message' && m.messageId
+                ? incomingByMessageId.get(m.messageId)
+                : undefined;
+            if (matchedByMessageId) {
+              if (m.messageId && seenMessageIds.has(m.messageId)) return;
+              if (m.messageId) {
+                seenMessageIds.add(m.messageId);
+                matchedIncomingIds.add(m.messageId);
+              }
+              updatedPrev.push({
+                ...m,
+                ...matchedByMessageId,
+                messageId: matchedByMessageId.messageId,
+                date:
+                  matchedByMessageId.date ??
+                  matchedByMessageId.createdAt ??
+                  m.date,
+                reactions: matchedByMessageId.reactions,
                 status: 'sent',
               });
               return;
@@ -614,11 +850,13 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
             return raw ? new Date(raw).getTime() : 0;
           };
 
-          const combined = wasPendingOlder
+          const combined = isOlderPage
             ? [...uniqueNewMessages, ...updatedPrev]
             : [...updatedPrev, ...uniqueNewMessages];
 
-          return combined.sort((a, b) => getTime(a) - getTime(b));
+          const next = combined.sort((a, b) => getTime(a) - getTime(b));
+          messagesRef.current = next;
+          return next;
         });
       }
     });
@@ -722,7 +960,10 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         // Without a fresh list the status can't be checked, but the messages
         // missed while offline still need fetching
         if (!freshSessions) {
-          send({ type: 'get_messages', sessionId: activeSession.id });
+          requestHistory(activeSession.id, {
+            type: 'get_messages',
+            sessionId: activeSession.id,
+          });
           return;
         }
         const status =
@@ -734,9 +975,14 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
           );
         }
         if (status === 'CLOSED' && !isAdminRef.current) {
+          clearPendingHistory();
+          updateHistoryStatus('ready');
           return;
         }
-        send({ type: 'get_messages', sessionId: activeSession.id });
+        requestHistory(activeSession.id, {
+          type: 'get_messages',
+          sessionId: activeSession.id,
+        });
       });
     }
 
@@ -784,8 +1030,12 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     loadSessions,
     clearAllSendTimers,
     clearSendTimer,
+    clearPendingHistory,
     startSendTimer,
     resetLoadOlder,
+    updateHasOlder,
+    updateHistoryStatus,
+    requestHistory,
     findUnsentSession,
     removeUnsentByTempId,
     markUnsentError,
@@ -929,11 +1179,18 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
+      if (
+        pendingHistoryRef.current &&
+        pendingHistoryRef.current.sessionId !== sessionId
+      ) {
+        clearPendingHistory();
+      }
       resetLoadOlder();
-      setHasOlder(false);
-      stashAndRestoreUnsent(sessionId);
+      const hasCached = stashAndRestoreUnsent(sessionId);
 
+      sessionRef.current = session;
       setCurrentSession(session);
+      updateHistoryStatus(hasCached ? 'ready' : 'loading');
 
       if (isConnected) {
         await loadMessages(sessionId);
@@ -948,11 +1205,13 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
     },
     [
       accessToken,
+      clearPendingHistory,
       isConnected,
       loadMessages,
       loadSessions,
       resetLoadOlder,
       stashAndRestoreUnsent,
+      updateHistoryStatus,
     ],
   );
 
@@ -966,11 +1225,12 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         },
       });
       const data = await res.json();
+      const isExisting = res.status === 409 && Boolean(data.data?.id);
       // 409 carries the open chat, e.g. one staff just started from an order.
-      if (data.success || (res.status === 409 && data.data?.id)) {
+      if (data.success || isExisting) {
+        clearPendingHistory();
         resetLoadOlder();
-        setHasOlder(false);
-        stashAndRestoreUnsent(data.data.id);
+        const hasCached = stashAndRestoreUnsent(data.data.id);
         const nextSessions = [
           data.data,
           ...sessionsRef.current.filter(
@@ -979,7 +1239,12 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
         ];
         sessionsRef.current = nextSessions;
         setSessions(nextSessions);
+        sessionRef.current = data.data;
         setCurrentSession(data.data);
+        updateHistoryStatus(!isExisting || hasCached ? 'ready' : 'loading');
+        if (isExisting && isConnected) {
+          await loadMessages(data.data.id);
+        }
         return data.data;
       }
 
@@ -989,7 +1254,15 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       console.error(err);
       return null;
     }
-  }, [accessToken, resetLoadOlder, stashAndRestoreUnsent]);
+  }, [
+    accessToken,
+    clearPendingHistory,
+    isConnected,
+    loadMessages,
+    resetLoadOlder,
+    stashAndRestoreUnsent,
+    updateHistoryStatus,
+  ]);
 
   const endSession = useCallback(
     async (sessionId: string) => {
@@ -1115,6 +1388,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       currentSession,
       hasOlder,
       isLoadingOlder,
+      historyStatus,
       sendMessage,
       retryMessage,
       reactToMessage,
@@ -1142,6 +1416,7 @@ export const ChatContextProvider = ({ children }: { children: ReactNode }) => {
       currentSession,
       hasOlder,
       isLoadingOlder,
+      historyStatus,
       sendMessage,
       retryMessage,
       reactToMessage,

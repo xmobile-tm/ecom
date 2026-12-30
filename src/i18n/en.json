@@ -656,6 +656,7 @@
   "chatSend": "Send",
   "chatBack": "Back",
   "chatNotSent": "Not sent. Tap to retry",
+  "chatHistoryLoadError": "Could not load messages.",
   "chatSending": "Sending",
   "chatSent": "Sent",
   "chatScrollToLatest": "Scroll to latest messages",

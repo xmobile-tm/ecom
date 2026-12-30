@@ -34,6 +34,8 @@ import ChatWindow, {
   type ChatWindowHandle,
 } from '@/pages/components/chat/ChatWindow';
 // eslint-disable-next-line import/first
+import { getChatDraft, setChatDraft } from '@/pages/lib/chatDrafts';
+// eslint-disable-next-line import/first
 import { renderWithProviders } from './helpers/renderWithProviders';
 
 const makeSession = (
@@ -64,12 +66,14 @@ const baseChatContext = () => ({
   sendMessage: vi.fn(),
   retryMessage: vi.fn(),
   loadOlder: vi.fn(),
+  loadMessages: vi.fn(),
   hasOlder: false,
   isLoadingOlder: false,
 });
 
 describe('ChatWindow', () => {
   beforeEach(() => {
+    localStorage.clear();
     mockUseUserContext.mockReturnValue({
       user: { id: 'user-1', grade: 'FREE', name: 'Customer' },
     });
@@ -77,6 +81,7 @@ describe('ChatWindow', () => {
   });
 
   afterEach(() => {
+    localStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -1387,6 +1392,196 @@ describe('ChatWindow', () => {
       expect(screen.queryByText('Order #9001')).not.toBeInTheDocument();
       expect(screen.queryByText('Galaxy Tab S10')).not.toBeInTheDocument();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('history loading states', () => {
+    it('shows a spinner instead of the welcome banner while loading and still lists unsent messages', () => {
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        messages: [
+          makeMessage({
+            messageId: undefined,
+            tempId: 'tmp-1',
+            content: 'Pending message',
+            status: 'sending',
+          }),
+        ],
+        historyStatus: 'loading',
+      });
+
+      renderWithProviders(createElement(ChatWindow), { locale: 'en' });
+
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      expect(
+        screen.queryByText(enMessages.chatWelcomeMessage),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('Pending message')).toBeInTheDocument();
+    });
+
+    it('shows a spinner instead of the welcome banner when idle on an open session', () => {
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        messages: [],
+        currentSession: makeSession('ACTIVE'),
+        historyStatus: 'idle',
+      });
+
+      renderWithProviders(createElement(ChatWindow), { locale: 'en' });
+
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      expect(
+        screen.queryByText(enMessages.chatWelcomeMessage),
+      ).not.toBeInTheDocument();
+    });
+
+    it('does not show a spinner when idle on a closed session', () => {
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        messages: [],
+        currentSession: makeSession('CLOSED'),
+        historyStatus: 'idle',
+      });
+
+      renderWithProviders(createElement(ChatWindow), { locale: 'en' });
+
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(
+        screen.getByText(enMessages.chatWelcomeMessage),
+      ).toBeInTheDocument();
+    });
+
+    it('shows an error alert when history fails and retries with the session id', async () => {
+      const user = userEvent.setup();
+      const loadMessages = vi.fn();
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        messages: [],
+        currentSession: { ...makeSession('ACTIVE'), id: 'session-retry-42' },
+        historyStatus: 'failed',
+        loadMessages,
+      });
+
+      renderWithProviders(createElement(ChatWindow), { locale: 'en' });
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(enMessages.chatHistoryLoadError);
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(enMessages.chatWelcomeMessage),
+      ).not.toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole('button', { name: enMessages.tryAgain }),
+      );
+      expect(loadMessages).toHaveBeenCalledWith('session-retry-42');
+    });
+
+    it('shows the welcome banner or start text when ready and empty', () => {
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        messages: [],
+        historyStatus: 'ready',
+      });
+
+      const { rerender } = renderWithProviders(createElement(ChatWindow), {
+        locale: 'en',
+      });
+
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.getByText(enMessages.chatWelcomeMessage),
+      ).toBeInTheDocument();
+
+      mockUseUserContext.mockReturnValue({
+        user: { id: 'admin-1', grade: 'ADMIN', name: 'Admin' },
+      });
+      rerender(createElement(ChatWindow));
+
+      expect(
+        screen.getByText(enMessages.chatStartConversation),
+      ).toBeInTheDocument();
+    });
+
+    it('shows neither spinner nor alert when server messages are already present', () => {
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        messages: [makeMessage({ messageId: 'm1', content: 'Loaded msg' })],
+        historyStatus: 'loading',
+      });
+
+      const { rerender } = renderWithProviders(createElement(ChatWindow), {
+        locale: 'en',
+      });
+
+      expect(screen.getByText('Loaded msg')).toBeInTheDocument();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        messages: [makeMessage({ messageId: 'm1', content: 'Loaded msg' })],
+        historyStatus: 'failed',
+      });
+      rerender(createElement(ChatWindow));
+
+      expect(screen.getByText('Loaded msg')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('draft persistence', () => {
+    it('restores a saved draft on mount, updates it while typing, and removes it after sending', async () => {
+      const user = userEvent.setup();
+      const sendMessage = vi.fn();
+      setChatDraft('user-1', 'session-1', 'Half typed');
+
+      mockUseChatContext.mockReturnValue({
+        ...baseChatContext(),
+        sendMessage,
+      });
+
+      renderWithProviders(createElement(ChatWindow), { locale: 'en' });
+
+      const field = screen.getByRole('textbox');
+      expect(field).toHaveValue('Half typed');
+
+      await user.type(field, ' question');
+      expect(getChatDraft('user-1', 'session-1')).toBe('Half typed question');
+
+      await user.keyboard('{Enter}');
+      expect(sendMessage).toHaveBeenCalledWith('Half typed question');
+      expect(getChatDraft('user-1', 'session-1')).toBe('');
+    });
+
+    it('keeps drafts separate per session when switching back and forth', async () => {
+      const user = userEvent.setup();
+      const open = (id: string) =>
+        mockUseChatContext.mockReturnValue({
+          ...baseChatContext(),
+          currentSession: { ...makeSession('ACTIVE'), id },
+        });
+
+      open('session-A');
+      const { rerender } = renderWithProviders(createElement(ChatWindow), {
+        locale: 'en',
+      });
+
+      await user.type(screen.getByRole('textbox'), 'Draft for A');
+
+      open('session-B');
+      rerender(createElement(ChatWindow));
+      expect(screen.getByRole('textbox')).toHaveValue('');
+
+      await user.type(screen.getByRole('textbox'), 'Draft for B');
+
+      open('session-A');
+      rerender(createElement(ChatWindow));
+      expect(screen.getByRole('textbox')).toHaveValue('Draft for A');
+
+      open('session-B');
+      rerender(createElement(ChatWindow));
+      expect(screen.getByRole('textbox')).toHaveValue('Draft for B');
     });
   });
 });

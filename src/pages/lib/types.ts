@@ -146,6 +146,8 @@ export interface CustomerNoteInfo {
 export interface HistoryResponseMessage {
   type: 'history';
   sessionId: string;
+  /** The cursor that was asked for; null for the newest page. */
+  cursorId?: string | null;
   messages: ChatMessage[];
   /** Staff group only, with its newest page. */
   pinned?: ChatPinnedMessage | null;

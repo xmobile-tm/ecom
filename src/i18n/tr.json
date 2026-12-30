@@ -656,6 +656,7 @@
   "chatSend": "Gönder",
   "chatBack": "Geri",
   "chatNotSent": "Gönderilemedi. Tekrar denemek için dokunun",
+  "chatHistoryLoadError": "Mesajlar yüklenemedi.",
   "chatSending": "Gönderiliyor",
   "chatSent": "Gönderildi",
   "chatScrollToLatest": "En son mesajlara kaydır",

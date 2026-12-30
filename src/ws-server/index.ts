@@ -27,6 +27,7 @@ import {
   attachMessageRefs,
   resolveMessageRefs,
 } from '@/ws-server/lib/chatRefs';
+import { holdEarlyMessages } from '@/ws-server/lib/earlyMessages';
 import { loadReactions } from '@/ws-server/lib/reactions';
 import { AuthenticatedConnection } from '@/ws-server/lib/types';
 import {
@@ -933,6 +934,7 @@ const handleGetMessages = async (
     sendMessage(safeConnection, {
       type: 'history',
       sessionId,
+      cursorId: cursorId ?? null,
       ...(withPinned ? { pinned: await loadPinnedMessage() } : {}),
       messages: messagesWithRefs.map((message) => ({
         ...message,
@@ -1219,157 +1221,166 @@ server.on('request', (req, res) => {
   res.end(JSON.stringify({ success: false, message: 'Not found' }));
 });
 
+const handleClientMessage = (
+  message: RawData,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const parsed = JSON.parse(message.toString());
+
+    if (parsed.type === 'ping') {
+      safeConnection.isAlive = true;
+      sendMessage(safeConnection, { type: 'pong' });
+    } else if (parsed.type === 'get_messages') {
+      handleGetMessages(message, safeConnection);
+    } else if (parsed.type === 'message') {
+      handleMessage(message, safeConnection);
+    } else if (parsed.type === 'mark_notification_read') {
+      handleMarkNotificationRead(message, safeConnection);
+    } else if (parsed.type === 'typing') {
+      handleTyping(parsed, safeConnection);
+    } else if (parsed.type === 'messages_seen') {
+      handleMessagesSeen(parsed, safeConnection);
+    } else if (parsed.type === 'react') {
+      handleReact(parsed, safeConnection);
+    } else if (parsed.type === 'pin_message') {
+      handlePinMessage(parsed, safeConnection);
+    } else if (parsed.type === 'forward_message') {
+      handleForwardMessage(parsed, safeConnection);
+    } else if (parsed.type === 'viewing_session') {
+      const result = ViewingSessionSchema.safeParse(parsed);
+      if (result.success) {
+        safeConnection.viewingSessionId = result.data.viewingSessionId;
+      } else {
+        console.warn(
+          filepath,
+          'Invalid viewing_session message:',
+          result.error.errors,
+        );
+      }
+    } else if (parsed.type === 'session_update') {
+      handleSessionUpdate(parsed, safeConnection);
+    } else {
+      console.warn(filepath, 'Unknown message type:', parsed.type);
+    }
+  } catch (err) {
+    console.error(filepath, 'Failed to handle message:', err);
+  }
+};
+
 wsServer.on('connection', async (connection, request) => {
+  const earlyMessages = holdEarlyMessages(connection);
   try {
     const { safeConnection, accessToken, refreshToken } =
       await authenticateConnection(request, connection);
 
-    if (safeConnection?.userId != null) {
-      // Sampled before the registry is touched: this is what tells a second
-      // tab apart from a genuine arrival.
-      const wasOnline = isUserOnline(connections, safeConnection.userId);
-      const wasSupportOnline = adminConnections.size > 0;
+    if (
+      safeConnection?.userId == null ||
+      connection.readyState !== WebSocket.OPEN
+    ) {
+      earlyMessages.discard();
+      return;
+    }
 
-      if (!connections.has(safeConnection.userId)) {
-        connections.set(safeConnection.userId, new Set());
-      }
-      connections.get(safeConnection.userId)?.add(safeConnection);
+    // Sampled before the registry is touched: this is what tells a second
+    // tab apart from a genuine arrival.
+    const wasOnline = isUserOnline(connections, safeConnection.userId);
+    const wasSupportOnline = adminConnections.size > 0;
 
-      const isAdmin = isAdminGrade(safeConnection.userGrade);
-      if (isAdmin) {
-        adminConnections.add(safeConnection);
-        touchAdminLastSeen([safeConnection.userId]);
-      }
+    if (!connections.has(safeConnection.userId)) {
+      connections.set(safeConnection.userId, new Set());
+    }
+    connections.get(safeConnection.userId)?.add(safeConnection);
 
-      // Registered here, immediately after the registry add and before any
-      // await below. A socket that dies while those DB queries are in flight
-      // would otherwise emit 'close' with no listener attached, and nothing
-      // would ever remove it: the ping sweep walks wsServer.clients, which ws
-      // has already pruned, so the entry outlives the process's usefulness.
-      // The result is a user pinned online forever -- or worse, an admin
-      // pinned in adminConnections, telling every customer the support desk
-      // is staffed when nobody is there.
-      //
-      // safeCloseConnection is idempotent (Set/Map deletes, and the presence
-      // broadcasts are gated on the 1->0 transition), so an early attach costs
-      // nothing if the connection closes normally later.
-      safeConnection.on('close', () => {
-        safeCloseConnection(1001, 'Offline: User Disconnected', safeConnection);
-        // The moment an admin leaves is the last time they were seen, and the
-        // next sweep no longer includes them.
-        if (isAdmin) touchAdminLastSeen([safeConnection.userId]);
-      });
+    const isAdmin = isAdminGrade(safeConnection.userGrade);
+    if (isAdmin) {
+      adminConnections.add(safeConnection);
+      touchAdminLastSeen([safeConnection.userId]);
+    }
 
-      // Liveness bookkeeping for the ping sweep below.
+    // Registered here, immediately after the registry add and before any
+    // await below. A socket that dies while those DB queries are in flight
+    // would otherwise emit 'close' with no listener attached, and nothing
+    // would ever remove it: the ping sweep walks wsServer.clients, which ws
+    // has already pruned, so the entry outlives the process's usefulness.
+    // The result is a user pinned online forever -- or worse, an admin
+    // pinned in adminConnections, telling every customer the support desk
+    // is staffed when nobody is there.
+    //
+    // safeCloseConnection is idempotent (Set/Map deletes, and the presence
+    // broadcasts are gated on the 1->0 transition), so an early attach costs
+    // nothing if the connection closes normally later.
+    safeConnection.on('close', () => {
+      safeCloseConnection(1001, 'Offline: User Disconnected', safeConnection);
+      // The moment an admin leaves is the last time they were seen, and the
+      // next sweep no longer includes them.
+      if (isAdmin) touchAdminLastSeen([safeConnection.userId]);
+    });
+
+    // Liveness bookkeeping for the ping sweep below.
+    safeConnection.isAlive = true;
+    safeConnection.on('pong', () => {
       safeConnection.isAlive = true;
-      safeConnection.on('pong', () => {
-        safeConnection.isAlive = true;
-      });
+    });
 
-      // Snapshot before any delta, so the client has a baseline to apply
-      // updates to rather than inferring one from the first transition.
-      sendMessage(safeConnection, {
-        type: 'presence_state',
-        onlineUserIds: isAdmin ? getOnlineUserIds(connections) : [],
-        supportOnline: adminConnections.size > 0,
-      });
+    // Snapshot before any delta, so the client has a baseline to apply
+    // updates to rather than inferring one from the first transition.
+    sendMessage(safeConnection, {
+      type: 'presence_state',
+      onlineUserIds: isAdmin ? getOnlineUserIds(connections) : [],
+      supportOnline: adminConnections.size > 0,
+    });
 
-      if (!wasOnline) {
-        broadcastPresenceToAdmins(
-          adminConnections,
-          safeConnection.userId,
-          true,
-        );
-      }
-      if (!wasSupportOnline && adminConnections.size > 0) {
-        broadcastSupportPresence(connections, true);
-      }
+    if (!wasOnline) {
+      broadcastPresenceToAdmins(adminConnections, safeConnection.userId, true);
+    }
+    if (!wasSupportOnline && adminConnections.size > 0) {
+      broadcastSupportPresence(connections, true);
+    }
 
-      if (accessToken != null) {
-        try {
-          sendMessage(safeConnection, {
-            type: 'auth_refresh',
-            accessToken,
-            refreshToken,
-          });
-        } catch (error) {
-          console.error(filepath, error);
-        }
-      }
-
-      // Send unread notifications on connect
+    if (accessToken != null) {
       try {
-        const unreadNotifications = await getUnreadNotificationsForUser(
-          safeConnection.userId,
-          50,
-        );
-        const unreadCount = await dbClient.inAppNotification.count({
-          where: {
-            userId: safeConnection.userId,
-            isRead: false,
-          },
+        sendMessage(safeConnection, {
+          type: 'auth_refresh',
+          accessToken,
+          refreshToken,
         });
-
-        if (unreadNotifications.length > 0) {
-          sendMessage(safeConnection, {
-            type: 'notifications',
-            notifications: unreadNotifications,
-            unreadCount,
-          });
-        }
       } catch (error) {
-        console.error(
-          filepath,
-          'Failed to send unread notifications on connect:',
-          error,
-        );
+        console.error(filepath, error);
       }
+    }
 
-      safeConnection.on('message', (message: RawData) => {
-        try {
-          const parsed = JSON.parse(message.toString());
+    earlyMessages.release((m) => handleClientMessage(m, safeConnection));
 
-          if (parsed.type === 'ping') {
-            safeConnection.isAlive = true;
-            sendMessage(safeConnection, { type: 'pong' });
-          } else if (parsed.type === 'get_messages') {
-            handleGetMessages(message, safeConnection);
-          } else if (parsed.type === 'message') {
-            handleMessage(message, safeConnection);
-          } else if (parsed.type === 'mark_notification_read') {
-            handleMarkNotificationRead(message, safeConnection);
-          } else if (parsed.type === 'typing') {
-            handleTyping(parsed, safeConnection);
-          } else if (parsed.type === 'messages_seen') {
-            handleMessagesSeen(parsed, safeConnection);
-          } else if (parsed.type === 'react') {
-            handleReact(parsed, safeConnection);
-          } else if (parsed.type === 'pin_message') {
-            handlePinMessage(parsed, safeConnection);
-          } else if (parsed.type === 'forward_message') {
-            handleForwardMessage(parsed, safeConnection);
-          } else if (parsed.type === 'viewing_session') {
-            const result = ViewingSessionSchema.safeParse(parsed);
-            if (result.success) {
-              safeConnection.viewingSessionId = result.data.viewingSessionId;
-            } else {
-              console.warn(
-                filepath,
-                'Invalid viewing_session message:',
-                result.error.errors,
-              );
-            }
-          } else if (parsed.type === 'session_update') {
-            handleSessionUpdate(parsed, safeConnection);
-          } else {
-            console.warn(filepath, 'Unknown message type:', parsed.type);
-          }
-        } catch (err) {
-          console.error(filepath, 'Failed to handle message:', err);
-        }
+    // Send unread notifications on connect
+    try {
+      const unreadNotifications = await getUnreadNotificationsForUser(
+        safeConnection.userId,
+        50,
+      );
+      const unreadCount = await dbClient.inAppNotification.count({
+        where: {
+          userId: safeConnection.userId,
+          isRead: false,
+        },
       });
+
+      if (unreadNotifications.length > 0) {
+        sendMessage(safeConnection, {
+          type: 'notifications',
+          notifications: unreadNotifications,
+          unreadCount,
+        });
+      }
+    } catch (error) {
+      console.error(
+        filepath,
+        'Failed to send unread notifications on connect:',
+        error,
+      );
     }
   } catch (error) {
+    earlyMessages.discard();
     console.error('Connection error:', error);
     safeCloseConnection(1008, 'Unauthorized: Connection failed', connection);
   }

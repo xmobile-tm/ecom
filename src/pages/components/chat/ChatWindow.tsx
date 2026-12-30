@@ -15,6 +15,7 @@ import ChatMentionPicker from '@/pages/components/chat/ChatMentionPicker';
 import ChatWelcomeBanner from '@/pages/components/chat/ChatWelcomeBanner';
 import { useNotificationPrompt } from '@/pages/components/NotificationPrompt';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import { getChatDraft, setChatDraft } from '@/pages/lib/chatDrafts';
 import { buildChatRows, ChatRow } from '@/pages/lib/chatFormat';
 import {
   AT_BOTTOM_PX,
@@ -161,8 +162,10 @@ const ChatWindowInner = (
     retryMessage,
     reactToMessage,
     loadOlder,
+    loadMessages,
     hasOlder,
     isLoadingOlder,
+    historyStatus = 'ready',
     currentSession,
   } = useChatContext();
   const { user } = useUserContext();
@@ -225,6 +228,22 @@ const ChatWindowInner = (
   const sendTyping = useSendTyping(currentSession?.id);
   const canForward = isAdminView && !isStaffOnly;
   const isSessionEmpty = messages.length === 0;
+  const hasServerMessages = messages.some((m) => Boolean(m.messageId));
+  const showHistoryLoading =
+    !hasServerMessages &&
+    (historyStatus === 'loading' ||
+      (historyStatus === 'idle' && !isSessionClosed));
+  const showHistoryFailed = !hasServerMessages && historyStatus === 'failed';
+  const initialDraft = useMemo(
+    () => getChatDraft(user?.id, currentSession?.id),
+    [user?.id, currentSession?.id],
+  );
+  const handleDraftChange = useCallback(
+    (text: string) => {
+      setChatDraft(user?.id, currentSession?.id, text);
+    },
+    [user?.id, currentSession?.id],
+  );
   const isCurrentSessionDraft = draftSessionId === currentSession?.id;
   const activeReplyDraft =
     isCurrentSessionDraft && !isSessionClosed ? replyDraft : null;
@@ -677,7 +696,56 @@ const ChatWindowInner = (
               </Box>
             )}
 
-            {isSessionEmpty &&
+            {showHistoryLoading && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  my: 'auto',
+                  py: 4,
+                }}
+              >
+                <CircularProgress size={28} sx={{ color: navy }} />
+              </Box>
+            )}
+
+            {showHistoryFailed && (
+              <Box
+                role="alert"
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 1,
+                  my: 'auto',
+                  px: 2,
+                  py: 4,
+                  textAlign: 'center',
+                }}
+              >
+                <Typography sx={{ fontSize: '14px', color: chatMeta }}>
+                  {t('chatHistoryLoadError')}
+                </Typography>
+                <Button
+                  onClick={() => loadMessages(currentSession.id)}
+                  sx={{
+                    minHeight: '44px',
+                    px: '20px',
+                    borderRadius: '999px',
+                    textTransform: 'none',
+                    color: navy,
+                  }}
+                >
+                  {t('tryAgain')}
+                </Button>
+              </Box>
+            )}
+
+            {!showHistoryLoading &&
+              !showHistoryFailed &&
+              isSessionEmpty &&
               (isAdminView ? (
                 <Typography
                   sx={{
@@ -905,6 +973,8 @@ const ChatWindowInner = (
             key={`input-${currentSession?.id}`}
             onSendMessage={handleSendMessage}
             disabled={!currentSession}
+            initialText={initialDraft}
+            onTextChange={handleDraftChange}
             replyDraft={replyDraftForInput}
             onCancelReply={() => setReplyDraft(null)}
             orderDraft={activeOrderDraft}

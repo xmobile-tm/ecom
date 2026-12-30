@@ -658,6 +658,7 @@
   "chatSend": "Iber",
   "chatBack": "Izä",
   "chatNotSent": "Iberilmedi. Kaýtadan ibermek üçin basyň",
+  "chatHistoryLoadError": "Soobşeniýalary alyp bolmady.",
   "chatSending": "Iberilotran",
   "chatSent": "Iberildi",
   "chatScrollToLatest": "Soňky soobşeniýalara geç",
