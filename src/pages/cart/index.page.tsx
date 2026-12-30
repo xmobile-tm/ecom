@@ -357,6 +357,7 @@ export default function CartPage() {
                 <Typography
                   className={`${fontClassName.className} ${cartIndexClasses.cartClearBtn}`}
                   onClick={handleClearCart}
+                  data-mascot-avoid
                 >
                   {t('clear')}
                 </Typography>
@@ -407,6 +408,7 @@ export default function CartPage() {
                 <Typography
                   className={`${fontClassName.className} ${cartIndexClasses.cartClearBtn}`}
                   onClick={handleClearCart}
+                  data-mascot-avoid
                 >
                   {t('clear')}
                 </Typography>

@@ -86,11 +86,9 @@ class Show {
     this.pose = new Pose(this.brain.body);
     this.touch = new Touch(touchArea, hideButton, this.brain);
     this.page = new Page(this.look);
-    window.addEventListener('scroll', this.scrolled, {
-      passive: true,
-      // Also sideways lists on the page, which he may be standing in.
-      capture: true,
-    });
+    // Only the page itself. Lists inside it may scroll by themselves all the
+    // time (the brands on the home page), and he rides along with those anyway.
+    window.addEventListener('scroll', this.scrolled, { passive: true });
     window.addEventListener('pointerdown', this.touched, { passive: true });
     window.addEventListener('resize', this.wake);
     document.addEventListener('visibilitychange', this.startOrStop);
@@ -114,7 +112,7 @@ class Show {
     this.stopWatching();
     this.touch.stop();
     this.page.stop();
-    window.removeEventListener('scroll', this.scrolled, { capture: true });
+    window.removeEventListener('scroll', this.scrolled);
     window.removeEventListener('pointerdown', this.touched);
     window.removeEventListener('resize', this.wake);
     document.removeEventListener('visibilitychange', this.startOrStop);

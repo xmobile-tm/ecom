@@ -180,6 +180,19 @@ describe('MascotStage', () => {
     expect(body().state).toBe('away');
   });
 
+  it('comes in and sleeps beside a list that scrolls by itself all the time', async () => {
+    renderWithProviders(stage());
+    const list = setInterval(
+      () => fireEvent.scroll(screen.getByLabelText('search')),
+      50,
+    );
+    await wait(2500);
+    expect(area()).toBeVisible();
+    await wait(9000);
+    expect(await framesIn(1000)).toBe(0);
+    clearInterval(list);
+  });
+
   it('sleeps when nothing happens, and wakes on touch and scroll', async () => {
     await start();
     expect(await framesIn(500)).toBeGreaterThan(20);
@@ -315,6 +328,25 @@ describe('MascotStage', () => {
       await wait(2500);
       expect(area()).toBeVisible();
       expect(hideButton()).toBeNull();
+    });
+
+    it('stays out of the way when he is tapped while still landing', async () => {
+      await start();
+      finger('Down');
+      finger('Move', { clientY: 400 });
+      finger('Up', { ms: performance.now() + 500 });
+      while (body().state !== 'land') {
+        // eslint-disable-next-line no-await-in-loop
+        await wait(16);
+      }
+      finger('Down');
+      await wait(50);
+      finger('Up');
+      await wait(50);
+      expect(body().state).toBe('land');
+      expect(area()).not.toBeVisible();
+      await wait(4000);
+      expect(area()).toBeVisible();
     });
 
     it('is dragged and thrown with the speed of the finger', async () => {

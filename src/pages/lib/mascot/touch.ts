@@ -44,7 +44,8 @@ export class Touch {
   /** The "x" is on the screen. */
   private asking = false;
 
-  private hopping = false;
+  /** Tapped: `leaving` until he is off the ground, `flying` until he lands. */
+  private hop: 'leaving' | 'flying' | null = null;
 
   constructor(
     private readonly area: HTMLElement,
@@ -80,17 +81,18 @@ export class Touch {
 
   /** Puts the area and the "x" where he is now. Writes only. */
   place(pose: Pose) {
-    const { area, hideButton, brain, hopping } = this;
+    const { area, hideButton, brain } = this;
     const { body } = brain;
     const { x, y, state, world } = body;
     const { size } = world;
     const away = state === 'away';
     if (away) this.cancel();
-    if (hopping && (away || state === 'land' || body.free)) {
-      this.hopping = false;
-    }
+    if (this.hop && state === 'air') this.hop = 'flying';
+    // He may have been tapped while still landing, which isn't the end of it.
+    const landed = this.hop === 'flying' && state === 'land';
+    if (away || landed || body.free) this.hop = null;
 
-    const off = away || this.hopping;
+    const off = away || this.hop != null;
     area.style.visibility = off ? 'hidden' : '';
     if (off) return;
     // Sitting, he is lower than when he stands.
@@ -162,7 +164,7 @@ export class Touch {
     const tapped = this.press.kind === 'ready';
     this.end(event.timeStamp);
     if (!tapped) return;
-    this.hopping = true;
+    this.hop = 'leaving';
     // Not in the next frame, as the next touch may come before it.
     this.area.style.visibility = 'hidden';
     this.brain.tap();
