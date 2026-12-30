@@ -25,6 +25,7 @@ const STAFF_PAGES = [
   '/admin/banners',
   '/admin/analytics',
   '/admin/ai-apps',
+  '/admin/mascot',
 ];
 
 /** SUPERUSER only: bulk edit (it rewrites the catalog) and the System group. */
@@ -34,7 +35,6 @@ const SUPERUSER_PAGES = [
   '/admin/procurement',
   '/admin/app-version',
   '/admin/push-retry-config',
-  '/admin/mascot',
   '/admin/server-logs',
 ];
 

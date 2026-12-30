@@ -115,6 +115,8 @@ class Show {
     this.stopWatching();
     this.touch.stop();
     this.page.stop();
+    // The next `Show` in this layer starts without an app bar.
+    this.layer.style.clipPath = '';
     window.removeEventListener('scroll', this.scrolled);
     window.removeEventListener('pointerdown', this.touched);
     window.removeEventListener('resize', this.wake);
@@ -237,8 +239,10 @@ export default function MascotStage({ settings }: MascotStageProps) {
   useEffect(() => {
     let show: Show | null = null;
     let gone = false;
-    const pageChanged = () => show?.pageChanged();
-    (async () => {
+    let loading = false;
+    const load = async () => {
+      if (loading) return;
+      loading = true;
       try {
         const sheet = await loadMax();
         if (gone) return;
@@ -252,9 +256,17 @@ export default function MascotStage({ settings }: MascotStageProps) {
           height,
         );
       } catch {
-        // No picture, no Max. Nobody needs to hear about it.
+        // No picture, no Max, until the next page tries again. Nobody needs to
+        // hear about it.
+      } finally {
+        loading = false;
       }
-    })();
+    };
+    const pageChanged = () => {
+      if (show) show.pageChanged();
+      else load();
+    };
+    load();
     events.on('routeChangeComplete', pageChanged);
     return () => {
       gone = true;

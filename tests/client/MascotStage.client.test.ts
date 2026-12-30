@@ -172,6 +172,30 @@ describe('MascotStage', () => {
     expect(draw).not.toHaveBeenCalled();
   });
 
+  it('tries his picture again on the next page', async () => {
+    loadMax.mockRejectedValueOnce(new Error('offline'));
+    await start();
+    expect(draw).not.toHaveBeenCalled();
+    await act(() => mockRouter.push('/cart'));
+    await wait(2500);
+    expect(loadMax).toHaveBeenCalledTimes(2);
+    expect(body().on?.id).toBe('floor');
+  });
+
+  it('is not cut off by an app bar that was there before he started over', async () => {
+    const bar = document.createElement('div');
+    bar.setAttribute('data-mascot-ceiling', '');
+    bar.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 150);
+    document.body.append(bar);
+    const view = await start();
+    expect(layer().style.clipPath).toBe('inset(150px 0 0)');
+    bar.remove();
+    view.rerender(stage(false, { ...settings }));
+    await wait(2500);
+    expect(painters).toHaveBeenCalledTimes(2);
+    expect(layer().style.clipPath).toBe('');
+  });
+
   it('comes back in on a new page without starting over', async () => {
     await start();
     const before = body();

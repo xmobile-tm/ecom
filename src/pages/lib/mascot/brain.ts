@@ -238,47 +238,74 @@ export class Brain {
     body.dropIn(surface, x);
   }
 
-  /** His next idea: sit, stroll, jump or run. */
+  /**
+   * His next idea: sit, stroll, jump or run. One he can't carry out here is
+   * dropped for another, as he would only stand around for one more rest.
+   */
   private decide() {
     const { body } = this;
     const { world, on, x, settings } = body;
-    const { sitWeight, strollWeight, jumpWeight, runWeight } = settings;
     this.restAWhile();
-    let dice =
-      this.random() * (sitWeight + strollWeight + jumpWeight + runWeight);
-    const chosen = (weight: number) => {
-      dice -= weight;
-      return dice < 0;
-    };
-    if (chosen(sitWeight)) {
-      body.sit();
-      return;
-    }
-    // Zero weights everywhere: he just stands.
-    if (dice >= strollWeight + jumpWeight + runWeight) return;
-    if (body.state === 'sit') {
-      // First up on his feet, then he thinks again.
-      body.stand();
-      this.rest = settings.shortRest;
-      return;
-    }
     const strolls = world
       .restSpots(on)
       .filter((spot) => Math.abs(spot - x) > 0.4 * world.size);
-    if (chosen(strollWeight)) {
-      if (strolls.length) this.goTo(on, this.pick(strolls));
-    } else if (chosen(jumpWeight)) this.goElsewhere();
-    else if (strolls.length) {
-      const farthest = strolls.reduce((a, b) =>
-        Math.abs(b - x) > Math.abs(a - x) ? b : a,
-      );
-      this.goTo(on, farthest, true);
+    const move = (possible: boolean, go: () => boolean) => () => {
+      if (!possible) return false;
+      if (body.state !== 'sit') return go();
+      // First up on his feet, then he thinks again.
+      body.stand();
+      this.rest = settings.shortRest;
+      return true;
+    };
+    // Each tells whether it worked out.
+    let ideas = [
+      {
+        weight: settings.sitWeight,
+        act: () => {
+          body.sit();
+          return body.state === 'sit';
+        },
+      },
+      {
+        weight: settings.strollWeight,
+        act: move(strolls.length > 0, () => this.goTo(on, this.pick(strolls))),
+      },
+      {
+        weight: settings.jumpWeight,
+        act: move(this.elsewhere().length > 0, () => this.goElsewhere()),
+      },
+      {
+        weight: settings.runWeight,
+        act: move(strolls.length > 0, () => {
+          const farthest = strolls.reduce((a, b) =>
+            Math.abs(b - x) > Math.abs(a - x) ? b : a,
+          );
+          return this.goTo(on, farthest, true);
+        }),
+      },
+    ].filter(({ weight }) => weight > 0);
+    while (ideas.length) {
+      const total = ideas.reduce((sum, { weight }) => sum + weight, 0);
+      let dice = this.random() * total;
+      const idea =
+        ideas.find(({ weight }) => {
+          dice -= weight;
+          return dice < 0;
+        }) ?? ideas[ideas.length - 1];
+      if (idea.act()) return;
+      ideas = ideas.filter((other) => other !== idea);
     }
+    // Nothing works here, or every weight is zero: he just stands.
+  }
+
+  /** One free place on each surface but his own. */
+  private elsewhere() {
+    const { world, on } = this.body;
+    return this.places(world.surfaces.filter((s) => s !== on));
   }
 
   private goElsewhere() {
-    const { world, on } = this.body;
-    return this.shuffle(this.places(world.surfaces.filter((s) => s !== on)))
+    return this.shuffle(this.elsewhere())
       .slice(0, TRIES)
       .some(({ surface, x }) => this.goTo(surface, x));
   }

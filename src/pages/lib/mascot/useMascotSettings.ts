@@ -2,6 +2,7 @@ import { isStaffGrade } from '@/lib/roles';
 // Only types: this file is in the bundle of every page.
 import type { MascotSettings, MasterSwitch } from '@/pages/lib/mascot/settings';
 import useMediaQuery from '@mui/material/useMediaQuery';
+import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 
 export interface MascotConfig {
@@ -37,25 +38,35 @@ async function request(): Promise<MascotConfig | null> {
 /** One request per page load, shared by everybody who asks. */
 let answer: Promise<MascotConfig | null> | undefined;
 
+/** A failed request is forgotten, so that the next one to ask tries again. */
+function ask(): Promise<MascotConfig | null> {
+  answer ??= request().then((config) => {
+    if (!config) answer = undefined;
+    return config;
+  });
+  return answer;
+}
+
 /**
  * The owner's settings for Max, or null while they are not known or when they
  * couldn't be loaded, which keeps him hidden. They are requested as soon as
- * `wanted` is true, so first do every check that needs no network. The same
- * object comes back every time, as a new one would restart him.
+ * `wanted` is true, so first do every check that needs no network. If that
+ * fails, the next page tries again. The same object comes back every time, as a
+ * new one would restart him.
  */
 export function useMascotSettings(wanted: boolean): MascotConfig | null {
+  const { asPath } = useRouter();
   const [config, setConfig] = useState<MascotConfig | null>(null);
   useEffect(() => {
     if (!wanted) return undefined;
     let left = false;
-    answer ??= request();
-    answer.then((loaded) => {
+    ask().then((loaded) => {
       if (!left) setConfig(loaded);
     });
     return () => {
       left = true;
     };
-  }, [wanted]);
+  }, [wanted, asPath]);
   return wanted ? config : null;
 }
 

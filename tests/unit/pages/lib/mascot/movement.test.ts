@@ -104,6 +104,8 @@ const setUp = (
 
 /** Never thinks of anything by himself. */
 const PATIENT = { restMin: 1e6, restMax: 1e6 };
+/** Not even once, at the very start: he only sits, where he can. */
+const LAZY = { ...PATIENT, strollWeight: 0, jumpWeight: 0, runWeight: 0 };
 
 type Setup = ReturnType<typeof setUp>;
 
@@ -344,7 +346,7 @@ describe('no way there', () => {
   it('says so and stays where he is', () => {
     const max = setUp(
       { ...DEMO_PHONE, surfaces: [card('high', 10, 100, 300)] },
-      { settings: PATIENT },
+      { settings: LAZY },
     );
     place(max, max.world.floor, 100);
     const high = max.surface('high');
@@ -868,7 +870,7 @@ describe('living on his own', () => {
       surfaces: [card('a', left, top, 300)],
       avoid,
     });
-    const max = setUp(at(100, 400), { settings: PATIENT });
+    const max = setUp(at(100, 400), { settings: LAZY });
     place(max, max.surface('a'), 250);
     max.body.sit();
     expect(max.brain.resting).toBe(true);
@@ -893,6 +895,22 @@ describe('living on his own', () => {
     expect(max.body.state).toBe('away');
     max.world.update(DEMO);
     expect(run(max, 10, () => max.body.on != null)).toBe(true);
+  });
+
+  it('does something else when he can not do what he thought of', () => {
+    // On the floor he can never sit, and here is nowhere to jump to.
+    const max = setUp(
+      { ...DEMO, surfaces: [] },
+      { size: 110, settings: { sitWeight: 100, jumpWeight: 100 } },
+    );
+    place(max, max.world.floor, 480);
+    let since = 0;
+    let longest = 0;
+    live(max, 300, () => {
+      since = max.body.free ? since + TICK : 0;
+      longest = Math.max(longest, since);
+    });
+    expect(longest).toBeLessThan(STARTING_SETTINGS.restMax + 0.5);
   });
 
   it('only stands around when every weight is 0', () => {

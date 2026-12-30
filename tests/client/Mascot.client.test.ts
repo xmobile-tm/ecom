@@ -229,6 +229,18 @@ describe('Mascot', () => {
     expect(new Set(all).size).toBe(1);
   });
 
+  it('asks again on the next page when the request failed', async () => {
+    request.mockRejectedValueOnce(new Error('offline'));
+    await open('/');
+    expect(max()).not.toBeInTheDocument();
+    await go('/product/phone-1');
+    await idle();
+    expect(max()).toBeInTheDocument();
+    await go('/cart');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(given).toHaveBeenCalledTimes(1);
+  });
+
   it('shares the request with the other parts of the page', async () => {
     const seen = new Set<unknown>();
     function Other(): null {
@@ -280,7 +292,8 @@ describe('Mascot', () => {
     await go('/cart');
     expect(max()).not.toBeInTheDocument();
     expect(downloaded).not.toHaveBeenCalled();
-    expect(request).toHaveBeenCalledTimes(1);
+    // Once for each page.
+    expect(request).toHaveBeenCalledTimes(2);
     expect(complain).not.toHaveBeenCalled();
   });
 
