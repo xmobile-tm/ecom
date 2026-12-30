@@ -4,7 +4,7 @@ import { getProductStalenessMap } from '@/lib/priceStalenessQueries';
 import addCors from '@/pages/api/utils/addCors';
 import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
 import { squareBracketRegex } from '@/pages/lib/constants';
-import { displayPriceOf } from '@/pages/lib/priceDisplay';
+import { displayPriceOf, storedPrice } from '@/pages/lib/priceDisplay';
 import { ResponseApi } from '@/pages/lib/types';
 import { Prisma } from '@prisma/client';
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -50,15 +50,16 @@ export function resolveBasePrice(
   rawPrice: string | null,
   pricesById: Map<string, string>,
 ): Pick<AdminProductListItem, 'basePriceTmt' | 'basePriceIssue'> {
-  if (rawPrice == null || rawPrice.trim() === '') {
+  const price = storedPrice(rawPrice);
+  if (price == null) {
     return { basePriceTmt: null, basePriceIssue: 'noPrice' };
   }
 
-  const priceId = rawPrice.match(squareBracketRegex)?.[1];
+  const priceId = price.match(squareBracketRegex)?.[1];
   if (priceId == null) {
     // A legacy literal is inline rather than a reference: nothing to look up,
     // and nothing broken, so it is shown as stored.
-    return { basePriceTmt: rawPrice, basePriceIssue: null };
+    return { basePriceTmt: price, basePriceIssue: null };
   }
 
   const priceInTmt = pricesById.get(priceId);

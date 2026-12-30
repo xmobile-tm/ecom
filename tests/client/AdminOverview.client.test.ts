@@ -6,7 +6,7 @@ import OverviewBlocks, {
 } from '@/pages/admin/overview/OverviewBlocks';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,7 +34,7 @@ const base: AdminOverview = {
   chats: { total: 0, items: [] },
   orders: {
     countsByStatus: { PENDING: 0, IN_PROGRESS: 0, ON_THE_WAY: 0 },
-    latest: [],
+    oldest: [],
     today: 0,
   },
   prices: {
@@ -49,8 +49,11 @@ const base: AdminOverview = {
   ],
 };
 
+const onEditProduct = vi.fn();
 const render = (data: AdminOverview) =>
-  renderWithProviders(createElement(OverviewBlocks, { data, now: NOW }));
+  renderWithProviders(
+    createElement(OverviewBlocks, { data, now: NOW, onEditProduct }),
+  );
 
 describe('waitingParts', () => {
   it('picks minutes, hours, days', () => {
@@ -105,7 +108,7 @@ describe('OverviewBlocks', () => {
       },
       orders: {
         ...base.orders,
-        latest: [
+        oldest: [
           {
             id: 'o1',
             orderNumber: '7',
@@ -139,8 +142,10 @@ describe('OverviewBlocks', () => {
       .map((a) => a.getAttribute('href'));
     expect(hrefs).toContain('/admin/chat?session=s1');
     expect(hrefs).toContain('/admin/orders/o1');
-    expect(hrefs).toContain('/product/phone');
-    expect(screen.getByText('3 stale prices')).toBeTruthy();
+    expect(hrefs).not.toContain('/product/phone');
+    fireEvent.click(screen.getByTestId('overview-mini-card'));
+    expect(onEditProduct).toHaveBeenCalledWith('p1');
+    expect(screen.getByText('Products with stale prices: 3')).toBeTruthy();
   });
 
   it('flags waiting chats and lists stale prices per subcategory', () => {
@@ -204,7 +209,7 @@ describe('OverviewBlocks', () => {
       orders: {
         ...base.orders,
         countsByStatus: { PENDING: 1, IN_PROGRESS: 0, ON_THE_WAY: 0 },
-        latest: [
+        oldest: [
           {
             id: 'o1',
             orderNumber: '7',

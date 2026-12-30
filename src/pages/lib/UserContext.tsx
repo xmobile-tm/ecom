@@ -1,5 +1,9 @@
-import { AUTH_REFRESH_COOKIE_NAME } from '@/pages/lib/constants';
+import {
+  AUTH_REFRESH_COOKIE_NAME,
+  SIGNED_OUT_STORAGE_KEY,
+} from '@/pages/lib/constants';
 import { useWebViewSync } from '@/pages/lib/hooks/useWebViewSync';
+import { clearClientCache } from '@/pages/lib/signOut';
 import {
   ProtectedUser,
   ResponseApi,
@@ -76,6 +80,23 @@ export default function UserContextProvider({
     } else {
       setIsLoading(false);
     }
+  }, []);
+
+  // Signing out in another tab ends this tab's session too.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SIGNED_OUT_STORAGE_KEY) return;
+      // Someone has already signed back in: keep what is on screen.
+      if (getCookie(AUTH_REFRESH_COOKIE_NAME) != null) return;
+      setUser(undefined);
+      setAccessToken(undefined);
+      setInitialCartCount(undefined);
+      setInitialFavoriteIds(undefined);
+      // After the re-render, so nothing refetches with the old token.
+      setTimeout(clearClientCache, 0);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   useWebViewSync(user, accessToken);

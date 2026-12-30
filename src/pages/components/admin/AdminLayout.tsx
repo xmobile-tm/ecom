@@ -35,7 +35,7 @@ import {
 } from './adminNav';
 
 const SIDEBAR_WIDTH = 264;
-const TOPBAR_HEIGHT = 64;
+export const TOPBAR_HEIGHT = 64;
 
 function CountBadge({ count, testId }: { count: number; testId: string }) {
   if (count <= 0) return null;
@@ -65,9 +65,15 @@ interface AdminLayoutProps {
   /** i18n key of the page title. */
   titleKey: string;
   children?: ReactNode;
+  /** For wide tables: drops the content width limit and most of the margins. */
+  fullWidth?: boolean;
 }
 
-export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
+export default function AdminLayout({
+  titleKey,
+  children,
+  fullWidth = false,
+}: AdminLayoutProps) {
   const t = useTranslations();
   const router = useRouter();
   const theme = useTheme();
@@ -92,6 +98,8 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
   }, [router.pathname]);
 
   const isActive = (href: string) => isNavPathActive(href, router.pathname);
+  // The pathname effect above misses a tap on the page you are already on.
+  const closeDrawer = () => setDrawerOpen(false);
   // A parent with sub-pages never navigates: clicking only expands/collapses.
   // It starts open while the user is inside its section.
   const isExpanded = (item: AdminNavItem) =>
@@ -145,7 +153,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                           onClick: () => toggleGroup(item),
                           'aria-expanded': isExpanded(item),
                         }
-                      : { component: Link, href })}
+                      : { component: Link, href, onClick: closeDrawer })}
                     selected={active}
                     sx={itemSx(active)}
                   >
@@ -186,6 +194,7 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
                               key={child.href}
                               component={Link}
                               href={child.href}
+                              onClick={closeDrawer}
                               selected={childActive}
                               sx={{ ...itemSx(childActive), py: 0.5 }}
                             >
@@ -397,7 +406,14 @@ export default function AdminLayout({ titleKey, children }: AdminLayoutProps) {
           pl: { md: `${SIDEBAR_WIDTH}px` },
         }}
       >
-        <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1400 }}>{children}</Box>
+        <Box
+          sx={{
+            p: { xs: 2, md: fullWidth ? 2 : 4 },
+            maxWidth: fullWidth ? 'none' : 1400,
+          }}
+        >
+          {children}
+        </Box>
       </Box>
     </Box>
   );

@@ -50,7 +50,7 @@ export default function AddColor({
       <DialogContent>
         <Box className="flex flex-col gap-2 pt-1">
           <TextField
-            label={t('productName')}
+            label={t('colorName')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             style={{ width }}

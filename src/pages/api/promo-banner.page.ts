@@ -48,6 +48,11 @@ function parseDate(value: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/** A banner that ends at or before its start would never show. */
+function endsBeforeStart(startsAt: Date | null, endsAt: Date | null): boolean {
+  return startsAt != null && endsAt != null && endsAt <= startsAt;
+}
+
 function unlinkIfLocal(storedPath: string | undefined | null) {
   if (!storedPath || isRemoteImageUrl(storedPath)) return;
   try {
@@ -213,6 +218,17 @@ async function handlePostBanner(req: NextApiRequest): Promise<{
           return;
         }
 
+        const startsAt = parseDate(firstField(fields, 'startsAt'));
+        const endsAt = parseDate(firstField(fields, 'endsAt'));
+        if (endsBeforeStart(startsAt, endsAt)) {
+          resolve({
+            success: false,
+            message: 'bannerDatesInvalid',
+            status: 400,
+          });
+          return;
+        }
+
         if (isActive && (await hasActiveOrderConflict(sortOrder))) {
           resolve({
             success: false,
@@ -242,8 +258,8 @@ async function handlePostBanner(req: NextApiRequest): Promise<{
             redirectProductId: redirect.redirectProductId,
             isActive,
             sortOrder,
-            startsAt: parseDate(firstField(fields, 'startsAt')),
-            endsAt: parseDate(firstField(fields, 'endsAt')),
+            startsAt,
+            endsAt,
           },
         });
         saved = true;
@@ -345,6 +361,17 @@ async function handleEditBanner(
           return;
         }
 
+        const startsAt = parseDate(firstField(fields, 'startsAt'));
+        const endsAt = parseDate(firstField(fields, 'endsAt'));
+        if (endsBeforeStart(startsAt, endsAt)) {
+          resolve({
+            success: false,
+            message: 'bannerDatesInvalid',
+            status: 400,
+          });
+          return;
+        }
+
         if (isActive && (await hasActiveOrderConflict(sortOrder, bannerId))) {
           resolve({
             success: false,
@@ -375,8 +402,8 @@ async function handleEditBanner(
             redirectProductId: redirect.redirectProductId,
             isActive,
             sortOrder,
-            startsAt: parseDate(firstField(fields, 'startsAt')),
-            endsAt: parseDate(firstField(fields, 'endsAt')),
+            startsAt,
+            endsAt,
           },
         });
         saved = true;

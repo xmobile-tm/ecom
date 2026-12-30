@@ -7,6 +7,7 @@ import {
   deliveryFeeLabel,
   isClosedOrder,
   isPickupOrder,
+  isCancelledOrder,
   orderDeliveryFee,
   orderItemsSubtotal,
   showDeliveryFee,
@@ -33,6 +34,7 @@ import {
   Typography,
 } from '@mui/material';
 import { UserOrder, UserOrderStatus } from '@prisma/client';
+import { formatDate } from '@/pages/orders/lib/utils';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
@@ -83,27 +85,6 @@ export default function UserOrderDetailPage() {
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [notesDialogOpen, setNotesDialogOpen] = useState(false);
   const [deliveryPriceDialogOpen, setDeliveryPriceDialogOpen] = useState(false);
-
-  const formatDate = (date: Date | string | null | undefined) => {
-    if (!date) return '-';
-    const d = new Date(date);
-    if (platform === 'mobile') {
-      return d.toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    }
-    return d.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
 
   const fetchOrder = async () => {
     if (!accessToken || !id || typeof id !== 'string') return;
@@ -574,7 +555,7 @@ export default function UserOrderDetailPage() {
               <Typography
                 className={`${fontClassName.className} ${userOrdersDetailClasses.infoValue[platform]}`}
               >
-                {formatDate(order.createdAt)}
+                {formatDate(order.createdAt, platform, router.locale)}
               </Typography>
             </Box>
             <Box className={userOrdersDetailClasses.infoRow[platform]}>
@@ -586,10 +567,10 @@ export default function UserOrderDetailPage() {
               <Typography
                 className={`${fontClassName.className} ${userOrdersDetailClasses.infoValue[platform]}`}
               >
-                {formatDate(order.updatedAt)}
+                {formatDate(order.updatedAt, platform, router.locale)}
               </Typography>
             </Box>
-            {order.cancelledAt && (
+            {isCancelledOrder(order) && order.cancelledAt && (
               <Box className={userOrdersDetailClasses.infoRow[platform]}>
                 <Typography
                   className={`${fontClassName.className} ${userOrdersDetailClasses.infoLabel[platform]}`}
@@ -599,11 +580,11 @@ export default function UserOrderDetailPage() {
                 <Typography
                   className={`${fontClassName.className} ${userOrdersDetailClasses.infoValue[platform]}`}
                 >
-                  {formatDate(order.cancelledAt)}
+                  {formatDate(order.cancelledAt, platform, router.locale)}
                 </Typography>
               </Box>
             )}
-            {order.cancellationReason && (
+            {isCancelledOrder(order) && order.cancellationReason && (
               <Box className={userOrdersDetailClasses.infoRow[platform]}>
                 <Typography
                   className={`${fontClassName.className} ${userOrdersDetailClasses.infoLabel[platform]}`}

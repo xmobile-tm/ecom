@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Every list in the overview is a short "latest N" teaser.
+// Every list in the overview is a short "top N" teaser.
 export const overviewQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(10).default(5),
   // The not-shown-to-customers card is a grid of mini cards, so it lists a few more

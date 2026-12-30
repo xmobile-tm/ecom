@@ -77,7 +77,7 @@ export default function CategoriesPage() {
           {platform === 'mobile' ? (
             <Box className="flex items-center justify-between gap-3">
               <Typography
-                component="p"
+                component="h1"
                 className={`${fontClassName.className} ${categoryPageClasses.categoriesText.mobile}`}
               >
                 {t('categories')}

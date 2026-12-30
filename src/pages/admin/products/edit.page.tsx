@@ -2,6 +2,9 @@ import { isStaffGrade } from '@/lib/roles';
 import BASE_URL from '@/lib/ApiEndpoints';
 import AdminLayout from '@/pages/components/admin/AdminLayout';
 import { adminServerSideProps } from '@/pages/components/admin/adminServerSideProps';
+import TablePaginationBar from '@/pages/components/admin/TablePaginationBar';
+import UnsavedEditsDialog from '@/pages/components/admin/UnsavedEditsDialog';
+import { useTablePagination } from '@/pages/components/admin/useTablePagination';
 import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import { AdminProductListItem } from '@/pages/api/product/admin-list.page';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
@@ -132,18 +135,11 @@ export default function ProductsOverview() {
     (async () => setBrands(await fetchBrands()))();
   }, []);
 
-  // Pending edits are overlaid before filtering (not after, unlike
-  // update-prices) so flipping a row's stock or category updates its place in
-  // the "out of stock only" / category-filtered view immediately rather than
-  // only once Save lands.
+  // Filtering and sorting read the saved values, so a row with an unsaved edit
+  // stays where it is, in sight, until Save lands.
   const visibleProducts = useMemo(() => {
-    const withPendingEdits = products.map((product) =>
-      updatedProducts[product.id]
-        ? { ...product, ...updatedProducts[product.id] }
-        : product,
-    );
     return sortOverviewProducts(
-      filterOverviewProducts(withPendingEdits, {
+      filterOverviewProducts(products, {
         searchKeyword,
         categoryId: categoryFilter,
         outOfStockOnly,
@@ -158,7 +154,6 @@ export default function ProductsOverview() {
     );
   }, [
     products,
-    updatedProducts,
     searchKeyword,
     categoryFilter,
     outOfStockOnly,
@@ -169,6 +164,42 @@ export default function ProductsOverview() {
     sortKey,
     router.locale,
   ]);
+
+  const totalRows = visibleProducts.length;
+  const {
+    pageSize,
+    currentPage,
+    totalPages,
+    hasPendingNavigation,
+    resetPage,
+    goToPage,
+    changePageSize,
+    cancelNavigation,
+    confirmDiscard,
+    confirmSave,
+  } = useTablePagination(totalRows, 'editProductsPageSize');
+
+  // Search, sort and every filter start over at the first page. Keyed on the
+  // controls, not on the rows, so reloading products keeps the page.
+  useEffect(() => {
+    resetPage();
+  }, [
+    resetPage,
+    searchKeyword,
+    categoryFilter,
+    brandFilter,
+    outOfStockOnly,
+    recommendedOnly,
+    missingPriceOnly,
+    staleOnly,
+    sortKey,
+  ]);
+
+  // Pending edits are shown on top of the saved rows.
+  const pageProducts = visibleProducts
+    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+    .map((product) => ({ ...product, ...updatedProducts[product.id] }));
+  const hasPendingEdits = Object.keys(updatedProducts).length > 0;
 
   // The row cells are memoized, so these have to keep a stable identity across
   // renders or every keystroke in the search box would re-render all of them.
@@ -249,30 +280,43 @@ export default function ProductsOverview() {
   // endpoint like /api/prices), fired in parallel and only for the fields the
   // admin actually touched — an omitted field is left untouched server-side,
   // which is what keeps this from clobbering images, tags, or the base price.
-  const saveProductEdits = async () => {
+  // Resolves true only when every edit was saved.
+  const saveProductEdits = async (): Promise<boolean> => {
     const edits = Object.entries(updatedProducts);
-    if (edits.length === 0) return;
+    if (edits.length === 0) return true;
     setSavingEdits(true);
     try {
       const results = await Promise.all(
         edits.map(async ([productId, edit]) => {
-          const formData = new FormData();
-          buildProductEditFields(edit).forEach(([key, fieldValue]) =>
-            formData.append(key, fieldValue),
-          );
-          const response = await fetch(
-            `${BASE_URL}/api/product?productId=${productId}`,
-            {
-              method: 'PUT',
-              body: formData,
-              credentials: 'include',
-              headers: accessToken
-                ? { Authorization: `Bearer ${accessToken}` }
-                : undefined,
-            },
-          );
-          const json: ResponseApi<Product> = await response.json();
-          return { productId, ...json };
+          // A request that dies fails its own row only: the others may well
+          // have been saved, and have to be marked that way.
+          try {
+            const formData = new FormData();
+            buildProductEditFields(edit).forEach(([key, fieldValue]) =>
+              formData.append(key, fieldValue),
+            );
+            const response = await fetch(
+              `${BASE_URL}/api/product?productId=${productId}`,
+              {
+                method: 'PUT',
+                body: formData,
+                credentials: 'include',
+                headers: accessToken
+                  ? { Authorization: `Bearer ${accessToken}` }
+                  : undefined,
+              },
+            );
+            const json: ResponseApi<Product> = await response.json();
+            return { productId, ...json };
+          } catch (error) {
+            console.error(error);
+            return {
+              productId,
+              success: false,
+              message: 'updateProductsError',
+              data: undefined,
+            };
+          }
         }),
       );
 
@@ -309,9 +353,7 @@ export default function ProductsOverview() {
       } else {
         notify('productsUpdated', 'success');
       }
-    } catch (error) {
-      console.error(error);
-      notify('updateProductsError', 'error');
+      return succeeded.length === results.length;
     } finally {
       setSavingEdits(false);
     }
@@ -476,7 +518,7 @@ export default function ProductsOverview() {
               >
                 {t('staleOnly')}
               </ToggleButton>
-              {Object.keys(updatedProducts).length > 0 && (
+              {hasPendingEdits && (
                 <Button
                   variant="contained"
                   disabled={savingEdits}
@@ -501,7 +543,7 @@ export default function ProductsOverview() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {visibleProducts.map((product) => (
+                {pageProducts.map((product) => (
                   <TableRow key={product.id}>
                     <TableCell>
                       {parseName(product.name, router.locale ?? 'tk')}
@@ -634,7 +676,29 @@ export default function ProductsOverview() {
                 ))}
               </TableBody>
             </Table>
+            {totalRows > 0 && (
+              <TablePaginationBar
+                page={currentPage}
+                pageCount={totalPages}
+                pageSize={pageSize}
+                totalRows={totalRows}
+                onPageChange={(next) => goToPage(next, hasPendingEdits)}
+                onPageSizeChange={(next) =>
+                  changePageSize(next, hasPendingEdits)
+                }
+              />
+            )}
           </Box>
+        )}
+
+        {hasPendingNavigation && (
+          <UnsavedEditsDialog
+            text={t('paginationUnsavedProductsText')}
+            isSaving={savingEdits}
+            onCancel={cancelNavigation}
+            onDiscard={() => confirmDiscard(() => setUpdatedProducts({}))}
+            onSave={() => confirmSave(saveProductEdits)}
+          />
         )}
 
         {addEditProductDialog.open && (
@@ -643,8 +707,10 @@ export default function ProductsOverview() {
             snackbarErrorHandler={(message) => notify(message, 'error')}
             handleClose={() => {
               setAddEditProductDialog({ open: false, imageUrls: [] });
-              // Names, categories and stock flags shown above may have changed.
+              // Names, categories and stock flags shown above may have changed,
+              // and the form can add, rename and delete brands.
               loadProducts();
+              fetchBrands().then(setBrands);
             }}
           />
         )}

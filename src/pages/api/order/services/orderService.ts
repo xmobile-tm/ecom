@@ -1,3 +1,4 @@
+import { dayRangeUtc } from '@/lib/adminActivityQueries';
 import dbClient from '@/lib/dbClient';
 import { sendFCMWithCallbackFallback } from '@/lib/fcm/fcmService';
 import { unavailableVariantTags } from '@/lib/variantStock';
@@ -7,6 +8,7 @@ import { getPrice } from '@/pages/api/prices/index.page';
 import { OUT_OF_STOCK_ERROR } from '@/pages/lib/constants';
 import {
   DELIVERY_FEE_ITEM_NAME,
+  isCancelledOrder,
   isClosedOrder,
   isPickupOrder,
   splitDeliveryFee,
@@ -29,6 +31,7 @@ import {
 } from '../utils/slackNotifications';
 
 const squareBracketRegex = /\[([^\]]+)\]/;
+const BARE_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
@@ -515,9 +518,21 @@ export async function getOrders(filters: GetOrdersFilters) {
     where.status = status;
   }
   if (dateFrom || dateTo) {
-    where.createdAt = {};
-    if (dateFrom) where.createdAt.gte = new Date(dateFrom);
-    if (dateTo) where.createdAt.lte = new Date(dateTo);
+    // A bare YYYY-MM-DD is a shop (Ashgabat) day. Full timestamps, which older
+    // web bundles send as dateTo, are taken as they are.
+    let from: Prisma.DateTimeFilter = {};
+    let to: Prisma.DateTimeFilter = {};
+    if (dateFrom) {
+      from = BARE_DATE_REGEX.test(dateFrom)
+        ? dayRangeUtc(dateFrom)
+        : { gte: new Date(dateFrom) };
+    }
+    if (dateTo) {
+      to = BARE_DATE_REGEX.test(dateTo)
+        ? dayRangeUtc(undefined, dateTo)
+        : { lte: new Date(dateTo) };
+    }
+    where.createdAt = { ...from, ...to };
   }
 
   const [orders, total] = await Promise.all([
@@ -771,11 +786,18 @@ export async function updateOrderStatus(
       updateData.completedAt = new Date();
     }
 
-    if (status === 'ADMIN_CANCELLED') {
-      updateData.cancelledAt = new Date();
+    if (isCancelledOrder({ status })) {
+      // Saving a note on a cancelled order must not move its cancel date
+      if (status !== order.status || !order.cancelledAt) {
+        updateData.cancelledAt = new Date();
+      }
       if (cancellationReason) {
         updateData.cancellationReason = cancellationReason;
       }
+    } else {
+      updateData.cancelledAt = null;
+      updateData.cancelledBy = null;
+      updateData.cancellationReason = null;
     }
 
     const updated = await tx.userOrder.update({

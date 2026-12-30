@@ -285,7 +285,8 @@ function detailsFor(row: ActivityRow, t: Translate): string[] {
     if (row.entity === 'COLOR' && meta.hex) details.push(String(meta.hex));
   }
 
-  const changes = (meta.changes ?? {}) as Record<
+  // Older color rows hold brand ids, which mean nothing to a reader.
+  const { brandId, ...changes } = (meta.changes ?? {}) as Record<
     string,
     { from: unknown; to: unknown }
   >;
@@ -295,12 +296,14 @@ function detailsFor(row: ActivityRow, t: Translate): string[] {
     );
   });
 
-  if (Array.isArray(meta.edited) && meta.edited.length > 0) {
+  const edited: string[] = [
+    ...(Array.isArray(meta.edited) ? meta.edited : []),
+    ...(brandId ? ['brand'] : []),
+  ];
+  if (edited.length > 0) {
     details.push(
       t('activityEditedFields', {
-        fields: meta.edited
-          .map((field: string) => fieldLabel(field, t))
-          .join(', '),
+        fields: edited.map((field: string) => fieldLabel(field, t)).join(', '),
       }),
     );
   }

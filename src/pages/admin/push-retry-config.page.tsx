@@ -43,6 +43,16 @@ const DEFAULTS: Config = {
   maxDelaySec: 3600,
 };
 
+// Keep in step with ConfigSchema in api/push-retry-config.page.ts.
+const MAX_RETRIES_LIMIT = 10;
+const MAX_DELAY_LIMIT = 2147483647; // the database column is a 32-bit integer
+
+// Number('') is 0, which would save an emptied field as a real value.
+const toNumber = (value: string) => (value.trim() === '' ? NaN : Number(value));
+
+const isIntBetween = (n: number, min: number, max: number) =>
+  Number.isInteger(n) && n >= min && n <= max;
+
 export const getServerSideProps: GetServerSideProps = async (ctx) => {
   // Superuser-only: the shared guard redirects everyone else.
   const guarded = await adminServerSideProps(true)(ctx);
@@ -137,26 +147,43 @@ export default function PushRetryConfigPage({ initialConfig }: Props) {
     </Box>
   );
 
+  const findInputError = (body: Omit<Config, 'enabled'>) => {
+    if (!isIntBetween(body.maxRetries, 0, MAX_RETRIES_LIMIT)) {
+      return t('pushRetryInvalidMaxRetries', {
+        min: 0,
+        max: MAX_RETRIES_LIMIT,
+      });
+    }
+    if (!isIntBetween(body.baseDelaySec, 1, MAX_DELAY_LIMIT)) {
+      return t('pushRetryInvalidBaseDelay', { min: 1, max: MAX_DELAY_LIMIT });
+    }
+    if (
+      !Number.isFinite(body.backoffMultiplier) ||
+      body.backoffMultiplier < 1
+    ) {
+      return t('pushRetryInvalidMultiplier', { min: 1 });
+    }
+    if (!isIntBetween(body.maxDelaySec, body.baseDelaySec, MAX_DELAY_LIMIT)) {
+      return t('pushRetryInvalidMaxDelay', {
+        min: body.baseDelaySec,
+        max: MAX_DELAY_LIMIT,
+      });
+    }
+    return null;
+  };
+
   const handleSave = async () => {
     const body = {
       enabled,
-      maxRetries: Number(maxRetries),
-      baseDelaySec: Number(baseDelaySec),
-      backoffMultiplier: Number(backoffMultiplier),
-      maxDelaySec: Number(maxDelaySec),
+      maxRetries: toNumber(maxRetries),
+      baseDelaySec: toNumber(baseDelaySec),
+      backoffMultiplier: toNumber(backoffMultiplier),
+      maxDelaySec: toNumber(maxDelaySec),
     };
 
-    if (
-      [
-        body.maxRetries,
-        body.baseDelaySec,
-        body.backoffMultiplier,
-        body.maxDelaySec,
-      ].some((n) => Number.isNaN(n)) ||
-      body.maxDelaySec < body.baseDelaySec ||
-      body.backoffMultiplier < 1
-    ) {
-      showSnackbar(t('pushRetryInvalid'), 'error');
+    const inputError = findInputError(body);
+    if (inputError) {
+      showSnackbar(inputError, 'error');
       return;
     }
 

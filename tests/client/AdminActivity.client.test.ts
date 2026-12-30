@@ -246,6 +246,42 @@ describe('ActivityFeed', () => {
     expect(onFiltersChange).toHaveBeenCalledWith({});
   });
 
+  it('does not show brand ids from older color rows', () => {
+    const row: ActivityRow = {
+      ...rows[1],
+      entity: 'COLOR',
+      action: 'UPDATE',
+      meta: {
+        name: 'Teal',
+        changes: { brandId: { from: null, to: '1e8f0951-aaaa' } },
+      },
+    };
+    renderWithProviders(
+      createElement(ActivityFeed, { ...baseProps, items: [row] }),
+    );
+    expect(screen.getByText(/Teal.*brand/)).toBeTruthy();
+    expect(screen.queryByText(/brandId|1e8f0951/)).toBeNull();
+  });
+
+  it('says why when From is after To', () => {
+    const message = 'The “From” date cannot be after the “To” date.';
+    const { rerender } = renderWithProviders(
+      createElement(ActivityFeed, {
+        ...baseProps,
+        filters: { from: '2026-03-02', to: '2026-03-02' },
+      }),
+    );
+    expect(screen.queryByText(message)).toBeNull();
+
+    rerender(
+      createElement(ActivityFeed, {
+        ...baseProps,
+        filters: { from: '2026-03-02', to: '2026-03-01' },
+      }),
+    );
+    expect(screen.getByText(message)).toBeTruthy();
+  });
+
   it('merges a new date into the existing filters', async () => {
     const onFiltersChange = vi.fn();
     renderWithProviders(

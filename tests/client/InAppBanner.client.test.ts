@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable no-underscore-dangle, react/no-children-prop */
 import InAppBanner from '@/pages/components/InAppBanner';
 import type { RNWindow } from '@/pages/lib/nativeBridge';
 import { act, fireEvent, render, screen } from '@testing-library/react';

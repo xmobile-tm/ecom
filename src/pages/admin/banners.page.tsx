@@ -34,6 +34,18 @@ type SnackbarSeverity = 'error' | 'warning' | 'success';
 
 export const getServerSideProps = adminServerSideProps();
 
+/** Chip for a banner; the schedule rule matches `getActiveBanners`. */
+function bannerStatus({ isActive, startsAt, endsAt }: PromoBannerData) {
+  if (!isActive)
+    return { labelKey: 'bannerInactive', color: 'default' } as const;
+  const now = Date.now();
+  if (startsAt && new Date(startsAt).getTime() > now)
+    return { labelKey: 'bannerScheduled', color: 'info' } as const;
+  if (endsAt && new Date(endsAt).getTime() < now)
+    return { labelKey: 'bannerExpired', color: 'warning' } as const;
+  return { labelKey: 'bannerActive', color: 'success' } as const;
+}
+
 export default function BannersAdminPage() {
   const router = useRouter();
   const theme = useTheme();
@@ -160,12 +172,8 @@ export default function BannersAdminPage() {
                   <Box className="flex flex-row items-center gap-2 flex-wrap">
                     <Chip
                       size="small"
-                      label={
-                        banner.isActive
-                          ? t('bannerActive')
-                          : t('bannerInactive')
-                      }
-                      color={banner.isActive ? 'success' : 'default'}
+                      label={t(bannerStatus(banner).labelKey)}
+                      color={bannerStatus(banner).color}
                     />
                     <Typography fontSize={13} color="text.secondary">
                       {t('bannerSortOrder')}: {banner.sortOrder}

@@ -63,7 +63,8 @@ export default function UpdateStatusDialog({
     try {
       await onSubmit(
         status,
-        adminNotes || undefined,
+        // '' erases a saved note; with none saved there is nothing to send
+        adminNotes || (currentNotes ? '' : undefined),
         isCancelling ? cancellationReason : undefined,
       );
       onClose();
