@@ -24,8 +24,8 @@ interface Place {
  *   brain.advance(secondsSinceLastFrame);
  *
  * He starts off screen and drops in from the top by himself. Tell him about the
- * page with `scrolled` and `pageJumped`, and about fingers with `tap`, `grab`,
- * `dragTo` and `release`.
+ * page with `scrolled` and `pageJumped`, and about fingers with `hold`, `tap`,
+ * `grab`, `dragTo` and `release`.
  *
  * If every place on screen would cover a price or a cart button, he drops out
  * of the bottom and comes back when there is a free one.
@@ -41,6 +41,8 @@ export class Brain {
   private left = 0;
 
   private nowhere = false;
+
+  private held = false;
 
   readonly body: Body;
 
@@ -58,7 +60,7 @@ export class Brain {
    */
   get resting() {
     const { body } = this;
-    if (this.scrollWait > 0) return false;
+    if (this.scrollWait > 0 || this.held) return false;
     if (body.state === 'away') return this.nowhere;
     return (
       body.free && body.settled && !this.goal && body.turn === 0 && this.fine
@@ -85,7 +87,7 @@ export class Brain {
     const { body } = this;
     if (this.scrollWait > 0) this.scrollWait -= TICK;
     else if (body.state === 'away') this.comeBack();
-    else if (body.free) this.think();
+    else if (body.free && !this.held) this.think();
     body.step(TICK);
     // Whatever threw him off his feet also ended his plan.
     if (body.state === 'away' || body.state === 'dragged') this.goal = null;
@@ -105,6 +107,14 @@ export class Brain {
     if (this.body.state === 'dragged') return;
     this.scrolled();
     this.body.vanish();
+  }
+
+  /** A finger rests on him: he stops, and starts nothing until it is gone. */
+  hold(held: boolean) {
+    this.held = held;
+    if (!held) return;
+    this.goal = null;
+    this.body.stop();
   }
 
   /** A quick tap: he hops away, so what he covered is free at once. */

@@ -255,7 +255,10 @@ export class Body {
   dragTo(x: number, y: number, ms: number) {
     if (this.state !== 'dragged') return;
     this.finger = { x, y };
-    this.trail = this.trail.filter((p) => ms - p.ms <= THROW_MS);
+    // One older place stays, as a slow phone tells us only now and then.
+    this.trail = this.trail.filter(
+      (_, i, all) => !all[i + 1] || ms - all[i + 1].ms <= THROW_MS,
+    );
     this.trail.push({ x, y, ms });
   }
 
@@ -263,12 +266,14 @@ export class Body {
   release(ms: number) {
     if (this.state !== 'dragged') return;
     this.hang();
-    const recent = this.trail.filter((p) => ms - p.ms <= THROW_MS);
+    const { trail } = this;
     this.trail = [];
     this.ignore = [];
-    if (recent.length > 1) {
-      const first = recent[0];
-      const last = recent[recent.length - 1];
+    const since = trail.findIndex((p) => ms - p.ms <= THROW_MS);
+    // Not if the finger had stopped before it let go.
+    if (since >= 0 && trail.length > 1) {
+      const last = trail[trail.length - 1];
+      const first = trail[Math.min(since, trail.length - 2)];
       const seconds = Math.max(ms - first.ms, 16) / 1000;
       const vx = (last.x - first.x) / seconds;
       const vy = (last.y - first.y) / seconds;

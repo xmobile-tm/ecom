@@ -1335,5 +1335,6 @@
   "chatGroupMembers": "Yöneticiler",
   "chatRecentlyMentioned": "Son paylaşılanlar",
   "chatNothingMentioned": "Henüz sipariş veya ürün paylaşılmadı",
-  "chatGroupLoadFailed": "Yüklenemedi"
+  "chatGroupLoadFailed": "Yüklenemedi",
+  "mascotHide": "Max'i gizle"
 }

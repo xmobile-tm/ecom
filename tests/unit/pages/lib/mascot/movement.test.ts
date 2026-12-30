@@ -481,7 +481,8 @@ describe('dragging', () => {
     expect(max.body.y).toBeCloseTo(300 + 0.85 * 80);
     max.brain.dragTo(-500, 5000, 600);
     run(max, 1);
-    expect(max.body.x).toBeGreaterThan(0);
+    // With his arms, too.
+    expect(max.body.x).toBeCloseTo(0.3 * 80);
     expect(max.body.y).toBe(736);
   });
 
@@ -491,6 +492,16 @@ describe('dragging', () => {
     expect(body.vy).toBeCloseTo(-300);
     const fast = thrown(80, -80).body;
     expect(Math.hypot(fast.vx, fast.vy)).toBeCloseTo(20 * 80);
+  });
+
+  it('is thrown on a slow phone, which rarely tells where the finger is', () => {
+    const max = setUp(grid(0), { settings: PATIENT });
+    max.brain.grab(100, 500, 0);
+    max.brain.dragTo(130, 480, 60);
+    max.brain.dragTo(160, 460, 120);
+    max.brain.release(180);
+    expect(max.body.vx).toBeCloseTo(30 / 0.12);
+    expect(max.body.vy).toBeCloseTo(-20 / 0.12);
   });
 
   it('just falls when the finger had stopped', () => {
@@ -513,6 +524,24 @@ describe('dragging', () => {
     });
     expect(landed).toBe(true);
     expect(run(max, 20, () => still(max))).toBe(true);
+  });
+});
+
+describe('a finger resting on him', () => {
+  it('stops him and keeps him there until it is gone', () => {
+    const max = setUp(grid(0));
+    place(max, max.world.floor, 40);
+    max.brain.goTo(max.world.floor, 330);
+    run(max, 0.5);
+    max.brain.hold(true);
+    run(max, 1);
+    const { x } = max.body;
+    run(max, 60);
+    expect(max.body.x).toBe(x);
+    expect(max.body.state).toBe('idle');
+    expect(max.brain.resting).toBe(false);
+    max.brain.hold(false);
+    expect(run(max, 60, () => max.body.state !== 'idle')).toBe(true);
   });
 });
 

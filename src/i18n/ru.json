@@ -1337,5 +1337,6 @@
   "chatGroupMembers": "Администраторы",
   "chatRecentlyMentioned": "Недавно упомянутые",
   "chatNothingMentioned": "Заказы и товары пока не упоминали",
-  "chatGroupLoadFailed": "Не удалось загрузить"
+  "chatGroupLoadFailed": "Не удалось загрузить",
+  "mascotHide": "Скрыть Макса"
 }

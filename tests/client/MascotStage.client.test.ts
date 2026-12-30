@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import MascotStage from '@/pages/components/mascot/MascotStage';
+import { isMascotHidden, setMascotHidden } from '@/pages/lib/mascot/choice';
 import type { Pose } from '@/pages/lib/mascot/pose';
 import { STARTING_SETTINGS } from '@/pages/lib/mascot/settings';
 import { Dialog } from '@mui/material';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, screen } from '@testing-library/react';
 import mockRouter from 'next-router-mock';
 import { createElement, Fragment } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +53,27 @@ const framesIn = async (ms: number) => {
 
 const body = () => (draw.mock.lastCall![0] as Pose).body;
 const layer = () => screen.getByTestId('mascot');
+
+const area = () => screen.getByTestId('mascot-touch');
+const hideButton = () => screen.queryByRole('button', { name: 'Hide Max' });
+
+type Finger = Partial<PointerEventInit> & { ms?: number };
+
+/** Any finger event on him; `ms` is its time stamp. */
+const finger = (
+  type: 'Down' | 'Move' | 'Up' | 'Cancel',
+  { ms = performance.now(), ...where }: Finger = {},
+) => {
+  const event = createEvent[`pointer${type}`](area(), {
+    pointerId: 1,
+    isPrimary: true,
+    clientX: 500,
+    clientY: 700,
+    ...where,
+  });
+  Object.defineProperty(event, 'timeStamp', { value: ms });
+  fireEvent(area(), event);
+};
 
 const setTouchScreen = (touch: boolean) =>
   vi.spyOn(window, 'matchMedia').mockImplementation(
@@ -101,6 +123,9 @@ describe('MascotStage', () => {
       1000,
     );
     setTouchScreen(false);
+    // jsdom has none.
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    setMascotHidden(false);
     loadMax.mockClear().mockResolvedValue({});
     draw.mockClear();
     painters.mockClear();
@@ -239,8 +264,181 @@ describe('MascotStage', () => {
     expect(painters.mock.lastCall!.slice(2)).toEqual([110, 3]);
   });
 
+  describe('touching him', () => {
+    it('takes touches on his body only, and none while he is away', async () => {
+      const { rerender } = renderWithProviders(stage());
+      expect(area()).not.toBeVisible();
+      await wait(2500);
+      expect(area()).toBeVisible();
+      expect(area()).toHaveStyle({
+        pointerEvents: 'auto',
+        touchAction: 'none',
+        width: `${0.64 * 110}px`,
+        height: '110px',
+      });
+      const [x, y] = area()
+        .style.transform.match(/-?[\d.]+/g)!
+        .map(Number);
+      expect(x).toBeCloseTo(body().x - 0.32 * 110);
+      expect(y).toBeCloseTo(body().y - 110);
+      rerender(stage(true));
+      await wait(100);
+      expect(area()).not.toBeVisible();
+      rerender(stage(false));
+      await wait(1000);
+      expect(area()).toBeVisible();
+      await act(() => mockRouter.push('/cart'));
+      await wait(50);
+      expect(area()).not.toBeVisible();
+    });
+
+    it('keeps the browser from clicking, selecting and opening menus', async () => {
+      await start();
+      expect(fireEvent.touchStart(area())).toBe(false);
+      expect(fireEvent.mouseDown(area())).toBe(false);
+      expect(fireEvent.contextMenu(area())).toBe(false);
+      expect(fireEvent.touchStart(document.body)).toBe(true);
+    });
+
+    it('hops away on a tap, and frees what he covered at once', async () => {
+      await start();
+      finger('Down');
+      // A finger is never quite still.
+      finger('Move', { clientX: 504 });
+      expect(body().state).not.toBe('dragged');
+      finger('Up');
+      expect(area()).not.toBeVisible();
+      // He turns and crouches first.
+      await wait(650);
+      expect(body().state).toBe('air');
+      expect(area()).not.toBeVisible();
+      await wait(2500);
+      expect(area()).toBeVisible();
+      expect(hideButton()).toBeNull();
+    });
+
+    it('is dragged and thrown with the speed of the finger', async () => {
+      await start();
+      finger('Down', { ms: 1000 });
+      finger('Move', { clientX: 510, clientY: 690, ms: 1020 });
+      expect(body().state).toBe('dragged');
+      finger('Move', { clientX: 530, clientY: 400, ms: 1500 });
+      await wait(1000);
+      expect(body().x).toBeCloseTo(530, 0);
+      expect(hideButton()).toBeNull();
+      finger('Move', { clientX: 540, clientY: 400, ms: 2500 });
+      finger('Move', { clientX: 560, clientY: 400, ms: 2540 });
+      finger('Up', { clientX: 560, clientY: 400, ms: 2540 });
+      expect(body().state).toBe('air');
+      expect(body().vx).toBeCloseTo(500);
+      await wait(2000);
+      expect(body().on).not.toBeNull();
+    });
+
+    it('listens to the first finger only', async () => {
+      await start();
+      finger('Down', { pointerId: 2, isPrimary: false });
+      await wait(700);
+      expect(hideButton()).toBeNull();
+      finger('Down');
+      finger('Move', { clientY: 500 });
+      finger('Down', { pointerId: 2, isPrimary: false });
+      finger('Move', { pointerId: 2, clientX: 100, clientY: 100 });
+      finger('Up', { pointerId: 2, isPrimary: false });
+      await wait(500);
+      expect(body().state).toBe('dragged');
+      expect(body().x).toBeCloseTo(500, 0);
+      finger('Up');
+      expect(body().state).toBe('air');
+    });
+
+    it('ignores the other mouse buttons', async () => {
+      await start();
+      finger('Down', { button: 2 });
+      finger('Move', { clientY: 500 });
+      expect(body().state).not.toBe('dragged');
+    });
+
+    it('falls when the browser takes the finger away, and that is no tap', async () => {
+      await start();
+      finger('Down');
+      finger('Cancel');
+      await wait(300);
+      expect(body().on?.id).toBe('floor');
+      expect(area()).toBeVisible();
+      finger('Down');
+      finger('Move', { clientY: 400 });
+      fireEvent.lostPointerCapture(area(), { pointerId: 1 });
+      expect(body().state).toBe('air');
+    });
+
+    it('is let go when a dialog opens over him', async () => {
+      const { rerender } = await start();
+      finger('Down');
+      finger('Move', { clientY: 400 });
+      rerender(stage(true));
+      await wait(100);
+      expect(body().state).toBe('air');
+    });
+
+    it('shows the "x" after a long press, which hides him for good', async () => {
+      await start();
+      finger('Down');
+      await wait(500);
+      expect(hideButton()).toBeNull();
+      await wait(200);
+      expect(hideButton()).toBeVisible();
+      finger('Up');
+      await wait(1000);
+      // It was no tap: he is still there.
+      expect(body().on?.id).toBe('floor');
+      expect(area()).toBeVisible();
+      expect(layer()).not.toContainElement(hideButton());
+      expect(hideButton()).toHaveStyle({ width: '44px', height: '44px' });
+      expect(isMascotHidden()).toBe(false);
+      fireEvent.pointerDown(hideButton()!);
+      fireEvent.click(hideButton()!);
+      expect(isMascotHidden()).toBe(true);
+      expect(localStorage.getItem('mascotHidden')).toBe('true');
+    });
+
+    it.each<[string, () => unknown]>([
+      ['a touch elsewhere', () => fireEvent.pointerDown(document.body)],
+      ['a scroll', () => fireEvent.scroll(window)],
+      ['a page change', () => act(() => mockRouter.push('/sale'))],
+      ['a few seconds', () => wait(5000)],
+      [
+        'a drag',
+        () => {
+          finger('Down');
+          finger('Move', { clientY: 500 });
+        },
+      ],
+    ])('takes the "x" away after %s', async (_, happens) => {
+      await start();
+      finger('Down');
+      await wait(700);
+      finger('Up');
+      await wait(2000);
+      expect(hideButton()).toBeVisible();
+      await happens();
+      expect(hideButton()).toBeNull();
+      expect(isMascotHidden()).toBe(false);
+    });
+
+    it('is dragged when the finger moves after a long press', async () => {
+      await start();
+      finger('Down');
+      await wait(700);
+      finger('Move', { clientY: 500 });
+      expect(hideButton()).toBeNull();
+      expect(body().state).toBe('dragged');
+    });
+  });
+
   it('leaves nothing running when removed', async () => {
     const { unmount } = await start();
+    finger('Down');
     unmount();
     expect(await framesIn(2000)).toBe(0);
     fireEvent.scroll(window);

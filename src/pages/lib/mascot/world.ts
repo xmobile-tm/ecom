@@ -47,8 +47,10 @@ export interface Measured {
 
 // All in body heights.
 const BODY_HALF = 0.32;
-/** Closest his middle comes to the end of a surface or the screen. */
+/** Closest his middle comes to the end of a surface. */
 const INSET = 0.13;
+/** And to the side of the screen, where his arms would be cut off. */
+const SCREEN_INSET = 0.3;
 /** Closest to the end that a stop or a landing is planned. */
 const EDGE = 0.2;
 const MIN_WIDTH = 0.6;
@@ -129,8 +131,9 @@ export class World {
   /** Where his middle can be on a surface; `planned` keeps off the very end. */
   range(surface: SurfaceBox, planned = false): [number, number] {
     const inset = (planned ? EDGE : INSET) * this.size;
-    const left = Math.max(surface.left, 0) + inset;
-    const right = Math.min(surface.right, this.width) - inset;
+    const side = SCREEN_INSET * this.size;
+    const left = Math.max(surface.left + inset, side);
+    const right = Math.min(surface.right - inset, this.width - side);
     return left <= right
       ? [left, right]
       : [mix(left, right, 0.5), mix(left, right, 0.5)];

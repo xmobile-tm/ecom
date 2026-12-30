@@ -1335,5 +1335,6 @@
   "chatGroupMembers": "Admins",
   "chatRecentlyMentioned": "Recently mentioned",
   "chatNothingMentioned": "No orders or products mentioned yet",
-  "chatGroupLoadFailed": "Couldn't load"
+  "chatGroupLoadFailed": "Couldn't load",
+  "mascotHide": "Hide Max"
 }
