@@ -98,7 +98,8 @@ export class Touch {
     // Sitting, he is lower than when he stands.
     const top = y - size + (pose.down * size) / TALL;
     area.style.width = `${TOUCH_WIDTH * size}px`;
-    area.style.height = `${size}px`;
+    // Down to the edge he sits on: his boots may hang beside a heart button.
+    area.style.height = `${y - top}px`;
     area.style.transform = `translate(${x - (TOUCH_WIDTH / 2) * size}px, ${top}px)`;
 
     if (!this.asking) return;

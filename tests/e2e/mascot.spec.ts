@@ -40,8 +40,6 @@ const TABLET = {
 const CATEGORY = `/product-category/${E2E_MASCOT.categorySlug}`;
 /** His feet are this far below the finger he hangs from, in body heights. */
 const HANG = 0.85;
-/** Sitting, he reaches this far below the edge, in body heights. */
-const SEATED = 0.3;
 
 interface Point {
   x: number;
@@ -49,7 +47,7 @@ interface Point {
 }
 
 const layer = (page: Page) => page.getByTestId('mascot');
-/** As big as his body, and always over it. */
+/** Always over his body, down to what he stands or sits on. */
 const body = (page: Page) => page.getByTestId('mascot-touch');
 const hideButton = (page: Page) =>
   page.getByRole('button', { name: 'Скрыть Макса' });
@@ -171,10 +169,7 @@ async function feetBelow(page: Page, surface: Locator) {
 
 /** On its edge, standing or sitting. */
 async function expectOn(page: Page, surface: Locator) {
-  const { height } = await boxOf(body(page));
-  const feet = await feetBelow(page, surface);
-  expect(feet).toBeGreaterThan(-2);
-  expect(feet).toBeLessThan(SEATED * height);
+  expect(Math.abs(await feetBelow(page, surface))).toBeLessThan(2);
 }
 
 /**
@@ -466,6 +461,45 @@ test.describe('Max on a phone', () => {
     expect(await same.evaluate((element) => element.isConnected)).toBe(true);
     await expect(layer(page)).toHaveCount(1);
     expect(downloads).toHaveLength(before);
+  });
+
+  test('stays behind the search bar when he is pulled up to it', async ({
+    page,
+  }) => {
+    await openWithMax(page, '/');
+    const search = page.locator('[data-mascot-ceiling] input');
+    const at = await middleOf(search);
+    const finger = await Finger.of(page);
+    await finger.carry({ x: at.x, y: at.y + 60 });
+    const { y, height } = await boxOf(body(page));
+    expect(y).toBeLessThan(at.y);
+    expect(y + height).toBeGreaterThan(at.y);
+    expect(await isOnTop(search, at)).toBe(true);
+    await finger.up();
+  });
+
+  test('is gone on the "update required" screen of the app', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      (window as any).ReactNativeWebView = {
+        postMessage: (): void => undefined,
+      };
+    });
+    await page.route('**/api/app-version', (route) =>
+      route.fulfill({
+        json: { hardMinVersion: '99.0.0', softMinVersion: '99.0.0' },
+      }),
+    );
+    await openWithMax(page, CATEGORY);
+    await page.evaluate(() =>
+      window.postMessage(
+        JSON.stringify({ type: 'APP_VERSION', payload: '1.0.0' }),
+        '*',
+      ),
+    );
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(layer(page)).toHaveCount(0);
   });
 
   test('a guest downloads nothing of him', async ({ page }) => {

@@ -56,6 +56,9 @@ class Show {
 
   private covered = false;
 
+  /** Bottom of the app bar, as last given to the layer. */
+  private ceiling = 0;
+
   private readonly stopWatching: () => void;
 
   private readonly layer: HTMLElement;
@@ -196,6 +199,12 @@ class Show {
     }
     this.painter.draw(pose);
     this.touch.place(pose);
+    // He goes behind the app bar. On a phone it is a part of the page, so the
+    // order of the layers doesn't do that, and he would cover the search field.
+    if (world.ceiling !== this.ceiling) {
+      this.ceiling = world.ceiling;
+      this.layer.style.clipPath = `inset(${world.ceiling}px 0 0)`;
+    }
 
     // Not in the middle of a blink either.
     if (!brain.resting || pose.face.open < 0.9) this.lastMove = now;

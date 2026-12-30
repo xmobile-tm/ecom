@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
 import MascotStage from '@/pages/components/mascot/MascotStage';
+import type { Brain } from '@/pages/lib/mascot/brain';
 import { isMascotHidden, setMascotHidden } from '@/pages/lib/mascot/choice';
-import type { Pose } from '@/pages/lib/mascot/pose';
+import { TALL, type Pose } from '@/pages/lib/mascot/pose';
 import { STARTING_SETTINGS } from '@/pages/lib/mascot/settings';
+import { Touch } from '@/pages/lib/mascot/touch';
 import { Dialog } from '@mui/material';
 import { act, createEvent, fireEvent, screen } from '@testing-library/react';
 import mockRouter from 'next-router-mock';
@@ -149,6 +151,21 @@ describe('MascotStage', () => {
     expect(layer()).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('goes behind the app bar, also when it moves', async () => {
+    const bar = document.createElement('div');
+    bar.setAttribute('data-mascot-ceiling', '');
+    let bottom = 150;
+    bar.getBoundingClientRect = () => new DOMRect(0, 0, 1000, bottom);
+    document.body.append(bar);
+    await start();
+    expect(layer().style.clipPath).toBe('inset(150px 0 0)');
+    bottom = 70;
+    fireEvent.scroll(window);
+    await wait(50);
+    expect(layer().style.clipPath).toBe('inset(70px 0 0)');
+    bar.remove();
+  });
+
   it('does not appear when his picture fails to load', async () => {
     loadMax.mockRejectedValue(new Error('offline'));
     await start();
@@ -287,8 +304,8 @@ describe('MascotStage', () => {
         pointerEvents: 'auto',
         touchAction: 'none',
         width: `${0.64 * 110}px`,
-        height: '110px',
       });
+      expect(parseFloat(area().style.height)).toBeCloseTo(110);
       const [x, y] = area()
         .style.transform.match(/-?[\d.]+/g)!
         .map(Number);
@@ -303,6 +320,19 @@ describe('MascotStage', () => {
       await act(() => mockRouter.push('/cart'));
       await wait(50);
       expect(area()).not.toBeVisible();
+    });
+
+    it('takes no touches below the edge he sits on', () => {
+      const element = document.createElement('div');
+      const world = { size: 100, width: 1000, ceiling: 0, floor: { top: 700 } };
+      const sitting = { x: 500, y: 400, state: 'sit', free: true, world };
+      const touch = new Touch(element, document.createElement('button'), {
+        body: sitting,
+      } as unknown as Brain);
+      touch.place({ down: 0.3 * TALL } as Pose);
+      expect(element.style.transform).toBe('translate(468px, 330px)');
+      expect(element.style.height).toBe('70px');
+      touch.stop();
     });
 
     it('keeps the browser from clicking, selecting and opening menus', async () => {
