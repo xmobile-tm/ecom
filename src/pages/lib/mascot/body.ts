@@ -367,9 +367,11 @@ export class Body {
     const [left, right] = world.range(on);
     const away = clamp(this.target, left, right) - this.x;
     const distance = Math.abs(away);
+    // One more step also makes him faster, so he needs more room to stop.
+    const swing = Math.min(this.swing + dt / settings.startTime, 1);
     if (
       distance > CLOSE * world.size &&
-      distance > this.braking + this.speed * this.swing * dt
+      distance > this.brakingFrom(swing) + this.speed * swing * dt
     ) {
       this.face = Math.sign(away);
       this.hurry = this.hurry && distance > world.size;
@@ -390,15 +392,14 @@ export class Body {
     return 0;
   }
 
-  /** Pixels he still moves if he stops walking now. */
-  private get braking() {
-    const { stopTime } = this.settings;
-    return (this.speed * this.swing * this.swing * stopTime) / 2;
+  /** Pixels he still moves if he stops walking at this `swing`. */
+  private brakingFrom(swing: number) {
+    return (this.speed * swing * swing * this.settings.stopTime) / 2;
   }
 
   /** Where he comes to a stop if he stops walking now. */
   get stopsAt() {
-    return this.x + Math.sign(this.turn) * this.braking;
+    return this.x + Math.sign(this.turn) * this.brakingFrom(this.swing);
   }
 
   /** Pixels per second at full swing. */

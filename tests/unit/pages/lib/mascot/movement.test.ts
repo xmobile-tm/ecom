@@ -638,6 +638,120 @@ describe('a tap', () => {
   });
 });
 
+describe('speeding up and stopping', () => {
+  const pairs = [0.05, 0.25, 1].flatMap((startTime) =>
+    [0.05, 0.22, 1].map((stopTime) => ({ startTime, stopTime })),
+  );
+
+  it.each(pairs)(
+    'takes the set time and never walks past the goal: %o',
+    (times) => {
+      // Short, walking and running distances.
+      [0.5, 1, 2, 3.58, 5].forEach((heights) => {
+        const max = setUp(
+          { ...DEMO, surfaces: [] },
+          { size: 110, settings: { ...times, ...PATIENT } },
+        );
+        const { body, brain, world } = max;
+        place(max, world.floor, 100);
+        const goal = 100 + heights * 110;
+        brain.goTo(world.floor, goal);
+        let up = 0;
+        let last = 0;
+        const arrived = run(max, 20, () => {
+          const change = body.swing - last;
+          last = body.swing;
+          up = Math.max(up, change);
+          expect(body.x).toBeLessThan(goal + 0.1);
+          return still(max);
+        });
+        expect(arrived).toBe(true);
+        expect(goal - body.x).toBeLessThan(0.06 * 110);
+        expect(TICK / up).toBeCloseTo(times.startTime);
+      });
+    },
+  );
+
+  it.each([0.05, 0.22, 1])(
+    'stops in %f s, where he said he would or before',
+    (stopTime) => {
+      const max = setUp(
+        { ...DEMO, surfaces: [] },
+        { size: 110, settings: { stopTime, ...PATIENT } },
+      );
+      const { body, brain, world } = max;
+      place(max, world.floor, 100);
+      brain.goTo(world.floor, 900);
+      run(max, 2);
+      expect(body.swing).toBe(1);
+      const { x, stopsAt } = body;
+      brain.hold(true);
+      let seconds = 0;
+      run(max, 3, () => {
+        seconds += TICK;
+        return body.swing === 0;
+      });
+      expect(Math.abs(seconds - stopTime)).toBeLessThan(2 * TICK);
+      expect(body.x).toBeGreaterThan(x);
+      expect(body.x).toBeLessThan(stopsAt + 1);
+    },
+  );
+
+  it.each([0.05, 1])(
+    'hops away when tapped while he runs, stopping in %f s',
+    (stopTime) => {
+      for (let seed = 1; seed <= 10; seed += 1) {
+        const max = setUp(grid(0), {
+          settings: { stopTime, ...PATIENT },
+          seed,
+        });
+        place(max, max.world.floor, 40);
+        max.brain.goTo(max.world.floor, 330, true);
+        run(max, 0.8);
+        max.brain.tap();
+        expect(run(max, 4, () => max.body.state === 'air')).toBe(true);
+        expect(run(max, 8, () => max.body.on != null)).toBe(true);
+      }
+    },
+  );
+});
+
+describe('the short pause', () => {
+  it.each([0.1, 0.3, 3])('is %f s before he drops in', (shortRest) => {
+    const max = setUp(DEMO, {
+      size: 110,
+      settings: { shortRest, ...PATIENT },
+    });
+    // He came by himself, so he has a long rest ahead that is cut short.
+    expect(run(max, 10, () => max.body.state === 'idle')).toBe(true);
+    max.brain.pageJumped();
+    const { scrollWait } = max.body.settings;
+    let seconds = 0;
+    run(max, 10, () => {
+      seconds += TICK;
+      return max.body.state === 'air';
+    });
+    expect(Math.abs(seconds - scrollWait - shortRest)).toBeLessThan(4 * TICK);
+  });
+
+  it.each([0.1, 0.3, 3])('is %f s after he stood up', (shortRest) => {
+    const max = setUp(DEMO, {
+      size: 110,
+      settings: { shortRest, sitWeight: 0, jumpWeight: 0, runWeight: 0 },
+    });
+    place(max, max.surface('c1'), 80);
+    max.body.sit();
+    expect(max.body.state).toBe('sit');
+    expect(run(max, 20, () => max.body.state === 'idle')).toBe(true);
+    let seconds = 0;
+    run(max, 10, () => {
+      seconds += TICK;
+      return max.brain.goal != null;
+    });
+    expect(Math.abs(seconds - shortRest)).toBeLessThan(4 * TICK);
+  });
+});
+
 describe('sitting', () => {
   const CARD: Measured = {
     width: 375,
