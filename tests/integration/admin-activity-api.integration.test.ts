@@ -458,6 +458,79 @@ describe('Admin activity read APIs (integration)', () => {
     });
   });
 
+  describe('a Helper', () => {
+    let helperId: string;
+    const day = shiftDay(localDay(new Date()), -5);
+    const suggestedAt = new Date(`${day}T10:00:00Z`);
+
+    beforeAll(async () => {
+      helperId = (await makeAdmin('ActApi Helper', { grade: 'HELPER' })).id;
+      const suggestion = (id: string, status: 'REJECTED' | 'REPLACED') => ({
+        id,
+        status,
+        authorId: helperId,
+        authorName: 'ActApi Helper',
+        action: 'price.edit',
+        itemType: 'price',
+        itemId: 'act-price',
+        field: 'name',
+        oldValue: 'a',
+        newValue: 'b',
+        groupId: 'act-group',
+        createdAt: suggestedAt,
+        expiresAt: suggestedAt,
+      });
+      await prisma.suggestion.createMany({
+        data: [
+          suggestion('act-s1', 'REJECTED'),
+          suggestion('act-s2', 'REJECTED'),
+          suggestion('act-s3', 'REPLACED'),
+        ],
+      });
+      await prisma.adminActivity.create({
+        data: {
+          userId: idleAdminId,
+          userName: 'ActApi Idle',
+          entity: 'PRICE',
+          action: 'DECLINE',
+          entityId: 'act-price',
+          meta: { name: 'x', suggestedById: helperId },
+        },
+      });
+    });
+
+    afterAll(async () => {
+      await prisma.suggestion.deleteMany({ where: { authorId: helperId } });
+      await prisma.user.deleteMany({ where: { id: helperId } });
+    });
+
+    it('is counted by suggestions, without replaced drafts', async () => {
+      const { body } = await get('staff', superToken);
+      const card = body.data.find((m: { id: string }) => m.id === helperId);
+      expect(card).toMatchObject({ totalSuggestions: 2, totalChanges: 0 });
+
+      const heatmap = await get('heatmap', superToken, { userId: helperId });
+      expect(heatmap.body.data.days).toEqual([
+        { date: day, changes: 2, chats: 0 },
+      ]);
+    });
+
+    it('has the decisions on their suggestions in their feed', async () => {
+      const { body } = await get('feed', superToken, { userId: helperId });
+      expect(body.data.items).toHaveLength(1);
+      expect(body.data.items[0]).toMatchObject({
+        userName: 'ActApi Idle',
+        action: 'DECLINE',
+      });
+      // And it stays the admin's own entry.
+      const own = await get('feed', superToken, {
+        userId: idleAdminId,
+        action: 'DECLINE',
+      });
+      expect(own.body.data.items).toHaveLength(1);
+    });
+  });
+
   describe('retention', () => {
     it('deletes only rows past 13 months, across several batches', async () => {
       const monthsAgo = (months: number) => {

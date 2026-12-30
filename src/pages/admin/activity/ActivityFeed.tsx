@@ -10,9 +10,17 @@ import {
   activitySentence,
   formatActivityTime,
   StaffMember,
+  suggestionReply,
   Translate,
 } from '@/pages/lib/adminActivity';
-import { colors, fontClassName, hairline, muted } from '@/styles/theme';
+import {
+  colors,
+  fill,
+  fontClassName,
+  hairline,
+  muted,
+  navy,
+} from '@/styles/theme';
 import {
   Box,
   Button,
@@ -62,6 +70,10 @@ export default function ActivityFeed({
     onFiltersChange({ ...filters, ...patch });
   const hasFilters = Object.values(filters).some((value) => value != null);
   const badRange = isDateRangeInvalid(filters);
+  const rows = items.map((row) => ({
+    row,
+    reply: suggestionReply(row, translate),
+  }));
 
   return (
     <Box className="flex flex-col gap-3">
@@ -163,7 +175,7 @@ export default function ActivityFeed({
           border: `1px solid ${hairline}`,
         }}
       >
-        {items.map((row) => (
+        {rows.map(({ row, reply }) => (
           <Box
             component="li"
             key={row.id}
@@ -191,19 +203,41 @@ export default function ActivityFeed({
                   {` (${t('activityRemovedAccount')})`}
                 </Box>
               )}
-              {` ${activitySentence(row, translate)}`}
+              {` ${reply ? t(reply.verbKey) : activitySentence(row, translate)}`}
             </Typography>
-            {row.meta?.suggestedBy && row.meta?.approvedBy && (
+            {reply && (
+              <Box
+                component="blockquote"
+                sx={{
+                  m: 0,
+                  mt: 0.5,
+                  px: 1.5,
+                  py: 1,
+                  borderLeft: `3px solid ${navy}`,
+                  borderRadius: '4px 10px 10px 4px',
+                  backgroundColor: fill,
+                }}
+              >
+                <Typography
+                  fontSize={14}
+                  className={fontClassName.className}
+                  sx={{ overflowWrap: 'anywhere' }}
+                >
+                  <Box component="span" sx={{ fontWeight: 700 }}>
+                    {reply.suggestedBy}
+                  </Box>
+                  {` ${t('activitySuggested')} ${reply.sentence}`}
+                </Typography>
+              </Box>
+            )}
+            {reply?.reason && (
               <Typography
                 fontSize={13}
                 color={muted}
                 className={fontClassName.className}
                 sx={{ overflowWrap: 'anywhere' }}
               >
-                {t('activityApprovedSuggestion', {
-                  approvedBy: String(row.meta.approvedBy),
-                  suggestedBy: String(row.meta.suggestedBy),
-                })}
+                {t('approvalReasonLabel', { reason: reply.reason })}
               </Typography>
             )}
           </Box>

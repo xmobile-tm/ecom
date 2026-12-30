@@ -19,6 +19,7 @@ const staff: StaffMember[] = [
     lastSeenAt: new Date().toISOString(),
     online: true,
     totalChanges: 42,
+    totalSuggestions: 0,
     customersAnswered: 7,
   },
   {
@@ -28,6 +29,7 @@ const staff: StaffMember[] = [
     lastSeenAt: new Date(Date.now() - 5 * 60_000).toISOString(),
     online: false,
     totalChanges: 3,
+    totalSuggestions: 0,
     customersAnswered: 0,
   },
   {
@@ -37,6 +39,7 @@ const staff: StaffMember[] = [
     lastSeenAt: null,
     online: false,
     totalChanges: 0,
+    totalSuggestions: 0,
     customersAnswered: 0,
   },
 ];
@@ -82,7 +85,14 @@ describe('StaffCards', () => {
   it('badges a Helper, without presence or customers answered', () => {
     renderWithProviders(
       createElement(StaffCards, {
-        staff: [{ ...staff[1], grade: 'HELPER', name: 'Dowlet' }],
+        staff: [
+          {
+            ...staff[1],
+            grade: 'HELPER',
+            name: 'Dowlet',
+            totalSuggestions: 9,
+          },
+        ],
         selectedId: undefined,
         onSelect: vi.fn(),
       }),
@@ -90,7 +100,9 @@ describe('StaffCards', () => {
 
     const card = screen.getByRole('button', { name: /Dowlet/ });
     expect(within(card).getByText('Helper')).toBeTruthy();
-    expect(within(card).getByText('Changes')).toBeTruthy();
+    expect(within(card).getByText('Suggestions')).toBeTruthy();
+    expect(within(card).getByText('9')).toBeTruthy();
+    expect(within(card).queryByText('Changes')).toBeNull();
     expect(within(card).queryByText(/Last seen/)).toBeNull();
     expect(within(card).queryByText('Customers answered')).toBeNull();
   });
@@ -138,6 +150,23 @@ describe('ActivityHeatmap', () => {
     ).toBeTruthy();
     expect(screen.getAllByRole('button')).toHaveLength(7);
     expect(screen.getByText('Click a day to filter the feed')).toBeTruthy();
+  });
+
+  it('counts suggestions for a Helper, whose days are not a filter', () => {
+    renderWithProviders(
+      createElement(ActivityHeatmap, {
+        ...props,
+        isHelper: true,
+        selectedDay: undefined,
+        onSelectDay: vi.fn(),
+      }),
+    );
+
+    const cell = screen.getByRole('button', {
+      name: '06.10.2026: suggestions 5',
+    });
+    expect((cell as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('Click a day to filter the feed')).toBeNull();
   });
 
   it('picks a day on click and clears it on a second click', async () => {
@@ -221,31 +250,79 @@ describe('ActivityFeed', () => {
     ).toBeTruthy();
   });
 
-  it('names the approver and the Helper only on an approved suggestion', () => {
-    const approved: ActivityRow = {
-      ...rows[1],
+  const suggested = {
+    suggestionId: 's1',
+    suggestedById: 'h1',
+    suggestedBy: 'Dowlet',
+  };
+  const priceChange = {
+    name: 'TEST-price',
+    changes: { price: { from: '20', to: '22' } },
+  };
+  const listItem = (text: string) =>
+    screen
+      .getAllByRole('listitem')
+      .find((item) => item.textContent?.includes(text))!;
+
+  it('shows an accepted suggestion as a reply that quotes it', () => {
+    const accepted: ActivityRow = {
+      ...rows[0],
       id: 'r3',
-      userId: 'a1',
-      userName: 'Aman',
-      meta: {
-        name: 'Nokia',
-        suggestionId: 's1',
-        suggestedById: 'h1',
-        suggestedBy: 'Dowlet',
-        approvedBy: 'Aman',
-      },
+      meta: { ...priceChange, ...suggested, approvedBy: 'Aman' },
     };
-    renderWithProviders(
+    const { container } = renderWithProviders(
+      createElement(ActivityFeed, { ...baseProps, items: [...rows, accepted] }),
+    );
+
+    // The admins' own changes are not replies.
+    expect(container.querySelectorAll('blockquote')).toHaveLength(1);
+    expect(container.querySelector('blockquote')!.textContent).toBe(
+      'Dowlet suggested: Editing price TEST-price: price (USD): $20 → $22',
+    );
+    expect(listItem('TEST-price').textContent).toContain('Aman accepted:');
+  });
+
+  it('shows a declined suggestion the same way, with the reason', () => {
+    const declined = (id: string, meta: object): ActivityRow => ({
+      ...rows[0],
+      id,
+      action: 'DECLINE',
+      meta: { ...suggested, declinedBy: 'Aman', ...meta },
+    });
+    const { container } = renderWithProviders(
       createElement(ActivityFeed, {
         ...baseProps,
-        items: [...rows, approved],
+        items: [
+          declined('d1', {
+            ...priceChange,
+            suggestedAction: 'UPDATE',
+            declineReason: 'approvalReasonWrongPrice',
+          }),
+          declined('d2', {
+            name: 'Old price',
+            suggestedAction: 'DELETE',
+            declineReason: 'Still in use',
+          }),
+          declined('d3', {
+            name: 'approvalItemGone',
+            suggestedAction: 'UPDATE',
+          }),
+        ],
       }),
     );
 
-    expect(screen.getAllByText(/Approved by .+, suggested by/)).toHaveLength(1);
-    expect(
-      screen.getByText('Approved by Aman, suggested by Dowlet'),
-    ).toBeTruthy();
+    const quotes = [...container.querySelectorAll('blockquote')].map(
+      (quote) => quote.textContent,
+    );
+    expect(quotes[0]).toBe(
+      'Dowlet suggested: Editing price TEST-price: price (USD): $20 → $22',
+    );
+    expect(quotes[1]).toBe('Dowlet suggested: Deleting price Old price');
+    expect(quotes[2]).not.toContain('approvalItemGone');
+    expect(listItem('TEST-price').textContent).toContain('Aman declined:');
+    expect(screen.getByText('Reason: Wrong price')).toBeTruthy();
+    expect(screen.getByText('Reason: Still in use')).toBeTruthy();
+    expect(screen.getAllByText(/^Reason:/)).toHaveLength(2);
   });
 
   it('shows the empty state only when nothing is loading', () => {

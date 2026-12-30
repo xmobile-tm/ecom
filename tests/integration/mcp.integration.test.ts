@@ -2003,20 +2003,34 @@ describe('MCP server and its OAuth flow (integration)', () => {
           meta: { via: 'mcp', kind: 'CANCEL', reason: 'private' },
         },
       });
+      const declined = await prisma.adminActivity.create({
+        data: {
+          userName: 'MCP test',
+          entity: 'PRICE',
+          action: 'DECLINE',
+          meta: { name: 'Never changed' },
+        },
+      });
       try {
-        const anyone = data<{ changes: { entity: string }[] }>(
+        const anyone = data<{
+          changes: { entity: string; action: string }[];
+        }>(
           await tool(live.access_token, 'list_recent_changes', {
             madeBy: 'anyone',
             limit: 50,
           }),
         );
         expect(anyone.changes.some((c) => c.entity === 'ORDER')).toBe(false);
+        // A declined suggestion is not a change.
+        expect(anyone.changes.some((c) => c.action === 'DECLINE')).toBe(false);
         const asked = await tool(live.access_token, 'list_recent_changes', {
           entity: 'ORDER',
         });
         expect(asked.isError).toBe(true);
       } finally {
-        await prisma.adminActivity.delete({ where: { id: order.id } });
+        await prisma.adminActivity.deleteMany({
+          where: { id: { in: [order.id, declined.id] } },
+        });
       }
     });
   });

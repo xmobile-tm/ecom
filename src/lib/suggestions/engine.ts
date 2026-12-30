@@ -6,6 +6,7 @@ import dbClient from '@/lib/dbClient';
 import type { Revalidatable } from '@/lib/revalidate';
 import { Prisma, Suggestion, SuggestionStatus } from '@prisma/client';
 
+import { recordSuggestionsDeclined } from './declineActivity';
 import './handlers';
 import {
   DEAD_PARENT,
@@ -819,13 +820,27 @@ export async function rejectSuggestion(
   // A row that is already over must not be turned into a rejected one.
   await failStuckSuggestions();
   await expireSuggestions();
+  const dependents = await waitingDependents(id);
+  const decidedAt = new Date();
   const moved = await move(id, ['WAITING'], {
     status: 'REJECTED',
     deciderId: decider.id,
     deciderName: decider.name,
-    decidedAt: new Date(),
+    decidedAt,
     reason: reason?.trim() || null,
   });
+  if (moved) {
+    // Only those this call closed: a child may have been decided meanwhile.
+    const declined = await dbClient.suggestion.findMany({
+      where: {
+        id: { in: [id, ...dependents.map((row) => row.id)] },
+        status: 'REJECTED',
+        decidedAt,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    await recordSuggestionsDeclined(declined, decider);
+  }
   const suggestion = await find(id);
   if (!suggestion) return no('NOT_FOUND');
   return moved ? { ok: true, suggestion } : no('NOT_WAITING', { suggestion });

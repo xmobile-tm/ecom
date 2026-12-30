@@ -145,8 +145,10 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
             )}
             <Box className="flex flex-row gap-6">
               <Stat
-                value={member.totalChanges}
-                label={t('activityChangesLabel')}
+                value={helper ? member.totalSuggestions : member.totalChanges}
+                label={t(
+                  helper ? 'activitySuggestionsLabel' : 'activityChangesLabel',
+                )}
               />
               {/* A Helper does not answer customers as support. */}
               {!helper && (

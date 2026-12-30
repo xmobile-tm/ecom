@@ -270,6 +270,65 @@ describe('Product and price suggestion handlers (integration)', () => {
       suggestion: { status: 'REJECTED', reason: 'Wrong price' },
     });
     expect((await priceRow()).price).toBe('100');
+
+    const log = await activity();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      userName: 'Boss',
+      entity: 'PRICE',
+      action: 'DECLINE',
+      entityId: priceId,
+    });
+    expect(log[0].meta).toEqual({
+      name: `${RUN} Phone ${n}`,
+      // What was asked for, though none of it was done.
+      changes: {
+        price: { from: '100', to: '110' },
+        priceInTmt: { from: '2000', to: '2200' },
+      },
+      suggestedAction: 'UPDATE',
+      suggestionId: card.id,
+      suggestedById: ann.id,
+      suggestedBy: 'Ann',
+      declinedBy: 'Boss',
+      declineReason: 'Wrong price',
+    });
+    // A second decline does nothing, so it is not logged either.
+    await engine.rejectSuggestion(card.id, boss);
+    expect(await activity()).toHaveLength(1);
+  });
+
+  it('logs what was declined on a product and a deletion', async () => {
+    const stock = await made(ann, 'product.stock', productId, 'stock', true);
+    await engine.rejectSuggestion(stock.id, boss);
+    const text = await made(
+      ann,
+      'product.description',
+      productId,
+      'description.ru',
+      'Длинный текст',
+    );
+    await engine.rejectSuggestion(text.id, boss);
+    const gone = await made(ann, 'price.delete', freePriceId, 'delete', true);
+    await engine.rejectSuggestion(gone.id, boss);
+
+    const metaOf = async (id: string) =>
+      (await activity()).find(
+        (row) => (row.meta as { suggestionId: string }).suggestionId === id,
+      )!.meta;
+    expect(await metaOf(stock.id)).toMatchObject({
+      name: `Phone ${n}`,
+      suggestedAction: 'UPDATE',
+      changes: { outOfStock: { from: false, to: true } },
+    });
+    expect(await metaOf(text.id)).toMatchObject({
+      changes: {},
+      edited: ['description'],
+    });
+    expect(await metaOf(gone.id)).toMatchObject({
+      name: `${RUN} Spare ${n}`,
+      suggestedAction: 'DELETE',
+    });
   });
 
   it('refuses a second Helper on a field and replaces the same one', async () => {

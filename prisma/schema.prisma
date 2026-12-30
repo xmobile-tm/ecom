@@ -72,6 +72,7 @@ enum AdminActivityAction {
   CREATE
   UPDATE
   DELETE
+  DECLINE // a Helper's suggestion; `meta.suggestedAction` is what it asked for
 }
 
 model AdminActivity {
