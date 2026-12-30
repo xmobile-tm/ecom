@@ -4,4 +4,5 @@ require('http')
   .listen(Number(process.env.STUB_WS_PORT), () =>
     console.log('stub ws: ready'),
   );
+
 process.on('SIGTERM', () => process.exit(0));
