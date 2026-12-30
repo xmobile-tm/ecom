@@ -32,7 +32,7 @@ CREATE INDEX "CustomerNote_customerId_createdAt_idx" ON "CustomerNote"("customer
 
 CREATE INDEX "CustomerNote_authorId_idx" ON "CustomerNote"("authorId");
 
-CREATE INDEX "ChatSession_pinnedMessageId_idx" ON "ChatSession"("pinnedMessageId");
+CREATE UNIQUE INDEX "ChatSession_pinnedMessageId_key" ON "ChatSession"("pinnedMessageId");
 
 ALTER TABLE "ChatSession" ADD CONSTRAINT "ChatSession_pinnedMessageId_fkey" FOREIGN KEY ("pinnedMessageId") REFERENCES "ChatMessage"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
