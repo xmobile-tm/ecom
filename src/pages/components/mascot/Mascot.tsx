@@ -1,6 +1,8 @@
-import { isStaffGrade } from '@/lib/roles';
 import { useMascotHidden } from '@/pages/lib/mascot/choice';
-import { useMascotSettings } from '@/pages/lib/mascot/useMascotSettings';
+import {
+  canMascotAppear,
+  useMascotSettings,
+} from '@/pages/lib/mascot/useMascotSettings';
 import { useUserContext } from '@/pages/lib/UserContext';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import dynamic from 'next/dynamic';
@@ -50,12 +52,6 @@ function usePageIdle() {
   return idle;
 }
 
-/** Only some browsers tell; Max is shown when they don't. */
-const enoughMemory = (gigabytes: number) => {
-  const { deviceMemory } = navigator as Navigator & { deviceMemory?: number };
-  return deviceMemory == null || deviceMemory >= gigabytes;
-};
-
 /** Decides whether Max, the character that lives on the shop's pages, is shown. */
 export default function Mascot() {
   const { pathname } = useRouter();
@@ -69,11 +65,6 @@ export default function Mascot() {
   // First everything that needs no network.
   const wanted = idle && PAGES.has(pathname) && !hidden && !reducedMotion;
   const config = useMascotSettings(wanted);
-  if (!wanted || !config) return null;
-
-  const { master, settings } = config;
-  const invited =
-    master === 'on' || (master === 'staff' && isStaffGrade(user?.grade));
-  if (!invited || !enoughMemory(settings.minMemory)) return null;
-  return <MascotStage settings={settings} />;
+  if (!canMascotAppear(config, user?.grade)) return null;
+  return <MascotStage settings={config.settings} />;
 }
