@@ -21,7 +21,7 @@ import {
  *
  * The tests share the admin's cart and the products, so they run one by one.
  */
-test.describe.configure({ mode: 'default' });
+test.describe.configure({ mode: 'default', timeout: 150_000 });
 
 const PHONE = {
   viewport: { width: 393, height: 851 },
@@ -31,7 +31,7 @@ const PHONE = {
 };
 /** The first size with the cart button on the product cards. */
 const TABLET = {
-  viewport: { width: 1024, height: 900 },
+  viewport: { width: 900, height: 900 },
   isMobile: true,
   hasTouch: true,
   deviceScaleFactor: 1,
@@ -177,11 +177,21 @@ async function expectOn(page: Page, surface: Locator) {
   expect(feet).toBeLessThan(SEATED * height);
 }
 
+/**
+ * Opens a page and waits for a part of it. Tries again, as the dev server may
+ * answer with a page that stays blank while it is compiling other ones.
+ */
+async function open(page: Page, path: string, part: Locator) {
+  await expect(async () => {
+    await page.goto(path, { waitUntil: 'domcontentloaded' });
+    await expect(part).toBeVisible({ timeout: 30_000 });
+  }).toPass({ timeout: 100_000 });
+}
+
 /** Opens a page as staff and waits until Max has come in from the top. */
 async function openWithMax(page: Page, path: string) {
   await signInAs(page.context(), 'admin');
-  await page.goto(path, { waitUntil: 'domcontentloaded' });
-  await expect(body(page)).toBeVisible({ timeout: 60_000 });
+  await open(page, path, body(page));
   let last = NaN;
   await expect
     .poll(async () => {
@@ -460,8 +470,7 @@ test.describe('Max on a phone', () => {
 
   test('a guest downloads nothing of him', async ({ page }) => {
     const downloads = watchDownloads(page);
-    await page.goto(CATEGORY, { waitUntil: 'domcontentloaded' });
-    await expect(card(page, 1)).toBeVisible({ timeout: 60_000 });
+    await open(page, CATEGORY, card(page, 1));
     await waitUntilIdle(page);
     await expect(layer(page)).toHaveCount(0);
     expect(downloads).toEqual([]);
