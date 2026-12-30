@@ -306,6 +306,7 @@ export default function CartPage() {
         component={NextLink}
         href="/"
         className={cartIndexClasses.emptyCart.link[platform]}
+        data-mascot-avoid
       >
         <IconButton
           disableRipple

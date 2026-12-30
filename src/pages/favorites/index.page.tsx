@@ -136,6 +136,7 @@ export default function FavoritesPage() {
         <Box className="mt-5 mx-auto max-w-[280px]">
           <ButtonBase
             disableRipple
+            data-mascot-avoid
             onClick={() => router.push(action[1])}
             className={`${fontClassName.className} ${buttonClasses.primary[platform]}`}
           >

@@ -272,9 +272,12 @@ describe('Favorites page', () => {
     fetchWithCreds.mockResolvedValue({ success: true, data: [] });
     renderPage();
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Start Shopping' }),
-    );
+    const button = await screen.findByRole('button', {
+      name: 'Start Shopping',
+    });
+    // Max must not stand in front of it.
+    expect(button).toHaveAttribute('data-mascot-avoid');
+    fireEvent.click(button);
 
     expect(mockRouter.asPath).toBe('/product');
   });
