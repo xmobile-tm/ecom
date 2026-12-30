@@ -152,4 +152,17 @@ describe('mobile home header', () => {
 
     expect(mockRouter.query.searchKeyword).toBe('iphone');
   });
+
+  it.each(['mobile', 'web'] as const)(
+    'marks its sticky part as the ceiling for the mascot (%s)',
+    (platform) => {
+      setUser(undefined);
+      vi.mocked(usePlatform).mockReturnValue(platform);
+      const { container } = renderHeader();
+
+      const ceilings = container.querySelectorAll('[data-mascot-ceiling]');
+      expect(ceilings).toHaveLength(1);
+      expect(ceilings[0].className).toContain('top-0');
+    },
+  );
 });

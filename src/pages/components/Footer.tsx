@@ -144,6 +144,7 @@ export default function Footer() {
           zIndex: 1000,
         }}
         className={footerClasses.boxes.mainMobile[platform]}
+        data-mascot-floor={platform === 'mobile' || undefined}
       >
         <Box className={footerClasses.boxes.bottomNavigation}>
           {navItems.map(({ href, labelKey, Icon }) => {

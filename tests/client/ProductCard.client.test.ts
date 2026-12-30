@@ -405,4 +405,42 @@ describe('ProductCard', () => {
       expect(markProductViewSource).not.toHaveBeenCalled();
     });
   });
+
+  describe('markers for the mascot', () => {
+    it('marks the card and only the text of its price', async () => {
+      const { container } = renderCard(makeProduct({ price: '350' }));
+
+      expect(container.firstElementChild).toHaveAttribute(
+        'data-mascot-surface',
+      );
+      const price = await screen.findByText('350');
+      expect(price.tagName).toBe('SPAN');
+      expect(price).toHaveAttribute('data-mascot-avoid');
+    });
+
+    it('marks both prices of a card on sale', async () => {
+      renderCard(
+        makeProduct({
+          price: '300',
+          sale: { bestPercent: 25, base: { percent: 25, oldPrice: '400' } },
+        } as Partial<ExtendedProduct>),
+      );
+
+      expect(await screen.findByText('400')).toHaveAttribute(
+        'data-mascot-avoid',
+      );
+      expect(
+        screen.getByText('300').closest('[data-mascot-avoid]'),
+      ).not.toBeNull();
+    });
+
+    it('leaves the "add new product" card unmarked', () => {
+      const { container } = renderWithProviders(
+        createElement(ProductCard, { handleClickAddProduct: vi.fn() }),
+      );
+
+      expect(container.querySelector('.MuiCard-root')).not.toBeNull();
+      expect(container.querySelector('[data-mascot-surface]')).toBeNull();
+    });
+  });
 });

@@ -173,9 +173,12 @@ export default function ProductCard({
         <Typography
           className={`${fontClassName.className} ${productCardClasses.typo2[platform]}`}
         >
-          {product.price}
-          <span className={productCardClasses.priceUnit[platform]}>
-            {t('manat')}
+          {/* Its own span: the line itself is as wide as the card. */}
+          <span data-mascot-avoid>
+            {product.price}
+            <span className={productCardClasses.priceUnit[platform]}>
+              {t('manat')}
+            </span>
           </span>
         </Typography>
       );
@@ -223,6 +226,8 @@ export default function ProductCard({
     <Card
       className={`${productCardClasses.card[platform]}${stale != null ? ` ${productCardClasses.staleRing[stale.tier]}` : ''}`}
       elevation={0}
+      // Not on the "add new product" card.
+      data-mascot-surface={product != null || undefined}
     >
       {product != null ? (
         <Box className={productCardClasses.boxes.main}>

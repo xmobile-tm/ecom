@@ -1040,12 +1040,14 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                     <>
                       <Typography
                         className={`${fontClassName.className} ${detailPageClasses.buyBox.price}`}
+                        data-mascot-avoid
                       >
                         {priceIsNull ? t('nullPrice') : displayPrice}
                       </Typography>
                       {!priceIsNull && (
                         <Typography
                           className={`${fontClassName.className} ${detailPageClasses.buyBox.priceUnit}`}
+                          data-mascot-avoid
                         >
                           {t('manat')}
                         </Typography>
@@ -1279,6 +1281,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                       <>
                         <Typography
                           className={`${fontClassName.className} text-[26px] font-bold text-navy leading-none`}
+                          data-mascot-avoid
                         >
                           {displayPrice === '' || displayPrice.includes('null')
                             ? t('nullPrice')
@@ -1288,6 +1291,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                           !displayPrice.includes('null') && (
                             <Typography
                               className={`${fontClassName.className} text-[13px] font-medium text-muted`}
+                              data-mascot-avoid
                             >
                               {t('manat')}
                             </Typography>
@@ -1439,7 +1443,10 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
           {/* Clears the fixed add-to-cart bar, feed or not. */}
           <Box className="w-full px-4 mb-[120px]">{endlessFeed}</Box>
           {selectionOutOfStock ? (
-            <Box className="w-full fixed bottom-0 left-0 right-0 z-10">
+            <Box
+              className="w-full fixed bottom-0 left-0 right-0 z-10"
+              data-mascot-floor
+            >
               <Box
                 className="bg-white rounded-t-[24px] px-4 pt-3 shadow-[0px_-6px_20px_0px_rgba(20,16,60,0.06)] flex items-center justify-center"
                 sx={{ paddingBottom: `${mobileBottomNavHeight}px` }}
