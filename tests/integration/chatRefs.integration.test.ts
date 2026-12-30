@@ -614,7 +614,7 @@ describe('Chat replies & order mentions (integration)', () => {
     }
   });
 
-  it('PATCH /api/chat/message allows only the sender to edit content', async () => {
+  it('PATCH /api/chat/message blocks content edits, also for the sender', async () => {
     const sender = await signupTestUser('chatrefs-patch-sender');
     const other = await signupTestUser('chatrefs-patch-other');
 
@@ -654,20 +654,23 @@ describe('Chat replies & order mentions (integration)', () => {
       });
       expect(unchanged?.content).toBe('original content');
 
-      // Sender can edit content -> 200 and DB updated
-      const allowedPatch = createMocks({
+      // Sender also cannot edit content -> 403 and DB unchanged
+      const senderPatch = createMocks({
         method: 'PATCH',
         url: '/api/chat/message',
         headers: { authorization: `Bearer ${sender.accessToken}` },
         body: { messageId: msg.id, content: 'edited by sender' },
       });
       await handler(
-        allowedPatch.req as unknown as NextApiRequest,
-        allowedPatch.res as unknown as NextApiResponse,
+        senderPatch.req as unknown as NextApiRequest,
+        senderPatch.res as unknown as NextApiResponse,
       );
-      expect(allowedPatch.res._getStatusCode()).toBe(200);
-      const updated = JSON.parse(allowedPatch.res._getData() as string).data;
-      expect(updated.content).toBe('edited by sender');
+      expect(senderPatch.res._getStatusCode()).toBe(403);
+
+      const stillUnchanged = await prisma.chatMessage.findUnique({
+        where: { id: msg.id },
+      });
+      expect(stillUnchanged?.content).toBe('original content');
     } finally {
       await prisma.chatSession.delete({ where: { id: session.id } });
     }

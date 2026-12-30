@@ -42,6 +42,7 @@ import { isStaffGrade } from '@/lib/roles';
 import CategoryMegaMenu from '@/pages/components/CategoryMegaMenu';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import NotificationBadge from '@/pages/components/NotificationBadge';
 import NotificationMenu from '@/pages/components/NotificationMenu';
 import { useCartContext } from '@/pages/lib/CartContext';
@@ -328,6 +329,7 @@ export default function CustomAppBar({
             >
               <Heart size={20} className="text-[#20166E]" />
             </button>
+            <MobileCartButton variant="soft" />
             {user && (
               <>
                 <button

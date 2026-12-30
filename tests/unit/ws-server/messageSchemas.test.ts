@@ -5,6 +5,7 @@ import {
   GetMessagesSchema,
   MarkNotificationReadSchema,
   MessageSchema,
+  ViewingSessionSchema,
 } from '@/ws-server/messageSchemas';
 
 describe('MessageSchema', () => {
@@ -164,5 +165,38 @@ describe('MarkNotificationReadSchema', () => {
       notificationIds: ['n1', 'n2'],
     });
     expect(parsed.notificationIds).toEqual(['n1', 'n2']);
+  });
+});
+
+describe('ViewingSessionSchema', () => {
+  it('accepts a session id string and null', () => {
+    expect(
+      ViewingSessionSchema.parse({
+        type: 'viewing_session',
+        viewingSessionId: 'sess-1',
+      }).viewingSessionId,
+    ).toBe('sess-1');
+
+    expect(
+      ViewingSessionSchema.parse({
+        type: 'viewing_session',
+        viewingSessionId: null,
+      }).viewingSessionId,
+    ).toBeNull();
+  });
+
+  it('rejects missing viewingSessionId and values over 128 chars', () => {
+    expect(
+      ViewingSessionSchema.safeParse({
+        type: 'viewing_session',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ViewingSessionSchema.safeParse({
+        type: 'viewing_session',
+        viewingSessionId: 'a'.repeat(129),
+      }).success,
+    ).toBe(false);
   });
 });

@@ -123,9 +123,9 @@ describe('ChatWidget', () => {
     expect(screen.queryByLabelText('chat')).toBeNull();
   });
 
-  it.each(['ADMIN', 'SUPERUSER'])('hides the bubble on web for %s', (grade) => {
+  it.each(['ADMIN', 'SUPERUSER'])('shows the bubble on web for %s', (grade) => {
     renderAs(grade, 'web');
-    expect(screen.queryByLabelText('chat')).toBeNull();
+    expect(screen.getByLabelText('chat')).toBeInTheDocument();
   });
 
   it.each([

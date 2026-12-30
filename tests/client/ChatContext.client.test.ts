@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,14 +28,21 @@ vi.mock('@/pages/lib/WebSocketContext', () => ({
 }));
 
 // eslint-disable-next-line import/first
+import { orderUpdateTempId } from '@/lib/orderUpdateMessage';
+// eslint-disable-next-line import/first
 import { isChatUnanswered } from '@/pages/lib/adminBadges';
 // eslint-disable-next-line import/first
 import {
+  CHAT_CACHE_SESSIONS,
+  CHAT_HISTORY_MAX_TRIES,
+  CHAT_HISTORY_TIMEOUT_MS,
   CHAT_LOAD_OLDER_TIMEOUT_MS,
   CHAT_SEND_TIMEOUT_MS,
   ChatContextProvider,
   useChatContext,
 } from '@/pages/lib/ChatContext';
+// eslint-disable-next-line import/first
+import { getChatDraft, setChatDraft } from '@/pages/lib/chatDrafts';
 // eslint-disable-next-line import/first
 import { CHAT_MESSAGES_PAGE_SIZE } from '@/pages/lib/constants';
 
@@ -56,6 +63,8 @@ const respondWith = (data: unknown) =>
 
 describe('ChatContextProvider', () => {
   beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     wsState.isConnected = true;
     handlers.clear();
     mockUseUserContext.mockReturnValue({
@@ -1361,27 +1370,41 @@ describe('ChatContextProvider', () => {
     expect(result.current.sessions.map((s) => s.id)).toEqual(['s-new', 's1']);
   });
 
-  it('does not fetch when a customer receives a message for an unknown session', () => {
-    const fetchMock = respondWith([]);
+  it('loads the chat when a customer gets a message in one staff just started', async () => {
+    const fetchMock = respondWith([session('s-new')]);
     vi.stubGlobal('fetch', fetchMock);
-
     const { result } = renderHook(() => useChatContext(), { wrapper });
-    act(() => {
-      result.current.setSessions([session('s1')]);
-    });
 
     emit('message', {
       type: 'message',
-      messageId: 'm-other',
-      sessionId: 's-unknown',
-      senderId: 'u-other',
-      senderRole: 'FREE',
-      content: 'hello',
-      date: '2026-12-22T10:20:00.000Z',
+      messageId: 'm-new',
+      sessionId: 's-new',
+      senderId: 'admin-1',
+      senderRole: 'ADMIN',
+      content: 'About your order',
     });
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(result.current.sessions.map((s) => s.id)).toEqual(['s1']);
+    await waitFor(() =>
+      expect(result.current.sessions.map((s) => s.id)).toEqual(['s-new']),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the existing chat when starting one answers 409', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        status: 409,
+        json: async () => ({ success: false, data: session('s-open') }),
+      }),
+    );
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    await act(async () => {
+      await result.current.createSession();
+    });
+
+    expect(result.current.currentSession?.id).toBe('s-open');
   });
 
   it('opens, updates sessionId while open, and closes the chat popup', () => {
@@ -2005,5 +2028,1136 @@ describe('ChatContextProvider', () => {
     expect(result.current.sessions[0].messages?.[0]?.messageId).toBe('m2');
     expect(result.current.sessions[0].messages?.[0]?.isRead).not.toBe(true);
     expect(isChatUnanswered(result.current.sessions[0])).toBe(true);
+  });
+
+  it('leaves sessions untouched on an order update message while still showing it in the open chat', () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+
+    const first = {
+      id: 's1',
+      status: 'ACTIVE',
+      users: [{ id: 'u1' }],
+      updatedAt: '2026-12-22T10:05:00.000Z',
+      messages: [
+        {
+          senderId: 'u1',
+          senderRole: 'FREE',
+          content: 'first',
+          createdAt: '2026-12-22T10:05:00.000Z',
+        },
+      ],
+    } as never;
+    const second = {
+      id: 's2',
+      status: 'ACTIVE',
+      users: [{ id: 'u2' }],
+      updatedAt: '2026-12-22T10:00:00.000Z',
+      messages: [
+        {
+          senderId: 'u2',
+          senderRole: 'FREE',
+          content: 'waiting for reply',
+          createdAt: '2026-12-22T10:00:00.000Z',
+        },
+      ],
+    } as never;
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([first, second]);
+      result.current.setCurrentSession(second);
+    });
+
+    emit('message', {
+      type: 'message',
+      messageId: 'm-upd',
+      tempId: orderUpdateTempId('ON_THE_WAY', 'u-1'),
+      sessionId: 's2',
+      senderId: 'admin-1',
+      senderRole: 'ADMIN',
+      content: 'Order status updated',
+      orderId: 'ord-1',
+      date: '2026-12-22T10:15:00.000Z',
+    });
+
+    // Session order, preview and awaiting-reply state are untouched
+    expect(result.current.sessions).toEqual([first, second]);
+    expect(result.current.sessions[1]).toBe(second);
+    expect(isChatUnanswered(result.current.sessions[1])).toBe(true);
+    // Open conversation still receives the message
+    expect(result.current.messages).toHaveLength(1);
+    expect(result.current.messages[0].messageId).toBe('m-upd');
+  });
+
+  it('staff joinSession skips extra loadSessions when the session is already in sessionsRef', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = respondWith([session('s1')]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([session('s1')]);
+    });
+
+    let joined = false;
+    await act(async () => {
+      joined = await result.current.joinSession('s1');
+    });
+
+    expect(joined).toBe(true);
+    expect(result.current.currentSession?.id).toBe('s1');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('staff joinSession opens a closed session passed as known without fetching or adding it to sessions', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = respondWith([]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const openChat = session('s-open');
+    const closedChat = session('s-closed', 'CLOSED');
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([openChat]);
+    });
+
+    let joined = false;
+    await act(async () => {
+      joined = await result.current.joinSession('s-closed', closedChat);
+    });
+
+    expect(joined).toBe(true);
+    expect(result.current.currentSession?.id).toBe('s-closed');
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s-open']);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('staff joinSession falls back to GET /api/chat/session?id= for a closed chat without adding it to sessions', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const closedChat = session('s-closed', 'CLOSED');
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('?id=s-closed')) {
+        return { json: async () => ({ success: true, data: [closedChat] }) };
+      }
+      return {
+        json: async () => ({ success: true, data: [session('s-open')] }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    let joined = false;
+    await act(async () => {
+      joined = await result.current.joinSession('s-closed');
+    });
+
+    expect(joined).toBe(true);
+    expect(result.current.currentSession?.id).toBe('s-closed');
+    expect(result.current.sessions.map((s) => s.id)).toEqual(['s-open']);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/chat/session?id=s-closed'),
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  it('staff joinSession returns false when both loadSessions and ?id= miss', async () => {
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'admin-1', grade: 'ADMIN' },
+      accessToken: 'token-admin',
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({ success: true, data: [] as never[] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    let joined = true;
+    await act(async () => {
+      joined = await result.current.joinSession('missing');
+    });
+
+    expect(joined).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('customer joinSession still refreshes sessions after join and never calls ?id=', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({ success: true, data: [session('s1')] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+    act(() => {
+      result.current.setSessions([session('s1')]);
+    });
+
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    let missingJoined = true;
+    await act(async () => {
+      missingJoined = await result.current.joinSession('nope');
+    });
+    expect(missingJoined).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).not.toContain('?id=');
+  });
+
+  const makeHistoryRow = (
+    id: string,
+    sessionId: string,
+    index: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    sessionId,
+    senderId: 'user-a',
+    senderRole: 'FREE',
+    content: `msg ${id}`,
+    createdAt: new Date(Date.UTC(2026, 11, 22, 10, 0, index)).toISOString(),
+    ...extra,
+  });
+
+  it('retries history up to max tries, marks failed, and restarts from try 1 on retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const s1 = session('s1');
+      vi.stubGlobal('fetch', respondWith([s1]));
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+
+      expect(result.current.historyStatus).toBe('idle');
+
+      act(() => {
+        result.current.setSessions([s1]);
+      });
+      await act(async () => {
+        await result.current.joinSession('s1');
+      });
+
+      expect(result.current.historyStatus).toBe('loading');
+      const getMessagesCalls = () =>
+        mockSend.mock.calls
+          .map(([p]) => p)
+          .filter((p) => p.type === 'get_messages');
+      expect(getMessagesCalls()).toHaveLength(1);
+      expect(getMessagesCalls()[0]).toEqual({
+        type: 'get_messages',
+        sessionId: 's1',
+        cursorId: undefined,
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_HISTORY_TIMEOUT_MS - 1);
+      });
+      expect(getMessagesCalls()).toHaveLength(1);
+      expect(result.current.historyStatus).toBe('loading');
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(getMessagesCalls()).toHaveLength(2);
+      expect(result.current.historyStatus).toBe('loading');
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_HISTORY_TIMEOUT_MS);
+      });
+      expect(getMessagesCalls()).toHaveLength(CHAT_HISTORY_MAX_TRIES);
+      expect(result.current.historyStatus).toBe('loading');
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_HISTORY_TIMEOUT_MS);
+      });
+      expect(getMessagesCalls()).toHaveLength(CHAT_HISTORY_MAX_TRIES);
+      expect(result.current.historyStatus).toBe('failed');
+
+      // No further sends after failure
+      act(() => {
+        vi.advanceTimersByTime(CHAT_HISTORY_TIMEOUT_MS * 2);
+      });
+      expect(getMessagesCalls()).toHaveLength(CHAT_HISTORY_MAX_TRIES);
+
+      // Retry button calls loadMessages and starts again from try 1
+      mockSend.mockClear();
+      await act(async () => {
+        await result.current.loadMessages('s1');
+      });
+      expect(result.current.historyStatus).toBe('loading');
+      expect(getMessagesCalls()).toHaveLength(1);
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_HISTORY_TIMEOUT_MS);
+      });
+      expect(getMessagesCalls()).toHaveLength(2);
+
+      emit('history', {
+        type: 'history',
+        sessionId: 's1',
+        cursorId: null,
+        messages: [makeHistoryRow('m1', 's1', 1)],
+      });
+      expect(result.current.historyStatus).toBe('ready');
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_HISTORY_TIMEOUT_MS * 3);
+      });
+      expect(getMessagesCalls()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('recovers from failed when a late newest history page arrives, but ignores older pages', async () => {
+    vi.useFakeTimers();
+    try {
+      const s1 = session('s1');
+      vi.stubGlobal('fetch', respondWith([s1]));
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+
+      act(() => {
+        result.current.setSessions([s1]);
+      });
+      await act(async () => {
+        await result.current.joinSession('s1');
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(
+          CHAT_HISTORY_TIMEOUT_MS * CHAT_HISTORY_MAX_TRIES,
+        );
+      });
+      expect(result.current.historyStatus).toBe('failed');
+
+      // An older page does not resolve newest history status
+      emit('history', {
+        type: 'history',
+        sessionId: 's1',
+        cursorId: 'm0',
+        messages: [makeHistoryRow('m-old', 's1', 0)],
+      });
+      expect(result.current.historyStatus).toBe('failed');
+
+      // Late newest page resolves to ready
+      emit('history', {
+        type: 'history',
+        sessionId: 's1',
+        cursorId: null,
+        messages: [makeHistoryRow('m1', 's1', 1)],
+      });
+      expect(result.current.historyStatus).toBe('ready');
+      expect(result.current.messages.map((m) => m.messageId)).toEqual([
+        'm-old',
+        'm1',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores duplicate loadMessages while pending and cancels old pending on session switch', async () => {
+    vi.useFakeTimers();
+    try {
+      const s1 = session('s1');
+      const s2 = session('s2');
+      vi.stubGlobal('fetch', respondWith([s1, s2]));
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+
+      act(() => {
+        result.current.setSessions([s1, s2]);
+      });
+      await act(async () => {
+        await result.current.joinSession('s1');
+        await result.current.loadMessages('s1');
+      });
+
+      const calls = () =>
+        mockSend.mock.calls
+          .map(([p]) => p)
+          .filter((p) => p.type === 'get_messages');
+      expect(calls()).toHaveLength(1);
+      expect(calls()[0].sessionId).toBe('s1');
+
+      // Switching to s2 cancels s1's pending retry timer
+      await act(async () => {
+        await result.current.joinSession('s2');
+      });
+      expect(calls().map((c) => c.sessionId)).toEqual(['s1', 's2']);
+
+      act(() => {
+        vi.advanceTimersByTime(CHAT_HISTORY_TIMEOUT_MS);
+      });
+      expect(calls().map((c) => c.sessionId)).toEqual(['s1', 's2', 's2']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps historyStatus ready during refresh and never fails when server messages are on screen', async () => {
+    vi.useFakeTimers();
+    try {
+      const s1 = session('s1');
+      vi.stubGlobal('fetch', respondWith([s1]));
+      const { result } = renderHook(() => useChatContext(), { wrapper });
+
+      act(() => {
+        result.current.setSessions([s1]);
+      });
+      await act(async () => {
+        await result.current.joinSession('s1');
+      });
+      emit('history', {
+        type: 'history',
+        sessionId: 's1',
+        cursorId: null,
+        messages: [makeHistoryRow('m1', 's1', 1)],
+      });
+      expect(result.current.historyStatus).toBe('ready');
+
+      mockSend.mockClear();
+      await act(async () => {
+        await result.current.loadMessages('s1');
+      });
+      expect(result.current.historyStatus).toBe('ready');
+
+      act(() => {
+        vi.advanceTimersByTime(
+          CHAT_HISTORY_TIMEOUT_MS * CHAT_HISTORY_MAX_TRIES,
+        );
+      });
+      expect(result.current.historyStatus).toBe('ready');
+      expect(
+        mockSend.mock.calls.filter(([p]) => p.type === 'get_messages'),
+      ).toHaveLength(CHAT_HISTORY_MAX_TRIES);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sets historyStatus on offline joinSession, lets first connect loadMessages work, and sets ready on createSession', async () => {
+    wsState.isConnected = false;
+    const s1 = session('s1');
+    const s2 = session('s2');
+    vi.stubGlobal('fetch', respondWith([s1]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.setSessions([s1]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+
+    expect(result.current.currentSession?.id).toBe('s1');
+    expect(result.current.historyStatus).toBe('loading');
+    expect(mockSend).not.toHaveBeenCalled();
+
+    // First connection ever: resync does not fire, panel effect calls loadMessages
+    wsState.isConnected = true;
+    rerender();
+    expect(mockSend).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.loadMessages('s1');
+    });
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'get_messages',
+      sessionId: 's1',
+      cursorId: undefined,
+    });
+
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: [makeHistoryRow('m1', 's1', 1)],
+    });
+    expect(result.current.historyStatus).toBe('ready');
+
+    // Offline join into a cached session sets ready immediately
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    wsState.isConnected = false;
+    rerender();
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(result.current.historyStatus).toBe('ready');
+
+    // createSession sets ready
+    vi.stubGlobal('fetch', respondWith(s2));
+    await act(async () => {
+      await result.current.createSession();
+    });
+    expect(result.current.currentSession?.id).toBe('s2');
+    expect(result.current.historyStatus).toBe('ready');
+  });
+
+  it('clears pending timer on disconnect while keeping status, resyncs on reconnect, and sets ready if customer chat closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const s1 = session('s1');
+      vi.stubGlobal('fetch', respondWith([s1]));
+      const { result, rerender } = renderHook(() => useChatContext(), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.setSessions([s1]);
+      });
+      await act(async () => {
+        await result.current.joinSession('s1');
+      });
+      expect(result.current.historyStatus).toBe('loading');
+
+      // Disconnect stops retries and keeps 'loading'
+      wsState.isConnected = false;
+      rerender();
+      mockSend.mockClear();
+
+      act(() => {
+        vi.advanceTimersByTime(
+          CHAT_HISTORY_TIMEOUT_MS * CHAT_HISTORY_MAX_TRIES,
+        );
+      });
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(result.current.historyStatus).toBe('loading');
+
+      // Reconnect while still active -> resync requests again with retries
+      wsState.isConnected = true;
+      await act(async () => {
+        rerender();
+      });
+      expect(mockSend).toHaveBeenCalledWith({
+        type: 'get_messages',
+        sessionId: 's1',
+      });
+      expect(result.current.historyStatus).toBe('loading');
+
+      // Disconnect again, then reconnect when session was CLOSED while offline
+      wsState.isConnected = false;
+      rerender();
+      mockSend.mockClear();
+      vi.stubGlobal('fetch', respondWith([]));
+
+      wsState.isConnected = true;
+      await act(async () => {
+        rerender();
+      });
+      expect(result.current.currentSession?.status).toBe('CLOSED');
+      expect(result.current.historyStatus).toBe('ready');
+      expect(mockSend).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears timers and cache on user change/unmount, resets status to idle, and clears drafts on user change or sign-out only', async () => {
+    vi.useFakeTimers();
+    try {
+      setChatDraft('user-a', 's1', 'saved before mount');
+
+      mockUseUserContext.mockReturnValue({
+        user: undefined,
+        accessToken: undefined,
+      });
+      const { result, rerender, unmount } = renderHook(() => useChatContext(), {
+        wrapper,
+      });
+
+      // First load with user does NOT clear drafts
+      mockUseUserContext.mockReturnValue({
+        user: { id: 'user-a', grade: 'FREE' },
+        accessToken: 'token-a',
+      });
+      rerender();
+      expect(getChatDraft('user-a', 's1')).toBe('saved before mount');
+
+      const s1 = session('s1');
+      vi.stubGlobal('fetch', respondWith([s1]));
+      act(() => {
+        result.current.setSessions([s1]);
+      });
+      await act(async () => {
+        await result.current.joinSession('s1');
+      });
+      expect(result.current.historyStatus).toBe('loading');
+
+      // Switching user clears pending timer, sets idle, and clears drafts
+      mockSend.mockClear();
+      mockUseUserContext.mockReturnValue({
+        user: { id: 'user-b', grade: 'FREE' },
+        accessToken: 'token-b',
+      });
+      rerender();
+
+      expect(result.current.historyStatus).toBe('idle');
+      expect(getChatDraft('user-a', 's1')).toBe('');
+
+      act(() => {
+        vi.advanceTimersByTime(
+          CHAT_HISTORY_TIMEOUT_MS * CHAT_HISTORY_MAX_TRIES,
+        );
+      });
+      expect(mockSend).not.toHaveBeenCalled();
+
+      // Sign-out also clears drafts
+      setChatDraft('user-b', 's1', 'user b draft');
+      mockUseUserContext.mockReturnValue({
+        user: undefined,
+        accessToken: undefined,
+      });
+      rerender();
+      expect(getChatDraft('user-b', 's1')).toBe('');
+
+      // Unmount clears pending timer
+      mockUseUserContext.mockReturnValue({
+        user: { id: 'user-b', grade: 'FREE' },
+        accessToken: 'token-b',
+      });
+      rerender();
+      act(() => {
+        result.current.setSessions([s1]);
+      });
+      await act(async () => {
+        await result.current.joinSession('s1');
+      });
+      mockSend.mockClear();
+      unmount();
+
+      act(() => {
+        vi.advanceTimersByTime(
+          CHAT_HISTORY_TIMEOUT_MS * CHAT_HISTORY_MAX_TRIES,
+        );
+      });
+      expect(mockSend).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses cursorId to distinguish newest page from pending older page, and falls back when cursorId key is absent', async () => {
+    const s1 = session('s1');
+    vi.stubGlobal('fetch', respondWith([s1]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([s1]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+
+    const firstPage = Array.from({ length: CHAT_MESSAGES_PAGE_SIZE }, (_, i) =>
+      makeHistoryRow(`m${i}`, 's1', i + 100),
+    );
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: firstPage,
+    });
+    expect(result.current.hasOlder).toBe(true);
+
+    // Start loading older page
+    act(() => {
+      result.current.loadOlder();
+    });
+    expect(result.current.isLoadingOlder).toBe(true);
+
+    // Newest page arrives with cursorId: null while older is in flight -> does NOT reset loadOlder
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: [...firstPage, makeHistoryRow('m-newest', 's1', 200)],
+    });
+    expect(result.current.isLoadingOlder).toBe(true);
+    expect(result.current.historyStatus).toBe('ready');
+    expect(
+      result.current.messages[result.current.messages.length - 1].messageId,
+    ).toBe('m-newest');
+
+    // Older page arrives with cursorId -> resets loadOlder
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: 'm0',
+      messages: [makeHistoryRow('older-1', 's1', 1)],
+    });
+    expect(result.current.isLoadingOlder).toBe(false);
+    expect(result.current.hasOlder).toBe(false);
+
+    // Legacy server omits cursorId key while older is pending -> treated as older page
+    const s2 = session('s2');
+    act(() => {
+      result.current.setSessions([s1, s2]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+    const s2Page = Array.from({ length: CHAT_MESSAGES_PAGE_SIZE }, (_, i) =>
+      makeHistoryRow(`s2-${i}`, 's2', i + 100),
+    );
+    emit('history', {
+      type: 'history',
+      sessionId: 's2',
+      messages: s2Page,
+    });
+    act(() => {
+      result.current.loadOlder();
+    });
+    expect(result.current.isLoadingOlder).toBe(true);
+
+    emit('history', {
+      type: 'history',
+      sessionId: 's2',
+      messages: [makeHistoryRow('s2-old', 's2', 1)],
+    });
+    expect(result.current.isLoadingOlder).toBe(false);
+    expect(result.current.hasOlder).toBe(false);
+    expect(result.current.messages[0].messageId).toBe('s2-old');
+  });
+
+  it('caches recently opened chats in memory, restores with unsent and hasOlder, refreshes, trims to page size, and handles rejoin/undefined currentSession', async () => {
+    const s1 = session('s1');
+    const s2 = session('s2');
+    vi.stubGlobal('fetch', respondWith([s1, s2]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([s1, s2]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+
+    // Load more than one page in s1 (newest page + older page)
+    const s1Newest = Array.from({ length: CHAT_MESSAGES_PAGE_SIZE }, (_, i) =>
+      makeHistoryRow(`m${i + 10}`, 's1', i + 10),
+    );
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: s1Newest,
+    });
+    act(() => {
+      result.current.loadOlder();
+    });
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: 'm10',
+      messages: [makeHistoryRow('m1', 's1', 1), makeHistoryRow('m2', 's1', 2)],
+    });
+    // hasOlder became false after small older page, but total is 52 > 50
+    expect(result.current.hasOlder).toBe(false);
+    expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 2);
+
+    // Add an unsent message in s1 and also clear currentSession (like Back button)
+    act(() => {
+      result.current.sendMessage('unsent in s1');
+    });
+    const unsentTempId =
+      result.current.messages[result.current.messages.length - 1].tempId;
+
+    act(() => {
+      result.current.setCurrentSession(undefined);
+    });
+
+    // Open s2 (caches s1 by messages' own sessionId even though currentSession is undefined)
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+    expect(result.current.currentSession?.id).toBe('s2');
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.historyStatus).toBe('loading');
+
+    // Never persisted to storage
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+
+    // Switch back to s1 -> cached newest 50 + unsent shown immediately, hasOlder true (trimmed), still requests newest page
+    mockSend.mockClear();
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(result.current.historyStatus).toBe('ready');
+    expect(result.current.hasOlder).toBe(true);
+    expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 1);
+    expect(result.current.messages[0].messageId).toBe('m10');
+    expect(
+      result.current.messages[result.current.messages.length - 1].tempId,
+    ).toBe(unsentTempId);
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'get_messages',
+      sessionId: 's1',
+      cursorId: undefined,
+    });
+
+    // Rejoining s1 while already on screen keeps its messages and refreshes once previous request settles
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: s1Newest,
+    });
+    mockSend.mockClear();
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(result.current.historyStatus).toBe('ready');
+    expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 1);
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'get_messages',
+      sessionId: 's1',
+      cursorId: undefined,
+    });
+
+    // Messages without sessionId are not cached
+    act(() => {
+      result.current.setMessages([
+        { type: 'message', messageId: 'orphan', content: 'no sid' } as never,
+      ]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s2');
+    });
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('evicts the least recently used cached session beyond CHAT_CACHE_SESSIONS and clears cache on user change', async () => {
+    const allSessions = Array.from(
+      { length: CHAT_CACHE_SESSIONS + 2 },
+      (_, i) => session(`c-${i}`),
+    );
+    vi.stubGlobal('fetch', respondWith(allSessions));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.setSessions(allSessions);
+    });
+
+    // Visit c-0 .. c-10 (11 chats -> c-0 is evicted when c-10 is stashed on moving to c-11)
+    for (let i = 0; i <= CHAT_CACHE_SESSIONS; i += 1) {
+      await act(async () => {
+        await result.current.joinSession(`c-${i}`);
+      });
+      emit('history', {
+        type: 'history',
+        sessionId: `c-${i}`,
+        cursorId: null,
+        messages: [makeHistoryRow(`msg-${i}`, `c-${i}`, i)],
+      });
+    }
+    await act(async () => {
+      await result.current.joinSession(`c-${CHAT_CACHE_SESSIONS + 1}`);
+    });
+
+    // c-0 was evicted
+    await act(async () => {
+      await result.current.joinSession('c-0');
+    });
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.historyStatus).toBe('loading');
+
+    // c-1 is still cached
+    await act(async () => {
+      await result.current.joinSession('c-1');
+    });
+    expect(result.current.messages.map((m) => m.messageId)).toEqual(['msg-1']);
+    expect(result.current.historyStatus).toBe('ready');
+
+    // User change clears cache
+    mockUseUserContext.mockReturnValue({
+      user: { id: 'user-b', grade: 'FREE' },
+      accessToken: 'token-b',
+    });
+    rerender();
+
+    act(() => {
+      result.current.setSessions(allSessions);
+    });
+    await act(async () => {
+      await result.current.joinSession('c-1');
+    });
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.historyStatus).toBe('loading');
+  });
+
+  it('updates existing messages on newest page merge including removing reactions when omitted', async () => {
+    const s1 = session('s1');
+    vi.stubGlobal('fetch', respondWith([s1]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([s1]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: [
+        makeHistoryRow('m1', 's1', 1, {
+          isRead: false,
+          reactions: [{ userId: 'admin-1', emoji: '👍' }],
+        }),
+        makeHistoryRow('m2', 's1', 2, {
+          reactions: [{ userId: 'admin-1', emoji: '❤️' }],
+        }),
+      ],
+    });
+    expect(result.current.messages[0].isRead).toBe(false);
+    expect(result.current.messages[0].reactions).toEqual([
+      { userId: 'admin-1', emoji: '👍' },
+    ]);
+
+    // Refresh: m1 now read and reaction removed (omitted key), m2 reaction changed, m3 added
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: [
+        makeHistoryRow('m1', 's1', 1, { isRead: true }),
+        makeHistoryRow('m2', 's1', 2, {
+          reactions: [{ userId: 'user-a', emoji: '🔥' }],
+        }),
+        makeHistoryRow('m3', 's1', 3),
+      ],
+    });
+
+    expect(result.current.messages.map((m) => m.messageId)).toEqual([
+      'm1',
+      'm2',
+      'm3',
+    ]);
+    expect(result.current.messages[0].isRead).toBe(true);
+    expect(result.current.messages[0].reactions).toBeUndefined();
+    expect(result.current.messages[1].reactions).toEqual([
+      { userId: 'user-a', emoji: '🔥' },
+    ]);
+  });
+
+  it('replaces server messages and sets hasOlder true on a full newest page with no overlap, while keeping unsent messages', async () => {
+    const s1 = session('s1');
+    vi.stubGlobal('fetch', respondWith([s1]));
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    act(() => {
+      result.current.setSessions([s1]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: [
+        makeHistoryRow('old-1', 's1', 1),
+        makeHistoryRow('old-2', 's1', 2),
+      ],
+    });
+    expect(result.current.hasOlder).toBe(false);
+
+    // Queue an unsent message
+    act(() => {
+      result.current.sendMessage('still unsent');
+    });
+    const unsentTempId = result.current.messages[2].tempId;
+
+    // A full newest page arrives with completely newer messages (no overlap)
+    const freshFullPage = Array.from(
+      { length: CHAT_MESSAGES_PAGE_SIZE },
+      (_, i) => makeHistoryRow(`new-${i}`, 's1', 100 + i),
+    );
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: freshFullPage,
+    });
+
+    expect(result.current.hasOlder).toBe(true);
+    expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 1);
+    expect(result.current.messages.some((m) => m.messageId === 'old-1')).toBe(
+      false,
+    );
+    expect(result.current.messages.some((m) => m.messageId === 'old-2')).toBe(
+      false,
+    );
+    expect(result.current.messages.some((m) => m.tempId === unsentTempId)).toBe(
+      true,
+    );
+
+    // Subsequent partial newest page with overlap preserves hasOlder: true
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: [
+        makeHistoryRow(`new-${CHAT_MESSAGES_PAGE_SIZE - 1}`, 's1', 149),
+        makeHistoryRow('new-extra', 's1', 150),
+      ],
+    });
+    expect(result.current.hasOlder).toBe(true);
+    expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 2);
+  });
+
+  it('keeps loading when a live message arrives before the first history page, then sets hasOlder and keeps the live message', async () => {
+    const s1 = session('s1');
+    vi.stubGlobal('fetch', respondWith([s1]));
+    const { result, rerender } = renderHook(() => useChatContext(), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.setSessions([s1]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s1');
+    });
+    expect(result.current.historyStatus).toBe('loading');
+
+    // A live broadcast arrives before the first history page
+    emit('message', {
+      type: 'message',
+      messageId: 'm-live',
+      sessionId: 's1',
+      senderId: 'admin-1',
+      senderRole: 'ADMIN',
+      content: 'live before history',
+      date: new Date(Date.UTC(2026, 11, 22, 10, 5, 0)).toISOString(),
+    });
+    expect(result.current.messages.map((m) => m.messageId)).toEqual(['m-live']);
+    expect(result.current.historyStatus).toBe('loading');
+
+    // Reconnecting while only the live message is on screen keeps 'loading'
+    await reconnect(rerender);
+    expect(result.current.historyStatus).toBe('loading');
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'get_messages',
+      sessionId: 's1',
+    });
+
+    // First newest history page is full and does not contain m-live:
+    // hasOlder must become true and m-live must not be dropped as a gap.
+    const firstFullPage = Array.from(
+      { length: CHAT_MESSAGES_PAGE_SIZE },
+      (_, i) => makeHistoryRow(`hist-${i}`, 's1', i),
+    );
+    emit('history', {
+      type: 'history',
+      sessionId: 's1',
+      cursorId: null,
+      messages: firstFullPage,
+    });
+
+    expect(result.current.historyStatus).toBe('ready');
+    expect(result.current.hasOlder).toBe(true);
+    expect(result.current.messages).toHaveLength(CHAT_MESSAGES_PAGE_SIZE + 1);
+    expect(result.current.messages[0].messageId).toBe('hist-0');
+    expect(
+      result.current.messages[result.current.messages.length - 1].messageId,
+    ).toBe('m-live');
+  });
+
+  it('createSession 409 sets loading when uncached, ready when cached, requests newest page, and dedupes panel loadMessages', async () => {
+    const sOpen = session('s-open');
+    const sOther = session('s-other');
+    const sNew = session('s-new');
+    const conflictFetch = vi.fn().mockResolvedValue({
+      status: 409,
+      json: async () => ({ success: false, data: sOpen }),
+    });
+    vi.stubGlobal('fetch', conflictFetch);
+    const { result } = renderHook(() => useChatContext(), { wrapper });
+
+    // Uncached 409 -> loading + immediately requests newest page
+    await act(async () => {
+      await result.current.createSession();
+    });
+    expect(result.current.currentSession?.id).toBe('s-open');
+    expect(result.current.historyStatus).toBe('loading');
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'get_messages',
+      sessionId: 's-open',
+      cursorId: undefined,
+    });
+
+    // Panel's own loadMessages call is ignored as a duplicate while pending
+    await act(async () => {
+      await result.current.loadMessages('s-open');
+    });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+
+    // History arrives -> ready, then switch away so s-open is cached
+    emit('history', {
+      type: 'history',
+      sessionId: 's-open',
+      cursorId: null,
+      messages: [makeHistoryRow('open-1', 's-open', 1)],
+    });
+    expect(result.current.historyStatus).toBe('ready');
+
+    act(() => {
+      result.current.setSessions([sOpen, sOther]);
+    });
+    await act(async () => {
+      await result.current.joinSession('s-other');
+    });
+
+    // Cached 409 -> restores cache, sets ready, still requests newest page
+    mockSend.mockClear();
+    vi.stubGlobal('fetch', conflictFetch);
+    await act(async () => {
+      await result.current.createSession();
+    });
+    expect(result.current.currentSession?.id).toBe('s-open');
+    expect(result.current.historyStatus).toBe('ready');
+    expect(result.current.messages.map((m) => m.messageId)).toEqual(['open-1']);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend).toHaveBeenCalledWith({
+      type: 'get_messages',
+      sessionId: 's-open',
+      cursorId: undefined,
+    });
+
+    // Really new chat (success) -> ready and does not fetch history
+    mockSend.mockClear();
+    vi.stubGlobal('fetch', respondWith(sNew));
+    await act(async () => {
+      await result.current.createSession();
+    });
+    expect(result.current.currentSession?.id).toBe('s-new');
+    expect(result.current.historyStatus).toBe('ready');
+    expect(mockSend).not.toHaveBeenCalled();
   });
 });

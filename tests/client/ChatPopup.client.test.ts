@@ -14,7 +14,9 @@ import { renderWithProviders } from './helpers/renderWithProviders';
 
 const routerState = vi.hoisted(() => ({ pathname: '/' }));
 const mockCloseChatPopup = vi.hoisted(() => vi.fn());
+const mockOpenChatPopup = vi.hoisted(() => vi.fn());
 const mockCustomerChatProps = vi.hoisted(() => vi.fn());
+const mockAdminChatProps = vi.hoisted(() => vi.fn());
 
 vi.mock('next/router', () => ({
   useRouter: () => ({ pathname: routerState.pathname }),
@@ -24,6 +26,12 @@ vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 vi.mock('@/pages/lib/PlatformContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/pages/lib/PlatformContext')>()),
   usePlatform: vi.fn(),
+}));
+vi.mock('@/pages/components/admin/AdminChatPanel', () => ({
+  default: (props: object) => {
+    mockAdminChatProps(props);
+    return createElement('div', { 'data-testid': 'admin-chat' });
+  },
 }));
 vi.mock('@/pages/components/chat/CustomerChat', async () => {
   const react = await vi.importActual<typeof import('react')>('react');
@@ -87,6 +95,7 @@ const setup = ({
   vi.mocked(useChatContext).mockReturnValue({
     isChatPopupOpen: open,
     chatPopupSessionId: sessionId,
+    openChatPopup: mockOpenChatPopup,
     closeChatPopup: mockCloseChatPopup,
   } as never);
 };
@@ -102,7 +111,7 @@ describe('ChatPopup', () => {
     vi.clearAllMocks();
   });
 
-  it('renders null when closed, for guests, staff, or mobile', () => {
+  it('renders null when closed, for guests, or on mobile', () => {
     setup({ open: false });
     const { rerender } = renderWithProviders(createElement(ChatPopup), {
       locale: 'en',
@@ -113,17 +122,23 @@ describe('ChatPopup', () => {
     rerender(createElement(ChatPopup));
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    setup({ grade: 'ADMIN' });
-    rerender(createElement(ChatPopup));
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    setup({ grade: 'SUPERUSER' });
-    rerender(createElement(ChatPopup));
-    expect(screen.queryByRole('dialog')).toBeNull();
-
     setup({ platform: 'mobile' });
     rerender(createElement(ChatPopup));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each(['ADMIN', 'SUPERUSER'])('gives %s the staff chat', async (grade) => {
+    setup({ grade, sessionId: 's7' });
+    renderWithProviders(createElement(ChatPopup), { locale: 'en' });
+    expect(await screen.findByTestId('admin-chat')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Chat' })).toBeInTheDocument();
+    expect(screen.queryByTestId('customer-chat')).toBeNull();
+    const { popup } = mockAdminChatProps.mock.lastCall![0];
+    expect(popup.sessionId).toBe('s7');
+    popup.onClose();
+    expect(mockCloseChatPopup).toHaveBeenCalled();
+    popup.onNavigate('s8');
+    expect(mockOpenChatPopup).toHaveBeenCalledWith('s8');
   });
 
   it.each([

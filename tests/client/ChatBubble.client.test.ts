@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import enMessages from '@/i18n/en.json';
+import { orderUpdateTempId } from '@/lib/orderUpdateMessage';
 import ChatBubble from '@/pages/components/chat/ChatBubble';
 import { PRODUCT_IMAGE_FALLBACK } from '@/pages/lib/mediaUrls';
 import type {
@@ -745,5 +746,67 @@ describe('ChatBubble', () => {
     });
     productLink.dispatchEvent(clickEvent);
     expect(clickEvent.defaultPrevented).toBe(true);
+  });
+
+  it('renders localized status label instead of content for order update messages and keeps the order card', () => {
+    const message: ChatMessage = {
+      ...baseMessage,
+      messageId: 'm-status-1',
+      tempId: orderUpdateTempId('ON_THE_WAY', 'abc'),
+      senderId: 'staff-1',
+      senderRole: 'ADMIN',
+      content: 'raw fallback text that should be replaced',
+      orderId: sampleOrder.id,
+      order: sampleOrder,
+    };
+
+    renderWithProviders(
+      createElement(ChatBubble, {
+        message,
+        isMe: false,
+        outgoing: false,
+        firstInRun: true,
+        showSender: false,
+        orderHref: '/orders/ord-1',
+      }),
+      { locale: 'en' },
+    );
+
+    expect(
+      screen.getByText(`${enMessages.orderStatus}: ${enMessages.onTheWay}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('raw fallback text that should be replaced'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Order #10042/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('renders message.content when a customer message carries an order-update tempId', () => {
+    const message: ChatMessage = {
+      ...baseMessage,
+      messageId: 'm-spoof',
+      tempId: orderUpdateTempId('COMPLETED', 'spoof'),
+      senderId: 'u1',
+      senderRole: 'FREE',
+      content: 'Customer plain text',
+    };
+
+    renderWithProviders(
+      createElement(ChatBubble, {
+        message,
+        isMe: true,
+        outgoing: true,
+        firstInRun: true,
+        showSender: false,
+      }),
+      { locale: 'en' },
+    );
+
+    expect(screen.getByText('Customer plain text')).toBeInTheDocument();
+    expect(
+      screen.queryByText(`${enMessages.orderStatus}: ${enMessages.completed}`),
+    ).not.toBeInTheDocument();
   });
 });
