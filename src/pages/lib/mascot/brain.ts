@@ -60,7 +60,9 @@ export class Brain {
     const { body } = this;
     if (this.scrollWait > 0) return false;
     if (body.state === 'away') return this.nowhere;
-    return body.free && !this.goal && body.turn === 0 && this.fine;
+    return (
+      body.free && body.settled && !this.goal && body.turn === 0 && this.fine
+    );
   }
 
   /** Whether he may stay where he is. */

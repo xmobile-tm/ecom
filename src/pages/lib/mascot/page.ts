@@ -27,6 +27,13 @@ const NEARBY = '50% 0px';
  * anything is written in a frame. New and removed elements are noticed by
  * themselves; `changed` is called then, and when one comes on or off the
  * screen, so that a sleeping Max can look again.
+ *
+ * Things also move without that: a late picture, an opened section, a resized
+ * window. So while he sleeps, still measure about once a second and on resize,
+ * and wake him if he is no longer `resting`:
+ *
+ *   world.update(page.measure());
+ *   if (!brain.resting) wakeUp();
  */
 export class Page {
   private readonly ids = new WeakMap<Element, string>();

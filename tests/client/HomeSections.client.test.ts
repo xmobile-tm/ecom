@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import Home from '@/pages/index.page';
+import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useBrandProducts } from '@/pages/lib/hooks/useBrandProducts';
 import { useHomeSearch } from '@/pages/lib/hooks/useHomeSearch';
 import { useImagelessProducts } from '@/pages/lib/hooks/useImagelessProducts';
@@ -12,6 +13,7 @@ import mockRouter from 'next-router-mock';
 import { createElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { rootPopularCategory } from './helpers/categoryFixtures';
 import { renderWithProviders } from './helpers/renderWithProviders';
 
 vi.mock('@/pages/lib/hooks/useHomeSearch', () => ({
@@ -39,6 +41,10 @@ vi.mock('@/pages/lib/PlatformContext', async (importOriginal) => ({
   usePlatform: vi.fn(),
 }));
 
+vi.mock('@/pages/lib/CategoryContext', () => ({
+  useCategoryContext: vi.fn(() => ({ categories: [] })),
+}));
+
 vi.mock('@/lib/promoBanners', () => ({ getStorefrontBanners: vi.fn() }));
 vi.mock('@/lib/homeBrands', () => ({ getHomeBrands: vi.fn() }));
 vi.mock('geoip-lite', () => ({ default: { lookup: vi.fn() } }));
@@ -56,6 +62,7 @@ vi.mock('@/pages/components/HomePromoTile', () => ({
 }));
 vi.mock('@/pages/components/PopularCategoriesSection', () => ({
   default: (): null => null,
+  CategoryImage: (): null => null,
 }));
 vi.mock('@/pages/components/ProductCard', () => ({
   default: ({ product }: { product: { name: string } }) =>
@@ -449,4 +456,16 @@ describe('brand chips on mobile', () => {
 
     expect(screen.queryByText('Choose a brand')).not.toBeInTheDocument();
   });
+});
+
+it('marks the category tiles on web for the mascot', () => {
+  vi.mocked(useCategoryContext).mockReturnValue({
+    categories: [rootPopularCategory({ name: '{"ru":"Electronics"}' })],
+  } as never);
+  brandHook();
+  renderHome('web');
+
+  expect(screen.getByText('Electronics').parentElement).toHaveAttribute(
+    'data-mascot-surface',
+  );
 });

@@ -657,6 +657,28 @@ describe('living on his own', () => {
     expect(Math.abs(max.body.x - 480)).toBeGreaterThan(40 + 25);
   });
 
+  it('is not resting when something moved under him in his sleep', () => {
+    const at = (left: number, top: number, avoid: Area[] = []): Measured => ({
+      ...DEMO,
+      surfaces: [card('a', left, top, 300)],
+      avoid,
+    });
+    const max = setUp(at(100, 400), { settings: PATIENT });
+    place(max, max.surface('a'), 250);
+    max.body.sit();
+    expect(max.brain.resting).toBe(true);
+    const button = { left: 230, right: 250, top: 425, bottom: 445 };
+    [at(100, 420), at(90, 420), at(90, 420, [button])].forEach((next) => {
+      max.world.update(next);
+      expect(max.brain.resting).toBe(false);
+      expect(run(max, 1, () => max.brain.resting)).toBe(true);
+    });
+    expect(max.body.state).toBe('idle');
+    expect([max.body.x, max.body.y]).toEqual([240, 420]);
+    max.world.update({ ...DEMO, surfaces: [] });
+    expect(max.brain.resting).toBe(false);
+  });
+
   it('leaves when every place covers something, and comes back', () => {
     const everywhere = { left: 0, right: 960, top: 0, bottom: 656 };
     const max = setUp(DEMO, { size: 110, settings: PATIENT });

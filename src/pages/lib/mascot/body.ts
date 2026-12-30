@@ -127,6 +127,18 @@ export class Body {
     );
   }
 
+  /** Nothing moved under him since he was last put on what he stands on. */
+  get settled() {
+    const { world, on, state, x, y } = this;
+    return (
+      on != null &&
+      world.has(on) &&
+      y === on.top &&
+      this.onLeft === on.left &&
+      (state !== 'sit' || world.canSit(on, x))
+    );
+  }
+
   private enter(state: BodyState) {
     this.state = state;
     this.time = 0;
