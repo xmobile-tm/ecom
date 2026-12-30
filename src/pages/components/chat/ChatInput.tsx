@@ -13,7 +13,10 @@ import { chatComposerBar, chatMeta, hairline, ink, navy } from '@/styles/theme';
 import { Box, IconButton, TextField, Typography } from '@mui/material';
 import { Package, Send, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export interface ChatReplyDraft {
   author: string;
@@ -111,19 +114,28 @@ const ChatInput = ({
     setMentionIndex(0);
   };
 
+  const pendingCaretRef = useRef<number | null>(null);
+
   const insertMention = (person: MentionPerson) => {
     const input = inputRef.current;
     const caret = input?.selectionStart ?? message.length;
     const at = message.slice(0, caret).lastIndexOf('@');
     if (at < 0) return;
     const head = `${message.slice(0, at)}@${person.name.trim()} `;
+    pendingCaretRef.current = head.length;
     updateMessage(head + message.slice(caret));
     setMentionQuery(null);
-    requestAnimationFrame(() => {
-      input?.focus();
-      input?.setSelectionRange(head.length, head.length);
-    });
   };
+
+  // Place the caret as soon as the new text is in the field, before the next
+  // keystroke, so a later caret move can't push typed letters out of order.
+  useIsomorphicLayoutEffect(() => {
+    const caret = pendingCaretRef.current;
+    if (caret === null) return;
+    pendingCaretRef.current = null;
+    inputRef.current?.focus();
+    inputRef.current?.setSelectionRange(caret, caret);
+  });
 
   const { length } = message;
   const isOverLimit = length > CHAT_MESSAGE_MAX_LENGTH;

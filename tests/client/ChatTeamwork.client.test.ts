@@ -140,6 +140,23 @@ describe('mentions in the composer', () => {
     expect(onSendMessage).toHaveBeenCalledWith('ask @Bahar Admin pls');
   });
 
+  it('keeps text typed right after picking a mention in order', async () => {
+    const user = userEvent.setup();
+    const onSendMessage = vi.fn();
+    renderWithProviders(
+      createElement(ChatInput, { onSendMessage, mentionPeople: people }),
+    );
+    const field = screen.getByRole('textbox');
+
+    await user.type(field, 'ask @bah{Enter}');
+    await user.keyboard('p');
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+    await user.keyboard('ls{Enter}');
+    expect(onSendMessage).toHaveBeenCalledWith('ask @Bahar Admin pls');
+  });
+
   it('offers nobody in customer chats or inside an e-mail address', async () => {
     const user = userEvent.setup();
     const { unmount } = renderWithProviders(
