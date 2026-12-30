@@ -24,3 +24,8 @@ export const MarkNotificationReadSchema = z.object({
   type: z.literal('mark_notification_read'),
   notificationIds: z.array(z.string()),
 });
+
+export const SessionUpdateSchema = z.object({
+  type: z.literal('session_update'),
+  sessionId: z.string().max(128),
+});
