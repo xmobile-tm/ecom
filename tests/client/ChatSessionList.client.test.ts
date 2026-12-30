@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import enMessages from '@/i18n/en.json';
 import { STAFF_GROUP_SESSION_ID } from '@/lib/staffGroupChat';
 import ChatSessionList from '@/pages/components/chat/ChatSessionList';
 import type {
@@ -7,10 +8,16 @@ import type {
   InAppNotification,
   ProtectedUser,
 } from '@/pages/lib/types';
-import { screen } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
 
@@ -36,8 +43,19 @@ const mockAdminUser: ProtectedUser = {
   updatedAt: new Date('2026-01-01T00:00:00Z'),
 } as ProtectedUser;
 
-const mockUserContext: { user: ProtectedUser | null } = {
+const mockCustomerUser: ProtectedUser = {
+  id: 'cust-self',
+  name: 'Regular Customer',
+  email: 'customer@example.com',
+  phoneNumber: '+99362000000',
+  grade: 'FREE',
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  updatedAt: new Date('2026-01-01T00:00:00Z'),
+} as ProtectedUser;
+
+const mockUserContext: { user: ProtectedUser | null; accessToken: string } = {
   user: mockAdminUser,
+  accessToken: 'tok-admin',
 };
 
 vi.mock('@/pages/lib/ChatContext', () => ({
@@ -97,7 +115,7 @@ function makeStaffGroupSession(
     id: STAFF_GROUP_SESSION_ID,
     status: 'ACTIVE',
     createdAt: '2026-12-22T08:00:00Z',
-    updatedAt: '2026-12-22T09:00:00Z',
+    updatedAt: '2026-12-22T09:30:00Z',
     users: [],
     messages: [
       {
@@ -131,15 +149,55 @@ function makeNotification(
 }
 
 describe('ChatSessionList', () => {
+  const originalVisibilityDescriptor = Object.getOwnPropertyDescriptor(
+    document,
+    'visibilityState',
+  );
+
+  const setVisibility = (state: 'visible' | 'hidden') => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => state,
+    });
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockChatContext.sessions = [];
+    mockChatContext.loadSessions = mockLoadSessions;
     mockChatContext.onlineUserIds = new Set();
     mockNotificationContext.notifications = [];
     mockUserContext.user = mockAdminUser;
+    mockUserContext.accessToken = 'tok-admin';
+    setVisibility('visible');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            sessions: [] as ChatSession[],
+            nextCursor: null as string | null,
+          },
+        }),
+      }),
+    );
   });
 
-  it('switches between open and closed with chips', async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    if (originalVisibilityDescriptor) {
+      Object.defineProperty(
+        document,
+        'visibilityState',
+        originalVisibilityDescriptor,
+      );
+    }
+  });
+
+  it('switches between open and closed with chips and loads closed chats lazily without a count on the closed chip', async () => {
     const user = userEvent.setup();
     const openSession = makeSession({
       id: 'sess-open',
@@ -161,7 +219,15 @@ describe('ChatSessionList', () => {
         },
       ],
     });
-    mockChatContext.sessions = [openSession, closedSession];
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: { sessions: [closedSession], nextCursor: null as string | null },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    mockChatContext.sessions = [openSession];
 
     renderWithProviders(
       createElement(ChatSessionList, { onSelectSession: vi.fn() }),
@@ -172,6 +238,9 @@ describe('ChatSessionList', () => {
 
     expect(openTab).toHaveAttribute('aria-selected', 'true');
     expect(closedTab).toHaveAttribute('aria-selected', 'false');
+    expect(closedTab).toHaveTextContent(enMessages.chatClosedChats);
+    expect(closedTab.textContent).toBe(enMessages.chatClosedChats);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByText('Aman Berdiyew')).toBeInTheDocument();
     expect(screen.queryByText('Selbi Annayewa')).not.toBeInTheDocument();
 
@@ -179,23 +248,43 @@ describe('ChatSessionList', () => {
 
     expect(openTab).toHaveAttribute('aria-selected', 'false');
     expect(closedTab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('Selbi Annayewa')).toBeInTheDocument();
+    expect(await screen.findByText('Selbi Annayewa')).toBeInTheDocument();
     expect(screen.queryByText('Aman Berdiyew')).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/chat/session?status=CLOSED'),
+      expect.objectContaining({ method: 'GET' }),
+    );
   });
 
-  it('labels sessions awaiting reply', () => {
-    const awaitingSession = makeSession({
-      id: 'sess-awaiting',
+  it('labels sessions awaiting reply and sorts awaiting tab longest-waiting first', async () => {
+    const user = userEvent.setup();
+    const newerWaiting = makeSession({
+      id: 'sess-new-wait',
       status: 'ACTIVE',
-      users: [makeCustomer({ id: 'c-1', name: 'Aman Berdiyew' })],
+      users: [makeCustomer({ id: 'c-new', name: 'Newer Customer' })],
       messages: [
         {
           type: 'message',
-          sessionId: 'sess-awaiting',
-          senderId: 'c-1',
+          sessionId: 'sess-new-wait',
+          senderId: 'c-new',
           senderRole: 'FREE',
-          content: 'Anyone there?',
-          createdAt: '2026-12-22T09:00:00Z',
+          content: 'Just asked',
+          createdAt: '2026-12-22T10:00:00Z',
+        },
+      ],
+    });
+    const olderWaiting = makeSession({
+      id: 'sess-old-wait',
+      status: 'ACTIVE',
+      users: [makeCustomer({ id: 'c-old', name: 'Older Customer' })],
+      messages: [
+        {
+          type: 'message',
+          sessionId: 'sess-old-wait',
+          senderId: 'c-old',
+          senderRole: 'FREE',
+          content: 'Waiting since morning',
+          createdAt: '2026-12-22T08:00:00Z',
         },
       ],
     });
@@ -214,13 +303,52 @@ describe('ChatSessionList', () => {
         },
       ],
     });
-    mockChatContext.sessions = [awaitingSession, repliedSession];
+    mockChatContext.sessions = [newerWaiting, repliedSession, olderWaiting];
 
     renderWithProviders(
       createElement(ChatSessionList, { onSelectSession: vi.fn() }),
     );
 
-    expect(screen.getAllByText('Awaiting reply')).toHaveLength(1);
+    const list = screen.getByRole('list');
+    expect(within(list).getAllByText('Awaiting reply')).toHaveLength(2);
+
+    const awaitingTab = screen.getByRole('tab', { name: /Awaiting reply/ });
+    expect(awaitingTab).toHaveTextContent('2');
+
+    await user.click(awaitingTab);
+    expect(awaitingTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByText('Merdan Orazow')).not.toBeInTheDocument();
+
+    const items = within(screen.getByRole('list')).getAllByRole('button');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Older Customer');
+    expect(items[1]).toHaveTextContent('Newer Customer');
+  });
+
+  it('shows No active chats when the awaiting reply tab is empty', async () => {
+    const user = userEvent.setup();
+    const repliedSession = makeSession({
+      id: 'sess-replied',
+      status: 'ACTIVE',
+      messages: [
+        {
+          type: 'message',
+          sessionId: 'sess-replied',
+          senderId: 'admin-1',
+          senderRole: 'ADMIN',
+          content: 'Answered',
+          createdAt: '2026-12-22T09:05:00Z',
+        },
+      ],
+    });
+    mockChatContext.sessions = [repliedSession];
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    await user.click(screen.getByRole('tab', { name: /Awaiting reply/ }));
+    expect(screen.getByText(enMessages.chatNoActiveChats)).toBeInTheDocument();
   });
 
   it('renders initials avatar, online dot, contact details, and selects session on click', async () => {
@@ -277,21 +405,42 @@ describe('ChatSessionList', () => {
       status: 'CLOSED',
       users: [makeCustomer({ id: 'c-closed', name: 'Selbi Annayewa' })],
     });
-    mockChatContext.sessions = [groupSession, openSession, closedSession];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            sessions: [closedSession],
+            nextCursor: null as string | null,
+          },
+        }),
+      }),
+    );
+    mockChatContext.sessions = [groupSession, openSession];
 
     renderWithProviders(createElement(ChatSessionList, { onSelectSession }));
 
     const openTab = screen.getByRole('tab', { name: /Open/ });
+    const awaitingTab = screen.getByRole('tab', { name: /Awaiting reply/ });
     const closedTab = screen.getByRole('tab', { name: /Closed/ });
     expect(openTab).toHaveTextContent('1');
-    expect(closedTab).toHaveTextContent('1');
+    expect(awaitingTab).toHaveTextContent('1');
+    expect(closedTab.textContent).toBe(enMessages.chatClosedChats);
 
     const groupTitle = screen.getByText('Admin chat');
     expect(groupTitle).toBeInTheDocument();
     expect(screen.getByText('Merdan: Order #42 is ready')).toBeInTheDocument();
 
-    // Pinned row appears before the tablist in DOM order
+    // Search field precedes pinned staff group, which precedes the tablist
+    const searchInput = screen.getByRole('textbox', {
+      name: enMessages.chatSearchPlaceholder,
+    });
     const tablist = screen.getByRole('tablist');
+    expect(searchInput.compareDocumentPosition(groupTitle)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     expect(groupTitle.compareDocumentPosition(tablist)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -299,7 +448,7 @@ describe('ChatSessionList', () => {
     // Still visible on Closed tab
     await user.click(closedTab);
     expect(screen.getByText('Admin chat')).toBeInTheDocument();
-    expect(screen.getByText('Selbi Annayewa')).toBeInTheDocument();
+    expect(await screen.findByText('Selbi Annayewa')).toBeInTheDocument();
 
     await user.click(screen.getByText('Admin chat'));
     expect(onSelectSession).toHaveBeenCalledWith(groupSession);
@@ -334,12 +483,11 @@ describe('ChatSessionList', () => {
 
     expect(screen.getByText('You: On it')).toBeInTheDocument();
     expect(screen.getByText('2')).toBeInTheDocument();
-    expect(screen.queryByText('Awaiting reply')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('img', { name: 'Online' }),
     ).not.toBeInTheDocument();
 
-    // 105 unread notifications -> 99+
     mockNotificationContext.notifications = Array.from(
       { length: 105 },
       (_, idx) => makeNotification({ id: `n-${idx}` }),
@@ -347,7 +495,6 @@ describe('ChatSessionList', () => {
     rerender(createElement(ChatSessionList, { onSelectSession: vi.fn() }));
     expect(screen.getByText('99+')).toBeInTheDocument();
 
-    // 0 unread -> pill hidden
     mockNotificationContext.notifications = [];
     rerender(createElement(ChatSessionList, { onSelectSession: vi.fn() }));
     expect(screen.queryByText('99+')).not.toBeInTheDocument();
@@ -387,6 +534,354 @@ describe('ChatSessionList', () => {
       createElement(ChatSessionList, { onSelectSession: vi.fn() }),
     );
 
-    expect(screen.queryByText('Awaiting reply')).not.toBeInTheDocument();
+    const list = screen.getByRole('list');
+    expect(within(list).queryByText('Awaiting reply')).not.toBeInTheDocument();
+  });
+
+  it('polls every 60s only while visible and always calls the latest loadSessions', () => {
+    vi.useFakeTimers();
+    const initialLoad = vi.fn();
+    const updatedLoad = vi.fn();
+    mockChatContext.loadSessions = initialLoad;
+
+    const { rerender } = renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    expect(initialLoad).toHaveBeenCalledTimes(1);
+
+    // 10s should no longer trigger a reload
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(initialLoad).toHaveBeenCalledTimes(1);
+
+    // Swap loadSessions and hide tab -> 60s should NOT poll
+    mockChatContext.loadSessions = updatedLoad;
+    rerender(createElement(ChatSessionList, { onSelectSession: vi.fn() }));
+
+    setVisibility('hidden');
+    act(() => {
+      vi.advanceTimersByTime(60000);
+    });
+    expect(initialLoad).toHaveBeenCalledTimes(1);
+    expect(updatedLoad).not.toHaveBeenCalled();
+
+    // Make visible again -> 60s calls the latest loadSessions
+    setVisibility('visible');
+    act(() => {
+      vi.advanceTimersByTime(60000);
+    });
+    expect(initialLoad).toHaveBeenCalledTimes(1);
+    expect(updatedLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('debounces staff search, hides staff group and chips, renders match snippet, and clears on X', async () => {
+    vi.useFakeTimers();
+    const groupSession = makeStaffGroupSession();
+    const openSession = makeSession({
+      id: 'sess-open',
+      users: [makeCustomer({ id: 'c-open', name: 'Open Customer' })],
+    });
+    const matchedSession = makeSession({
+      id: 'sess-match',
+      status: 'CLOSED',
+      users: [makeCustomer({ id: 'c-match', name: 'Matched Customer' })],
+      match: 'Found in message history',
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: { sessions: [matchedSession] },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    mockChatContext.sessions = [groupSession, openSession];
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    const input = screen.getByRole('textbox', {
+      name: enMessages.chatSearchPlaceholder,
+    });
+    expect(input).toHaveAttribute('maxlength', '100');
+    expect(input).toHaveStyle({ fontSize: '16px' });
+    expect(
+      screen.queryByRole('button', { name: enMessages.close }),
+    ).not.toBeInTheDocument();
+
+    // 1 trimmed character does not trigger search
+    fireEvent.change(input, { target: { value: 'a ' } });
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(screen.getByText('Admin chat')).toBeInTheDocument();
+
+    // 2+ characters activates search after 350ms debounce
+    fireEvent.change(input, { target: { value: 'found' } });
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByText('Admin chat')).not.toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(349);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/chat/session?q=found'),
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(screen.getByText('Matched Customer')).toBeInTheDocument();
+    expect(screen.getByText('Found in message history')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+    // Clear button restores staff group and chips
+    fireEvent.click(screen.getByRole('button', { name: enMessages.close }));
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(screen.getByText('Admin chat')).toBeInTheDocument();
+  });
+
+  it('ignores out-of-order search responses and keeps previous results while loading', async () => {
+    vi.useFakeTimers();
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const firstResult = makeSession({
+      id: 'sess-first',
+      users: [makeCustomer({ id: 'c-1', name: 'First Match' })],
+      match: 'first snippet',
+    });
+    const secondResult = makeSession({
+      id: 'sess-second',
+      users: [makeCustomer({ id: 'c-2', name: 'Second Match' })],
+      match: 'second snippet',
+    });
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    const input = screen.getByRole('textbox', {
+      name: enMessages.chatSearchPlaceholder,
+    });
+
+    fireEvent.change(input, { target: { value: 'am' } });
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, { target: { value: 'ama' } });
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Second request resolves first
+    await act(async () => {
+      resolveSecond({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: { sessions: [secondResult] },
+        }),
+      });
+    });
+    expect(screen.getByText('Second Match')).toBeInTheDocument();
+
+    // First (stale) request resolves later -> ignored
+    await act(async () => {
+      resolveFirst({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: { sessions: [firstResult] },
+        }),
+      });
+    });
+    expect(screen.getByText('Second Match')).toBeInTheDocument();
+    expect(screen.queryByText('First Match')).not.toBeInTheDocument();
+
+    // Typing a third query keeps Second Match visible while loading
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.change(input, { target: { value: 'aman' } });
+    expect(screen.getByText('Second Match')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+  });
+
+  it('treats search errors as no results', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    const input = screen.getByRole('textbox', {
+      name: enMessages.chatSearchPlaceholder,
+    });
+    fireEvent.change(input, { target: { value: 'errorcase' } });
+    await act(async () => {
+      vi.advanceTimersByTime(350);
+    });
+
+    expect(
+      screen.getByText(enMessages.chatNoSearchResults),
+    ).toBeInTheDocument();
+  });
+
+  it('paginates closed chats on scroll within 200px, deduplicates ids, avoids parallel requests, and reloads on tab reopen', async () => {
+    const user = userEvent.setup();
+    const closed1 = makeSession({
+      id: 'closed-1',
+      status: 'CLOSED',
+      users: [makeCustomer({ id: 'c1', name: 'Closed One' })],
+    });
+    const closed2 = makeSession({
+      id: 'closed-2',
+      status: 'CLOSED',
+      users: [makeCustomer({ id: 'c2', name: 'Closed Two' })],
+    });
+
+    let resolvePage2!: (value: unknown) => void;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: { sessions: [closed1], nextCursor: 'closed-1' },
+        }),
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePage2 = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: { sessions: [closed1], nextCursor: null as string | null },
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    await user.click(screen.getByRole('tab', { name: /Closed/ }));
+    expect(await screen.findByText('Closed One')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const listEl = screen.getByRole('list');
+    const scrollBox = listEl.parentElement as HTMLDivElement;
+    Object.defineProperty(scrollBox, 'scrollHeight', {
+      configurable: true,
+      value: 1000,
+    });
+    Object.defineProperty(scrollBox, 'clientHeight', {
+      configurable: true,
+      value: 400,
+    });
+
+    // Not near bottom yet (remaining = 300 > 200) -> no fetch
+    Object.defineProperty(scrollBox, 'scrollTop', {
+      configurable: true,
+      value: 300,
+    });
+    fireEvent.scroll(scrollBox);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Within 200px of bottom (remaining = 150 <= 200) -> fetches page 2 once
+    Object.defineProperty(scrollBox, 'scrollTop', {
+      configurable: true,
+      value: 450,
+    });
+    fireEvent.scroll(scrollBox);
+    fireEvent.scroll(scrollBox); // parallel scroll ignored while in flight
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.stringContaining('status=CLOSED&cursor=closed-1'),
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+
+    // Page 2 returns duplicate closed-1 plus closed-2
+    await act(async () => {
+      resolvePage2({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            sessions: [closed1, closed2],
+            nextCursor: null as string | null,
+          },
+        }),
+      });
+    });
+
+    expect(screen.getAllByText('Closed One')).toHaveLength(1);
+    expect(screen.getByText('Closed Two')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+    // Switching away and reopening reloads from the start (no cursor)
+    await user.click(screen.getByRole('tab', { name: /Open/ }));
+    await user.click(screen.getByRole('tab', { name: /Closed/ }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+    expect(fetchMock.mock.calls[2][0]).toContain('status=CLOSED');
+    expect(fetchMock.mock.calls[2][0]).not.toContain('cursor=');
+  });
+
+  it('keeps the customer view unchanged without search, awaiting reply, or closed tabs', () => {
+    mockUserContext.user = mockCustomerUser;
+    mockChatContext.sessions = [makeSession()];
+
+    renderWithProviders(
+      createElement(ChatSessionList, { onSelectSession: vi.fn() }),
+    );
+
+    expect(
+      screen.queryByRole('textbox', {
+        name: enMessages.chatSearchPlaceholder,
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: /Open/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('tab', { name: /Awaiting reply/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('tab', { name: /Closed/ }),
+    ).not.toBeInTheDocument();
   });
 });

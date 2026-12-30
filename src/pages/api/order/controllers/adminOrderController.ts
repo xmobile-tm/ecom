@@ -82,6 +82,7 @@ export async function getAdminOrderController(
 export async function updateOrderStatusController(
   orderId: string,
   data: unknown,
+  actorId?: string,
 ): Promise<{
   resp: ResponseApi<UserOrder>;
   status: number;
@@ -94,6 +95,7 @@ export async function updateOrderStatusController(
       validated.status,
       validated.adminNotes,
       validated.cancellationReason,
+      actorId,
     );
 
     return {

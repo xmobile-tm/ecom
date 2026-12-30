@@ -1,3 +1,4 @@
+import CustomerNotes from '@/pages/components/chat/CustomerNotes';
 import ChatOrdersList from '@/pages/components/chat/ChatOrdersList';
 import type { ChatOrderRef, ChatSession } from '@/pages/lib/types';
 import { chatMeta, hairline, ink, navy } from '@/styles/theme';
@@ -127,6 +128,8 @@ const ChatCustomerPanel = ({
           </Box>
         )}
       </Box>
+
+      {customer && <CustomerNotes key={customer.id} customerId={customer.id} />}
 
       <ChatOrdersList
         sessionId={session.id}

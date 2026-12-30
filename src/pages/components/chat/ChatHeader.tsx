@@ -1,3 +1,5 @@
+import { useChatContext } from '@/pages/lib/ChatContext';
+import { useTypingIn } from '@/pages/lib/hooks/useChatTyping';
 import { useChatHeaderPresence } from '@/pages/lib/hooks/useChatHeaderPresence';
 import { navy, onlineGreen } from '@/styles/theme';
 import { Box, Button, IconButton, Typography } from '@mui/material';
@@ -90,6 +92,15 @@ const ChatHeader = ({ isAdmin, onBack, actions }: ChatHeaderProps) => {
   const t = useTranslations();
   const { showPresence, isStaffGroup, online, statusLabel, title } =
     useChatHeaderPresence(isAdmin);
+  const { currentSession } = useChatContext();
+  const typing = useTypingIn(currentSession?.id);
+  let subtitle = statusLabel;
+  if (typing) {
+    subtitle =
+      isAdmin && typing.name
+        ? t('chatNameTyping', { name: typing.name })
+        : t('chatTyping');
+  }
 
   return (
     <Box
@@ -165,7 +176,7 @@ const ChatHeader = ({ isAdmin, onBack, actions }: ChatHeaderProps) => {
         >
           {title}
         </Typography>
-        {showPresence && statusLabel && (
+        {showPresence && subtitle && (
           <Typography
             noWrap
             sx={{
@@ -175,7 +186,7 @@ const ChatHeader = ({ isAdmin, onBack, actions }: ChatHeaderProps) => {
               lineHeight: 1.25,
             }}
           >
-            {statusLabel}
+            {subtitle}
           </Typography>
         )}
       </Box>

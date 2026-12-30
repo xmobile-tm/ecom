@@ -14,4 +14,6 @@ export interface AuthenticatedConnection extends WebSocket {
    * can be minutes, and reports that user as online the whole time.
    */
   isAlive?: boolean;
+  viewingSessionId?: string | null;
+  lastTypingAt?: number;
 }

@@ -1,7 +1,6 @@
-import {
-  isStaffGroupSession,
-  STAFF_GROUP_SESSION_ID,
-} from '@/lib/staffGroupChat';
+import { chatPath } from '@/lib/chatLinks';
+import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import ChatCustomerPanel from '@/pages/components/chat/ChatCustomerPanel';
 import ChatGroupPanel from '@/pages/components/chat/ChatGroupPanel';
 import ChatHeader, {
@@ -15,37 +14,75 @@ import ChatWindow, {
 import { isChatUnanswered } from '@/pages/lib/adminBadges';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
+import { useReportViewingChat } from '@/pages/lib/hooks/useReportViewingChat';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
+import { takePendingChatOrder } from '@/pages/lib/pendingChatOrder';
 import { ChatOrderRef, ChatProductRef, ChatSession } from '@/pages/lib/types';
-import { chatWallpaperBg, hairline, muted, navy } from '@/styles/theme';
+import {
+  chatWallpaperBg,
+  fontClassName,
+  hairline,
+  muted,
+  navy,
+} from '@/styles/theme';
 import {
   Alert,
   Box,
   Drawer,
   Snackbar,
+  Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { CheckCheck, UserRound, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCheck,
+  Maximize2,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 
 const CHAT_PATH = '/admin/chat';
 
+export interface AdminChatPanelProps {
+  fullScreen?: boolean;
+  onExit?: () => void;
+  /**
+   * The corner window on store pages. It keeps the open chat here instead of
+   * in the page address, which belongs to the page behind it.
+   */
+  popup?: {
+    sessionId?: string;
+    onNavigate: (sessionId?: string) => void;
+    onClose: () => void;
+  };
+}
+
 /**
  * Staff chat: session list on the left, conversation on the right. On phones
  * the two are separate screens with a back button. All chat logic stays in
  * ChatContext; this component only wires the existing pieces together.
  */
-export default function AdminChatPanel() {
+export default function AdminChatPanel({
+  fullScreen = false,
+  onExit,
+  popup,
+}: AdminChatPanelProps) {
   const t = useTranslations();
   const router = useRouter();
   const theme = useTheme();
-  const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
-  const isXlUp = useMediaQuery(theme.breakpoints.up('xl'));
+  const isMdScreen = useMediaQuery(theme.breakpoints.up('md'));
+  const isXlScreen = useMediaQuery(theme.breakpoints.up('xl'));
+  // The corner window is as narrow as a phone, whatever the screen.
+  const isMdUp = isMdScreen && !popup;
+  const isXlUp = isXlScreen && !popup;
+  const singleColumn = fullScreen || Boolean(popup);
   const {
     isConnected,
     currentSession,
@@ -61,45 +98,67 @@ export default function AdminChatPanel() {
   const { markSessionAsRead } = useNotificationContext();
   const closedNotice = useSessionClosedNotice(true);
   const isStaffGroup = isStaffGroupSession(currentSession?.id);
+  const isStaffOnly = isStaffOnlySession(currentSession?.id);
 
   const queryId = router.query.session;
-  const sessionId = typeof queryId === 'string' ? queryId : undefined;
+  const querySessionId = typeof queryId === 'string' ? queryId : undefined;
+  const sessionId = popup ? popup.sessionId : querySessionId;
+  const isReady = popup ? true : router.isReady;
   const [unavailable, setUnavailable] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const joiningRef = useRef<string | null>(null);
   const loadedMessagesRef = useRef<string | null>(null);
   const markingAnsweredRef = useRef(false);
+  const pushedFromListRef = useRef(false);
+  const setCurrentSessionRef = useRef(setCurrentSession);
+  setCurrentSessionRef.current = setCurrentSession;
   const chatWindowRef = useRef<ChatWindowHandle>(null);
 
   useEffect(() => {
     loadSessions();
   }, [loadSessions]);
 
+  // Clear a stale or popped conversation when no chat is asked for
+  useEffect(() => {
+    if (!isReady || !singleColumn || sessionId) return;
+    pushedFromListRef.current = false;
+    setCurrentSessionRef.current(undefined);
+  }, [isReady, sessionId, singleColumn]);
+
   // Open the conversation named in the address
   useEffect(() => {
-    if (!router.isReady) return;
+    if (!isReady) return;
     if (!sessionId) {
       joiningRef.current = null;
+      setUnavailable(false);
       return;
     }
     if (currentSession?.id === sessionId || joiningRef.current === sessionId) {
       return;
     }
-    if (!sessions.some((s) => s.id === sessionId)) return;
+    if (sessions.length === 0) return;
     joiningRef.current = sessionId;
     setUnavailable(false);
     joinSession(sessionId)
       .then((ok) => {
-        if (!ok) {
+        if (!ok && joiningRef.current === sessionId) {
           setUnavailable(true);
-          joiningRef.current = null;
         }
       })
       .catch(() => {
-        setUnavailable(true);
-        joiningRef.current = null;
+        if (joiningRef.current === sessionId) {
+          setUnavailable(true);
+        }
       });
-  }, [router.isReady, sessionId, sessions, currentSession?.id, joinSession]);
+  }, [isReady, sessionId, sessions.length, currentSession?.id, joinSession]);
+
+  useEffect(() => {
+    if (!currentSession?.id || !chatWindowRef.current) return;
+    const order = takePendingChatOrder(currentSession.id);
+    if (order) {
+      chatWindowRef.current.attachOrder(order);
+    }
+  }, [currentSession?.id]);
 
   useEffect(() => {
     if (currentSession?.id) {
@@ -107,7 +166,8 @@ export default function AdminChatPanel() {
     }
   }, [currentSession?.id, markSessionAsRead]);
 
-  useMarkChatRead(isStaffGroup ? STAFF_GROUP_SESSION_ID : undefined);
+  useMarkChatRead(currentSession?.id);
+  useReportViewingChat(currentSession?.id);
 
   const hasServerMessages = messages.some((m) => Boolean(m.messageId));
 
@@ -136,25 +196,49 @@ export default function AdminChatPanel() {
 
   const handleSelect = async (session: ChatSession) => {
     try {
-      const ok = await joinSession(session.id);
+      const ok = await joinSession(session.id, session);
       if (!ok) {
         setUnavailable(true);
         return;
       }
       setUnavailable(false);
       joiningRef.current = session.id;
-      router.replace(`${CHAT_PATH}?session=${session.id}`, undefined, {
-        shallow: true,
-      });
+      if (popup) {
+        popup.onNavigate(session.id);
+        return;
+      }
+      const target = `${CHAT_PATH}?session=${session.id}`;
+      if (fullScreen) {
+        pushedFromListRef.current = true;
+        router.push(target, undefined, { shallow: true });
+      } else {
+        router.replace(target, undefined, { shallow: true });
+      }
     } catch {
       setUnavailable(true);
     }
   };
 
   const handleBack = () => {
+    // Keep the URL-join effect guarded until ?session= clears so it doesn't
+    // re-join the chat we are leaving.
+    joiningRef.current = sessionId ?? null;
+    if (fullScreen && pushedFromListRef.current) {
+      pushedFromListRef.current = false;
+      router.back();
+      return;
+    }
     setCurrentSession(undefined);
-    joiningRef.current = null;
+    if (popup) {
+      popup.onNavigate(undefined);
+      return;
+    }
     router.replace(CHAT_PATH, undefined, { shallow: true });
+  };
+
+  const handleExpand = () => {
+    popup?.onClose();
+    router.push(currentSession ? chatPath(currentSession.id, true) : CHAT_PATH);
   };
 
   const handleEnd = async () => {
@@ -192,16 +276,22 @@ export default function AdminChatPanel() {
   const canMarkAnswered =
     currentSession != null &&
     currentSession.status !== 'CLOSED' &&
-    !isStaffGroup &&
+    !isStaffOnly &&
     liveSession != null &&
     isChatUnanswered(liveSession);
   const canEnd =
     currentSession != null &&
     currentSession.status !== 'CLOSED' &&
-    !isStaffGroup;
+    !isStaffOnly;
   const showList = isMdUp || !currentSession;
+  // One column keeps the list mounted behind the chat so search, filter and scroll
+  // are still there on the way back.
+  const keepListMounted = singleColumn && !showList;
   const showConversation = isMdUp || !!currentSession;
-  const showDetailsPanel = currentSession != null && isMdUp;
+  const showDetailsPanel =
+    currentSession != null &&
+    (isMdUp || fullScreen) &&
+    !isStaffDmSession(currentSession.id);
   const showInlineDetailsPanel = showDetailsPanel && isXlUp;
   const showDetailsDrawerButton = showDetailsPanel && !isXlUp;
 
@@ -215,7 +305,7 @@ export default function AdminChatPanel() {
   );
 
   const headerActions =
-    showDetailsDrawerButton || canMarkAnswered || canEnd ? (
+    showDetailsDrawerButton || canMarkAnswered || canEnd || popup ? (
       <>
         {showDetailsDrawerButton && (
           <HeaderIconButton
@@ -242,6 +332,23 @@ export default function AdminChatPanel() {
           <HeaderTextButton onClick={handleEnd}>
             {t('chatEndButton')}
           </HeaderTextButton>
+        )}
+        {popup && (
+          <>
+            <Tooltip title={t('chatOpenInAdmin')}>
+              <span>
+                <HeaderIconButton
+                  aria-label={t('chatOpenInAdmin')}
+                  onClick={handleExpand}
+                >
+                  <Maximize2 size={18} aria-hidden="true" />
+                </HeaderIconButton>
+              </span>
+            </Tooltip>
+            <HeaderIconButton aria-label={t('close')} onClick={popup.onClose}>
+              <X size={20} aria-hidden="true" />
+            </HeaderIconButton>
+          </>
         )}
       </>
     ) : undefined;
@@ -324,28 +431,101 @@ export default function AdminChatPanel() {
   return (
     <>
       <Box
-        sx={{
-          display: 'flex',
-          height: 'calc(100dvh - 120px)',
-          minHeight: 480,
-          backgroundColor: '#fff',
-          border: `1px solid ${hairline}`,
-          borderRadius: 3,
-          overflow: 'hidden',
-        }}
+        sx={
+          singleColumn
+            ? {
+                display: 'flex',
+                height: '100%',
+                backgroundColor: '#fff',
+                overflow: 'hidden',
+              }
+            : {
+                display: 'flex',
+                height: 'calc(100dvh - 120px)',
+                minHeight: 480,
+                backgroundColor: '#fff',
+                border: `1px solid ${hairline}`,
+                borderRadius: 3,
+                overflow: 'hidden',
+              }
+        }
       >
-        {showList && (
+        {(showList || keepListMounted) && (
           <Box
             sx={{
-              width: { xs: '100%', md: 360 },
+              width: singleColumn ? '100%' : { xs: '100%', md: 360 },
               flexShrink: 0,
-              borderRight: { md: `1px solid ${hairline}` },
+              borderRight: singleColumn
+                ? undefined
+                : { md: `1px solid ${hairline}` },
               overflow: 'hidden',
-              display: 'flex',
+              display: keepListMounted ? 'none' : 'flex',
               flexDirection: 'column',
             }}
           >
-            <ChatSessionList onSelectSession={handleSelect} />
+            {singleColumn && (
+              <Box
+                sx={{
+                  backgroundColor: navy,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flexShrink: 0,
+                  minHeight: '64px',
+                  px: '8px',
+                }}
+              >
+                {!popup && (
+                  <HeaderIconButton aria-label={t('chatBack')} onClick={onExit}>
+                    <ArrowLeft size={22} />
+                  </HeaderIconButton>
+                )}
+                <Typography
+                  component="h1"
+                  noWrap
+                  sx={{
+                    fontSize: '16px',
+                    fontWeight: 600,
+                    color: '#fff',
+                    lineHeight: 1.25,
+                    flexGrow: 1,
+                    minWidth: 0,
+                    pl: popup ? '8px' : 0,
+                  }}
+                >
+                  {t('adminNavChat')}
+                </Typography>
+                {popup && (
+                  <>
+                    <HeaderTextButton onClick={handleExpand}>
+                      {t('adminPanel')}
+                      <Maximize2
+                        size={16}
+                        aria-hidden="true"
+                        style={{ marginLeft: 8 }}
+                      />
+                    </HeaderTextButton>
+                    <HeaderIconButton
+                      aria-label={t('close')}
+                      onClick={popup.onClose}
+                    >
+                      <X size={20} aria-hidden="true" />
+                    </HeaderIconButton>
+                  </>
+                )}
+              </Box>
+            )}
+            <Box
+              sx={{
+                flexGrow: 1,
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+            >
+              <ChatSessionList onSelectSession={handleSelect} />
+            </Box>
           </Box>
         )}
         {showConversation && (
@@ -379,7 +559,15 @@ export default function AdminChatPanel() {
         anchor="right"
         open={detailsOpen && showDetailsDrawerButton}
         onClose={() => setDetailsOpen(false)}
-        PaperProps={{ sx: { width: 320 } }}
+        // Above the full-screen phone chat (1300)
+        sx={fullScreen ? { zIndex: 1400 } : undefined}
+        PaperProps={{
+          className: fontClassName.className,
+          sx: {
+            width: fullScreen ? '100%' : 320,
+            '& .MuiTypography-root': { fontFamily: 'inherit' },
+          },
+        }}
       >
         {detailsOpen &&
           showDetailsDrawerButton &&

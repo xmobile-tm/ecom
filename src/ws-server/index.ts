@@ -1,7 +1,13 @@
 import dbClient from '@/lib/dbClient';
 import { sendChatAnsweredPush } from '@/lib/fcm/fcmService';
+import { orderUpdateStatus } from '@/lib/orderUpdateMessage';
+import { forwardTempId, isReservedTempId } from '@/lib/forwardedMessage';
 import { isStaffGrade } from '@/lib/roles';
-import { isStaffGroupSession } from '@/lib/staffGroupChat';
+import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
+import {
+  isStaffGroupSession,
+  STAFF_GROUP_SESSION_ID,
+} from '@/lib/staffGroupChat';
 import { currentGrade, verifyToken } from '@/pages/api/utils/authMiddleware';
 import {
   ACCESS_SECRET,
@@ -12,7 +18,7 @@ import {
   AUTH_REFRESH_COOKIE_NAME,
   CHAT_MESSAGES_PAGE_SIZE,
 } from '@/pages/lib/constants';
-import { ChatMessage } from '@/pages/lib/types';
+import { ChatMessage, ChatPinnedMessage } from '@/pages/lib/types';
 import {
   adminUserIdsOnline,
   touchAdminLastSeen,
@@ -21,6 +27,8 @@ import {
   attachMessageRefs,
   resolveMessageRefs,
 } from '@/ws-server/lib/chatRefs';
+import { holdEarlyMessages } from '@/ws-server/lib/earlyMessages';
+import { loadReactions } from '@/ws-server/lib/reactions';
 import { AuthenticatedConnection } from '@/ws-server/lib/types';
 import {
   createNotificationsForSession,
@@ -37,16 +45,25 @@ import {
   getOnlineUserIds,
   isAdminGrade,
   isUserOnline,
+  type ChatSessionWithUsers,
 } from '@/ws-server/lib/utils';
+import { isInternalRequest } from '@/ws-server/lib/internalAuth';
+import { notifyUnlessReading } from '@/ws-server/lib/viewing';
 import { UserRole } from '@prisma/client';
 import cookie from 'cookie';
-import { createServer, IncomingMessage } from 'http';
+import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { parse } from 'url';
 import {
+  ForwardMessageSchema,
   GetMessagesSchema,
   MarkNotificationReadSchema,
   MessageSchema,
+  MessagesSeenSchema,
+  PinMessageSchema,
+  ReactSchema,
   SessionUpdateSchema,
+  TypingSchema,
+  ViewingSessionSchema,
 } from '@/ws-server/messageSchemas';
 import { RawData, WebSocket, WebSocketServer } from 'ws';
 import { ZodError } from 'zod';
@@ -211,6 +228,111 @@ const getStaffNameMapping = async (
   );
 };
 
+/** Sends a stored message to everyone in the chat and notifies them. */
+const deliverMessage = async (
+  outgoingMessage: ChatMessage,
+  session: ChatSessionWithUsers,
+) => {
+  const { sessionId, senderId, senderRole, senderName, content } =
+    outgoingMessage;
+
+  const isStaffGroup = isStaffGroupSession(sessionId);
+  if (isStaffGroup) {
+    await broadcastToStaffGroup(adminConnections, outgoingMessage);
+  } else {
+    broadcastToSession(connections, adminConnections, session, outgoingMessage);
+  }
+
+  // Bump session's updatedAt so admin chat lists sort by last message, not
+  // session start. Done after broadcast so a failure here can't drop the
+  // message (the send path already succeeded).
+  try {
+    await dbClient.chatSession.update({
+      where: { id: sessionId },
+      data: { updatedAt: new Date() },
+    });
+  } catch (bumpError) {
+    console.error(filepath, 'Failed to bump session updatedAt:', bumpError);
+  }
+
+  // Create notifications for all participants except sender
+  try {
+    const notifications = await createNotificationsForSession(
+      sessionId,
+      senderId,
+      content,
+    );
+
+    // Send notifications with FCM first, fallback to WebSocket
+    notifications.forEach((notification) => {
+      if (notification.userId !== senderId) {
+        notifyUnlessReading(connections, notification, () =>
+          sendNotificationWithFCMFallback(
+            connections,
+            notification.userId,
+            notification,
+          ),
+        ).catch((error) => {
+          console.error(
+            filepath,
+            `Failed to send notification ${notification.id} to user ${notification.userId}:`,
+            error,
+          );
+        });
+      }
+    });
+  } catch (notificationError) {
+    // Don't block message sending if notification creation fails
+    console.error(
+      filepath,
+      'Failed to create/send notifications:',
+      notificationError,
+    );
+  }
+
+  if (senderRole !== 'FREE' && !isStaffOnlySession(sessionId)) {
+    try {
+      const resolvedGroups = await resolveStaffChatNotifications(sessionId);
+      const customerName =
+        session.users.find((u) => u.grade === 'FREE')?.name || 'Гость';
+      const staffName = senderName || 'Поддержка';
+
+      resolvedGroups.forEach(({ userId, notificationIds }) => {
+        connections.get(userId)?.forEach((conn) => {
+          sendMessage(conn, {
+            type: 'notifications_resolved',
+            sessionId,
+            notificationIds,
+          });
+        });
+
+        if (userId === senderId) {
+          return;
+        }
+
+        sendChatAnsweredPush(userId, {
+          sessionId,
+          customerName,
+          staffName,
+          replyText: content,
+        }).catch((err) => {
+          console.error(
+            filepath,
+            `Failed to send chat answered push to user ${userId}:`,
+            err,
+          );
+        });
+      });
+    } catch (resolveError) {
+      console.error(
+        filepath,
+        'Failed to resolve staff chat notifications:',
+        resolveError,
+      );
+    }
+  }
+};
+
 const handleMessage = async (
   incomingMessage: RawData,
   safeConnection: AuthenticatedConnection,
@@ -237,6 +359,16 @@ const handleMessage = async (
         filepath,
         `Message received without tempId from user ${senderId} - no idempotency protection`,
       );
+    }
+
+    if (isReservedTempId(tempId)) {
+      sendMessage(safeConnection, {
+        type: 'ack',
+        success: false,
+        tempId,
+        error: 'invalid_temp_id',
+      });
+      return;
     }
 
     if (senderId !== safeConnection.userId) {
@@ -412,104 +544,7 @@ const handleMessage = async (
       product: resolvedRefs.product,
     };
 
-    const isStaffGroup = isStaffGroupSession(sessionId);
-    if (isStaffGroup) {
-      await broadcastToStaffGroup(adminConnections, outgoingMessage);
-    } else {
-      broadcastToSession(
-        connections,
-        adminConnections,
-        session,
-        outgoingMessage,
-      );
-    }
-
-    // Bump session's updatedAt so admin chat lists sort by last message, not
-    // session start. Done after broadcast so a failure here can't drop the
-    // message (the send path already succeeded).
-    try {
-      await dbClient.chatSession.update({
-        where: { id: sessionId },
-        data: { updatedAt: new Date() },
-      });
-    } catch (bumpError) {
-      console.error(filepath, 'Failed to bump session updatedAt:', bumpError);
-    }
-
-    // Create notifications for all participants except sender
-    try {
-      const notifications = await createNotificationsForSession(
-        sessionId,
-        senderId,
-        content,
-      );
-
-      // Send notifications with FCM first, fallback to WebSocket
-      notifications.forEach((notification) => {
-        if (notification.userId !== senderId) {
-          sendNotificationWithFCMFallback(
-            connections,
-            notification.userId,
-            notification,
-          ).catch((error) => {
-            console.error(
-              filepath,
-              `Failed to send notification ${notification.id} to user ${notification.userId}:`,
-              error,
-            );
-          });
-        }
-      });
-    } catch (notificationError) {
-      // Don't block message sending if notification creation fails
-      console.error(
-        filepath,
-        'Failed to create/send notifications:',
-        notificationError,
-      );
-    }
-
-    if (senderRole !== 'FREE' && !isStaffGroup) {
-      try {
-        const resolvedGroups = await resolveStaffChatNotifications(sessionId);
-        const customerName =
-          session.users.find((u) => u.grade === 'FREE')?.name || 'Гость';
-        const staffName = senderName || 'Поддержка';
-
-        resolvedGroups.forEach(({ userId, notificationIds }) => {
-          connections.get(userId)?.forEach((conn) => {
-            sendMessage(conn, {
-              type: 'notifications_resolved',
-              sessionId,
-              notificationIds,
-            });
-          });
-
-          if (userId === senderId) {
-            return;
-          }
-
-          sendChatAnsweredPush(userId, {
-            sessionId,
-            customerName,
-            staffName,
-            replyText: content,
-          }).catch((err) => {
-            console.error(
-              filepath,
-              `Failed to send chat answered push to user ${userId}:`,
-              err,
-            );
-          });
-        });
-      } catch (resolveError) {
-        console.error(
-          filepath,
-          'Failed to resolve staff chat notifications:',
-          resolveError,
-        );
-      }
-    }
+    await deliverMessage(outgoingMessage, session);
   } catch (error) {
     if (error instanceof ZodError) {
       console.error(
@@ -527,6 +562,325 @@ const handleMessage = async (
       });
     } catch (err) {
       console.error(filepath, err);
+    }
+  }
+};
+
+const TYPING_MIN_INTERVAL_MS = 1000;
+const SEEN_BATCH = 500;
+const FORWARD_QUOTE_MAX = 1000;
+
+/** Tells whoever has this chat on screen that someone is typing in it. */
+const handleTyping = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { sessionId } = TypingSchema.parse(parsed);
+    const now = Date.now();
+    if (now - (safeConnection.lastTypingAt ?? 0) < TYPING_MIN_INTERVAL_MS) {
+      return;
+    }
+    safeConnection.lastTypingAt = now;
+
+    const { userId, userGrade } = safeConnection;
+    const { session } = await verifySessionParticipant(
+      sessionId,
+      userId,
+      userGrade,
+    );
+    if (!session || session.status === 'CLOSED') return;
+
+    const memberIds = new Set(session.users.map((member) => member.id));
+    const isDm = isStaffDmSession(sessionId);
+    const sender = isStaffGrade(userGrade)
+      ? await dbClient.user.findUnique({
+          where: { id: userId },
+          select: { name: true },
+        })
+      : null;
+
+    connections.forEach((userConnections, recipientId) => {
+      if (recipientId === userId) return;
+      userConnections.forEach((conn) => {
+        if (conn.viewingSessionId !== sessionId) return;
+        const isStaff = isStaffGrade(conn.userGrade);
+        if (!memberIds.has(recipientId) && (isDm || !isStaff)) return;
+        sendMessage(conn, {
+          type: 'typing',
+          sessionId,
+          // Customers must not learn which staff member is there.
+          ...(isStaff && sender ? { senderName: sender.name } : {}),
+        });
+      });
+    });
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handleTyping error:', error);
+    }
+  }
+};
+
+/**
+ * Records that staff messages were read by the customer, or by the other
+ * person in a one-to-one staff chat. `isRead` on a customer's own message
+ * means "answered", so staff reading those is never recorded.
+ */
+const handleMessagesSeen = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { sessionId } = MessagesSeenSchema.parse(parsed);
+    const { userId, userGrade } = safeConnection;
+    if (isStaffGroupSession(sessionId)) return;
+    if (isStaffGrade(userGrade) && !isStaffDmSession(sessionId)) return;
+
+    const { session } = await verifySessionParticipant(
+      sessionId,
+      userId,
+      userGrade,
+    );
+    if (!session) return;
+
+    const unseen = await dbClient.chatMessage.findMany({
+      where: {
+        sessionId,
+        senderId: { not: userId },
+        senderRole: { not: UserRole.FREE },
+        isRead: false,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: SEEN_BATCH,
+      select: { id: true },
+    });
+    if (unseen.length === 0) return;
+
+    const messageIds = unseen.map((message) => message.id);
+    await dbClient.chatMessage.updateMany({
+      where: { id: { in: messageIds } },
+      data: { isRead: true },
+    });
+    broadcastToSession(connections, adminConnections, session, {
+      type: 'messages_seen',
+      sessionId,
+      messageIds,
+    });
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handleMessagesSeen error:', error);
+    }
+  }
+};
+
+/** Copies a customer's message into the staff group, with a comment. */
+const handleForwardMessage = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  const ack = (tempId: string | undefined, success: boolean) =>
+    sendMessage(safeConnection, { type: 'forward_ack', tempId, success });
+  const input = ForwardMessageSchema.safeParse(parsed);
+  if (!input.success) {
+    ack(undefined, false);
+    return;
+  }
+  const { tempId, messageId, comment } = input.data;
+
+  try {
+    const { userId } = safeConnection;
+    const sender = await dbClient.user.findUnique({
+      where: { id: userId },
+      select: { name: true, grade: true, deletedAt: true },
+    });
+    if (!sender || sender.deletedAt || !isStaffGrade(sender.grade)) {
+      ack(tempId, false);
+      return;
+    }
+
+    const source = await dbClient.chatMessage.findUnique({
+      where: { id: messageId },
+    });
+    if (
+      !source ||
+      source.senderRole !== UserRole.FREE ||
+      isStaffOnlySession(source.sessionId)
+    ) {
+      ack(tempId, false);
+      return;
+    }
+
+    const storedTempId = forwardTempId(source.sessionId, tempId);
+    const existing = await dbClient.chatMessage.findUnique({
+      where: { tempId: storedTempId },
+      select: { id: true },
+    });
+    if (existing) {
+      ack(tempId, true);
+      return;
+    }
+
+    const customer = await dbClient.user.findUnique({
+      where: { id: source.senderId },
+      select: { name: true },
+    });
+    const quote = `${customer?.name || 'Гость'}: ${source.content.slice(0, FORWARD_QUOTE_MAX)}`;
+    const trimmedComment = comment.trim();
+    const group = (await dbClient.chatSession.upsert({
+      where: { id: STAFF_GROUP_SESSION_ID },
+      create: { id: STAFF_GROUP_SESSION_ID, status: 'ACTIVE' },
+      update: {},
+      include: { users: true },
+    })) as ChatSessionWithUsers;
+
+    const message = await dbClient.chatMessage.create({
+      data: {
+        tempId: storedTempId,
+        senderId: userId,
+        senderRole: sender.grade,
+        sessionId: STAFF_GROUP_SESSION_ID,
+        content: trimmedComment ? `${trimmedComment}\n\n${quote}` : quote,
+        orderId: source.orderId,
+        productId: source.productId,
+      },
+    });
+    ack(tempId, true);
+
+    const [withRefs] = await attachMessageRefs([message], group, {});
+    await deliverMessage(
+      {
+        type: 'message',
+        messageId: message.id,
+        tempId: storedTempId,
+        sessionId: message.sessionId,
+        senderId: userId,
+        senderRole: sender.grade,
+        senderName: sender.name,
+        content: message.content,
+        isRead: message.isRead,
+        date: message.updatedAt,
+        replyToId: null,
+        orderId: withRefs.orderId,
+        productId: withRefs.productId,
+        replyTo: null,
+        order: withRefs.order,
+        product: withRefs.product,
+      },
+      group,
+    );
+  } catch (error) {
+    console.error(filepath, 'handleForwardMessage error:', error);
+    ack(tempId, false);
+  }
+};
+
+/** Sets, changes or (with null) removes the sender's reaction to a message. */
+const handleReact = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { messageId, emoji } = ReactSchema.parse(parsed);
+    const { userId, userGrade } = safeConnection;
+    const target = await dbClient.chatMessage.findUnique({
+      where: { id: messageId },
+      select: { sessionId: true },
+    });
+    if (!target) return;
+    const { sessionId } = target;
+    const { session } = await verifySessionParticipant(
+      sessionId,
+      userId,
+      userGrade,
+    );
+    if (!session || session.status === 'CLOSED') return;
+
+    if (emoji) {
+      await dbClient.chatMessageReaction.upsert({
+        where: { messageId_userId: { messageId, userId } },
+        create: { messageId, userId, emoji },
+        update: { emoji },
+      });
+    } else {
+      await dbClient.chatMessageReaction.deleteMany({
+        where: { messageId, userId },
+      });
+    }
+
+    const reactions = (await loadReactions([messageId])).get(messageId) ?? [];
+    const event = {
+      type: 'reactions' as const,
+      sessionId,
+      messageId,
+      reactions,
+    };
+    if (isStaffGroupSession(sessionId)) {
+      await broadcastToStaffGroup(adminConnections, event);
+    } else {
+      broadcastToSession(connections, adminConnections, session, event);
+    }
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handleReact error:', error);
+    }
+  }
+};
+
+const PINNED_PREVIEW_MAX = 200;
+
+const loadPinnedMessage = async (): Promise<ChatPinnedMessage | null> => {
+  const group = await dbClient.chatSession.findUnique({
+    where: { id: STAFF_GROUP_SESSION_ID },
+    select: {
+      pinnedMessage: { select: { id: true, content: true, senderId: true } },
+    },
+  });
+  const pinned = group?.pinnedMessage;
+  if (!pinned) return null;
+  const sender = await dbClient.user.findUnique({
+    where: { id: pinned.senderId },
+    select: { name: true },
+  });
+  return {
+    messageId: pinned.id,
+    content: pinned.content.slice(0, PINNED_PREVIEW_MAX),
+    senderName: sender?.name,
+  };
+};
+
+/** Pins one message on top of the staff group, or (with null) unpins it. */
+const handlePinMessage = async (
+  parsed: unknown,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const { messageId } = PinMessageSchema.parse(parsed);
+    const { session } = await verifySessionParticipant(
+      STAFF_GROUP_SESSION_ID,
+      safeConnection.userId,
+      safeConnection.userGrade,
+    );
+    if (!session) return;
+
+    if (messageId) {
+      const target = await dbClient.chatMessage.findUnique({
+        where: { id: messageId },
+        select: { sessionId: true },
+      });
+      if (target?.sessionId !== STAFF_GROUP_SESSION_ID) return;
+    }
+    await dbClient.chatSession.update({
+      where: { id: STAFF_GROUP_SESSION_ID },
+      data: { pinnedMessageId: messageId, updatedAt: session.updatedAt },
+    });
+    await broadcastToStaffGroup(adminConnections, {
+      type: 'pinned_message',
+      sessionId: STAFF_GROUP_SESSION_ID,
+      pinned: await loadPinnedMessage(),
+    });
+  } catch (error) {
+    if (!(error instanceof ZodError)) {
+      console.error(filepath, 'handlePinMessage error:', error);
     }
   }
 };
@@ -564,7 +918,7 @@ const handleGetMessages = async (
 
     // Fetch all admins and superusers at once; for the staff group also include
     // page senderIds so former staff keep their names in history.
-    const extraUserIds = isStaffGroupSession(sessionId)
+    const extraUserIds = isStaffOnlySession(sessionId)
       ? messages.map((message) => message.senderId)
       : [];
     const staffNameMapping = await getStaffNameMapping(extraUserIds);
@@ -574,14 +928,20 @@ const handleGetMessages = async (
       staffNameMapping,
     );
 
+    const reactions = await loadReactions(messages.map((m) => m.id));
+    const withPinned = !cursorId && isStaffGroupSession(sessionId);
+
     sendMessage(safeConnection, {
       type: 'history',
       sessionId,
+      cursorId: cursorId ?? null,
+      ...(withPinned ? { pinned: await loadPinnedMessage() } : {}),
       messages: messagesWithRefs.map((message) => ({
         ...message,
         type: 'message',
         messageId: message.id,
         senderName: staffNameMapping[message.senderId],
+        reactions: reactions.get(message.id),
       })),
     });
   } catch (error) {
@@ -602,7 +962,7 @@ const handleSessionUpdate = async (
 ) => {
   try {
     const { sessionId } = SessionUpdateSchema.parse(parsed);
-    if (isStaffGroupSession(sessionId)) return;
+    if (isStaffOnlySession(sessionId)) return;
 
     const { userId } = safeConnection;
     if (!isStaffGrade(await currentGrade(userId))) return;
@@ -696,7 +1056,140 @@ const handleMarkNotificationRead = async (
   }
 };
 
-// HTTP endpoint for sending notifications from API routes
+const handleNotifyRequest = (req: IncomingMessage, res: ServerResponse) => {
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk.toString();
+  });
+
+  req.on('end', async () => {
+    try {
+      const data = JSON.parse(body);
+      const { userId, notifications } = data;
+
+      if (!userId || !notifications || !Array.isArray(notifications)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, message: 'Invalid request' }));
+        return;
+      }
+
+      // Send notifications to the user via WebSocket
+      const sentCount = sendNotificationsToUser(
+        connections,
+        userId,
+        notifications,
+      );
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, sentCount }));
+    } catch (error) {
+      console.error(filepath, 'Error handling /notify request:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ success: false, message: 'Internal server error' }),
+      );
+    }
+  });
+};
+
+const handleChatMessageRequest = (
+  req: IncomingMessage,
+  res: ServerResponse,
+) => {
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk.toString();
+  });
+
+  req.on('end', async () => {
+    let parsed: { messageId?: unknown };
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, message: 'Invalid request' }));
+      return;
+    }
+
+    const messageId = parsed?.messageId;
+    if (typeof messageId !== 'string' || messageId.length === 0) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, message: 'Invalid request' }));
+      return;
+    }
+
+    try {
+      const message = await dbClient.chatMessage.findUnique({
+        where: { id: messageId },
+        include: {
+          session: {
+            include: { users: true },
+          },
+        },
+      });
+
+      if (
+        !message ||
+        !message.session ||
+        isStaffOnlySession(message.sessionId) ||
+        orderUpdateStatus(message) == null
+      ) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, message: 'Not found' }));
+        return;
+      }
+
+      const sender = await dbClient.user.findUnique({
+        where: { id: message.senderId },
+        select: { name: true },
+      });
+      const senderName = sender?.name;
+      const staffNames = senderName ? { [message.senderId]: senderName } : {};
+      const [messageWithRefs] = await attachMessageRefs(
+        [message],
+        message.session,
+        staffNames,
+      );
+
+      const outgoingMessage: ChatMessage = {
+        type: 'message',
+        messageId: message.id,
+        tempId: message.tempId ?? undefined,
+        sessionId: message.sessionId,
+        senderId: message.senderId,
+        senderRole: message.senderRole,
+        senderName,
+        content: message.content,
+        isRead: message.isRead,
+        date: message.updatedAt,
+        replyToId: messageWithRefs.replyToId,
+        orderId: messageWithRefs.orderId,
+        productId: messageWithRefs.productId,
+        replyTo: messageWithRefs.replyTo,
+        order: messageWithRefs.order,
+        product: messageWithRefs.product,
+      };
+
+      broadcastToSession(
+        connections,
+        adminConnections,
+        message.session,
+        outgoingMessage,
+      );
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true }));
+    } catch (error) {
+      console.error(filepath, 'Error handling /chat-message request:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ success: false, message: 'Internal server error' }),
+      );
+    }
+  });
+};
+
+// HTTP endpoints for API routes
 // Must be set up before WebSocket upgrade handler
 server.on('request', (req, res) => {
   // Skip WebSocket upgrade requests
@@ -704,180 +1197,190 @@ server.on('request', (req, res) => {
     return;
   }
 
-  // Only handle POST requests to /notify
-  if (req.method === 'POST' && req.url === '/notify') {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk.toString();
-    });
-
-    req.on('end', async () => {
-      try {
-        const data = JSON.parse(body);
-        const { userId, notifications } = data;
-
-        if (!userId || !notifications || !Array.isArray(notifications)) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(
-            JSON.stringify({ success: false, message: 'Invalid request' }),
-          );
-          return;
-        }
-
-        // Send notifications to the user via WebSocket
-        const sentCount = sendNotificationsToUser(
-          connections,
-          userId,
-          notifications,
-        );
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, sentCount }));
-      } catch (error) {
-        console.error(filepath, 'Error handling /notify request:', error);
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({ success: false, message: 'Internal server error' }),
-        );
-      }
-    });
-  } else {
-    // For other requests, return 404
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: false, message: 'Not found' }));
+  if (
+    req.method === 'POST' &&
+    (req.url === '/notify' || req.url === '/chat-message') &&
+    !isInternalRequest(req)
+  ) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, message: 'Forbidden' }));
+    return;
   }
+
+  if (req.method === 'POST' && req.url === '/notify') {
+    handleNotifyRequest(req, res);
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/chat-message') {
+    handleChatMessageRequest(req, res);
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ success: false, message: 'Not found' }));
 });
 
+const handleClientMessage = (
+  message: RawData,
+  safeConnection: AuthenticatedConnection,
+) => {
+  try {
+    const parsed = JSON.parse(message.toString());
+
+    if (parsed.type === 'ping') {
+      safeConnection.isAlive = true;
+      sendMessage(safeConnection, { type: 'pong' });
+    } else if (parsed.type === 'get_messages') {
+      handleGetMessages(message, safeConnection);
+    } else if (parsed.type === 'message') {
+      handleMessage(message, safeConnection);
+    } else if (parsed.type === 'mark_notification_read') {
+      handleMarkNotificationRead(message, safeConnection);
+    } else if (parsed.type === 'typing') {
+      handleTyping(parsed, safeConnection);
+    } else if (parsed.type === 'messages_seen') {
+      handleMessagesSeen(parsed, safeConnection);
+    } else if (parsed.type === 'react') {
+      handleReact(parsed, safeConnection);
+    } else if (parsed.type === 'pin_message') {
+      handlePinMessage(parsed, safeConnection);
+    } else if (parsed.type === 'forward_message') {
+      handleForwardMessage(parsed, safeConnection);
+    } else if (parsed.type === 'viewing_session') {
+      const result = ViewingSessionSchema.safeParse(parsed);
+      if (result.success) {
+        safeConnection.viewingSessionId = result.data.viewingSessionId;
+      } else {
+        console.warn(
+          filepath,
+          'Invalid viewing_session message:',
+          result.error.errors,
+        );
+      }
+    } else if (parsed.type === 'session_update') {
+      handleSessionUpdate(parsed, safeConnection);
+    } else {
+      console.warn(filepath, 'Unknown message type:', parsed.type);
+    }
+  } catch (err) {
+    console.error(filepath, 'Failed to handle message:', err);
+  }
+};
+
 wsServer.on('connection', async (connection, request) => {
+  const earlyMessages = holdEarlyMessages(connection);
   try {
     const { safeConnection, accessToken, refreshToken } =
       await authenticateConnection(request, connection);
 
-    if (safeConnection?.userId != null) {
-      // Sampled before the registry is touched: this is what tells a second
-      // tab apart from a genuine arrival.
-      const wasOnline = isUserOnline(connections, safeConnection.userId);
-      const wasSupportOnline = adminConnections.size > 0;
+    if (
+      safeConnection?.userId == null ||
+      connection.readyState !== WebSocket.OPEN
+    ) {
+      earlyMessages.discard();
+      return;
+    }
 
-      if (!connections.has(safeConnection.userId)) {
-        connections.set(safeConnection.userId, new Set());
-      }
-      connections.get(safeConnection.userId)?.add(safeConnection);
+    // Sampled before the registry is touched: this is what tells a second
+    // tab apart from a genuine arrival.
+    const wasOnline = isUserOnline(connections, safeConnection.userId);
+    const wasSupportOnline = adminConnections.size > 0;
 
-      const isAdmin = isAdminGrade(safeConnection.userGrade);
-      if (isAdmin) {
-        adminConnections.add(safeConnection);
-        touchAdminLastSeen([safeConnection.userId]);
-      }
+    if (!connections.has(safeConnection.userId)) {
+      connections.set(safeConnection.userId, new Set());
+    }
+    connections.get(safeConnection.userId)?.add(safeConnection);
 
-      // Registered here, immediately after the registry add and before any
-      // await below. A socket that dies while those DB queries are in flight
-      // would otherwise emit 'close' with no listener attached, and nothing
-      // would ever remove it: the ping sweep walks wsServer.clients, which ws
-      // has already pruned, so the entry outlives the process's usefulness.
-      // The result is a user pinned online forever -- or worse, an admin
-      // pinned in adminConnections, telling every customer the support desk
-      // is staffed when nobody is there.
-      //
-      // safeCloseConnection is idempotent (Set/Map deletes, and the presence
-      // broadcasts are gated on the 1->0 transition), so an early attach costs
-      // nothing if the connection closes normally later.
-      safeConnection.on('close', () => {
-        safeCloseConnection(1001, 'Offline: User Disconnected', safeConnection);
-        // The moment an admin leaves is the last time they were seen, and the
-        // next sweep no longer includes them.
-        if (isAdmin) touchAdminLastSeen([safeConnection.userId]);
-      });
+    const isAdmin = isAdminGrade(safeConnection.userGrade);
+    if (isAdmin) {
+      adminConnections.add(safeConnection);
+      touchAdminLastSeen([safeConnection.userId]);
+    }
 
-      // Liveness bookkeeping for the ping sweep below.
+    // Registered here, immediately after the registry add and before any
+    // await below. A socket that dies while those DB queries are in flight
+    // would otherwise emit 'close' with no listener attached, and nothing
+    // would ever remove it: the ping sweep walks wsServer.clients, which ws
+    // has already pruned, so the entry outlives the process's usefulness.
+    // The result is a user pinned online forever -- or worse, an admin
+    // pinned in adminConnections, telling every customer the support desk
+    // is staffed when nobody is there.
+    //
+    // safeCloseConnection is idempotent (Set/Map deletes, and the presence
+    // broadcasts are gated on the 1->0 transition), so an early attach costs
+    // nothing if the connection closes normally later.
+    safeConnection.on('close', () => {
+      safeCloseConnection(1001, 'Offline: User Disconnected', safeConnection);
+      // The moment an admin leaves is the last time they were seen, and the
+      // next sweep no longer includes them.
+      if (isAdmin) touchAdminLastSeen([safeConnection.userId]);
+    });
+
+    // Liveness bookkeeping for the ping sweep below.
+    safeConnection.isAlive = true;
+    safeConnection.on('pong', () => {
       safeConnection.isAlive = true;
-      safeConnection.on('pong', () => {
-        safeConnection.isAlive = true;
-      });
+    });
 
-      // Snapshot before any delta, so the client has a baseline to apply
-      // updates to rather than inferring one from the first transition.
-      sendMessage(safeConnection, {
-        type: 'presence_state',
-        onlineUserIds: isAdmin ? getOnlineUserIds(connections) : [],
-        supportOnline: adminConnections.size > 0,
-      });
+    // Snapshot before any delta, so the client has a baseline to apply
+    // updates to rather than inferring one from the first transition.
+    sendMessage(safeConnection, {
+      type: 'presence_state',
+      onlineUserIds: isAdmin ? getOnlineUserIds(connections) : [],
+      supportOnline: adminConnections.size > 0,
+    });
 
-      if (!wasOnline) {
-        broadcastPresenceToAdmins(
-          adminConnections,
-          safeConnection.userId,
-          true,
-        );
-      }
-      if (!wasSupportOnline && adminConnections.size > 0) {
-        broadcastSupportPresence(connections, true);
-      }
+    if (!wasOnline) {
+      broadcastPresenceToAdmins(adminConnections, safeConnection.userId, true);
+    }
+    if (!wasSupportOnline && adminConnections.size > 0) {
+      broadcastSupportPresence(connections, true);
+    }
 
-      if (accessToken != null) {
-        try {
-          sendMessage(safeConnection, {
-            type: 'auth_refresh',
-            accessToken,
-            refreshToken,
-          });
-        } catch (error) {
-          console.error(filepath, error);
-        }
-      }
-
-      // Send unread notifications on connect
+    if (accessToken != null) {
       try {
-        const unreadNotifications = await getUnreadNotificationsForUser(
-          safeConnection.userId,
-          50,
-        );
-        const unreadCount = await dbClient.inAppNotification.count({
-          where: {
-            userId: safeConnection.userId,
-            isRead: false,
-          },
+        sendMessage(safeConnection, {
+          type: 'auth_refresh',
+          accessToken,
+          refreshToken,
         });
-
-        if (unreadNotifications.length > 0) {
-          sendMessage(safeConnection, {
-            type: 'notifications',
-            notifications: unreadNotifications,
-            unreadCount,
-          });
-        }
       } catch (error) {
-        console.error(
-          filepath,
-          'Failed to send unread notifications on connect:',
-          error,
-        );
+        console.error(filepath, error);
       }
+    }
 
-      safeConnection.on('message', (message: RawData) => {
-        try {
-          const parsed = JSON.parse(message.toString());
+    earlyMessages.release((m) => handleClientMessage(m, safeConnection));
 
-          if (parsed.type === 'ping') {
-            safeConnection.isAlive = true;
-            sendMessage(safeConnection, { type: 'pong' });
-          } else if (parsed.type === 'get_messages') {
-            handleGetMessages(message, safeConnection);
-          } else if (parsed.type === 'message') {
-            handleMessage(message, safeConnection);
-          } else if (parsed.type === 'mark_notification_read') {
-            handleMarkNotificationRead(message, safeConnection);
-          } else if (parsed.type === 'session_update') {
-            handleSessionUpdate(parsed, safeConnection);
-          } else {
-            console.warn(filepath, 'Unknown message type:', parsed.type);
-          }
-        } catch (err) {
-          console.error(filepath, 'Failed to handle message:', err);
-        }
+    // Send unread notifications on connect
+    try {
+      const unreadNotifications = await getUnreadNotificationsForUser(
+        safeConnection.userId,
+        50,
+      );
+      const unreadCount = await dbClient.inAppNotification.count({
+        where: {
+          userId: safeConnection.userId,
+          isRead: false,
+        },
       });
+
+      if (unreadNotifications.length > 0) {
+        sendMessage(safeConnection, {
+          type: 'notifications',
+          notifications: unreadNotifications,
+          unreadCount,
+        });
+      }
+    } catch (error) {
+      console.error(
+        filepath,
+        'Failed to send unread notifications on connect:',
+        error,
+      );
     }
   } catch (error) {
+    earlyMessages.discard();
     console.error('Connection error:', error);
     safeCloseConnection(1008, 'Unauthorized: Connection failed', connection);
   }

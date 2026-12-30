@@ -4,6 +4,7 @@ import enMessages from '@/i18n/en.json';
 import CustomerChat, {
   CHAT_SESSION_RETRY_MS,
 } from '@/pages/components/chat/CustomerChat';
+import { getViewedChatSession } from '@/pages/lib/chatViewing';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { SUPPORT_PHONES } from '@/pages/lib/constants';
 import type { ChatSession } from '@/pages/lib/types';
@@ -26,8 +27,19 @@ const userState = vi.hoisted(() => ({
 const mockMarkSessionAsRead = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 );
+const wsState = vi.hoisted(() => ({
+  isConnected: true,
+  send: vi.fn(),
+}));
 
 vi.mock('@/pages/lib/ChatContext', () => ({ useChatContext: vi.fn() }));
+vi.mock('@/pages/lib/WebSocketContext', () => ({
+  useWebSocketContext: () => ({
+    isConnected: wsState.isConnected,
+    send: wsState.send,
+    subscribe: () => () => {},
+  }),
+}));
 vi.mock('@/pages/lib/NotificationContext', () => ({
   useNotificationContext: () => ({
     markSessionAsRead: mockMarkSessionAsRead,
@@ -108,6 +120,8 @@ describe('CustomerChat', () => {
     userState.user = { id: 'cust-1', grade: 'FREE', name: 'Customer' };
     userState.isLoading = false;
     mockMarkSessionAsRead.mockClear();
+    wsState.isConnected = true;
+    wsState.send.mockClear();
     setVisibility('visible');
   });
 
@@ -481,5 +495,32 @@ describe('CustomerChat', () => {
     renderWithProviders(createElement(CustomerChat), { locale: 'en' });
 
     expect(loadMessages).toHaveBeenCalledWith('s1');
+  });
+
+  it('reports viewing_session while a session is open and clears it on unmount', () => {
+    const session = makeSession('s1');
+    mockChatCtx({
+      currentSession: session,
+      sessions: [session],
+    });
+
+    const { unmount } = renderWithProviders(createElement(CustomerChat), {
+      locale: 'en',
+    });
+
+    expect(getViewedChatSession()).toBe('s1');
+    expect(wsState.send).toHaveBeenCalledWith({
+      type: 'viewing_session',
+      viewingSessionId: 's1',
+    });
+
+    wsState.send.mockClear();
+    unmount();
+
+    expect(getViewedChatSession()).toBeNull();
+    expect(wsState.send).toHaveBeenCalledWith({
+      type: 'viewing_session',
+      viewingSessionId: null,
+    });
   });
 });

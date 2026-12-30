@@ -2,7 +2,6 @@ import { isStaffGrade } from '@/lib/roles';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
 import StoreBadge from '@/pages/components/StoreBadge';
-import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { SUPPORT_EMAIL, SUPPORT_PHONES } from '@/pages/lib/constants';
 import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
@@ -28,9 +27,9 @@ import {
   Mail,
   MapPin,
   MessageCircle,
+  Package,
   Phone,
   ShieldCheck,
-  ShoppingBag,
   Truck,
   User,
 } from 'lucide-react';
@@ -53,7 +52,7 @@ const navItems = [
   { href: '/', labelKey: 'home', Icon: Home },
   { href: '/category', labelKey: 'categories', Icon: LayoutGrid },
   { href: '/chat', labelKey: 'adminNavChat', Icon: MessageCircle },
-  { href: '/cart', labelKey: 'cart', Icon: ShoppingBag },
+  { href: '/orders', labelKey: 'chatOrdersTab', Icon: Package },
   { href: '/user', labelKey: 'profileNav', Icon: User },
 ] as const;
 
@@ -75,7 +74,6 @@ export default function Footer() {
   const { categories: allCategories, setSelectedCategoryId } =
     useCategoryContext();
   const { setProducts } = useProductContext();
-  const { cartCount } = useCartContext();
   // Staff only: the count is always 0 for everyone else.
   const { staleCount } = useStalePrices();
   const { user } = useUserContext();
@@ -85,6 +83,8 @@ export default function Footer() {
   let chatHref = '/chat';
   if (!user) chatHref = '/user/signin';
   else if (isStaffGrade(user.grade)) chatHref = '/admin/chat';
+
+  const ordersHref = isStaffGrade(user?.grade) ? '/admin/orders' : '/orders';
 
   const unreadChatCount = user
     ? notifications.filter((n) => n.type === 'CHAT_MESSAGE' && !n.isRead).length
@@ -147,14 +147,20 @@ export default function Footer() {
       >
         <Box className={footerClasses.boxes.bottomNavigation}>
           {navItems.map(({ href, labelKey, Icon }) => {
-            const targetHref = href === '/chat' ? chatHref : href;
-            const active =
-              href === '/chat'
-                ? Boolean(user) && router.pathname === chatHref
-                : router.pathname === href;
-            let badgeCount = 0;
-            if (href === '/cart') badgeCount = cartCount;
-            else if (href === '/chat') badgeCount = unreadChatCount;
+            let targetHref: string = href;
+            if (href === '/chat') targetHref = chatHref;
+            else if (href === '/orders') targetHref = ordersHref;
+
+            let active = router.pathname === href;
+            if (href === '/chat') {
+              active = Boolean(user) && router.pathname === chatHref;
+            } else if (href === '/orders') {
+              active =
+                router.pathname === targetHref ||
+                router.pathname.startsWith(`${targetHref}/`);
+            }
+
+            const badgeCount = href === '/chat' ? unreadChatCount : 0;
             return (
               <button
                 key={href}

@@ -1,10 +1,12 @@
 import ChatHeader, {
   HeaderIconButton,
 } from '@/pages/components/chat/ChatHeader';
+import ChatRatingCard from '@/pages/components/chat/ChatRatingCard';
 import ChatWindow from '@/pages/components/chat/ChatWindow';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { SUPPORT_PHONES } from '@/pages/lib/constants';
 import { useMarkChatRead } from '@/pages/lib/hooks/useMarkChatRead';
+import { useReportViewingChat } from '@/pages/lib/hooks/useReportViewingChat';
 import { useSessionClosedNotice } from '@/pages/lib/hooks/useSessionClosedNotice';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -196,6 +198,7 @@ export default function CustomerChat({
 
   // Mark replies arriving while the chat is open as read
   useMarkChatRead(currentSession?.id);
+  useReportViewingChat(currentSession?.id);
 
   const hasServerMessages = messages.some((m) => Boolean(m.messageId));
 
@@ -343,6 +346,7 @@ export default function CustomerChat({
             boxShadow: '0 1px 4px rgba(23, 22, 29, 0.08)',
           }}
         >
+          <ChatRatingCard />
           <Typography align="center" sx={{ fontSize: '15px', color: ink }}>
             {t('chatNeedHelpPrompt')}
           </Typography>
