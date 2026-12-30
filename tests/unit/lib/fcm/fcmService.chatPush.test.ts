@@ -9,6 +9,7 @@ import {
   sendFCMNotificationToUser,
 } from '@/lib/fcm/fcmService';
 import { FCMNotificationPayload } from '@/lib/fcm/types';
+import { staffDmSessionId } from '@/lib/staffDirectChat';
 
 const {
   mockFindMany,
@@ -87,6 +88,19 @@ describe('FCM chat push tagging, badge count, and chat-answered push', () => {
       'Команда не дремлет 💪',
     ]);
     expect(chatPushTag('sess-42')).toBe('chat-sess-42');
+  });
+
+  it('keeps staff one-to-one chat tags within the 64-byte APNs limit', () => {
+    const a = 'bc693cde-c110-4cad-bcb0-bf7db8e66ccc';
+    const b = '5e133c08-b08c-44f7-8152-f2e9ee5e3138';
+    const c = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const tag = chatPushTag(staffDmSessionId(a, b));
+
+    expect(Buffer.byteLength(tag)).toBeLessThanOrEqual(64);
+    expect(chatPushTag(staffDmSessionId(b, a))).toBe(tag);
+    expect(chatPushTag(staffDmSessionId(a, c))).not.toBe(tag);
+    // Customer chats keep their readable tag.
+    expect(chatPushTag(a)).toBe(`chat-${a}`);
   });
 
   describe('sendFCMNotificationToUser', () => {
