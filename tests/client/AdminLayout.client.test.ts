@@ -105,7 +105,8 @@ describe('AdminLayout', () => {
     expect(screen.getByText('Helper')).toBeTruthy();
     expect(screen.getByText('Analytics')).toBeTruthy();
     expect(screen.queryByText('Connected AI apps')).toBeNull();
-    expect(screen.queryByText('System')).toBeNull();
+    // The only page of the System group they may look at.
+    expect(screen.getByText('Max settings')).toBeTruthy();
     expect(screen.queryByText('Admin Activity')).toBeNull();
   });
 

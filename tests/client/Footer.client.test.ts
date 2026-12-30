@@ -432,4 +432,14 @@ describe('Footer desktop help chat link', () => {
     expect(link).toHaveAttribute('href', '/chat');
     expect(mockOpenChatPopup).not.toHaveBeenCalled();
   });
+
+  it('is a floor for the mascot only on a phone', () => {
+    const { container, unmount } = renderWithProviders(createElement(Footer));
+    expect(container.querySelector('[data-mascot-floor]')).toBeNull();
+    unmount();
+
+    vi.mocked(usePlatform).mockReturnValue('mobile');
+    renderWithProviders(createElement(Footer));
+    expect(screen.getByRole('navigation')).toHaveAttribute('data-mascot-floor');
+  });
 });

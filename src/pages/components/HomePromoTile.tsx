@@ -68,6 +68,7 @@ export default function HomePromoTile({ product, tone }: HomePromoTileProps) {
   return (
     <Box
       className={`${cls.base} ${cls.tone[tone]}`}
+      data-mascot-surface
       onClick={() => {
         setSelectedProduct(product);
         router.push(`/product/${product.slug}`);
@@ -110,8 +111,11 @@ export default function HomePromoTile({ product, tone }: HomePromoTileProps) {
             />
           ) : (
             <Typography className={`${fontClassName.className} ${cls.price}`}>
-              {price}
-              <span className={cls.priceUnit}>{t('manat')}</span>
+              {/* Its own span: the line itself is as wide as the tile. */}
+              <span data-mascot-avoid>
+                {price}
+                <span className={cls.priceUnit}>{t('manat')}</span>
+              </span>
             </Typography>
           ))}
         {sale != null && sale.base == null && (

@@ -104,6 +104,7 @@ export default function PopularCategoriesSection({
             key={cat.id}
             type="button"
             className={cls.tile}
+            data-mascot-surface
             onClick={() => handleNavigate(cat)}
           >
             <CategoryImage initialImgUrl={cat.imgUrl} className={cls.image} />

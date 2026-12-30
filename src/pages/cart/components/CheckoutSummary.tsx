@@ -43,7 +43,10 @@ export default function CheckoutSummary({
   }, [platform, onBarHeightChange]);
 
   return (
-    <Box className={cartCheckoutClasses.container[platform]}>
+    <Box
+      className={cartCheckoutClasses.container[platform]}
+      data-mascot-floor={platform === 'mobile' || undefined}
+    >
       <Box
         ref={barRef}
         className={cartCheckoutClasses.summaryBox[platform]}
@@ -97,12 +100,14 @@ export default function CheckoutSummary({
           <Typography
             className={`${fontClassName.className} ${cartCheckoutClasses.subtotalValue[platform]}`}
             sx={{ color: colors.main }}
+            data-mascot-avoid
           >
             {totalPrice.toFixed(2)} TMT
           </Typography>
         </Box>
         <Button
           className={cartCheckoutClasses.checkoutButton[platform]}
+          data-mascot-avoid
           onClick={onCheckoutClick}
           sx={{
             backgroundColor: colors.main,

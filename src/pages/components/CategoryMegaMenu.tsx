@@ -206,7 +206,12 @@ export default function CategoryMegaMenu({
 
   return (
     <>
-      <Box className={cls.overlay} onClick={onClose} aria-hidden />
+      <Box
+        className={cls.overlay}
+        onClick={onClose}
+        aria-hidden
+        data-mascot-cover
+      />
       <Box className={`${cls.panel} ${fontClassName.className}`}>
         <Box component="nav" className={cls.rail}>
           {categories.map((category) => {

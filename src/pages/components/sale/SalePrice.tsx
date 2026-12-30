@@ -27,8 +27,10 @@ export default function SalePrice({
 
   return (
     <div className={`${fontClassName.className} ${classes.root[size]}`}>
-      <del className={classes.old[size]}>{oldPrice}</del>
-      <span className={classes.current}>
+      <del className={classes.old[size]} data-mascot-avoid>
+        {oldPrice}
+      </del>
+      <span className={classes.current} data-mascot-avoid>
         <span className={`${classes.amount[size]} ${saleClasses.shine}`}>
           {price}
         </span>

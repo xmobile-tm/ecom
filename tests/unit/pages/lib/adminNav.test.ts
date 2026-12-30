@@ -38,14 +38,15 @@ describe('adminNav', () => {
       '/admin/procurement',
       '/admin/app-version',
       '/admin/push-retry-config',
+      '/admin/mascot',
       '/admin/server-logs',
     ]);
   });
 
-  it('shows ADMIN only Connected AI apps out of the System group', () => {
+  it('shows ADMIN only Connected AI apps and Max out of the System group', () => {
     const adminHrefs = hrefs(false);
     const system = visibleAdminNav(false)[1].items.map((i) => i.href);
-    expect(system).toEqual(['/admin/ai-apps']);
+    expect(system).toEqual(['/admin/ai-apps', '/admin/mascot']);
     expect(adminHrefs).toContain('/admin/prices');
   });
 

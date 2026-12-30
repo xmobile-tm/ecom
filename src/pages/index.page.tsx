@@ -793,6 +793,7 @@ export default function Home({
                   <Box
                     key={category.id}
                     className={web.categoryTile}
+                    data-mascot-surface
                     onClick={() => {
                       if (
                         category.successorCategories == null ||

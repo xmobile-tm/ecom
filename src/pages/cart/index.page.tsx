@@ -306,6 +306,7 @@ export default function CartPage() {
         component={NextLink}
         href="/"
         className={cartIndexClasses.emptyCart.link[platform]}
+        data-mascot-avoid
       >
         <IconButton
           disableRipple
@@ -357,6 +358,7 @@ export default function CartPage() {
                 <Typography
                   className={`${fontClassName.className} ${cartIndexClasses.cartClearBtn}`}
                   onClick={handleClearCart}
+                  data-mascot-avoid
                 >
                   {t('clear')}
                 </Typography>
@@ -407,6 +409,7 @@ export default function CartPage() {
                 <Typography
                   className={`${fontClassName.className} ${cartIndexClasses.cartClearBtn}`}
                   onClick={handleClearCart}
+                  data-mascot-avoid
                 >
                   {t('clear')}
                 </Typography>

@@ -21,8 +21,8 @@ fi
 # is open to the internet, so customers' data stays out, including tables
 # added later.
 COPIED_TABLES="'_prisma_migrations', 'AppVersion', 'Brand', 'Category', 'Color',
-  '_ColorToProduct', 'DollarRate', 'Prices', 'Product', 'PromoBanner',
-  'PushRetryConfig'"
+  '_ColorToProduct', 'DollarRate', 'MascotConfig', 'Prices', 'Product',
+  'PromoBanner', 'PushRetryConfig'"
 
 OTHER_TABLES=$(psql "$PROD_URL" -v ON_ERROR_STOP=1 -At -c "
   SELECT format('public.%I', tablename) FROM pg_tables

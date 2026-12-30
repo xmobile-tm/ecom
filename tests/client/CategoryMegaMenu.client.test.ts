@@ -88,6 +88,12 @@ describe('CategoryMegaMenu', () => {
     expect(screen.queryByText('Telefonlar')).toBeNull();
   });
 
+  it('makes the mascot go away while it is open', () => {
+    const { container } = renderMenu();
+
+    expect(container.querySelector('[data-mascot-cover]')).not.toBeNull();
+  });
+
   it('groups leaf children under the open category and branches under their own heading', () => {
     renderMenu();
 

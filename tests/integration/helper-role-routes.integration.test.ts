@@ -114,6 +114,8 @@ const ADMIN_ROUTES: Record<string, Rules> = {
   'colors/index': STAFF_CRUD,
   'promo-banner': STAFF_CRUD,
   'product/recommended': { GET: 'read', PUT: 'needsApproval' },
+  // Its GET is public.
+  'mascot-config': { PUT: 'needsApproval' },
   'order/admin/index': { GET: 'read' },
   'order/admin/[id]': { GET: 'read', PUT: 'needsApproval' },
   'admin/analytics': { GET: 'read' },

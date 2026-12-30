@@ -95,4 +95,20 @@ describe('PromoBannerSection', () => {
 
     expect(images()[1].getAttribute('src')).toBe('/media/banner/b.webp');
   });
+
+  it.each([1, 3])(
+    'has one mascot surface with %i banner(s), never on a slide',
+    (count) => {
+      const banners = Array.from({ length: count }, (_, i) =>
+        makeBanner({ id: `banner-${i}` }),
+      );
+      const { container } = renderWithProviders(
+        createElement(PromoBannerSection, { banners }),
+      );
+
+      const surfaces = container.querySelectorAll('[data-mascot-surface]');
+      expect(surfaces).toHaveLength(1);
+      expect(surfaces[0].closest('.slick-slide')).toBeNull();
+    },
+  );
 });
