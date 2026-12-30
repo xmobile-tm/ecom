@@ -133,6 +133,45 @@ body {
   width: 18px !important;
   background: #20166e;
 }
+/* With a mouse or trackpad the 6px dots are too small to hit: the button becomes a
+   28px click target and :before draws the dot, which grows on hover. Touch devices
+   swipe instead and keep the dots above. */
+@media (hover: hover) and (pointer: fine) {
+  .hero-banner-slider.slick-slider {
+    padding-bottom: 28px !important;
+  }
+  .hero-banner-slider .slick-dots {
+    gap: 0;
+  }
+  .hero-banner-slider .slick-dots li button,
+  .hero-banner-slider .slick-dots li.slick-active button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px !important;
+    height: 28px !important;
+    background: transparent;
+  }
+  .hero-banner-slider .slick-dots li button:before {
+    content: '' !important;
+    position: static !important;
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 999px;
+    background: #d7d6e0;
+    opacity: 1 !important;
+    transition: all 0.2s ease;
+  }
+  .hero-banner-slider .slick-dots li button:hover:before {
+    width: 14px !important;
+    height: 14px !important;
+    background: #8f89bd;
+  }
+  .hero-banner-slider .slick-dots li.slick-active button:before {
+    width: 22px !important;
+    background: #20166e;
+  }
+}
 
 /* ---- Seasonal decorations (src/lib/seasonal/events.ts) ----
    Hidden unless the <head> script marked <html data-event>. Asset URLs sit

@@ -46,6 +46,7 @@ export default function PromoBannerSection({
     slidesToShow: 1,
     slidesToScroll: 1,
     pauseOnHover: true,
+    pauseOnDotsHover: true,
   };
 
   const renderSlide = (banner: StorefrontBanner, index: number) => {
