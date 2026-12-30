@@ -4,6 +4,8 @@
  * have closed. (One with `keepMounted` would stay, so don't use that.)
  */
 const MODAL = 'body > .MuiModal-root';
+/** Anything else that covers the page while it exists, marked by hand. */
+const COVER = '[data-mascot-cover]';
 
 const TEXT_FIELD =
   'textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])';
@@ -28,13 +30,14 @@ function keyboardUp() {
 export function watchCovered(tell: (covered: boolean) => void) {
   let last: boolean | null = null;
   const check = () => {
-    const covered = document.querySelector(MODAL) != null || keyboardUp();
+    const covered =
+      document.querySelector(`${MODAL}, ${COVER}`) != null || keyboardUp();
     if (covered === last) return;
     last = covered;
     tell(covered);
   };
-  const modals = new MutationObserver(check);
-  modals.observe(document.body, { childList: true });
+  const covers = new MutationObserver(check);
+  covers.observe(document.body, { childList: true, subtree: true });
   // While a field loses focus to another one, `activeElement` is the body.
   let timer: number | undefined;
   const checkSoon = () => {
@@ -47,7 +50,7 @@ export function watchCovered(tell: (covered: boolean) => void) {
   check();
   return () => {
     window.clearTimeout(timer);
-    modals.disconnect();
+    covers.disconnect();
     document.removeEventListener('focusin', check);
     document.removeEventListener('focusout', checkSoon);
     window.visualViewport?.removeEventListener('resize', check);

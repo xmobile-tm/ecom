@@ -254,6 +254,20 @@ describe('MascotStage', () => {
     expect(await framesIn(500)).toBeGreaterThan(20);
   });
 
+  it('makes way for a marked cover deep in the page and comes back', async () => {
+    const { container } = await start();
+    const cover = document.createElement('div');
+    cover.setAttribute('data-mascot-cover', '');
+    container.firstElementChild!.append(cover);
+    await wait(100);
+    expect(layer()).not.toBeVisible();
+    expect(await framesIn(1000)).toBe(0);
+    cover.remove();
+    await wait(100);
+    expect(layer()).toBeVisible();
+    expect(await framesIn(500)).toBeGreaterThan(20);
+  });
+
   it('makes way for the keyboard of a phone and comes back', async () => {
     setTouchScreen(true);
     await start();
