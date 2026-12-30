@@ -2,6 +2,7 @@ import { chatPath } from '@/lib/chatLinks';
 import dbClient from '@/lib/dbClient';
 import { isStaffGrade } from '@/lib/roles';
 import { NotificationType, Prisma } from '@prisma/client';
+import { createHash } from 'crypto';
 import * as admin from 'firebase-admin';
 import fs from 'fs';
 import { createOAuth2GoogleapisCredential } from './credential';
@@ -49,8 +50,18 @@ function pickChatAnsweredLine(userId: string): string {
 const CHAT_ANSWERED_TTL_MS = 24 * 60 * 60 * 1000;
 const CHAT_ANSWERED_REPLY_MAX_LENGTH = 120;
 
+// APNs limit for apns-collapse-id. FCM rejects the whole message over it, for
+// Android and web tokens too.
+const PUSH_TAG_MAX_BYTES = 64;
+
+/**
+ * One tag per chat, so a newer push replaces the older one. Staff one-to-one
+ * session ids hold two user ids and don't fit the limit, so those are hashed.
+ */
 export function chatPushTag(sessionId: string): string {
-  return `chat-${sessionId}`;
+  const tag = `chat-${sessionId}`;
+  if (Buffer.byteLength(tag) <= PUSH_TAG_MAX_BYTES) return tag;
+  return `chat-${createHash('sha256').update(sessionId).digest('base64url')}`;
 }
 
 /**
