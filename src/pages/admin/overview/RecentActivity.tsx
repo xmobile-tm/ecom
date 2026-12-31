@@ -1,6 +1,7 @@
 import {
   activitySentence,
   formatActivityTime,
+  suggestionReply,
   type ActivityRow,
   type Translate,
 } from '@/pages/lib/adminActivity';
@@ -30,6 +31,13 @@ export default function RecentActivity() {
   const tokenRef = useRef(accessToken);
   tokenRef.current = accessToken;
   const hasToken = Boolean(accessToken);
+
+  const sentenceOf = (row: ActivityRow): string => {
+    const reply = suggestionReply(row, translate);
+    return reply
+      ? `${t(reply.verbKey)} ${reply.suggestedBy} ${t('activitySuggested')} ${reply.sentence}`
+      : activitySentence(row, translate);
+  };
 
   useEffect(() => {
     if (!hasToken) return;
@@ -125,7 +133,7 @@ export default function RecentActivity() {
                 className={fontClassName.className}
                 sx={{ fontSize: 14, minWidth: 0, flex: 1 }}
               >
-                {activitySentence(row, translate)}
+                {sentenceOf(row)}
               </Typography>
               <Typography
                 className={fontClassName.className}

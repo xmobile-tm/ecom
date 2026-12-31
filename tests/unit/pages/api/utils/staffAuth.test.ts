@@ -6,7 +6,9 @@ import type { ResponseApi } from '@/pages/lib/types';
 
 import {
   isStaff,
+  hasStaffBearer,
   isSuperuser,
+  passStaffGate,
   requireStaffBearerAuth,
   requireSuperuserBearerAuth,
 } from '@/pages/api/utils/staffAuth';
@@ -66,6 +68,95 @@ describe('staffAuth', () => {
       expect(isSuperuser(UserRole.ADMIN)).toBe(false);
       expect(isSuperuser(UserRole.FREE)).toBe(false);
       expect(isSuperuser(undefined)).toBe(false);
+    });
+  });
+
+  describe('passStaffGate', () => {
+    const run = (grade: UserRole | undefined, method: string) => {
+      const res = createMockRes();
+      const reject = vi.fn();
+      const passed = passStaffGate({ method }, res, grade, reject);
+      return { passed, reject, res };
+    };
+
+    it.each([UserRole.ADMIN, UserRole.SUPERUSER])(
+      'lets %s read and write',
+      (grade) => {
+        ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].forEach((method) => {
+          expect(run(grade, method).passed).toBe(true);
+        });
+      },
+    );
+
+    it.each(['GET', 'HEAD'])('lets a HELPER %s', (method) => {
+      const { passed, reject, res } = run(UserRole.HELPER, method);
+      expect(passed).toBe(true);
+      expect(reject).not.toHaveBeenCalled();
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
+    it.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
+      'refuses a HELPER %s with the coded 403',
+      (method) => {
+        const { passed, reject, res } = run(UserRole.HELPER, method);
+        expect(passed).toBe(false);
+        expect(reject).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(res.json).toHaveBeenCalledWith({
+          success: false,
+          code: 'HELPER_NEEDS_APPROVAL',
+          message: expect.any(String),
+        });
+      },
+    );
+
+    it.each([UserRole.FREE, undefined])(
+      "gives %s the route's own rejection",
+      (grade) => {
+        const { passed, reject, res } = run(grade, 'GET');
+        expect(passed).toBe(false);
+        expect(reject).toHaveBeenCalledTimes(1);
+        expect(res.status).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('Helpers and the bearer checks', () => {
+    const request = (method: string) =>
+      ({
+        method,
+        headers: { authorization: 'Bearer t' },
+      }) as unknown as NextApiRequest;
+
+    it('lets a HELPER read through requireStaffBearerAuth', async () => {
+      validToken({ userId: 'h1', grade: UserRole.HELPER });
+      const actor = await requireStaffBearerAuth(
+        request('GET'),
+        createMockRes(),
+      );
+      expect(actor).toEqual({ userId: 'h1', grade: UserRole.HELPER });
+    });
+
+    it('refuses a HELPER write with the coded 403', async () => {
+      validToken({ userId: 'h1', grade: UserRole.HELPER });
+      const res = createMockRes();
+      expect(await requireStaffBearerAuth(request('PUT'), res)).toBeNull();
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'HELPER_NEEDS_APPROVAL' }),
+      );
+    });
+
+    it('keeps a HELPER out of Superuser routes', async () => {
+      validToken({ userId: 'h1', grade: UserRole.HELPER });
+      const res = createMockRes();
+      expect(await requireSuperuserBearerAuth(request('GET'), res)).toBeNull();
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    it('does not widen public routes for a HELPER', async () => {
+      validToken({ userId: 'h1', grade: UserRole.HELPER });
+      expect(await hasStaffBearer(request('GET'))).toBe(false);
     });
   });
 

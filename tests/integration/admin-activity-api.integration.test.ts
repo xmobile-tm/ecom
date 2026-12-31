@@ -304,7 +304,22 @@ describe('Admin activity read APIs (integration)', () => {
           },
         },
       });
-      sessionIds.push(first.id, second.id, ownSupportChat.id);
+      // The same, written while they were a Helper.
+      const helperChat = await prisma.chatSession.create({
+        data: {
+          messages: {
+            create: [
+              {
+                senderId: busyAdminId,
+                senderRole: 'HELPER',
+                content: 'do you have it in blue',
+                createdAt: sessionAt(3),
+              },
+            ],
+          },
+        },
+      });
+      sessionIds.push(first.id, second.id, ownSupportChat.id, helperChat.id);
     });
 
     it('shows ADMIN and SUPERUSER staff, with presence, change and chat counts', async () => {
@@ -395,6 +410,19 @@ describe('Admin activity read APIs (integration)', () => {
         },
       });
       sessionIds.push(ownSupportChat.id);
+      const helperChat = await prisma.chatSession.create({
+        data: {
+          messages: {
+            create: {
+              senderId: adminId,
+              senderRole: 'HELPER',
+              content: 'own question as a helper',
+              createdAt: lateUtc,
+            },
+          },
+        },
+      });
+      sessionIds.push(helperChat.id);
       const session = await prisma.chatSession.create({
         data: {
           messages: {
@@ -427,6 +455,79 @@ describe('Admin activity read APIs (integration)', () => {
 
     it('requires a userId', async () => {
       expect((await get('heatmap', superToken)).status).toBe(400);
+    });
+  });
+
+  describe('a Helper', () => {
+    let helperId: string;
+    const day = shiftDay(localDay(new Date()), -5);
+    const suggestedAt = new Date(`${day}T10:00:00Z`);
+
+    beforeAll(async () => {
+      helperId = (await makeAdmin('ActApi Helper', { grade: 'HELPER' })).id;
+      const suggestion = (id: string, status: 'REJECTED' | 'REPLACED') => ({
+        id,
+        status,
+        authorId: helperId,
+        authorName: 'ActApi Helper',
+        action: 'price.edit',
+        itemType: 'price',
+        itemId: 'act-price',
+        field: 'name',
+        oldValue: 'a',
+        newValue: 'b',
+        groupId: 'act-group',
+        createdAt: suggestedAt,
+        expiresAt: suggestedAt,
+      });
+      await prisma.suggestion.createMany({
+        data: [
+          suggestion('act-s1', 'REJECTED'),
+          suggestion('act-s2', 'REJECTED'),
+          suggestion('act-s3', 'REPLACED'),
+        ],
+      });
+      await prisma.adminActivity.create({
+        data: {
+          userId: idleAdminId,
+          userName: 'ActApi Idle',
+          entity: 'PRICE',
+          action: 'DECLINE',
+          entityId: 'act-price',
+          meta: { name: 'x', suggestedById: helperId },
+        },
+      });
+    });
+
+    afterAll(async () => {
+      await prisma.suggestion.deleteMany({ where: { authorId: helperId } });
+      await prisma.user.deleteMany({ where: { id: helperId } });
+    });
+
+    it('is counted by suggestions, without replaced drafts', async () => {
+      const { body } = await get('staff', superToken);
+      const card = body.data.find((m: { id: string }) => m.id === helperId);
+      expect(card).toMatchObject({ totalSuggestions: 2, totalChanges: 0 });
+
+      const heatmap = await get('heatmap', superToken, { userId: helperId });
+      expect(heatmap.body.data.days).toEqual([
+        { date: day, changes: 2, chats: 0 },
+      ]);
+    });
+
+    it('has the decisions on their suggestions in their feed', async () => {
+      const { body } = await get('feed', superToken, { userId: helperId });
+      expect(body.data.items).toHaveLength(1);
+      expect(body.data.items[0]).toMatchObject({
+        userName: 'ActApi Idle',
+        action: 'DECLINE',
+      });
+      // And it stays the admin's own entry.
+      const own = await get('feed', superToken, {
+        userId: idleAdminId,
+        action: 'DECLINE',
+      });
+      expect(own.body.data.items).toHaveLength(1);
     });
   });
 

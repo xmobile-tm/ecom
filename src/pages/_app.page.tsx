@@ -7,6 +7,7 @@ import { recordNavigation } from '@/pages/lib/inAppHistory';
 import ChatPopup from '@/pages/components/chat/ChatPopup';
 import InAppBanner from '@/pages/components/InAppBanner';
 import Loader from '@/pages/components/Loader';
+import Mascot from '@/pages/components/mascot/Mascot';
 import NotificationPromptProvider from '@/pages/components/NotificationPrompt';
 import UpdateModal from '@/pages/components/UpdateModal';
 import { APP_STORE_ID } from '@/pages/lib/appDownload';
@@ -348,6 +349,7 @@ export default function App({ Component, pageProps }: AppProps) {
                                     <FavoritesContextProvider>
                                       <Component {...pageProps} />
                                       <ChatPopup />
+                                      <Mascot />
                                       <InAppBanner />
                                     </FavoritesContextProvider>
                                   </StalePricesContextProvider>

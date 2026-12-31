@@ -9,6 +9,7 @@ import { notificationRetryJob } from './notification-retry';
 import { outOfStockCleanupJob } from './out-of-stock-cleanup';
 import { outOfStockSyncJob } from './out-of-stock-sync';
 import { priceStalenessJob } from './price-staleness';
+import { suggestionsCleanupJob } from './suggestions-cleanup';
 import { telekomBalanceJob } from './telekom-balance';
 
 export const jobs: BatchJob[] = [
@@ -24,4 +25,5 @@ export const jobs: BatchJob[] = [
   analyticsRollupJob,
   analyticsRollupNightlyJob,
   analyticsRetentionJob,
+  suggestionsCleanupJob,
 ];

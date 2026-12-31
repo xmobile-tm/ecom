@@ -38,7 +38,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel } from '@/lib/roles';
 import CategoryMegaMenu from '@/pages/components/CategoryMegaMenu';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
@@ -180,8 +180,8 @@ export default function CustomAppBar({
   setDeleteCategoriesModal,
 }: CustomAppBarProps) {
   const { user } = useUserContext();
-  const isStaff = isStaffGrade(user?.grade);
-  // Staff only: the count is always 0 for everyone else.
+  const showAdminPanel = canViewAdminPanel(user?.grade);
+  // Staff only: the count is always 0 for everyone else on the shop.
   const { staleCount } = useStalePrices();
   const { unreadCount } = useNotificationContext();
   const { cartCount } = useCartContext();
@@ -309,7 +309,7 @@ export default function CustomAppBar({
             </SeasonalLogo>
           </Link>
           <Box className="flex items-center gap-2 ml-auto">
-            {isStaff && (
+            {showAdminPanel && (
               <button
                 className={appbarClasses.notificationButton.mobile}
                 onClick={() => router.push('/admin')}
@@ -356,7 +356,7 @@ export default function CustomAppBar({
         </Box>
 
         {/* Search bar with filter, pinned to the top while the page scrolls */}
-        <Box className={appbarClasses.appbar.mobile}>
+        <Box className={appbarClasses.appbar.mobile} data-mascot-ceiling>
           <SearchBar
             searchKeyword={localSearchKeyword}
             searchPlaceholder={t('search')}
@@ -399,6 +399,7 @@ export default function CustomAppBar({
         position="sticky"
         className={appbarClasses.appbar[platform]}
         elevation={0}
+        data-mascot-ceiling
       >
         {/* ---- Utility bar ---- */}
         <Box
@@ -571,7 +572,7 @@ export default function CustomAppBar({
           </form>
 
           <Box className={web.actions}>
-            {isStaff && (
+            {showAdminPanel && (
               <button
                 type="button"
                 className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}

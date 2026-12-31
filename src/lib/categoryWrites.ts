@@ -1,3 +1,4 @@
+import type { FieldChange } from '@/lib/adminActivity';
 import { syncBrandProductCount } from '@/lib/brandProductCount';
 import {
   recordCategoriesReordered,
@@ -63,6 +64,8 @@ export type CategoryWriteResult = {
 type CategoryWriteActor = {
   userId: string | undefined;
   activityMeta?: Prisma.InputJsonObject;
+  /** Set when an approved suggestion is applied. */
+  approval?: { nameChange?: FieldChange };
 };
 
 /** Whether no other top-level category can be marked popular. */
@@ -80,66 +83,82 @@ export async function popularRootLimitReached(
   return count >= POPULAR_CATEGORIES_SECTION_MAX;
 }
 
-export async function createCategory(
-  actor: CategoryWriteActor,
-  input: NewCategory,
-  res: Revalidatable,
-): Promise<CategoryWriteResult> {
+/**
+ * Every refusal `createCategory` has, without writing anything, so a suggested
+ * category can be checked before approval. `parentWaiting`: the parent is not
+ * made yet, so it is not looked up.
+ */
+export async function checkNewCategory(
+  input: Pick<NewCategory, 'name' | 'predecessorId' | 'popular'>,
+  { parentWaiting = false }: { parentWaiting?: boolean } = {},
+): Promise<
+  | { ok: false; refusal: CategoryWriteResult }
+  | {
+      ok: true;
+      name: string;
+      slug: string;
+      predecessorId: string | null;
+      popular: boolean;
+    }
+> {
+  const refuse = (message: string, status = 400) => ({
+    ok: false as const,
+    refusal: { success: false, message, status },
+  });
   const predId = input.predecessorId;
-  if (predId) {
+  if (predId && !parentWaiting) {
     const parent = await dbClient.category.findFirst({
       where: { id: predId, deletedAt: null },
     });
-    if (!parent) {
-      return {
-        success: false,
-        message: PARENT_CATEGORY_NOT_FOUND,
-        status: 404,
-      };
-    }
+    if (!parent) return refuse(PARENT_CATEGORY_NOT_FOUND, 404);
   }
 
   const name = trimLocaleName(input.name || '{}');
   const categoryEnglishName = JSON.parse(name)?.en;
 
-  if (!categoryEnglishName) {
-    return { success: false, message: 'englishNameRequired', status: 400 };
-  }
+  if (!categoryEnglishName) return refuse('englishNameRequired');
 
   const categorySlug = slugify(categoryEnglishName);
-  if (!categorySlug) {
-    return { success: false, message: 'invalidSlugError', status: 400 };
-  }
-
-  if (categorySlug.length > 80) {
-    return { success: false, message: 'slugTooLongError', status: 400 };
-  }
+  if (!categorySlug) return refuse('invalidSlugError');
+  if (categorySlug.length > 80) return refuse('slugTooLongError');
 
   const existingCategory = await dbClient.category.findUnique({
     where: { slug: categorySlug },
   });
-  if (existingCategory) {
-    return {
-      success: false,
-      message: CATEGORY_SLUG_TAKEN,
-      status: 400,
-    };
-  }
+  if (existingCategory) return refuse(CATEGORY_SLUG_TAKEN);
 
   const predecessorKey = predId != null && predId !== '' ? predId : null;
   // Only a top-level category can be popular.
   const popular = predecessorKey === null && input.popular === true;
 
   if (popular && (await popularRootLimitReached())) {
-    return { success: false, message: POPULAR_ROOT_LIMIT_CODE, status: 400 };
+    return refuse(POPULAR_ROOT_LIMIT_CODE);
   }
+
+  return {
+    ok: true as const,
+    name,
+    slug: categorySlug,
+    predecessorId: predecessorKey,
+    popular,
+  };
+}
+
+export async function createCategory(
+  actor: CategoryWriteActor,
+  input: NewCategory,
+  res: Revalidatable,
+): Promise<CategoryWriteResult> {
+  const checked = await checkNewCategory(input);
+  if (checked.ok === false) return checked.refusal;
+  const { name, slug, predecessorId: predecessorKey, popular } = checked;
 
   const sortOrder = await nextSiblingSortOrder(predecessorKey);
 
   const category = await dbClient.category.create({
     data: {
       name,
-      slug: categorySlug,
+      slug,
       predecessorId: predecessorKey,
       sortOrder,
       imgUrl: input.image != null ? await input.image() : undefined,
@@ -181,7 +200,7 @@ export type CategoryEdit = {
  * must be an active category, and not the category itself or one under it,
  * which would make a loop. Walks up from the new parent, one row per level.
  */
-async function parentRefusal(
+export async function categoryParentRefusal(
   categoryId: string,
   parentId: string,
 ): Promise<CategoryWriteResult | null> {
@@ -267,7 +286,7 @@ export async function editCategory(
     const predecessorKey = predId != null && predId !== '' ? predId : null;
     if (predecessorKey !== existingCat.predecessorId) {
       if (predecessorKey != null) {
-        const refusal = await parentRefusal(categoryId, predecessorKey);
+        const refusal = await categoryParentRefusal(categoryId, predecessorKey);
         if (refusal != null) return refusal;
       }
       data.predecessorId = predecessorKey;
@@ -290,6 +309,7 @@ export async function editCategory(
     existingCat,
     category,
     actor.activityMeta,
+    actor.approval?.nameChange,
   ).catch(() => undefined);
   // Own pages, plus both parents' grids — deduped when nothing moved.
   // Product pages under this category carry its name in their breadcrumb

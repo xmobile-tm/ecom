@@ -40,9 +40,12 @@ const item = (
 
 const fetchWithCreds = vi.fn();
 
-function setUp(initial = [item('p1', 'Phone'), item('p2', 'Tablet')]) {
+function setUp(
+  initial = [item('p1', 'Phone'), item('p2', 'Tablet')],
+  grade = 'ADMIN',
+) {
   vi.mocked(useUserContext).mockReturnValue({
-    user: { id: 'u1', grade: 'ADMIN' },
+    user: { id: 'u1', grade },
     accessToken: 'token',
     isLoading: false,
   } as never);
@@ -158,6 +161,7 @@ describe('Recommended products admin page', () => {
     expect(fetchProducts).toHaveBeenCalledWith({
       searchKeyword: 'wa',
       staffToken: 'token',
+      adminPanel: true,
     });
     expect(
       (screen.getByRole('button', { name: 'Added' }) as HTMLButtonElement)
@@ -234,5 +238,23 @@ describe('Recommended products admin page', () => {
         fetchWithCreds.mock.calls.filter(([args]) => args.method === 'GET'),
       ).toHaveLength(2),
     );
+  });
+
+  it('shows a Helper the picks with nothing to change them', async () => {
+    setUp(undefined, 'HELPER');
+    renderPage();
+    await screen.findByText('Tablet');
+
+    expect(screen.getByText('Phone')).toBeTruthy();
+    expect(screen.getByText('2/50')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(document.querySelector('[draggable="true"]')).toBeNull();
+  });
+
+  it('does not tell a Helper to search when there are no picks', async () => {
+    setUp([], 'HELPER');
+    renderPage();
+    expect(await screen.findByText('No Products Found!')).toBeTruthy();
   });
 });

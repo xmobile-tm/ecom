@@ -365,6 +365,56 @@ describe('MCP server and its OAuth flow (integration)', () => {
       expect((await rpc(live.access_token, 'ping')).status).toBe(200);
     });
 
+    it('refuses a Helper: approving, and trading a code', async () => {
+      const helper = await createStaffPrincipal(prisma, UserRole.HELPER);
+      try {
+        const { challenge, verifier } = pkcePair();
+        const refused = await authorize(helper, challenge);
+        expect(refused.status).toBe(403);
+        expect(refused.json.error).toBe('access_denied');
+
+        // Approved as an Admin, demoted before the app trades the code.
+        const setGrade = (grade: UserRole) =>
+          prisma.user.update({
+            where: { id: helper.userId },
+            data: { grade },
+          });
+        await setGrade(UserRole.ADMIN);
+        const approved = await authorize(helper, challenge);
+        const code = new URL(
+          approved.json.redirectTo as string,
+        ).searchParams.get('code')!;
+        await setGrade(UserRole.HELPER);
+        const traded = await exchange(code, verifier);
+        expect(traded.status).toBe(400);
+        expect(traded.json.error).toBe('invalid_grant');
+
+        const listed = await call('@/pages/api/mcp/grants.page', {
+          method: 'GET',
+          headers: { authorization: `Bearer ${helper.accessToken}` },
+        });
+        expect(listed.status).toBe(401);
+        expect(listed.json.data).toBeUndefined();
+      } finally {
+        await prisma.user.delete({ where: { id: helper.userId } });
+      }
+    });
+
+    it('stops a live connection once its Admin becomes a Helper', async () => {
+      const demoted = await createStaffPrincipal(prisma, UserRole.ADMIN);
+      try {
+        const { access_token: accessToken } = await connect(demoted);
+        expect((await rpc(accessToken, 'ping')).status).toBe(200);
+        await prisma.user.update({
+          where: { id: demoted.userId },
+          data: { grade: UserRole.HELPER },
+        });
+        expect((await rpc(accessToken, 'ping')).status).toBe(401);
+      } finally {
+        await prisma.user.delete({ where: { id: demoted.userId } });
+      }
+    });
+
     it('refuses plain PKCE and an unregistered redirect', async () => {
       const { challenge } = pkcePair();
       const plain = await authorize(superuser, challenge, {
@@ -1953,20 +2003,34 @@ describe('MCP server and its OAuth flow (integration)', () => {
           meta: { via: 'mcp', kind: 'CANCEL', reason: 'private' },
         },
       });
+      const declined = await prisma.adminActivity.create({
+        data: {
+          userName: 'MCP test',
+          entity: 'PRICE',
+          action: 'DECLINE',
+          meta: { name: 'Never changed' },
+        },
+      });
       try {
-        const anyone = data<{ changes: { entity: string }[] }>(
+        const anyone = data<{
+          changes: { entity: string; action: string }[];
+        }>(
           await tool(live.access_token, 'list_recent_changes', {
             madeBy: 'anyone',
             limit: 50,
           }),
         );
         expect(anyone.changes.some((c) => c.entity === 'ORDER')).toBe(false);
+        // A declined suggestion is not a change.
+        expect(anyone.changes.some((c) => c.action === 'DECLINE')).toBe(false);
         const asked = await tool(live.access_token, 'list_recent_changes', {
           entity: 'ORDER',
         });
         expect(asked.isError).toBe(true);
       } finally {
-        await prisma.adminActivity.delete({ where: { id: order.id } });
+        await prisma.adminActivity.deleteMany({
+          where: { id: { in: [order.id, declined.id] } },
+        });
       }
     });
   });
@@ -2127,6 +2191,32 @@ describe('MCP server and its OAuth flow (integration)', () => {
           data: { grade: UserRole.SUPERUSER },
         });
       }
+    });
+
+    it("cuts off an Admin's connection once they are made a Helper", async () => {
+      const live = await connect(admin);
+      const setGrade = (grade: UserRole) =>
+        prisma.user.update({ where: { id: admin.userId }, data: { grade } });
+      const grants = (method: RequestMethod, query?: Record<string, string>) =>
+        call('@/pages/api/mcp/grants.page', {
+          method,
+          query,
+          headers: { authorization: `Bearer ${admin.accessToken}` },
+        });
+      try {
+        await setGrade(UserRole.HELPER);
+        expect((await rpc(live.access_token, 'ping')).status).toBe(401);
+        expect((await rpc(live.access_token, 'tools/list')).status).toBe(401);
+        expect((await refresh(live.refresh_token)).status).not.toBe(200);
+        expect((await grants('GET')).status).toBe(401);
+        const revoke = await grants('DELETE', { all: 'true' });
+        expect(revoke.status).toBe(403);
+        expect(revoke.json.code).toBe('HELPER_NEEDS_APPROVAL');
+      } finally {
+        await setGrade(UserRole.ADMIN);
+      }
+      // Nothing was ended: an Admin again, the connection works as before.
+      expect((await rpc(live.access_token, 'ping')).status).toBe(200);
     });
 
     it('lets an admin list and revoke only their own grants', async () => {

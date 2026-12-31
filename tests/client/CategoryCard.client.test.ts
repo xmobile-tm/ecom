@@ -32,4 +32,17 @@ describe('CategoryCard (all products tile)', () => {
 
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it.each([undefined, '/category/phones'])(
+    'is marked as a surface for the mascot (href: %s)',
+    (href) => {
+      const { container } = renderWithProviders(
+        createElement(CategoryCard, { name: '{"en":"Phones"}', href }),
+      );
+
+      expect(container.querySelector('.MuiCard-root')).toHaveAttribute(
+        'data-mascot-surface',
+      );
+    },
+  );
 });

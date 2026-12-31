@@ -6,7 +6,7 @@ Short reference to major features and where they live.
 
 - **Sign up / sign in:** `api/user/signup`, `api/user/signin`; pages under `user/` (signin, signup, profile).
 - **Session:** JWT access + refresh token (cookie). `withAuth` in API; `UserContext` on the client.
-- **Roles:** `UserRole` in Prisma (e.g. FREE, ADMIN); admin routes check `grade`.
+- **Roles:** `UserRole` in Prisma (FREE, HELPER, ADMIN, SUPERUSER); admin routes check `grade`. A HELPER is a customer on the shop and sees the admin panel like an ADMIN, but changes to products, prices, categories and brands wait for approval (`/admin/approvals`) and every other admin change is refused. See [api.md](api.md#approvals-helper-changes-waiting).
 
 ## Catalog & Storefront
 
@@ -57,7 +57,7 @@ Short reference to major features and where they live.
 
 One shell for all staff tools, in `src/pages/admin/` (every page is wrapped in `AdminLayout`, `src/pages/components/admin/`).
 
-- **Access**: each page exports `getServerSideProps = adminServerSideProps()` (ADMIN + SUPERUSER) or `adminServerSideProps(true)` (SUPERUSER only). Customers and guests are redirected home. API routes check the role again (`api/utils/staffAuth.ts`); client code uses `isStaffGrade` / `isSuperuserGrade` from `src/lib/roles.ts` instead of inline grade lists.
+- **Access**: each page exports `getServerSideProps = adminServerSideProps()` (HELPER, ADMIN, SUPERUSER; `staffOnly` leaves HELPER out) or `adminServerSideProps(true)` (SUPERUSER only). Customers and guests are redirected home. API routes check the role again (`api/utils/staffAuth.ts`); client code uses `isStaffGrade` / `isSuperuserGrade` from `src/lib/roles.ts` instead of inline grade lists.
 - **Menu**: `src/pages/components/admin/adminNav.ts`. "Main" group for staff, "System" group: Connected AI apps for staff (an admin sees only their own connections), the rest (`superuserOnly`) for SUPERUSER only. Prices (3 tools) and Products (Edit products `/admin/products/edit`, Not shown to customers `/admin/products/hidden`, Bulk edit for SUPERUSER only) are expand/collapse-only parents; `/admin/prices` and `/admin/products` redirect (307, `next.config.mjs`) to their first sub-page. Colors (`/admin/colors`) is its own item below Brands; the old `/admin/prices/colors` redirects there. The Store/Admin switch sits right before the profile in both headers.
 - **Overview** (`/admin`): one call to `/api/admin/overview` (chats waiting, orders needing action, stale prices and rate, hidden products); analytics load separately and lazily.
 - **Chat**: `/admin/chat` (two columns). Staff have no floating chat bubble.

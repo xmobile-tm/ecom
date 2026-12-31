@@ -56,4 +56,40 @@ describe('admin colors', { timeout: 20_000 }, () => {
       await screen.findByText('Invalid color code. Use the form #RRGGBB.'),
     ).toBeTruthy();
   });
+
+  it('lets a Helper look but not change anything', async () => {
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'HELPER' },
+      accessToken: 'token',
+    } as never);
+    const user = userEvent.setup();
+    renderWithProviders(createElement(UpdateColors));
+
+    const name = await screen.findByDisplayValue('Red');
+    await user.hover(name);
+    expect(screen.queryByRole('button', { name: 'Add Color' })).toBeNull();
+    expect(screen.queryByTestId('DeleteIcon')).toBeNull();
+    expect(screen.getByTestId('ContentCopyIcon')).toBeTruthy();
+
+    for (const field of screen.getAllByRole('textbox')) {
+      expect((field as HTMLInputElement).readOnly).toBe(true);
+    }
+    expect(
+      document.querySelector<HTMLInputElement>('input[type="color"]')?.disabled,
+    ).toBe(true);
+    await user.type(name, 'x');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('keeps the write controls for an Admin', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(createElement(UpdateColors));
+
+    const name = await screen.findByDisplayValue('Red');
+    await user.type(name, 'x');
+
+    expect(screen.getByRole('button', { name: 'Add Color' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.getByTestId('DeleteIcon')).toBeTruthy();
+  });
 });

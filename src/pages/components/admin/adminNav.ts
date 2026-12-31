@@ -2,7 +2,9 @@ import AnalyticsOutlinedIcon from '@mui/icons-material/BarChartOutlined';
 import BrandingWatermarkOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
 import CategoryOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import ChatOutlinedIcon from '@mui/icons-material/ChatBubbleOutlineOutlined';
+import DirectionsRunOutlinedIcon from '@mui/icons-material/DirectionsRunOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/ArticleOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
@@ -17,7 +19,7 @@ import StarBorderOutlinedIcon from '@mui/icons-material/StarBorderOutlined';
 import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
 import { SvgIconComponent } from '@mui/icons-material';
 
-export type AdminBadgeKey = 'orders' | 'chat' | 'prices';
+export type AdminBadgeKey = 'orders' | 'approvals' | 'chat' | 'prices';
 
 export interface AdminNavChild {
   /** i18n key of the label. */
@@ -25,6 +27,8 @@ export interface AdminNavChild {
   href: string;
   /** Only SUPERUSER sees (and may open) this sub-page. */
   superuserOnly?: boolean;
+  /** Real staff only: hidden from a HELPER. */
+  staffOnly?: boolean;
   /** Repeats the parent's counter on the sub-page it comes from. */
   badge?: AdminBadgeKey;
 }
@@ -38,6 +42,10 @@ export interface AdminNavItem {
   badge?: AdminBadgeKey;
   /** Only SUPERUSER sees (and may open) this page. */
   superuserOnly?: boolean;
+  /** What a HELPER sees instead: their own view of the page, no counter. */
+  helperLabelKey?: string;
+  /** Real staff only: hidden from a HELPER, who otherwise sees all ADMIN does. */
+  staffOnly?: boolean;
   /**
    * Sub-pages. The parent only expands/collapses (it has no page of its own)
    * and starts open, highlighted, while one of its sub-pages is the current
@@ -79,6 +87,14 @@ export const adminNav: AdminNavGroup[] = [
         badge: 'orders',
       },
       {
+        labelKey: 'approvalsTitle',
+        href: '/admin/approvals',
+        icon: FactCheckOutlinedIcon,
+        badge: 'approvals',
+        // A Helper has nothing to decide: they follow their own changes there.
+        helperLabelKey: 'mySuggestionsTitle',
+      },
+      {
         labelKey: 'adminNavChat',
         href: '/admin/chat',
         icon: ChatOutlinedIcon,
@@ -90,7 +106,11 @@ export const adminNav: AdminNavGroup[] = [
         icon: PaidOutlinedIcon,
         badge: 'prices',
         children: [
-          { labelKey: 'priceSheet', href: '/admin/prices/sheet' },
+          {
+            labelKey: 'priceSheet',
+            href: '/admin/prices/sheet',
+            staffOnly: true,
+          },
           {
             labelKey: 'updatePrices',
             href: '/admin/prices/update',
@@ -108,6 +128,7 @@ export const adminNav: AdminNavGroup[] = [
             labelKey: 'adminNavHiddenProducts',
             href: '/admin/products/hidden',
           },
+          { labelKey: 'deletedProducts', href: '/admin/products/deleted' },
           {
             labelKey: 'adminNavBulkEdit',
             href: '/admin/bulk-edit',
@@ -159,6 +180,7 @@ export const adminNav: AdminNavGroup[] = [
       {
         labelKey: 'aiApps',
         href: '/admin/ai-apps',
+        staffOnly: true,
         icon: SmartToyOutlinedIcon,
       },
       {
@@ -180,6 +202,11 @@ export const adminNav: AdminNavGroup[] = [
         icon: NotificationsActiveOutlinedIcon,
       },
       {
+        labelKey: 'mascotConfig',
+        href: '/admin/mascot',
+        icon: DirectionsRunOutlinedIcon,
+      },
+      {
         labelKey: 'serverLogs',
         href: '/admin/server-logs',
         superuserOnly: true,
@@ -189,20 +216,32 @@ export const adminNav: AdminNavGroup[] = [
   },
 ];
 
-/** The menu a given grade sees, without the SUPERUSER-only entries. */
-export function visibleAdminNav(isSuperuser: boolean): AdminNavGroup[] {
+/** The menu a given grade sees. A group left without entries is dropped. */
+export function visibleAdminNav(
+  isSuperuser: boolean,
+  isHelper = false,
+): AdminNavGroup[] {
   if (isSuperuser) return adminNav;
-  return adminNav.map((group) => ({
-    ...group,
-    items: group.items
-      .filter((item) => !item.superuserOnly)
-      .map((item) =>
-        item.children
-          ? {
-              ...item,
-              children: item.children.filter((c) => !c.superuserOnly),
-            }
-          : item,
-      ),
-  }));
+  return adminNav
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => !item.superuserOnly && !(isHelper && item.staffOnly))
+        .map((item) =>
+          isHelper && item.helperLabelKey
+            ? { ...item, labelKey: item.helperLabelKey, badge: undefined }
+            : item,
+        )
+        .map((item) =>
+          item.children
+            ? {
+                ...item,
+                children: item.children.filter(
+                  (c) => !c.superuserOnly && !(isHelper && c.staffOnly),
+                ),
+              }
+            : item,
+        ),
+    }))
+    .filter((group) => group.items.length > 0);
 }

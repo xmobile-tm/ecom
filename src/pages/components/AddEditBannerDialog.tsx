@@ -1,3 +1,4 @@
+import { isHelperRefusal } from '@/pages/lib/helperRefusal';
 import { fetchProducts } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import {
@@ -174,6 +175,7 @@ export default function AddEditBannerDialog({
         const results = await fetchProducts({
           searchKeyword: productInput || undefined,
           staffToken: accessToken,
+          adminPanel: true,
         });
         if (active) setProductOptions(results);
       } catch (error) {
@@ -270,6 +272,8 @@ export default function AddEditBannerDialog({
       onSuccess(isEdit ? t('bannerUpdated') : t('bannerCreated'), 'success');
       handleClose();
     } catch (error) {
+      // The admin layout already says why.
+      if (isHelperRefusal(error)) return;
       const { message } = error as Error;
       onSuccess(SERVER_ERROR_KEYS.has(message) ? t(message) : message, 'error');
     } finally {

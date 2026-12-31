@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import { useUnsentPrices } from '@/pages/admin/prices/sheet/useUnsentPrices';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -33,7 +33,7 @@ import { ReactNode, useState } from 'react';
 export type AccountNavSection = 'orders' | 'favorites' | 'account';
 
 interface NavRow {
-  key: AccountNavSection | 'support' | 'privacy';
+  key: AccountNavSection | 'admin' | 'support' | 'privacy';
   icon: ReactNode;
   label: string;
   onClick: () => void;
@@ -77,6 +77,17 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
       label: isAdmin ? t('adminPanel') : t('myOrders'),
       onClick: () => router.push(isAdmin ? '/admin' : '/orders'),
     },
+    // A Helper shops like a customer, so the panel is an extra row.
+    ...(isHelperGrade(user?.grade)
+      ? [
+          {
+            key: 'admin' as const,
+            icon: <LayoutDashboard className={iconCls(false)} />,
+            label: t('adminPanel'),
+            onClick: () => router.push('/admin'),
+          },
+        ]
+      : []),
     {
       key: 'favorites',
       icon: <Heart className={iconCls(active === 'favorites')} />,

@@ -18,7 +18,7 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
-import { isStaff } from '@/pages/api/utils/staffAuth';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
 import { ResponseApi } from '@/pages/lib/types';
 import { CURRENCY } from '@prisma/client';
 import type { NextApiResponse } from 'next';
@@ -39,7 +39,7 @@ const fail = (res: NextApiResponse<ResponseApi>, error: unknown) => {
     .json({ success: false, message: (error as Error).message });
 };
 
-// Staff only, reading included: these are the shop's own exchange rates.
+// Staff only, reading included (a HELPER may read): these are the shop's own exchange rates.
 async function handler(
   req: AuthenticatedRequest,
   res: NextApiResponse<ResponseApi>,
@@ -47,8 +47,12 @@ async function handler(
   addCors(res);
   const { method, userId, grade, query } = req;
 
-  if (!isStaff(grade)) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  if (
+    !passStaffGate(req, res, grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   if (method === 'GET') {

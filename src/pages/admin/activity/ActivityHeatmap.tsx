@@ -19,6 +19,8 @@ type Props = {
   to: string;
   days: HeatmapDay[];
   selectedDay: string | undefined;
+  /** A Helper's days: what they suggested, which the feed has no day for. */
+  isHelper?: boolean;
   onSelectDay: (day: string | undefined) => void;
 };
 
@@ -28,6 +30,7 @@ export default function ActivityHeatmap({
   to,
   days,
   selectedDay,
+  isHelper = false,
   onSelectDay,
 }: Props) {
   const t = useTranslations();
@@ -42,12 +45,16 @@ export default function ActivityHeatmap({
     return index === 0 || Number(day) <= 7 ? month : '';
   };
 
-  const tip = (cell: HeatmapCell) =>
-    t('activityHeatmapTip', {
-      date: formatActivityDay(cell.date),
-      changes: cell.changes,
-      chats: cell.chats,
-    });
+  const tip = (cell: HeatmapCell) => {
+    const date = formatActivityDay(cell.date);
+    return isHelper
+      ? t('activityHeatmapSuggestionsTip', { date, count: cell.changes })
+      : t('activityHeatmapTip', {
+          date,
+          changes: cell.changes,
+          chats: cell.chats,
+        });
+  };
 
   return (
     <Box className="flex flex-col gap-2">
@@ -86,6 +93,7 @@ export default function ActivityHeatmap({
                     key={cell.date}
                     component="button"
                     type="button"
+                    disabled={isHelper}
                     onClick={() =>
                       onSelectDay(
                         selectedDay === cell.date ? undefined : cell.date,
@@ -100,7 +108,7 @@ export default function ActivityHeatmap({
                       p: 0,
                       border: 0,
                       borderRadius: '3px',
-                      cursor: 'pointer',
+                      cursor: isHelper ? 'default' : 'pointer',
                       backgroundColor: LEVEL_COLORS[cell.level],
                       outline:
                         selectedDay === cell.date
@@ -122,7 +130,7 @@ export default function ActivityHeatmap({
           color={muted}
           className={fontClassName.className}
         >
-          {t('activityHeatmapHint')}
+          {!isHelper && t('activityHeatmapHint')}
         </Typography>
         <Box className="flex flex-row items-center gap-1">
           <Typography

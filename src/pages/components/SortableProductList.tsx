@@ -52,6 +52,8 @@ interface SortableProductListProps<T extends { id: string }> {
   renderLeading: (item: T, index: number) => ReactNode;
   /** The text column next to the thumbnail. */
   renderDetails: (item: T) => ReactNode;
+  /** Look only: no drag, move or remove controls. */
+  readOnly?: boolean;
 }
 
 /**
@@ -66,6 +68,7 @@ export default function SortableProductList<T extends { id: string }>({
   onRemove,
   renderLeading,
   renderDetails,
+  readOnly = false,
 }: SortableProductListProps<T>) {
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
@@ -89,7 +92,7 @@ export default function SortableProductList<T extends { id: string }>({
         return (
           <Box
             key={item.id}
-            draggable
+            draggable={!readOnly}
             onDragStart={(event) => {
               // eslint-disable-next-line no-param-reassign
               event.dataTransfer.effectAllowed = 'move';
@@ -110,55 +113,61 @@ export default function SortableProductList<T extends { id: string }>({
               border: '2px solid',
               borderColor: isDropTarget ? 'primary.main' : '#eee',
               opacity: dragIndex === index ? 0.4 : 1,
-              cursor: 'grab',
+              cursor: readOnly ? 'default' : 'grab',
               transition: 'border-color 120ms, opacity 120ms',
             }}
           >
-            <DragIndicatorIcon
-              fontSize="small"
-              sx={{
-                color: 'text.secondary',
-                display: { xs: 'none', sm: 'block' },
-              }}
-            />
+            {!readOnly && (
+              <DragIndicatorIcon
+                fontSize="small"
+                sx={{
+                  color: 'text.secondary',
+                  display: { xs: 'none', sm: 'block' },
+                }}
+              />
+            )}
             {renderLeading(item, index)}
             <ProductThumbnail imgUrl={imgUrl(item)} size={isMdUp ? 56 : 44} />
             <Box className="flex flex-col flex-1 min-w-0">
               {renderDetails(item)}
             </Box>
-            <Tooltip title={t('moveUp')}>
-              <span>
-                <IconButton
-                  size="small"
-                  aria-label={t('moveUp')}
-                  disabled={index === 0}
-                  onClick={() => onReorder(index, index - 1)}
-                >
-                  <KeyboardArrowUpIcon fontSize="small" />
-                </IconButton>
-              </span>
-            </Tooltip>
-            <Tooltip title={t('moveDown')}>
-              <span>
-                <IconButton
-                  size="small"
-                  aria-label={t('moveDown')}
-                  disabled={index === items.length - 1}
-                  onClick={() => onReorder(index, index + 1)}
-                >
-                  <KeyboardArrowDownIcon fontSize="small" />
-                </IconButton>
-              </span>
-            </Tooltip>
-            <Tooltip title={t('remove')}>
-              <IconButton
-                size="small"
-                aria-label={t('remove')}
-                onClick={() => onRemove(item, index)}
-              >
-                <DeleteOutlinedIcon fontSize="small" color="error" />
-              </IconButton>
-            </Tooltip>
+            {!readOnly && (
+              <>
+                <Tooltip title={t('moveUp')}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label={t('moveUp')}
+                      disabled={index === 0}
+                      onClick={() => onReorder(index, index - 1)}
+                    >
+                      <KeyboardArrowUpIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title={t('moveDown')}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label={t('moveDown')}
+                      disabled={index === items.length - 1}
+                      onClick={() => onReorder(index, index + 1)}
+                    >
+                      <KeyboardArrowDownIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title={t('remove')}>
+                  <IconButton
+                    size="small"
+                    aria-label={t('remove')}
+                    onClick={() => onRemove(item, index)}
+                  >
+                    <DeleteOutlinedIcon fontSize="small" color="error" />
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
           </Box>
         );
       })}

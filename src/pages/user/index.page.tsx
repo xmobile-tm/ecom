@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
 import { useUnsentPrices } from '@/pages/admin/prices/sheet/useUnsentPrices';
 import Layout from '@/pages/components/Layout';
 import NotificationResultSnackbar from '@/pages/components/NotificationResultSnackbar';
@@ -12,6 +12,8 @@ import {
   isNotificationsActive,
   isNotificationsSupported,
 } from '@/pages/lib/fcm/fcmClient';
+import { setMascotHidden, useMascotHidden } from '@/pages/lib/mascot/choice';
+import { useMascotRow } from '@/pages/lib/mascot/useMascotRow';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -33,6 +35,7 @@ import {
 } from '@mui/material';
 import {
   Bell,
+  Bot,
   Check,
   ChevronRight,
   Headphones,
@@ -128,6 +131,7 @@ function MenuCard({
                 onChange={row.toggle.onChange}
                 disabled={row.toggle.disabled}
                 sx={navySwitchSx}
+                inputProps={{ 'aria-label': row.label }}
               />
             ) : (
               <ChevronRight className={profileClasses.chevron} />
@@ -183,6 +187,9 @@ export default function Profile() {
     { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
   ];
   const isAdmin = isStaffGrade(user?.grade);
+  const mascotHidden = useMascotHidden();
+  const showMascotRow = useMascotRow();
+  const showAdminPanel = canViewAdminPanel(user?.grade);
 
   useEffect(() => {
     if (router.locale && router.locale !== router.defaultLocale) {
@@ -320,7 +327,7 @@ export default function Profile() {
           .toUpperCase()
       : '';
 
-  // Staff get one entry point; the panel's own menu holds every tool.
+  // Staff and Helpers get one entry point; the panel's own menu holds every tool.
   const adminRows: MenuRow[] = [
     {
       icon: <LayoutDashboard className={profileClasses.icon.primary} />,
@@ -331,6 +338,23 @@ export default function Profile() {
   ];
 
   const currentLangName = lang.find((l) => l.val === selectedLocale)?.name;
+
+  // Last in its card: on the first visit it waits for a request, and must not
+  // push the other rows away from under a finger.
+  const mascotRows = (tone: MenuRow['tone']): MenuRow[] =>
+    showMascotRow
+      ? [
+          {
+            icon: <Bot className={profileClasses.icon[tone]} />,
+            label: t('mascotToggle'),
+            tone,
+            toggle: {
+              checked: !mascotHidden,
+              onChange: () => setMascotHidden(!mascotHidden),
+            },
+          },
+        ]
+      : [];
 
   const accountRows: MenuRow[] = [
     // Staff manage orders inside the admin panel.
@@ -366,6 +390,7 @@ export default function Profile() {
       label: t('appLanguage'),
       onClick: handleToggleLang,
     },
+    ...mascotRows('primary'),
   ];
 
   const moreRows: MenuRow[] = [
@@ -411,6 +436,7 @@ export default function Profile() {
       onClick: () => router.push('/privacy-policy'),
       tone: 'muted',
     },
+    ...mascotRows('muted'),
   ];
 
   // Sign out / delete account / language + the permission snackbar. Shared by
@@ -621,7 +647,7 @@ export default function Profile() {
             {user ? (
               <>
                 <MenuCard variant="web" rows={webPreferenceRows} />
-                {isAdmin && <MenuCard variant="web" rows={adminRows} />}
+                {showAdminPanel && <MenuCard variant="web" rows={adminRows} />}
                 <ButtonBase
                   disableRipple
                   onClick={() => {
@@ -726,7 +752,7 @@ export default function Profile() {
           {user ? (
             <>
               <MenuCard rows={accountRows} />
-              {isAdmin && <MenuCard rows={adminRows} />}
+              {showAdminPanel && <MenuCard rows={adminRows} />}
               <MenuCard rows={moreRows} />
               <ButtonBase
                 disableRipple

@@ -42,6 +42,8 @@ model User {
   adminActivities AdminActivity[] @relation("AdminActivityActor")
   favorites       Product[]       @relation("UserFavorites")
   mcpGrants       McpGrant[]
+  suggestions        Suggestion[] @relation("SuggestionAuthor")
+  decidedSuggestions Suggestion[] @relation("SuggestionDecider")
   chatReactions   ChatMessageReaction[]
   notesAbout      CustomerNote[]  @relation("CustomerNoteCustomer")
   notesWritten    CustomerNote[]  @relation("CustomerNoteAuthor")
@@ -70,6 +72,7 @@ enum AdminActivityAction {
   CREATE
   UPDATE
   DELETE
+  DECLINE // a Helper's suggestion; `meta.suggestedAction` is what it asked for
 }
 
 model AdminActivity {
@@ -431,6 +434,23 @@ model PushRetryConfig {
   updatedAt         DateTime @updatedAt
 }
 
+// Who sees Max: nobody, staff only, or everyone.
+enum MascotMaster {
+  off
+  staff
+  on
+}
+
+// The owner's settings for Max, the character on the shop's pages. One row
+// (id 1), written on the first save. What the values mean, their limits and
+// their starting values are in src/pages/lib/mascot/settings.ts.
+model MascotConfig {
+  id        Int          @id @default(1)
+  master    MascotMaster @default(staff)
+  settings  Json         @default("{}")
+  updatedAt DateTime     @updatedAt
+}
+
 // The Telekom API refuses the VM's IP, so a laptop inside Turkmenistan reads the
 // balance and pushes it here. One row (id 1), overwritten on every report.
 model TelekomBalance {
@@ -602,6 +622,8 @@ model ProcurementSupplierProductPrice {
 
 enum UserRole {
   FREE
+  // Sees the admin panel like an Admin; changes wait for approval.
+  HELPER
   ADMIN
   SUPERUSER
 }
@@ -762,4 +784,71 @@ model McpGrant {
   createdAt                 DateTime    @default(now())
 
   @@index([userId])
+}
+
+// Helper changes waiting for approval (src/lib/suggestions). Rows outlive the
+// users in them: a deleted user's id becomes null, and the name snapshots keep
+// the cards readable.
+enum SuggestionStatus {
+  WAITING
+  APPLYING // claimed by an approval that has not finished
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  REPLACED // by a newer suggestion of the same Helper
+  OUTDATED
+  ALREADY_DONE
+  EXPIRED
+  FAILED
+}
+
+model Suggestion {
+  id            String           @id @default(uuid())
+
+  author        User?            @relation("SuggestionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId      String?
+  authorName    String
+
+  action        String // handler key, e.g. "price.edit"
+  itemType      String
+  itemId        String
+  field         String
+  oldValue      Json // live value when suggested
+  newValue      Json // wanted value
+  liveValue     Json? // live value that made it outdated
+
+  groupId       String
+  // What must be approved first (src/lib/suggestions/placeholders.ts).
+  parents       Suggestion[]     @relation("SuggestionDependency")
+  children      Suggestion[]     @relation("SuggestionDependency")
+  resultId      String? // id of the thing approval created, for children
+
+  scopeKeys     String[] // the thing and everything that contains it
+  deletesKeys   String[] // what approval would make disappear
+
+  status        SuggestionStatus @default(WAITING)
+  decider       User?            @relation("SuggestionDecider", fields: [deciderId], references: [id], onDelete: SetNull)
+  deciderId     String?
+  deciderName   String?
+  decidedAt     DateTime?
+  reason        String? // why it was rejected
+  failureReason String? // why applying was refused or failed
+  applyingSince DateTime?
+  dismissedAt   DateTime?
+
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  expiresAt     DateTime
+
+  locks         SuggestionLock[]
+
+  @@index([status, createdAt])
+}
+
+// One waiting change per thing and field: the primary key enforces it. Rows are
+// deleted when their suggestion stops waiting.
+model SuggestionLock {
+  key          String     @id
+  suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  suggestionId String
 }

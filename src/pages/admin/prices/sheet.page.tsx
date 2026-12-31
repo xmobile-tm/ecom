@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react';
 // and stays available in the offline copy after a deploy.
 import PriceSheet from './sheet/PriceSheet';
 
-export const getServerSideProps = adminServerSideProps();
+export const getServerSideProps = adminServerSideProps(false, {
+  staffOnly: true,
+});
 
 export default function PriceSheetPage() {
   const [mounted, setMounted] = useState(false);

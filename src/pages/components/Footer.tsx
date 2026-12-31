@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
 import StoreBadge from '@/pages/components/StoreBadge';
@@ -74,9 +74,17 @@ export default function Footer() {
   const { categories: allCategories, setSelectedCategoryId } =
     useCategoryContext();
   const { setProducts } = useProductContext();
+  const { user } = useUserContext();
+  // A Helper can't open a customer chat yet.
+  const isHelper = isHelperGrade(user?.grade);
+  const shownHelpLinks = helpLinks.filter(
+    ({ href }) => !(isHelper && href === '/chat'),
+  );
+  const shownNavItems = navItems.filter(
+    ({ href }) => !(isHelper && href === '/chat'),
+  );
   // Staff only: the count is always 0 for everyone else.
   const { staleCount } = useStalePrices();
-  const { user } = useUserContext();
   const { notifications } = useNotificationContext();
   const handleHelpChatClick = useChatLinkClick();
 
@@ -144,9 +152,10 @@ export default function Footer() {
           zIndex: 1000,
         }}
         className={footerClasses.boxes.mainMobile[platform]}
+        data-mascot-floor={platform === 'mobile' || undefined}
       >
         <Box className={footerClasses.boxes.bottomNavigation}>
-          {navItems.map(({ href, labelKey, Icon }) => {
+          {shownNavItems.map(({ href, labelKey, Icon }) => {
             let targetHref: string = href;
             if (href === '/chat') targetHref = chatHref;
             else if (href === '/orders') targetHref = ordersHref;
@@ -300,7 +309,7 @@ export default function Footer() {
               {t('help')}
             </Typography>
             <Box className={web.colList}>
-              {helpLinks.map(({ href, labelKey }) => (
+              {shownHelpLinks.map(({ href, labelKey }) => (
                 <Link
                   key={href}
                   href={href}

@@ -8,7 +8,14 @@ import {
   type PriceSheetError,
   type PriceSheetErrorCode,
 } from '@/lib/priceSheetPlan';
+import WaitingSuggestionsNote from '@/pages/components/admin/approvals/WaitingSuggestionsNote';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import {
+  HELPER_REFUSAL_MESSAGE_KEY,
+  isHelperRefusal,
+  isSentForApproval,
+} from '@/pages/lib/helperRefusal';
+import { serverMessageKey } from '@/pages/lib/serverMessageKey';
 import { SnackbarProps } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import PriceReview from '@/pages/admin/prices/bulkUpload/PriceReview';
@@ -53,7 +60,7 @@ const ERROR_MESSAGE_KEYS: Record<PriceSheetErrorCode, string> = {
 export default function PricesBulkTab({
   onApplied,
 }: {
-  onApplied: () => void;
+  onApplied?: () => void;
 }) {
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
@@ -66,6 +73,9 @@ export default function PricesBulkTab({
   const [preview, setPreview] = useState<PriceBulkPreview>();
   const [errors, setErrors] = useState<PriceSheetError[]>([]);
   const [updatedCount, setUpdatedCount] = useState<number>();
+  // The file of a Helper's refused upload, so it does not just vanish.
+  const [refusedFile, setRefusedFile] = useState<string>();
+  const [sentForApproval, setSentForApproval] = useState(false);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<SnackbarProps>();
 
@@ -102,6 +112,8 @@ export default function PricesBulkTab({
     clearReview();
     setErrors([]);
     setUpdatedCount(undefined);
+    setRefusedFile(undefined);
+    setSentForApproval(false);
     try {
       let parsed: ParsedPriceRow[];
       try {
@@ -125,12 +137,18 @@ export default function PricesBulkTab({
       }
 
       // Dry run first: preview the diff, write nothing yet.
-      const { success, data } = await postRows<PriceBulkPreview>({
+      const response = await postRows<PriceBulkPreview>({
         dryRun: true,
         rows: parsed.map(({ row, id, usd, tmt }) => ({ row, id, usd, tmt })),
       });
+      // The admin layout's snackbar says why.
+      if (isHelperRefusal(response)) {
+        setRefusedFile(file.name);
+        return;
+      }
+      const { success, data, message } = response;
       if (!success || data == null) {
-        showSnackbar('uploadPricesError', 'error');
+        showSnackbar(serverMessageKey(message) ?? 'uploadPricesError', 'error');
         return;
       }
       // Any error blocks everything — show them, never offer to apply.
@@ -157,13 +175,22 @@ export default function PricesBulkTab({
     if (rows == null || preview == null) return;
     setLoading(true);
     try {
-      const { success, data } = await postRows<PriceBulkApplied>({
+      const response = await postRows<PriceBulkApplied>({
         dryRun: false,
         rows: rows.map(({ row, id, usd, tmt }) => ({ row, id, usd, tmt })),
         expected: preview.changes.map(({ id, from }) => ({ id, ...from })),
       });
+      // A Helper's sheet now waits for approval: nothing left to review.
+      if (isSentForApproval(response)) {
+        clearReview();
+        setSentForApproval(true);
+        return;
+      }
+      // The reviewed changes stay on screen.
+      if (isHelperRefusal(response)) return;
+      const { success, data, message } = response;
       if (!success || data == null) {
-        showSnackbar('uploadPricesError', 'error');
+        showSnackbar(serverMessageKey(message) ?? 'uploadPricesError', 'error');
         return;
       }
       clearReview();
@@ -174,7 +201,7 @@ export default function PricesBulkTab({
       }
       setUpdatedCount(data.updatedCount);
       showSnackbar('success', 'success');
-      onApplied();
+      onApplied?.();
     } catch (error) {
       console.error(error);
       showSnackbar('uploadPricesError', 'error');
@@ -189,6 +216,14 @@ export default function PricesBulkTab({
         <Alert severity="info" sx={{ maxWidth: 720 }}>
           {t('bulkPricesHint')}
         </Alert>
+
+        {/* Price changes still waiting, a Helper's sheet included. */}
+        <WaitingSuggestionsNote
+          itemType="price"
+          ids="all"
+          refreshKey={updatedCount}
+          sx={{ maxWidth: 720 }}
+        />
 
         <Box className="flex flex-row gap-2 flex-wrap">
           <Button
@@ -213,6 +248,24 @@ export default function PricesBulkTab({
             onChange={handleUpload}
           />
         </Box>
+
+        {refusedFile != null && (
+          <Alert
+            severity="warning"
+            sx={{ maxWidth: 720, wordBreak: 'break-word' }}
+          >
+            <Typography fontWeight={600} fontSize={14}>
+              {refusedFile}
+            </Typography>
+            {t(HELPER_REFUSAL_MESSAGE_KEY)}
+          </Alert>
+        )}
+
+        {sentForApproval && (
+          <Alert severity="info" sx={{ maxWidth: 720 }}>
+            {t('helperSentForApproval')}
+          </Alert>
+        )}
 
         {updatedCount != null && (
           <Typography fontWeight={700} fontSize={isMdUp ? 18 : 16}>

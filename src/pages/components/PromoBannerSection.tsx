@@ -94,13 +94,16 @@ export default function PromoBannerSection({
           : bannerClasses.section[platform]
       }
     >
-      {multiple ? (
-        <Slider {...settings} className={bannerClasses.slider}>
-          {banners.map(renderSlide)}
-        </Slider>
-      ) : (
-        renderSlide(banners[0], 0)
-      )}
+      {/* As wide as the picture, unlike the padded section around it. */}
+      <div data-mascot-surface>
+        {multiple ? (
+          <Slider {...settings} className={bannerClasses.slider}>
+            {banners.map(renderSlide)}
+          </Slider>
+        ) : (
+          renderSlide(banners[0], 0)
+        )}
+      </div>
     </Box>
   );
 }

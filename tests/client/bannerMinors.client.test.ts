@@ -2,13 +2,17 @@
 
 import AdminBannersPage from '@/pages/admin/banners.page';
 import AddEditBannerDialog from '@/pages/components/AddEditBannerDialog';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from './helpers/renderWithProviders';
 
-const mocks = vi.hoisted(() => ({ fetchAllBanners: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  deleteBanner: vi.fn(),
+  fetchAllBanners: vi.fn(),
+  user: { grade: 'ADMIN' },
+}));
 
 vi.mock('next/router', () => ({ useRouter: () => ({ locale: 'en' }) }));
 vi.mock('@/pages/components/admin/AdminLayout', () => ({
@@ -18,7 +22,7 @@ vi.mock('@/pages/components/admin/adminServerSideProps', () => ({
   adminServerSideProps: () => vi.fn(),
 }));
 vi.mock('@/pages/lib/apis', () => ({
-  deleteBanner: vi.fn(),
+  deleteBanner: mocks.deleteBanner,
   fetchAllBanners: mocks.fetchAllBanners,
   fetchProducts: vi.fn(),
 }));
@@ -36,7 +40,7 @@ vi.mock('@/pages/lib/CategoryContext', () => {
 });
 vi.mock('@/pages/lib/UserContext', () => {
   const value = {
-    user: { grade: 'ADMIN' },
+    user: mocks.user,
     accessToken: 'token',
     isLoading: false,
   };
@@ -58,7 +62,10 @@ const banner = (id: string, fields: object) => ({
   ...fields,
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  mocks.user.grade = 'ADMIN';
+});
 
 describe('banner dialog category link', () => {
   it('lists same-named categories with their parent and unique keys', async () => {
@@ -108,5 +115,41 @@ describe('banner list status chip', () => {
       ['Expired', 'Warning'],
       ['Inactive', 'Default'],
     ]);
+  });
+});
+
+describe('banner delete refused for a Helper', () => {
+  it('adds no toast of its own to the shared refusal', async () => {
+    mocks.fetchAllBanners.mockResolvedValue([banner('b', {})]);
+    mocks.deleteBanner.mockRejectedValue(new Error('helperChangeRefused'));
+    renderWithProviders(createElement(AdminBannersPage));
+
+    fireEvent.click(
+      (await screen.findByTestId('DeleteOutlinedIcon')).closest('button')!,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(mocks.deleteBanner).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('helperChangeRefused')).toBeNull();
+  });
+});
+
+describe('banner list write controls', () => {
+  it.each([
+    ['HELPER', 0],
+    ['ADMIN', 1],
+  ])('shows a %s the list with %i of each control', async (grade, count) => {
+    mocks.user.grade = grade;
+    mocks.fetchAllBanners.mockResolvedValue([banner('b', {})]);
+    renderWithProviders(createElement(AdminBannersPage));
+    await screen.findByText('Active');
+
+    expect(
+      screen.queryAllByRole('button', { name: 'Add Banner' }),
+    ).toHaveLength(count);
+    expect(screen.queryAllByTestId('EditOutlinedIcon')).toHaveLength(count);
+    expect(screen.queryAllByTestId('DeleteOutlinedIcon')).toHaveLength(count);
   });
 });

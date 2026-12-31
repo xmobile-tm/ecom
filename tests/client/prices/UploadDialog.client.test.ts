@@ -26,6 +26,9 @@ vi.mock(
     };
   },
 );
+vi.mock('@/pages/components/admin/approvals/WaitingSuggestionsNote', () => ({
+  default: (): null => null,
+}));
 vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 

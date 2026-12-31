@@ -1,3 +1,4 @@
+import { REJECT_PRESETS } from '@/lib/suggestions/apiTypes';
 import { AdminActivityAction, AdminActivityEntity } from '@prisma/client';
 
 export type ActivityEntity = AdminActivityEntity;
@@ -21,6 +22,7 @@ export const ACTIVITY_ACTION_LABEL_KEYS: Record<ActivityAction, string> = {
   CREATE: 'activityActionCreate',
   UPDATE: 'activityActionUpdate',
   DELETE: 'activityActionDelete',
+  DECLINE: 'activityActionDecline',
 };
 
 export type ActivityMeta = Record<string, any> | null;
@@ -39,10 +41,12 @@ export type ActivityRow = {
 export type StaffMember = {
   id: string;
   name: string;
-  grade: 'ADMIN' | 'SUPERUSER';
+  grade: 'HELPER' | 'ADMIN' | 'SUPERUSER';
   lastSeenAt: string | null;
   online: boolean;
   totalChanges: number;
+  /** What a Helper suggested; shown instead of `totalChanges`. */
+  totalSuggestions: number;
   customersAnswered: number;
 };
 
@@ -79,6 +83,24 @@ const HEAD_KEYS: Record<string, string> = {
   'COLOR:DELETE': 'activityColorDelete',
 };
 
+/** The same heads as something asked for, not done: "Editing price X". */
+const SUGGESTED_HEAD_KEYS: Record<string, string> = {
+  activityProductCreate: 'activitySuggestedProductCreate',
+  activityProductUpdate: 'activitySuggestedProductUpdate',
+  activityProductDelete: 'activitySuggestedProductDelete',
+  activityProductRestored: 'activitySuggestedProductRestore',
+  activityPriceCreate: 'activitySuggestedPriceCreate',
+  activityPriceUpdate: 'activitySuggestedPriceUpdate',
+  activityPriceDelete: 'activitySuggestedPriceDelete',
+  activityCategoryCreate: 'activitySuggestedCategoryCreate',
+  activityCategoryUpdate: 'activitySuggestedCategoryUpdate',
+  activityCategoryDelete: 'activitySuggestedCategoryDelete',
+  activityTopCategoriesReordered: 'activitySuggestedTopCategoriesReorder',
+  activitySubcategoriesReordered: 'activitySuggestedSubcategoriesReorder',
+  activityBrandCreate: 'activitySuggestedBrandCreate',
+  activityBrandUpdate: 'activitySuggestedBrandUpdate',
+};
+
 const ORDER_HEAD_KEYS: Record<string, string> = {
   STATUS: 'activityOrderStatus',
   CANCEL: 'activityOrderCancel',
@@ -89,6 +111,7 @@ const ORDER_HEAD_KEYS: Record<string, string> = {
 const FIELD_LABEL_KEYS: Record<string, string> = {
   name: 'activityFieldName',
   price: 'activityFieldPrice',
+  basePrice: 'approvalFieldBasePrice',
   priceInTmt: 'activityFieldPriceInTmt',
   displayPriceTmt: 'activityFieldDisplayPriceTmt',
   salePriceTmt: 'activityFieldSalePriceTmt',
@@ -181,6 +204,12 @@ export function relativeSeen(
   return t('activityDaysAgo', { count: Math.floor(hours / 24) });
 }
 
+/** Fixed words of a declined suggestion are stored as their i18n keys. */
+const FIXED_WORDS = ['approvalItemGone', 'approvalTopLevel'];
+
+const wordOr = (value: unknown, t: Translate): string =>
+  FIXED_WORDS.includes(String(value)) ? t(String(value)) : String(value);
+
 function formatValue(field: string, value: unknown, t: Translate): string {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'boolean') return t(value ? 'yes' : 'no');
@@ -199,7 +228,7 @@ function formatValue(field: string, value: unknown, t: Translate): string {
     const key = ORDER_STATUS_KEYS[String(value)];
     return key ? t(key) : String(value);
   }
-  return String(value);
+  return wordOr(value, t);
 }
 
 const fieldLabel = (field: string, t: Translate): string =>
@@ -207,7 +236,7 @@ const fieldLabel = (field: string, t: Translate): string =>
 
 function headFor(row: ActivityRow, t: Translate): string {
   const meta = row.meta ?? {};
-  const name = String(meta.name ?? '');
+  const name = wordOr(meta.name ?? '', t);
 
   if (row.entity === 'PRICE' && row.action === 'UPDATE' && meta.count != null) {
     return meta.rate != null
@@ -269,15 +298,21 @@ function detailsFor(row: ActivityRow, t: Translate): string[] {
 
   if (row.action === 'CREATE') {
     if (meta.category)
-      details.push(t('activityInCategory', { category: meta.category }));
+      details.push(
+        t('activityInCategory', { category: wordOr(meta.category, t) }),
+      );
     if (meta.parent)
-      details.push(t('activityInCategory', { category: meta.parent }));
+      details.push(
+        t('activityInCategory', { category: wordOr(meta.parent, t) }),
+      );
     if (meta.images != null)
       details.push(t('activityImagesCount', { count: meta.images }));
     if (row.entity === 'PRICE' && meta.price != null)
       details.push(`$${meta.price}`);
     if (row.entity === 'PRICE' && meta.product) {
-      details.push(t('activityConnectedTo', { product: meta.product }));
+      details.push(
+        t('activityConnectedTo', { product: wordOr(meta.product, t) }),
+      );
     }
     if (row.entity === 'CURRENCY_RATE' && meta.rate != null) {
       details.push(`${fieldLabel('rate', t)}: ${meta.rate}`);
@@ -338,6 +373,40 @@ export function activitySentence(row: ActivityRow, t: Translate): string {
   const details = detailsFor(row, t);
   const head = headFor(row, t);
   return details.length > 0 ? `${head}: ${details.join('; ')}` : head;
+}
+
+export type SuggestionReply = {
+  /** "accepted:" or "declined:", to follow the admin's name. */
+  verbKey: string;
+  suggestedBy: string;
+  /** What was suggested, in one sentence. */
+  sentence: string;
+  /** Why it was declined. */
+  reason: string | null;
+};
+
+const DECLINE_PRESETS: readonly string[] = Object.values(REJECT_PRESETS);
+
+/** An admin's decision on a Helper's suggestion; null for any other entry. */
+export function suggestionReply(
+  row: ActivityRow,
+  t: Translate,
+): SuggestionReply | null {
+  const meta = row.meta ?? {};
+  const declined = row.action === 'DECLINE';
+  if (!meta.suggestedBy || !(declined || meta.approvedBy)) return null;
+  const suggested: ActivityRow = declined
+    ? { ...row, action: meta.suggestedAction }
+    : row;
+  const reason = meta.declineReason ? String(meta.declineReason) : null;
+  return {
+    verbKey: declined ? 'activityDeclined' : 'activityAccepted',
+    suggestedBy: String(meta.suggestedBy),
+    sentence: activitySentence(suggested, (key, values) =>
+      t(SUGGESTED_HEAD_KEYS[key] ?? key, values),
+    ),
+    reason: reason && DECLINE_PRESETS.includes(reason) ? t(reason) : reason,
+  };
 }
 
 export type HeatmapCell = {

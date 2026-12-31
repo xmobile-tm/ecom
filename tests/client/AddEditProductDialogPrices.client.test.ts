@@ -16,7 +16,10 @@ import { renderWithProviders } from './helpers/renderWithProviders';
  * those requests must carry the admin's session. `lib/apis` is the real one.
  */
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
-vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
+vi.mock('@/pages/lib/fetch', () => ({
+  useFetchBlobWithCreds: vi.fn(),
+  useFetchWithCreds: vi.fn(),
+}));
 vi.mock('@/pages/lib/CategoryContext', () => ({
   useCategoryContext: vi.fn(),
 }));
