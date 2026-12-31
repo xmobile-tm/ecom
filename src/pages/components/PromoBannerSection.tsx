@@ -18,19 +18,43 @@ interface PromoBannerSectionProps {
   variant?: 'default' | 'hero';
 }
 
+// react-slick can report out-of-range indexes while wrapping in infinite mode.
+function normalizeIndex(index: number, count: number): number {
+  return ((index % count) + count) % count;
+}
+
 export default function PromoBannerSection({
   banners,
   variant = 'default',
 }: PromoBannerSectionProps) {
   const platform = usePlatform();
-  // Slides after the first get no src until it loads, so on a slow link the
-  // first banner doesn't share bandwidth with ones nobody is looking at yet.
-  const [restReady, setRestReady] = useState(false);
+  // Load only the first slide immediately, then its neighbours and slides
+  // around each target so a slow link doesn't download off-screen banners.
+  const [loadedIndexes, setLoadedIndexes] = useState<Set<number>>(
+    () => new Set([0]),
+  );
   const firstImageRef = useRef<HTMLImageElement>(null);
+  const count = banners?.length ?? 0;
+
+  const revealAround = (center: number) => {
+    if (count === 0) return;
+    const target = normalizeIndex(center, count);
+    const candidates = [
+      target,
+      normalizeIndex(target - 1, count),
+      normalizeIndex(target + 1, count),
+    ];
+    setLoadedIndexes((prev) => {
+      if (candidates.every((idx) => prev.has(idx))) return prev;
+      const next = new Set(prev);
+      candidates.forEach((idx) => next.add(idx));
+      return next;
+    });
+  };
 
   useEffect(() => {
     // A cached or fast first banner can finish before hydration attaches onLoad.
-    if (firstImageRef.current?.complete) setRestReady(true);
+    if (firstImageRef.current?.complete) revealAround(0);
   }, []);
 
   if (!banners || banners.length === 0) return null;
@@ -46,6 +70,9 @@ export default function PromoBannerSection({
     slidesToShow: 1,
     slidesToScroll: 1,
     pauseOnHover: true,
+    beforeChange: (_current: number, next: number) => {
+      revealAround(next);
+    },
   };
 
   const renderSlide = (banner: StorefrontBanner, index: number) => {
@@ -54,14 +81,14 @@ export default function PromoBannerSection({
     const image = (
       <img
         ref={isFirst ? firstImageRef : undefined}
-        src={isFirst || restReady ? src : undefined}
+        src={loadedIndexes.has(index) ? src : undefined}
         alt=""
         className={bannerClasses.image}
         // Lowercase: React 18 doesn't know the camelCase fetchPriority prop.
         {...(isFirst ? { fetchpriority: 'high' } : {})}
-        onLoad={isFirst ? () => setRestReady(true) : undefined}
+        onLoad={isFirst ? () => revealAround(0) : undefined}
         onError={(error) => {
-          if (isFirst) setRestReady(true);
+          if (isFirst) revealAround(0);
           error.currentTarget.onerror = null;
           error.currentTarget.src = PRODUCT_IMAGE_FALLBACK;
         }}

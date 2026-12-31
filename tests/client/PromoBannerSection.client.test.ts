@@ -96,6 +96,90 @@ describe('PromoBannerSection', () => {
     expect(images()[1].getAttribute('src')).toBe('/media/banner/b.webp');
   });
 
+  it('loads only neighbours after the first banner loads, then reveals the next slide neighbours on change', () => {
+    const banners = ['a', 'b', 'c', 'd', 'e'].map((name, index) =>
+      makeBanner({
+        id: `banner-${index}`,
+        imgUrl: `/images/banners/${name}.webp`,
+      }),
+    );
+    const { container } = renderWithProviders(
+      createElement(PromoBannerSection, { banners }),
+    );
+
+    const images = () => [
+      ...container.querySelectorAll('.slick-slide:not(.slick-cloned) img'),
+    ];
+
+    expect(images()[0].getAttribute('src')).toBe('/media/banner/a.webp');
+    expect(images()[1].hasAttribute('src')).toBe(false);
+    expect(images()[2].hasAttribute('src')).toBe(false);
+    expect(images()[3].hasAttribute('src')).toBe(false);
+    expect(images()[4].hasAttribute('src')).toBe(false);
+
+    fireEvent.load(images()[0]);
+
+    expect(images()[0].getAttribute('src')).toBe('/media/banner/a.webp');
+    expect(images()[1].getAttribute('src')).toBe('/media/banner/b.webp');
+    expect(images()[2].hasAttribute('src')).toBe(false);
+    expect(images()[3].hasAttribute('src')).toBe(false);
+    expect(images()[4].getAttribute('src')).toBe('/media/banner/e.webp');
+
+    const dots = container.querySelectorAll('.slick-dots button');
+    fireEvent.click(dots[1]);
+
+    expect(images()[2].getAttribute('src')).toBe('/media/banner/c.webp');
+    expect(images()[3].hasAttribute('src')).toBe(false);
+  });
+
+  it('loads neighbours of the first banner if the first banner errors', () => {
+    const banners = ['a', 'b', 'c', 'd', 'e'].map((name, index) =>
+      makeBanner({
+        id: `banner-${index}`,
+        imgUrl: `/images/banners/${name}.webp`,
+      }),
+    );
+    const { container } = renderWithProviders(
+      createElement(PromoBannerSection, { banners }),
+    );
+
+    const images = () => [
+      ...container.querySelectorAll('.slick-slide:not(.slick-cloned) img'),
+    ];
+
+    fireEvent.error(images()[0]);
+
+    expect(images()[1].getAttribute('src')).toBe('/media/banner/b.webp');
+    expect(images()[2].hasAttribute('src')).toBe(false);
+    expect(images()[3].hasAttribute('src')).toBe(false);
+    expect(images()[4].getAttribute('src')).toBe('/media/banner/e.webp');
+  });
+
+  it('loads target and its neighbours on slide change even before the first banner finishes loading', () => {
+    const banners = ['a', 'b', 'c', 'd', 'e'].map((name, index) =>
+      makeBanner({
+        id: `banner-${index}`,
+        imgUrl: `/images/banners/${name}.webp`,
+      }),
+    );
+    const { container } = renderWithProviders(
+      createElement(PromoBannerSection, { banners }),
+    );
+
+    const images = () => [
+      ...container.querySelectorAll('.slick-slide:not(.slick-cloned) img'),
+    ];
+    const dots = container.querySelectorAll('.slick-dots button');
+
+    fireEvent.click(dots[2]);
+
+    expect(images()[0].getAttribute('src')).toBe('/media/banner/a.webp');
+    expect(images()[1].getAttribute('src')).toBe('/media/banner/b.webp');
+    expect(images()[2].getAttribute('src')).toBe('/media/banner/c.webp');
+    expect(images()[3].getAttribute('src')).toBe('/media/banner/d.webp');
+    expect(images()[4].hasAttribute('src')).toBe(false);
+  });
+
   it.each([1, 3])(
     'has one mascot surface with %i banner(s), never on a slide',
     (count) => {
