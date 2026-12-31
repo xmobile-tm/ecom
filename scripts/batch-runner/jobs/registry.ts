@@ -10,11 +10,13 @@ import { outOfStockCleanupJob } from './out-of-stock-cleanup';
 import { outOfStockSyncJob } from './out-of-stock-sync';
 import { priceStalenessJob } from './price-staleness';
 import { suggestionsCleanupJob } from './suggestions-cleanup';
+import { systemResourcesJob } from './system-resources';
 import { telekomBalanceJob } from './telekom-balance';
 
 export const jobs: BatchJob[] = [
   healthcheckJob,
   relayHealthcheckJob,
+  systemResourcesJob,
   telekomBalanceJob,
   accountDeletionJob,
   notificationRetryJob,
