@@ -28,6 +28,7 @@ import { WebView } from 'react-native-webview';
 import { isSupportedLocale, resolveLocale } from '../i18n/locale';
 import { getStrings } from '../i18n/strings';
 import { takeAppStartScript } from '../lib/appStart';
+import { FIRST_PAINT_JS, isFirstPaintOf } from '../lib/firstPaint';
 import {
   createLoadRetryController,
   LoadRetryController,
@@ -224,6 +225,7 @@ function LoadingView() {
   return (
     <View style={styles.loadingContainer}>
       <Animated.Image
+        testID="loading-logo"
         source={require('../assets/images/xmobile-logo.png')}
         style={[styles.loadingLogo, { transform: [{ scale: logoScale }] }]}
         resizeMode="contain"
@@ -266,6 +268,7 @@ function WebAppScreen() {
   const errorDetailRef = useRef<WebViewErrorDetail | null>(null);
   const httpErrorDetailRef = useRef<WebViewErrorDetail | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [paintedKey, setPaintedKey] = useState<string | null>(null);
   const canGoBackRef = useRef(false);
   const [canGoBack, setCanGoBack] = useState(false);
   const hasSeenOnboardingRef = useRef(false);
@@ -325,6 +328,7 @@ function WebAppScreen() {
   const isDevMode = __DEV__;
   // The address in use. Set from storage before the WebView first mounts.
   const [baseUrl, setBaseUrl] = useState<string>(ORIGINS[0]);
+  const webViewKey = `${baseUrl}-${reloadKey}`;
   const baseUrlRef = useRef(baseUrl);
   // The page the WebView is on, to reopen it after switching address.
   const currentUrlRef = useRef<string | null>(null);
@@ -911,6 +915,7 @@ function WebAppScreen() {
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
         ${NATIVE_BANNER_FLAG_JS}
+        ${FIRST_PAINT_JS}
         true;
       `;
     } else {
@@ -925,6 +930,7 @@ function WebAppScreen() {
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
         ${NATIVE_BANNER_FLAG_JS}
+        ${FIRST_PAINT_JS}
         true;
       `;
     }
@@ -983,7 +989,7 @@ function WebAppScreen() {
         </TouchableOpacity>
       )}
       <WebView
-        key={`${baseUrl}-${reloadKey}`}
+        key={webViewKey}
         ref={webViewRef}
         source={{ uri: `${baseUrl}${initialPath}` }}
         // On iPad, WKWebView sends the desktop Safari UA ("Macintosh", no
@@ -1024,9 +1030,10 @@ function WebAppScreen() {
           return false;
         }}
         style={styles.webview}
-        startInLoadingState={true}
+        startInLoadingState={false}
+        // Our own error screen covers errors; suppress react-native-webview's default.
+        renderError={() => <View />}
         javaScriptEnabled={true}
-        renderLoading={() => <LoadingView />}
         allowsInlineMediaPlayback={true}
         mediaPlaybackRequiresUserAction={false}
         onLoadStart={syntheticEvent => {
@@ -1044,6 +1051,7 @@ function WebAppScreen() {
           controller.handleLoadStart();
         }}
         onLoad={() => {
+          setPaintedKey(webViewKey);
           controller.handleLoadEnd();
         }}
         onError={syntheticEvent => {
@@ -1078,6 +1086,13 @@ function WebAppScreen() {
         onMessage={async event => {
           try {
             const data = JSON.parse(event.nativeEvent.data);
+            if (data.type === 'FIRST_PAINT') {
+              if (isFirstPaintOf(data.payload, baseUrlRef.current)) {
+                setPaintedKey(webViewKey);
+                controller.handleLoadEnd();
+              }
+              return;
+            }
             console.log('WebView Message received:', data.type);
 
             if (data.type === 'REQUEST_APP_VERSION') {
@@ -1254,7 +1269,9 @@ function WebAppScreen() {
           reloadKey === 0 ? appStartJS + cookieInjectionJS : cookieInjectionJS
         }
       />
-      {isRetrying && !overlay && !showOnboarding && <LoadingView />}
+      {!showOnboarding &&
+        !overlay &&
+        (isRetrying || paintedKey !== webViewKey) && <LoadingView />}
       {overlay === 'error' ? (
         <View style={styles.stateContainer}>
           <View style={[styles.iconCircle, { backgroundColor: FILL }]}>
