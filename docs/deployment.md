@@ -84,6 +84,7 @@ The workflow **Deploy Batch Runner** (`.github/workflows/deploy-batch-runner.yml
 
 - **healthcheck** – Pings the app every 5s; sends Slack on down/recovery. Messages start with `[vm]`.
 - **relay-healthcheck** – The same for the VPN relay (`xmobiletm.com`), every 30s.
+- **system-resources** – Checks CPU, memory, disk space and inodes every minute; sends Slack when one stays above its limit for 3 checks, and when it is back to normal. Limits are in `scripts/batch-runner/jobs/system-resources.ts`.
 - **telekom-balance** – Runs daily at 09:00 (Asia/Ashgabat); reads the balance a laptop pushed to the app (the Telekom API refuses the VM's IP) and, if it is below `TELEKOM_BALANCE_ALERT_THRESHOLD_TMT` (env) or older than 36 h, sends a Slack alert and a push to admins and superusers. Pusher setup: `tools/telekom-balance-pusher/README.md`.
 
 ### Flow
