@@ -64,9 +64,23 @@ function createResourceCheck({ name, limitPercent, read }: Resource) {
   let okSince = 0;
   let isHigh = false;
   let isReported = false;
+  let isUnreadableReported = false;
 
   return async (): Promise<void> => {
-    const percent = read();
+    let percent: number | null;
+    try {
+      percent = read();
+      isUnreadableReported = false;
+    } catch (error) {
+      console.error(`${LOG_PREFIX} Could not read ${name}:`, error);
+      if (!isUnreadableReported) {
+        isUnreadableReported = await sendHealthAlert(
+          LOG_PREFIX,
+          `:x: [vm] *${name} can't be checked*\n${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return;
+    }
     if (percent === null) return;
 
     if (percent >= limitPercent) {

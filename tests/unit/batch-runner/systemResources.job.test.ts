@@ -211,6 +211,65 @@ describe('system resources job', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  describe('when memory cannot be read', () => {
+    let isBroken: boolean;
+
+    beforeEach(() => {
+      isBroken = true;
+      const readMeminfo = vi.mocked(fs.readFileSync).getMockImplementation()!;
+      vi.mocked(fs.readFileSync).mockImplementation((...args) => {
+        if (isBroken) throw new Error('no meminfo');
+        return readMeminfo(...args);
+      });
+    });
+
+    it('reports it once and keeps checking the rest', async () => {
+      const job = createSystemResourcesJob();
+      usage.disk = 95;
+      await runTimes(job, 10);
+      expect(sent()).toEqual([
+        ":x: [vm] *Memory can't be checked*\nno meminfo",
+        ':warning: [vm] *Disk space high*\n95.0% used (limit 90%).',
+      ]);
+    });
+
+    it('tries the report again until Slack accepts it', async () => {
+      send.mockResolvedValueOnce({ success: false });
+      send.mockRejectedValueOnce(new Error('offline'));
+      await runTimes(createSystemResourcesJob(), 10);
+      expect(send).toHaveBeenCalledTimes(3);
+    });
+
+    it('reports it again when it breaks after working', async () => {
+      const job = createSystemResourcesJob();
+      await runTimes(job, 2);
+      isBroken = false;
+      await runTimes(job, 1);
+      isBroken = true;
+      await runTimes(job, 2);
+      expect(sent()).toHaveLength(2);
+    });
+
+    it('does not send another alert twice while Slack is slow', async () => {
+      const job = createSystemResourcesJob();
+      usage.disk = 95;
+      await runTimes(job, 2);
+      send.mockClear();
+      let answer: (result: { success: boolean }) => void = () => {};
+      send.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const third = job.run();
+      await job.run();
+      await job.run();
+      expect(send).toHaveBeenCalledTimes(1);
+      answer({ success: true });
+      await third;
+    });
+  });
+
   it('is registered', () => {
     expect(jobs).toContain(systemResourcesJob);
   });
