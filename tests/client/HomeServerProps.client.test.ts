@@ -26,6 +26,11 @@ vi.mock('@/lib/homeNewProducts', () => ({
   getHomeNewProductCategoryIds: () => getHomeNewProductCategoryIds(),
 }));
 
+const listVisible = vi.fn();
+vi.mock('@/lib/secondHand/listings', () => ({
+  listVisible: (...args: unknown[]) => listVisible(...args),
+}));
+
 vi.mock('geoip-lite', () => ({ default: { lookup: vi.fn() } }));
 
 // Only the server half runs here, and these pull in the whole UI.
@@ -36,6 +41,12 @@ vi.mock('@/pages/components/PopularCategoriesSection', () => ({
 }));
 vi.mock('@/pages/components/ProductCard', () => ({ default: vi.fn() }));
 vi.mock('@/pages/components/PromoBannerSection', () => ({ default: vi.fn() }));
+vi.mock('@/pages/components/secondHand/SecondHandCard', () => ({
+  default: vi.fn(),
+}));
+vi.mock('@/pages/components/secondHand/ShopSwitch', () => ({
+  default: vi.fn(),
+}));
 vi.mock('@/pages/components/SkeletonLoader', () => ({
   ProductGridSkeleton: vi.fn(),
 }));
@@ -112,6 +123,8 @@ describe('home getServerSideProps', () => {
     getHomeBrands.mockResolvedValue(brands);
     getHomeNewProductCategoryIds.mockReset();
     getHomeNewProductCategoryIds.mockResolvedValue([]);
+    listVisible.mockReset();
+    listVisible.mockResolvedValue({ items: [], total: 0, pageCount: 0 });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -370,6 +383,8 @@ describe('home getServerSideProps GeoIP fallback', () => {
     getHomeBrands.mockResolvedValue(brands);
     getHomeNewProductCategoryIds.mockReset();
     getHomeNewProductCategoryIds.mockResolvedValue([]);
+    listVisible.mockReset();
+    listVisible.mockResolvedValue({ items: [], total: 0, pageCount: 0 });
     mockFetches({});
     lookup.mockReset();
     lookup.mockReturnValue({ country: 'TR' } as ReturnType<

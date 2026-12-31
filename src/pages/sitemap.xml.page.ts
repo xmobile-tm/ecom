@@ -1,4 +1,5 @@
 import dbClient from '@/lib/dbClient';
+import { listForSitemap } from '@/lib/secondHand/listings';
 import { GetServerSideProps } from 'next';
 import { INDEXABLE_LOCALES } from '@/pages/lib/constants';
 import { getCanonicalUrl } from '@/pages/lib/seo';
@@ -6,6 +7,7 @@ import { getCanonicalUrl } from '@/pages/lib/seo';
 function generateSiteMap(
   products: { id: string; slug: string | null; updatedAt: Date }[],
   categories: { id: string; slug: string | null; updatedAt: Date }[],
+  secondHandListings: { slug: string; updatedAt: Date | string }[],
 ) {
   return `<?xml version="1.0" encoding="UTF-8"?>
    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -25,6 +27,17 @@ function generateSiteMap(
        return `
      <url>
        <loc>${getCanonicalUrl(locale, 'sale')}</loc>
+       <changefreq>daily</changefreq>
+       <priority>0.8</priority>
+     </url>
+`;
+     }).join('')}
+
+     <!-- Second-hand page -->
+     ${INDEXABLE_LOCALES.map((locale) => {
+       return `
+     <url>
+       <loc>${getCanonicalUrl(locale, 'second-hand')}</loc>
        <changefreq>daily</changefreq>
        <priority>0.8</priority>
      </url>
@@ -61,6 +74,26 @@ function generateSiteMap(
          }).join('');
        })
        .join('')}
+
+     <!-- Second-hand listings -->
+     ${secondHandListings
+       .filter(({ slug }) => slug != null)
+       .map(({ slug, updatedAt }) => {
+         const lastmod =
+           updatedAt instanceof Date
+             ? updatedAt.toISOString()
+             : new Date(updatedAt).toISOString();
+         return INDEXABLE_LOCALES.map((locale) => {
+           return `
+        <url>
+            <loc>${getCanonicalUrl(locale, `second-hand/${slug}`)}</loc>
+            <lastmod>${lastmod}</lastmod>
+            <changefreq>daily</changefreq>
+            <priority>0.9</priority>
+        </url>`;
+         }).join('');
+       })
+       .join('')}
  
    </urlset>
  `;
@@ -85,7 +118,9 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
     },
   });
 
-  const sitemap = generateSiteMap(products, categories);
+  const secondHandListings = await listForSitemap();
+
+  const sitemap = generateSiteMap(products, categories, secondHandListings);
 
   res.setHeader('Content-Type', 'text/xml');
   res.setHeader(

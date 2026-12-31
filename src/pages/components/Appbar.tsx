@@ -31,6 +31,7 @@ import {
   LayoutDashboard,
   Menu as MenuIcon,
   Phone,
+  Recycle,
   Search,
   ShoppingCart,
   SlidersHorizontal,
@@ -48,6 +49,7 @@ import NotificationMenu from '@/pages/components/NotificationMenu';
 import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
+import { useHasSecondHand } from '@/pages/lib/hooks/useSecondHandCount';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { languages } from '@/pages/lib/languages';
 import { switchLocale } from '@/pages/lib/switchLocale';
@@ -213,6 +215,7 @@ export default function CustomAppBar({
   const platform = usePlatform();
   const [menuStatus, setMenuStatus] = useState(false);
   const saleAvailable = useSaleAvailability();
+  const hasSecondHand = useHasSecondHand();
   const { categories, setSelectedCategoryId } = useCategoryContext();
   const [notificationAnchorEl, setNotificationAnchorEl] =
     useState<null | HTMLElement>(null);
@@ -377,6 +380,9 @@ export default function CustomAppBar({
   const web = appbarClasses.web;
   const activeCategorySlug = (router.query.slug ??
     router.query.categorySlug) as string | undefined;
+  const isSecondHandRoute =
+    router.pathname === '/second-hand' ||
+    router.pathname.startsWith('/second-hand/');
 
   // Same branch the categories index uses: leaf categories go straight to the
   // product listing, parents open the sub-category page.
@@ -666,6 +672,20 @@ export default function CustomAppBar({
             >
               <Flame className="w-[18px] h-[18px]" aria-hidden />
               {t('sale')}
+            </Link>
+          )}
+          {hasSecondHand && (
+            <Link
+              href="/second-hand"
+              aria-current={isSecondHandRoute ? 'page' : undefined}
+              className={`${web.secondHandLink} ${
+                isSecondHandRoute
+                  ? web.secondHandLinkActive
+                  : web.secondHandLinkIdle
+              } ${fontClassName.className}`}
+            >
+              <Recycle className="w-[18px] h-[18px]" aria-hidden />
+              {t('secondHand')}
             </Link>
           )}
           <Box className={web.categoryList}>

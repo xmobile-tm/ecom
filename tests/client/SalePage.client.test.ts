@@ -11,6 +11,7 @@ vi.mock('@/lib/dbClient', () => ({
   default: {
     product: { findMany: async (): Promise<never[]> => [] },
     category: { findMany: async (): Promise<never[]> => [] },
+    secondHandListing: { findMany: async (): Promise<never[]> => [] },
   },
 }));
 

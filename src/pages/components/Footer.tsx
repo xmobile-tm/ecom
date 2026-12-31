@@ -138,7 +138,10 @@ export default function Footer() {
       subtitle: `${t('supportHoursDays')}, ${t('supportHoursTime')}`,
     },
   ];
-  const showTrustStrip = router.pathname !== '/';
+  const isSecondHandRoute =
+    router.pathname === '/second-hand' ||
+    router.pathname.startsWith('/second-hand/');
+  const showTrustStrip = router.pathname !== '/' && !isSecondHandRoute;
 
   return (
     <Box className={footerClasses.boxes.main[platform]}>
@@ -244,9 +247,13 @@ export default function Footer() {
                 className={web.brandLogo}
               />
             </Link>
-            <Typography className={`${fontClassName.className} ${web.tagline}`}>
-              {t('footerTagline')}
-            </Typography>
+            {!isSecondHandRoute && (
+              <Typography
+                className={`${fontClassName.className} ${web.tagline}`}
+              >
+                {t('footerTagline')}
+              </Typography>
+            )}
             <Box className={web.socialRow}>
               <a
                 href="https://www.instagram.com/xmobiletm/"
@@ -422,11 +429,13 @@ export default function Footer() {
             >
               {t('supportTitle')}
             </Link>
-            <Typography
-              className={`${fontClassName.className} ${web.payBadge}`}
-            >
-              {t('cashOnDelivery')}
-            </Typography>
+            {!isSecondHandRoute && (
+              <Typography
+                className={`${fontClassName.className} ${web.payBadge}`}
+              >
+                {t('cashOnDelivery')}
+              </Typography>
+            )}
           </Box>
         </Box>
       </Box>

@@ -140,6 +140,11 @@ export const appbarClasses = {
       'flex flex-row items-center gap-1.5 h-[36px] px-4 ml-2 rounded-[10px] border text-[14px] font-bold whitespace-nowrap flex-shrink-0 transition-colors',
     saleLinkIdle: 'bg-[#FDECEE] border-[#FBD0D4] text-red hover:bg-[#FBDDE0]',
     saleLinkActive: 'bg-red border-red text-white',
+    secondHandLink:
+      'flex flex-row items-center gap-1.5 h-[36px] px-4 ml-2 rounded-[10px] border text-[14px] font-bold whitespace-nowrap flex-shrink-0 transition-colors',
+    secondHandLinkIdle:
+      'bg-[#F3F2F8] border-[#D7D4EC] text-navy hover:bg-[#E7E5F4]',
+    secondHandLinkActive: 'bg-navy border-navy text-white',
   },
   backButton: {
     web: 'hidden',

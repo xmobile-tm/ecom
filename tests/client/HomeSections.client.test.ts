@@ -36,6 +36,10 @@ vi.mock('@/pages/lib/hooks/useSaleAvailability', () => ({
   reportSaleAvailability: vi.fn(),
 }));
 
+vi.mock('@/pages/lib/hooks/useSecondHandCount', () => ({
+  reportSecondHandCount: vi.fn(),
+}));
+
 vi.mock('@/pages/lib/PlatformContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/pages/lib/PlatformContext')>()),
   usePlatform: vi.fn(),
@@ -47,6 +51,7 @@ vi.mock('@/pages/lib/CategoryContext', () => ({
 
 vi.mock('@/lib/promoBanners', () => ({ getStorefrontBanners: vi.fn() }));
 vi.mock('@/lib/homeBrands', () => ({ getHomeBrands: vi.fn() }));
+vi.mock('@/lib/secondHand/listings', () => ({ listVisible: vi.fn() }));
 vi.mock('geoip-lite', () => ({ default: { lookup: vi.fn() } }));
 
 // The mobile feed under the sections has its own tests (HomeFeed).
@@ -70,6 +75,10 @@ vi.mock('@/pages/components/ProductCard', () => ({
 }));
 vi.mock('@/pages/components/PromoBannerSection', () => ({
   default: (): null => null,
+}));
+vi.mock('@/pages/components/secondHand/SecondHandCard', () => ({
+  default: ({ item }: { item: { model: string } }) =>
+    createElement('div', { 'data-testid': 'second-hand-card' }, item.model),
 }));
 vi.mock('@/pages/components/SkeletonLoader', () => ({
   ProductGridSkeleton: (): null => null,
