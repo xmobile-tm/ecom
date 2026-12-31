@@ -16,6 +16,7 @@ const nextConfig = {
     localeDetection: false,
   },
   staticPageGenerationTimeout: 180,
+  transpilePackages: ['@glideapps/glide-data-grid'],
 };
 
 // OAuth discovery for the MCP server (/api/mcp). Clients look for these at
@@ -96,7 +97,7 @@ export const adminRedirects = [
   {
     source: '/product/bulk-edit',
     has: [{ type: 'query', key: 'tab', value: 'prices' }],
-    destination: '/admin/prices/bulk-upload',
+    destination: '/admin/prices/sheet',
     permanent: true,
   },
   ...[
@@ -107,7 +108,9 @@ export const adminRedirects = [
     ['/user/category-hierarchy', '/admin/categories'],
     ['/user/brand-order', '/admin/brands'],
     ['/product/update-prices', '/admin/prices/update'],
-    ['/product/price-list', '/admin/prices/list'],
+    ['/product/price-list', '/admin/prices/sheet'],
+    ['/admin/prices/bulk-upload', '/admin/prices/sheet'],
+    ['/admin/prices/list', '/admin/prices/sheet'],
     ['/product/update-colors', '/admin/colors'],
     ['/admin/prices/colors', '/admin/colors'],
     ['/procurement', '/admin/procurement'],

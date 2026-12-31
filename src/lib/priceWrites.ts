@@ -486,8 +486,6 @@ export async function updatePrices(
     }),
   );
 
-  await syncFallbackPrices();
-
   recordPricesUpdated(
     userId,
     updatedPrices.map((after) => ({
@@ -496,6 +494,8 @@ export async function updatePrices(
     })),
     activityMeta,
   ).catch(() => undefined);
+
+  await syncFallbackPrices();
 
   // A price's stock state or ownership changing can change its product's
   // stock state, so the affected products are re-derived. Both the old and
@@ -524,7 +524,7 @@ export async function updatePrices(
   // side is resolved live, and is the only link for a price whose FK was
   // never backfilled.
   //
-  // Bulk edits from /admin/prices/list overshoot the batch cap and are
+  // Bulk edits from /admin/prices/sheet overshoot the batch cap and are
   // skipped inside revalidateInBackground, which is intended for them.
   //
   // A pair that only marks the price as checked changes nothing a customer
@@ -554,6 +554,41 @@ export async function updatePrices(
     success: true,
     message: 'Prices updated',
   });
+}
+
+// Re-runs the post-write side effects (fallback prices, product stock, page
+// revalidation) for rows that were already written on a retried save.
+export async function resyncWrittenPrices(
+  priceIds: string[],
+  res: Revalidatable,
+): Promise<void> {
+  if (priceIds.length === 0) return;
+
+  const prices = await dbClient.prices.findMany({
+    where: { id: { in: priceIds } },
+    select: { productId: true },
+  });
+
+  await syncFallbackPrices();
+
+  const productIds = [
+    ...new Set(
+      prices
+        .map(({ productId }) => productId)
+        .filter((id): id is string => id != null),
+    ),
+  ];
+  await Promise.all(
+    productIds.map((productId) => syncProductOutOfStockFromPrices(productId)),
+  );
+
+  revalidateInBackground(res, async () =>
+    productRevalidationPaths([
+      ...productIds,
+      ...(await productIdsReferencingPrices(priceIds)),
+      ...(await productIdsWithPriceInTags(priceIds)),
+    ]),
+  );
 }
 
 export async function deletePrice(

@@ -63,12 +63,20 @@ describe('adminNav', () => {
     expect(entry(false, true)?.badge).toBeUndefined();
   });
 
-  it('nests the three price tools under Prices', () => {
+  it('hides the price sheet from a Helper only', () => {
+    const priceLinks = (superuser: boolean, helper: boolean) =>
+      visibleAdminNav(superuser, helper)[0]
+        .items.find((i) => i.href === '/admin/prices')
+        ?.children?.map((c) => c.href);
+    expect(priceLinks(false, false)).toContain('/admin/prices/sheet');
+    expect(priceLinks(false, true)).toEqual(['/admin/prices/update']);
+  });
+
+  it('nests the two price tools under Prices', () => {
     const prices = adminNav[0].items.find((i) => i.href === '/admin/prices');
     expect(prices?.children?.map((c) => c.href)).toEqual([
+      '/admin/prices/sheet',
       '/admin/prices/update',
-      '/admin/prices/bulk-upload',
-      '/admin/prices/list',
     ]);
     expect(prices?.badge).toBe('prices');
   });

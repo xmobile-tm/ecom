@@ -30,10 +30,11 @@ export function isWebView(): boolean {
 }
 
 /**
- * Check if Service Workers are supported
- * Excludes WebView environments where Service Workers don't work
+ * Check if Service Worker registration is supported
+ * Excludes WebView environments where Service Workers don't work.
+ * Does not require the Notification API (e.g. iOS Safari tabs).
  */
-export function isServiceWorkerSupported(): boolean {
+export function canRegisterServiceWorker(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return false;
   }
@@ -41,7 +42,15 @@ export function isServiceWorkerSupported(): boolean {
   if (isWebView()) {
     return false;
   }
-  return 'serviceWorker' in navigator && 'Notification' in window;
+  return 'serviceWorker' in navigator;
+}
+
+/**
+ * Check if Service Workers and browser Notifications are supported
+ * Excludes WebView environments where Service Workers don't work
+ */
+export function isServiceWorkerSupported(): boolean {
+  return canRegisterServiceWorker() && 'Notification' in window;
 }
 
 /**
@@ -69,7 +78,7 @@ export function isIOSSafari(): boolean {
  * Register Service Worker
  */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (!isServiceWorkerSupported()) {
+  if (!canRegisterServiceWorker()) {
     console.warn('Service Workers are not supported in this browser');
     return null;
   }
@@ -128,7 +137,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
  * Unregister Service Worker
  */
 export async function unregisterServiceWorker(): Promise<boolean> {
-  if (!isServiceWorkerSupported()) {
+  if (!canRegisterServiceWorker()) {
     return false;
   }
 

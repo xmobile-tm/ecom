@@ -1,4 +1,5 @@
 import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
+import { useUnsentPrices } from '@/pages/admin/prices/sheet/useUnsentPrices';
 import Layout from '@/pages/components/Layout';
 import NotificationResultSnackbar from '@/pages/components/NotificationResultSnackbar';
 import { ProfileSkeleton } from '@/pages/components/SkeletonLoader';
@@ -24,6 +25,7 @@ import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { profileClasses } from '@/styles/classMaps/user/profile';
 import { fontClassName, navy } from '@/styles/theme';
 import {
+  Alert,
   Box,
   ButtonBase,
   CardMedia,
@@ -163,6 +165,7 @@ export default function Profile() {
   const [open, setOpen] = useState(false);
   const [openLang, setOpenLang] = useState(false);
   const [openDeleteAccount, setOpenDeleteAccount] = useState(false);
+  const unsentPrices = useUnsentPrices(open || openDeleteAccount);
   const [deleteAccountError, setDeleteAccountError] = useState<string | null>(
     null,
   );
@@ -459,6 +462,13 @@ export default function Profile() {
               {t('signOutVerify')}
             </Typography>
           </Box>
+          {unsentPrices > 0 && (
+            <Box className="mt-[12px] px-[10px]">
+              <Alert severity="warning" className={fontClassName.className}>
+                {t('priceSheetSignOutWarning', { count: unsentPrices })}
+              </Alert>
+            </Box>
+          )}
           <Box className={profileClasses.dialogActions}>
             <ButtonBase
               disableRipple
@@ -496,6 +506,13 @@ export default function Profile() {
               {t('deleteAccountVerify')}
             </Typography>
           </Box>
+          {unsentPrices > 0 && (
+            <Box className="mt-[12px] px-[10px]">
+              <Alert severity="warning" className={fontClassName.className}>
+                {t('priceSheetSignOutWarning', { count: unsentPrices })}
+              </Alert>
+            </Box>
+          )}
           {deleteAccountError && (
             <Box className="flex justify-center mt-[8px]">
               <Typography

@@ -25,7 +25,7 @@ import ProductContextProvider from '@/pages/lib/ProductContext';
 import { BUSINESS_NAME } from '@/pages/lib/constants';
 import { getOgImageUrl } from '@/pages/lib/seo';
 import {
-  isServiceWorkerSupported,
+  canRegisterServiceWorker,
   isWebView,
   registerServiceWorker,
 } from '@/pages/lib/serviceWorker';
@@ -110,13 +110,9 @@ export default function App({ Component, pageProps }: AppProps) {
     return () => router.events.off('routeChangeComplete', onDone);
   }, [router.events]);
 
-  // Register Service Worker for notifications (skip in WebView)
+  // Register Service Worker for offline support and notifications (skip in WebView)
   useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      !isWebView() &&
-      isServiceWorkerSupported()
-    ) {
+    if (canRegisterServiceWorker()) {
       registerServiceWorker().catch((error) => {
         // Silently fail - Service Workers are optional
         console.warn('Service Worker registration failed:', error);

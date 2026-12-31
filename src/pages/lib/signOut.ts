@@ -1,3 +1,4 @@
+import { clearSheetData } from '@/pages/admin/prices/sheet/store';
 import {
   AUTH_REFRESH_COOKIE_NAME,
   LOCALE_COOKIE_NAME,
@@ -56,5 +57,6 @@ export async function clearSessionOnDevice(accessToken?: string) {
   clearRegistration();
   // Fires a `storage` event in the other tabs (see UserContext).
   localStorage.setItem(SIGNED_OUT_STORAGE_KEY, String(Date.now()));
+  await clearSheetData();
   await clearClientCache();
 }

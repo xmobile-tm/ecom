@@ -3,7 +3,7 @@ import { BrandProps } from '@/pages/lib/types';
 import { useUserContext } from '@/pages/lib/UserContext';
 import type { PriceListRate } from '@/pages/admin/prices/priceList/lib';
 import { Prices } from '@prisma/client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface PriceListData {
   allPrices: Prices[];
@@ -11,8 +11,22 @@ export interface PriceListData {
   brands: BrandProps[];
   /** brandId -> ids of the prices that brand's products reference. */
   brandPriceIds: Record<string, string[]>;
+  /** True while loading or reloading after a version change. */
+  loading?: boolean;
+  /** True when the latest load failed to fetch prices or rates. */
+  failed: boolean;
+  /** Retries loading prices, rates, and brands. */
+  retry: () => void;
   /** Fetches only the prices again, e.g. after a bulk upload saved some. */
   reloadPrices: () => Promise<void>;
+}
+
+const UNLOADED = Symbol('unloaded');
+
+interface FailedAttempt {
+  accessToken: string;
+  version: number | undefined;
+  attempt: number;
 }
 
 /**
@@ -23,6 +37,7 @@ export interface PriceListData {
  */
 export function usePriceListData(
   onError: (messageKey: string) => void,
+  version?: number,
 ): PriceListData {
   const { accessToken } = useUserContext();
   const fetchWithCreds = useFetchWithCreds();
@@ -33,39 +48,80 @@ export function usePriceListData(
   const [brandPriceIds, setBrandPriceIds] = useState<Record<string, string[]>>(
     {},
   );
+  const [fetching, setFetching] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadedVersion, setLoadedVersion] = useState<
+    number | undefined | typeof UNLOADED
+  >(UNLOADED);
+  const [failedAttempt, setFailedAttempt] = useState<FailedAttempt | null>(
+    null,
+  );
 
-  const loadPrices = useCallback(async () => {
-    if (!accessToken) return;
-    const pricesResponse = await fetchWithCreds<Prices[]>({
-      accessToken,
-      path: '/api/prices',
-      method: 'GET',
-    });
-    if (pricesResponse.success && pricesResponse.data != null) {
-      setAllPrices(pricesResponse.data);
-    } else {
-      console.error(pricesResponse.message);
-      onError('fetchPricesError');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken]);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const fetchWithCredsRef = useRef(fetchWithCreds);
+  fetchWithCredsRef.current = fetchWithCreds;
+
+  const loadPrices = useCallback(
+    async (isCancelled?: () => boolean): Promise<boolean> => {
+      if (!accessToken) return false;
+      try {
+        const pricesResponse = await fetchWithCredsRef.current<Prices[]>({
+          accessToken,
+          path: '/api/prices',
+          method: 'GET',
+        });
+        if (isCancelled?.()) return false;
+        if (pricesResponse.success && pricesResponse.data != null) {
+          setAllPrices(pricesResponse.data);
+          return true;
+        }
+        console.error(pricesResponse.message);
+        onErrorRef.current('fetchPricesError');
+        return false;
+      } catch (error) {
+        if (isCancelled?.()) return false;
+        console.error(error);
+        onErrorRef.current('fetchPricesError');
+        return false;
+      }
+    },
+    [accessToken],
+  );
+
+  const reloadPrices = useCallback(async () => {
+    await loadPrices();
+  }, [loadPrices]);
+
+  const retry = useCallback(() => {
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
-    if (accessToken) {
-      (async () => {
-        await loadPrices();
+    if (!accessToken) return undefined;
+
+    let cancelled = false;
+    const isCancelled = () => cancelled;
+    setFetching(true);
+
+    (async () => {
+      try {
+        const pricesOk = await loadPrices(isCancelled);
+        if (cancelled) return;
 
         // The sheet prices its rows by formula against these rates, so the
         // download stays blocked until they load. Its own try keeps a network
         // failure here from taking the brand data down with it.
+        let ratesOk = false;
         try {
-          const ratesResponse = await fetchWithCreds<
+          const ratesResponse = await fetchWithCredsRef.current<
             (PriceListRate & { currency: string })[]
           >({
             accessToken,
             path: '/api/prices/rate',
             method: 'GET',
           });
+          if (cancelled) return;
           const tmtRates =
             ratesResponse.success && ratesResponse.data != null
               ? ratesResponse.data.filter(
@@ -74,50 +130,97 @@ export function usePriceListData(
               : [];
           if (tmtRates.length > 0) {
             setRates(tmtRates);
+            ratesOk = true;
           } else {
             console.error(ratesResponse.message);
-            onError('fetchRatesError');
+            onErrorRef.current('fetchRatesError');
           }
         } catch (error) {
+          if (cancelled) return;
           console.error(error);
-          onError('fetchRatesError');
+          onErrorRef.current('fetchRatesError');
         }
 
         // Brand mode needs both halves: the brands to list, and the map saying
         // which prices each one reaches. One failing makes the mode unusable,
         // so a single message covers them.
-        const [brandsResponse, brandPricesResponse] = await Promise.all([
-          fetchWithCreds<BrandProps[]>({
-            accessToken,
-            path: '/api/brand',
-            method: 'GET',
-          }),
-          fetchWithCreds<Record<string, string[]>>({
-            accessToken,
-            path: '/api/prices/brands',
-            method: 'GET',
-          }),
-        ]);
-        if (
-          brandsResponse.success &&
-          brandsResponse.data != null &&
-          brandPricesResponse.success &&
-          brandPricesResponse.data != null
-        ) {
-          setBrands(
-            [...brandsResponse.data].sort((a, b) =>
-              a.name.localeCompare(b.name),
-            ),
-          );
-          setBrandPriceIds(brandPricesResponse.data);
-        } else {
-          console.error(brandsResponse.message ?? brandPricesResponse.message);
-          onError('fetchBrandsError');
+        try {
+          const [brandsResponse, brandPricesResponse] = await Promise.all([
+            fetchWithCredsRef.current<BrandProps[]>({
+              accessToken,
+              path: '/api/brand',
+              method: 'GET',
+            }),
+            fetchWithCredsRef.current<Record<string, string[]>>({
+              accessToken,
+              path: '/api/prices/brands',
+              method: 'GET',
+            }),
+          ]);
+          if (cancelled) return;
+          if (
+            brandsResponse.success &&
+            brandsResponse.data != null &&
+            brandPricesResponse.success &&
+            brandPricesResponse.data != null
+          ) {
+            setBrands(
+              [...brandsResponse.data].sort((a, b) =>
+                a.name.localeCompare(b.name),
+              ),
+            );
+            setBrandPriceIds(brandPricesResponse.data);
+          } else {
+            console.error(
+              brandsResponse.message ?? brandPricesResponse.message,
+            );
+            onErrorRef.current('fetchBrandsError');
+          }
+        } catch (error) {
+          if (cancelled) return;
+          console.error(error);
+          onErrorRef.current('fetchBrandsError');
         }
-      })();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken]);
 
-  return { allPrices, rates, brands, brandPriceIds, reloadPrices: loadPrices };
+        if (!cancelled) {
+          if (pricesOk && ratesOk) {
+            setLoadedVersion(version);
+            setFailedAttempt(null);
+          } else {
+            setFailedAttempt({ accessToken, version, attempt });
+          }
+        }
+      } finally {
+        if (!cancelled) {
+          setFetching(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, version, attempt, loadPrices]);
+
+  const failed =
+    !fetching &&
+    Boolean(accessToken) &&
+    failedAttempt != null &&
+    failedAttempt.accessToken === accessToken &&
+    failedAttempt.version === version &&
+    failedAttempt.attempt === attempt;
+
+  const loading =
+    fetching || (Boolean(accessToken) && !failed && loadedVersion !== version);
+
+  return {
+    allPrices,
+    rates,
+    brands,
+    brandPriceIds,
+    loading,
+    failed,
+    retry,
+    reloadPrices,
+  };
 }

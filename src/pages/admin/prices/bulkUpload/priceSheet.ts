@@ -1,9 +1,11 @@
 import type { PriceSheetRow } from '@/lib/priceSheetPlan';
 import { cellText, isFormulaCell } from '@/pages/admin/bulkEdit/lib';
 import {
+  decodePriceSaleMarker,
   PRICE_ID_COLUMN,
   PRICE_ID_HEADER,
   PRICE_LIST_SHEET_NAME,
+  PRICE_SALE_COLUMN,
 } from '@/pages/admin/prices/priceList/lib';
 import * as ExcelJS from 'exceljs';
 
@@ -22,6 +24,29 @@ export interface ParsedPriceRow extends PriceSheetRow {
 
 export interface ParsedPriceSheet {
   rows: ParsedPriceRow[];
+}
+
+function matchesPrintedSale(tmtText: string, printedSale: string): boolean {
+  if (tmtText === '' || printedSale === '') return false;
+  const cellNum = Number(tmtText);
+  const saleNum = Number(printedSale);
+  if (Number.isFinite(cellNum) && Number.isFinite(saleNum)) {
+    return cellNum === saleNum;
+  }
+  return tmtText === printedSale;
+}
+
+function readTmt(
+  tmtValue: ExcelJS.CellValue,
+  saleMarkerValue: ExcelJS.CellValue,
+): string {
+  if (isFormulaCell(tmtValue)) return '';
+  const tmtText = cellText(tmtValue);
+  const marker = decodePriceSaleMarker(cellText(saleMarkerValue));
+  if (marker != null && matchesPrintedSale(tmtText, marker.sale)) {
+    return marker.regular;
+  }
+  return tmtText;
 }
 
 /**
@@ -61,12 +86,14 @@ export async function parsePriceSheet(
       if (banner !== '') section = banner;
       return;
     }
-    const tmtValue = row.getCell(TMT_COLUMN).value;
     rows.push({
       row: rowNumber,
       id,
       usd: cellText(row.getCell(USD_COLUMN).value),
-      tmt: isFormulaCell(tmtValue) ? '' : cellText(tmtValue),
+      tmt: readTmt(
+        row.getCell(TMT_COLUMN).value,
+        row.getCell(PRICE_SALE_COLUMN).value,
+      ),
       section,
     });
   });

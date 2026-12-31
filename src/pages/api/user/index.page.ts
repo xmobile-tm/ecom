@@ -93,6 +93,15 @@ export default async function handler(
           message: 'Unauthorized: Refresh token expired',
         });
       }
+      if (
+        (error as Error).name === 'JsonWebTokenError' ||
+        (error as Error).name === 'NotBeforeError'
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Unauthorized: Invalid token',
+        });
+      }
       return res.status(500).json({
         success: false,
         message: (error as Error).message,

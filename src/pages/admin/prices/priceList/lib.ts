@@ -374,6 +374,49 @@ const COL_RATE_TABLE = 10;
 export const PRICE_ID_COLUMN = 13;
 export const PRICE_ID_HEADER = 'ID';
 
+/**
+ * Hidden column beside the id column for rows where an active sale price was
+ * printed into column C on a sheet with ids. Stores the printed sale value and
+ * what a regular-price sheet would have held in column C, so uploading the
+ * sheet back does not save the sale price as the regular price.
+ */
+export const PRICE_SALE_COLUMN = 14;
+export const PRICE_SALE_HEADER = 'SALE';
+
+export interface PriceSaleMarker {
+  /** The sale figure printed into column C. */
+  sale: string;
+  /**
+   * What a regular-price sheet would have parsed from column C: '' for a
+   * formula, the pinned literal when pinned, or the stored manat figure in the
+   * no-rate / non-numeric USD branch.
+   */
+  regular: string;
+}
+
+export function encodePriceSaleMarker(marker: PriceSaleMarker): string {
+  return JSON.stringify(marker);
+}
+
+export function decodePriceSaleMarker(raw: string): PriceSaleMarker | null {
+  if (!raw.startsWith('{')) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof (parsed as { sale?: unknown }).sale === 'string' &&
+      typeof (parsed as { regular?: unknown }).regular === 'string'
+    ) {
+      const { sale, regular } = parsed as { sale: string; regular: string };
+      return sale === '' ? null : { sale, regular };
+    }
+  } catch {
+    // Not a sale marker; fall back to reading column C directly.
+  }
+  return null;
+}
+
 const SOLD_OUT_FONT_COLOR = 'FF808080';
 
 const thin: Partial<ExcelJS.Border> = { style: 'thin' };
@@ -447,6 +490,22 @@ function oldManatCell(storedTmt: string): ExcelJS.CellValue {
   return Number.isNaN(stored) ? null : stored * OLD_MANAT_MULTIPLIER;
 }
 
+export interface PriceListColumns {
+  manat: boolean;
+  usd: boolean;
+  oldManat: boolean;
+  rate: boolean;
+  rateTable: boolean;
+}
+
+const ALL_COLUMNS: PriceListColumns = {
+  manat: true,
+  usd: true,
+  oldManat: true,
+  rate: true,
+  rateTable: true,
+};
+
 export interface PriceListBlobOptions {
   /**
    * The bulk upload variant: a hidden price-id column, sold-out rows marked,
@@ -454,12 +513,20 @@ export interface PriceListBlobOptions {
    * cells of price rows open to typing.
    */
   editable?: boolean;
-  /** Appended to a sold-out row's name in the editable sheet. */
+  /** Appended to a sold-out row's name whenever provided. */
   soldOutLabel?: string;
+  /** Which optional money/rate columns to include (defaults to all true). */
+  columns?: PriceListColumns;
+  /**
+   * Write the hidden price-id column and keep pinned manat figures as literals,
+   * without sheet protection or cell unlocking. Ignored unless manat, usd, and
+   * at least one of rate or rateTable are included.
+   */
+  withIds?: boolean;
 }
 
 // A stored manat figure that the formula would not reproduce was typed by
-// hand. The editable sheet writes it as a literal, since an untouched formula
+// hand. The uploadable sheet writes it as a literal, since an untouched formula
 // means "work it out from USD" on upload, and that would quietly undo the pin
 // every time the sheet went round. A zero or non-number is not a pin, just a
 // figure never filled in.
@@ -480,6 +547,12 @@ export async function buildPriceListBlob(
   options: PriceListBlobOptions = {},
 ): Promise<Blob> {
   const editable = options.editable === true;
+  const columns: PriceListColumns = options.columns ?? ALL_COLUMNS;
+  const hasRateSource = columns.rate || columns.rateTable;
+  const includeIds =
+    editable ||
+    (options.withIds === true && columns.manat && columns.usd && hasRateSource);
+  const markSoldOut = editable || Boolean(options.soldOutLabel);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'WebClient';
   workbook.created = new Date();
@@ -502,6 +575,15 @@ export async function buildPriceListBlob(
     { width: 18 }, // J: rate table, name
     { width: 10 }, // K: rate table, value
   ];
+
+  if (!columns.manat) sheet.getColumn(COL_TMT).hidden = true;
+  if (!columns.usd) sheet.getColumn(COL_USD).hidden = true;
+  if (!columns.oldManat) sheet.getColumn(COL_OLD).hidden = true;
+  if (!columns.rate) sheet.getColumn(COL_RATE).hidden = true;
+  if (!columns.rateTable) {
+    sheet.getColumn(COL_RATE_TABLE).hidden = true;
+    sheet.getColumn(COL_RATE_TABLE + 1).hidden = true;
+  }
 
   // Title bar
   sheet.getRow(1).height = 21.75;
@@ -531,59 +613,77 @@ export async function buildPriceListBlob(
   };
   // Same strip as the template: manat and USD headers in light blue, then a
   // dark blue spacer, the old-manat header, and the yellow rate header.
-  sheet.getCell(1, COL_TMT).value = TMT_HEADER;
-  styleCell(sheet.getCell(1, COL_TMT), headerStyle);
-  sheet.getCell(1, COL_USD).value = USD_HEADER;
-  styleCell(sheet.getCell(1, COL_USD), headerStyle);
+  if (columns.manat) {
+    sheet.getCell(1, COL_TMT).value = TMT_HEADER;
+    styleCell(sheet.getCell(1, COL_TMT), headerStyle);
+  }
+  if (columns.usd) {
+    sheet.getCell(1, COL_USD).value = USD_HEADER;
+    styleCell(sheet.getCell(1, COL_USD), headerStyle);
+  }
   styleCell(sheet.getCell(1, COL_SPACER), darkHeaderStyle);
-  sheet.getCell(1, COL_OLD).value = OLD_MANAT_HEADER;
-  styleCell(sheet.getCell(1, COL_OLD), darkHeaderStyle);
-  sheet.getCell(1, COL_RATE).value = RATE_HEADER;
-  styleCell(sheet.getCell(1, COL_RATE), {
-    ...darkHeaderStyle,
-    fill: solid(BRAND_FILL),
-  });
+  if (columns.oldManat) {
+    sheet.getCell(1, COL_OLD).value = OLD_MANAT_HEADER;
+    styleCell(sheet.getCell(1, COL_OLD), darkHeaderStyle);
+  }
+  if (columns.rate) {
+    sheet.getCell(1, COL_RATE).value = RATE_HEADER;
+    styleCell(sheet.getCell(1, COL_RATE), {
+      ...darkHeaderStyle,
+      fill: solid(BRAND_FILL),
+    });
+  }
 
   // Every dollar rate once, to the right of the list. Each price points at its
   // own rate's cell, so editing a rate here reprices every row that uses it.
   const rateCellById = new Map<number, string>();
-  [RATE_NAME_HEADER, 'Rate'].forEach((header, index) => {
-    const cell = sheet.getCell(1, COL_RATE_TABLE + index);
-    cell.value = header;
-    styleCell(cell, {
-      ...titleStyle,
-      font: { size: 14, bold: true, color: { argb: BLACK } },
-      border: MEDIUM_BOX,
-      fill: solid(HEADER_FILL),
+  if (columns.rateTable) {
+    [RATE_NAME_HEADER, 'Rate'].forEach((header, index) => {
+      const cell = sheet.getCell(1, COL_RATE_TABLE + index);
+      cell.value = header;
+      styleCell(cell, {
+        ...titleStyle,
+        font: { size: 14, bold: true, color: { argb: BLACK } },
+        border: MEDIUM_BOX,
+        fill: solid(HEADER_FILL),
+      });
     });
-  });
-  rates.forEach((rate, index) => {
-    const rateRow = index + 2;
-    sheet.getCell(rateRow, COL_RATE_TABLE).value = rate.isDefault
-      ? `${rate.name} (default)`
-      : rate.name;
-    styleCell(sheet.getCell(rateRow, COL_RATE_TABLE), {
-      font: { size: 12, bold: true, color: { argb: BLACK } },
-      alignment: { vertical: 'middle' },
-      border: THIN_BOX,
+    rates.forEach((rate, index) => {
+      const rateRow = index + 2;
+      sheet.getCell(rateRow, COL_RATE_TABLE).value = rate.isDefault
+        ? `${rate.name} (default)`
+        : rate.name;
+      styleCell(sheet.getCell(rateRow, COL_RATE_TABLE), {
+        font: { size: 12, bold: true, color: { argb: BLACK } },
+        alignment: { vertical: 'middle' },
+        border: THIN_BOX,
+      });
+      sheet.getCell(rateRow, COL_RATE_TABLE + 1).value = rate.rate;
+      styleCell(sheet.getCell(rateRow, COL_RATE_TABLE + 1), {
+        font: { size: 12, bold: true, color: { argb: BLACK } },
+        alignment: CENTER,
+        border: THIN_BOX,
+        fill: solid(BRAND_FILL),
+      });
+      rateCellById.set(rate.id, `$K$${rateRow}`);
     });
-    sheet.getCell(rateRow, COL_RATE_TABLE + 1).value = rate.rate;
-    styleCell(sheet.getCell(rateRow, COL_RATE_TABLE + 1), {
-      font: { size: 12, bold: true, color: { argb: BLACK } },
-      alignment: CENTER,
-      border: THIN_BOX,
-      fill: solid(BRAND_FILL),
-    });
-    rateCellById.set(rate.id, `$K$${rateRow}`);
-  });
+  }
 
-  if (editable) {
+  if (includeIds) {
     const idColumn = sheet.getColumn(PRICE_ID_COLUMN);
     idColumn.hidden = true;
     idColumn.width = 38;
     sheet.getCell(1, PRICE_ID_COLUMN).value = PRICE_ID_HEADER;
   }
 
+  const bannerColumns = [
+    columns.manat ? COL_TMT : null,
+    columns.usd ? COL_USD : null,
+    columns.oldManat ? COL_OLD : null,
+    columns.rate ? COL_RATE : null,
+  ].filter((column): column is number => column != null);
+
+  let hasSaleMarker = false;
   let row = 2;
   sections.forEach((section) => {
     // Brand / category row
@@ -606,7 +706,7 @@ export async function buildPriceListBlob(
       border: THIN_BOX,
       fill: solid(BRAND_FILL),
     });
-    [COL_TMT, COL_USD, COL_OLD, COL_RATE].forEach((column) =>
+    bannerColumns.forEach((column) =>
       styleCell(sheet.getCell(row, column), {
         font: { size: 12, color: { argb: BLACK } },
         alignment: { vertical: 'middle' },
@@ -616,7 +716,7 @@ export async function buildPriceListBlob(
     row += 1;
 
     section.prices.forEach((price, index) => {
-      const soldOut = editable && !isInStock(price);
+      const soldOut = markSoldOut && !isInStock(price);
       const name =
         soldOut && options.soldOutLabel
           ? `${price.name} (${options.soldOutLabel})`
@@ -641,75 +741,139 @@ export async function buildPriceListBlob(
         border: THIN_BOX,
       });
       const rate = rateForPrice(price, rates);
-      const rateCell = rate == null ? undefined : rateCellById.get(rate.id);
+      const rateCell =
+        columns.rateTable && rate != null
+          ? rateCellById.get(rate.id)
+          : undefined;
       const usd = Number(price.price);
       // The price list quotes what the shop charges, so a running sale replaces
       // the manat figure. The upload sheet edits the regular price and ignores it.
       const sale = editable ? null : salePriceOf(price);
+      let saleMarker: PriceSaleMarker | null = null;
 
-      if (rate != null && rateCell != null && Number.isFinite(usd)) {
+      if (rate != null && Number.isFinite(usd)) {
         // The cached results keep the figures visible in viewers that never
         // recalculate; they follow the same round-up the storefront applies.
         const computed = tmtFromUsd(usd, rate.rate);
-        const literal =
-          sale ??
-          (editable && isPinnedTmt(price.priceInTmt, computed)
-            ? price.priceInTmt
-            : null);
+        const pinned = includeIds && isPinnedTmt(price.priceInTmt, computed);
+        const literal = sale ?? (pinned ? price.priceInTmt : null);
         const tmt = literal == null ? computed : Number(literal);
-        sheet.getCell(row, COL_TMT).value =
-          literal == null
-            ? { formula: `ROUNDUP(D${row}*H${row},0)`, result: tmt }
-            : tmt;
-        sheet.getCell(row, COL_OLD).value = {
-          formula: `C${row}*${OLD_MANAT_MULTIPLIER}`,
-          result: tmt * OLD_MANAT_MULTIPLIER,
-        };
-        sheet.getCell(row, COL_RATE).value = {
-          formula: rateCell,
-          result: rate.rate,
-        };
+        if (columns.manat) {
+          const rateRef = columns.rate ? `H${row}` : rateCell;
+          if (literal != null || !columns.usd || rateRef == null) {
+            sheet.getCell(row, COL_TMT).value = tmt;
+          } else {
+            sheet.getCell(row, COL_TMT).value = {
+              formula: `ROUNDUP(D${row}*${rateRef},0)`,
+              result: tmt,
+            };
+          }
+          if (includeIds && sale != null) {
+            // What column C would read back as without the sale: '' for a formula.
+            let regular = '';
+            if (pinned) regular = String(Number(price.priceInTmt));
+            else if (!columns.usd || rateRef == null)
+              regular = String(computed);
+            saleMarker = { sale: String(tmt), regular };
+          }
+        }
+        if (columns.oldManat) {
+          sheet.getCell(row, COL_OLD).value = columns.manat
+            ? {
+                formula: `C${row}*${OLD_MANAT_MULTIPLIER}`,
+                result: tmt * OLD_MANAT_MULTIPLIER,
+              }
+            : tmt * OLD_MANAT_MULTIPLIER;
+        }
+        if (columns.rate) {
+          sheet.getCell(row, COL_RATE).value =
+            rateCell != null
+              ? { formula: rateCell, result: rate.rate }
+              : rate.rate;
+        }
       } else {
         // No rate on file, or a USD figure that is not a number: keep the
         // stored manat figure rather than a formula that cannot compute.
-        sheet.getCell(row, COL_TMT).value = tmtCell(sale ?? price.priceInTmt);
-        sheet.getCell(row, COL_OLD).value = oldManatCell(
-          sale ?? price.priceInTmt,
-        );
+        if (columns.manat) {
+          const written = tmtCell(sale ?? price.priceInTmt);
+          sheet.getCell(row, COL_TMT).value = written;
+          if (includeIds && sale != null) {
+            const regularCell = tmtCell(price.priceInTmt);
+            const regular =
+              typeof regularCell === 'string'
+                ? regularCell.trim()
+                : String(regularCell);
+            saleMarker = {
+              sale:
+                typeof written === 'string' ? written.trim() : String(written),
+              regular,
+            };
+          }
+        }
+        if (columns.oldManat) {
+          sheet.getCell(row, COL_OLD).value = oldManatCell(
+            sale ?? price.priceInTmt,
+          );
+        }
       }
-      styleCell(sheet.getCell(row, COL_TMT), {
-        font: { size: 12, bold: true, color: { argb: BLACK } },
-        alignment: CENTER,
-        border: THIN_BOX,
-        numFmt: MONEY_FORMAT,
-      });
-      sheet.getCell(row, COL_USD).value = usdCell(price.price);
-      styleCell(sheet.getCell(row, COL_USD), {
-        font: { size: 12, color: { argb: BLACK } },
-        alignment: { vertical: 'middle' },
-        border: THIN_BOX,
-      });
-      styleCell(sheet.getCell(row, COL_OLD), {
-        font: { size: 12, color: { argb: BLACK } },
-        alignment: CENTER,
-        border: THIN_BOX,
-        numFmt: MONEY_FORMAT,
-      });
-      styleCell(sheet.getCell(row, COL_RATE), {
-        font: { size: 12, color: { argb: BLACK } },
-        alignment: CENTER,
-        border: THIN_BOX,
-      });
-      if (editable) {
+      if (columns.manat) {
+        styleCell(sheet.getCell(row, COL_TMT), {
+          font: { size: 12, bold: true, color: { argb: BLACK } },
+          alignment: CENTER,
+          border: THIN_BOX,
+          numFmt: MONEY_FORMAT,
+        });
+      }
+      if (columns.usd) {
+        sheet.getCell(row, COL_USD).value = usdCell(price.price);
+        styleCell(sheet.getCell(row, COL_USD), {
+          font: { size: 12, color: { argb: BLACK } },
+          alignment: { vertical: 'middle' },
+          border: THIN_BOX,
+        });
+      }
+      if (columns.oldManat) {
+        styleCell(sheet.getCell(row, COL_OLD), {
+          font: { size: 12, color: { argb: BLACK } },
+          alignment: CENTER,
+          border: THIN_BOX,
+          numFmt: MONEY_FORMAT,
+        });
+      }
+      if (columns.rate) {
+        styleCell(sheet.getCell(row, COL_RATE), {
+          font: { size: 12, color: { argb: BLACK } },
+          alignment: CENTER,
+          border: THIN_BOX,
+        });
+      }
+      if (includeIds) {
         sheet.getCell(row, PRICE_ID_COLUMN).value = price.id;
+      }
+      if (saleMarker != null) {
+        sheet.getCell(row, PRICE_SALE_COLUMN).value =
+          encodePriceSaleMarker(saleMarker);
+        hasSaleMarker = true;
+      }
+      if (editable) {
         // After styleCell, which leaves protection alone: the cells start out
         // locked like every other, and these two are the only ones opened.
-        sheet.getCell(row, COL_TMT).protection = { locked: false };
-        sheet.getCell(row, COL_USD).protection = { locked: false };
+        if (columns.manat) {
+          sheet.getCell(row, COL_TMT).protection = { locked: false };
+        }
+        if (columns.usd) {
+          sheet.getCell(row, COL_USD).protection = { locked: false };
+        }
       }
       row += 1;
     });
   });
+
+  if (hasSaleMarker) {
+    const saleColumn = sheet.getColumn(PRICE_SALE_COLUMN);
+    saleColumn.hidden = true;
+    sheet.getCell(1, PRICE_SALE_COLUMN).value = PRICE_SALE_HEADER;
+  }
 
   // A guardrail against a stray drag over the names or the rate table, not a
   // security boundary: the upload reads only the id, USD and manat cells, and

@@ -1,10 +1,11 @@
 import { isHelperGrade, isStaffGrade } from '@/lib/roles';
+import { useUnsentPrices } from '@/pages/admin/prices/sheet/useUnsentPrices';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { accountNavClasses } from '@/styles/classMaps/user/accountNav';
 import { profileClasses } from '@/styles/classMaps/user/profile';
 import { fontClassName } from '@/styles/theme';
-import { Box, ButtonBase, Dialog, Typography } from '@mui/material';
+import { Alert, Box, ButtonBase, Dialog, Typography } from '@mui/material';
 import {
   Headphones,
   Heart,
@@ -43,6 +44,7 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
   const t = useTranslations();
   const { user, accessToken, setUser, setAccessToken } = useUserContext();
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const unsentPrices = useUnsentPrices(signOutOpen);
 
   const isAdmin = isStaffGrade(user?.grade);
   const displayName =
@@ -217,6 +219,13 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
               {t('signOutVerify')}
             </Typography>
           </Box>
+          {unsentPrices > 0 && (
+            <Box className="mt-[12px] px-[10px]">
+              <Alert severity="warning" className={fontClassName.className}>
+                {t('priceSheetSignOutWarning', { count: unsentPrices })}
+              </Alert>
+            </Box>
+          )}
           <Box className={profileClasses.dialogActions}>
             <ButtonBase
               disableRipple

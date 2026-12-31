@@ -27,6 +27,8 @@ export interface AdminNavChild {
   href: string;
   /** Only SUPERUSER sees (and may open) this sub-page. */
   superuserOnly?: boolean;
+  /** Real staff only: hidden from a HELPER. */
+  staffOnly?: boolean;
   /** Repeats the parent's counter on the sub-page it comes from. */
   badge?: AdminBadgeKey;
 }
@@ -105,12 +107,15 @@ export const adminNav: AdminNavGroup[] = [
         badge: 'prices',
         children: [
           {
+            labelKey: 'priceSheet',
+            href: '/admin/prices/sheet',
+            staffOnly: true,
+          },
+          {
             labelKey: 'updatePrices',
             href: '/admin/prices/update',
             badge: 'prices',
           },
-          { labelKey: 'bulkUpload', href: '/admin/prices/bulk-upload' },
-          { labelKey: 'adminNavPriceList', href: '/admin/prices/list' },
         ],
       },
       {
@@ -231,7 +236,9 @@ export function visibleAdminNav(
           item.children
             ? {
                 ...item,
-                children: item.children.filter((c) => !c.superuserOnly),
+                children: item.children.filter(
+                  (c) => !c.superuserOnly && !(isHelper && c.staffOnly),
+                ),
               }
             : item,
         ),

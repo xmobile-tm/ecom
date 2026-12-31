@@ -24,16 +24,6 @@ import {
   parsePriceSheet,
   type ParsedPriceRow,
 } from '@/pages/admin/prices/bulkUpload/priceSheet';
-import {
-  buildPriceListBlob,
-  priceListFileName,
-} from '@/pages/admin/prices/priceList/lib';
-import {
-  PriceSelectionFields,
-  usePriceSelection,
-} from '@/pages/admin/prices/priceList/PriceSelection';
-import { usePriceListData } from '@/pages/admin/prices/priceList/usePriceListData';
-import DownloadIcon from '@mui/icons-material/Download';
 import UploadIcon from '@mui/icons-material/Upload';
 import {
   Alert,
@@ -50,7 +40,6 @@ import {
   useTheme,
 } from '@mui/material';
 import { useTranslations } from 'next-intl';
-import { useRouter } from 'next/router';
 import { useMemo, useRef, useState } from 'react';
 
 const ERROR_MESSAGE_KEYS: Record<PriceSheetErrorCode, string> = {
@@ -66,11 +55,13 @@ const ERROR_MESSAGE_KEYS: Record<PriceSheetErrorCode, string> = {
 };
 
 /**
- * The Prices tab: download the price-list sheet with its ids, edit USD or
- * manat in Excel, upload it, review every change, apply. Open to all staff.
+ * Upload an edited price-list sheet, review every change, and apply.
  */
-export default function PricesBulkTab() {
-  const router = useRouter();
+export default function PricesBulkTab({
+  onApplied,
+}: {
+  onApplied?: () => void;
+}) {
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
   const t = useTranslations();
@@ -93,19 +84,6 @@ export default function PricesBulkTab() {
     setSnackbarMessage({ message, severity });
   };
 
-  const { allPrices, rates, brands, brandPriceIds, reloadPrices } =
-    usePriceListData((messageKey) => showSnackbar(messageKey, 'error'));
-  const selection = usePriceSelection({
-    allPrices,
-    brands,
-    brandPriceIds,
-    includeOutOfStock: true,
-    uniquePrices: true,
-  });
-
-  // A pick over the row cap would download a file the upload cannot take.
-  const downloadLimitError = priceSheetRowLimitError(selection.priceCount);
-
   const sectionByRow = useMemo(
     () => new Map((rows ?? []).map((row) => [row.row, row.section])),
     [rows],
@@ -114,35 +92,6 @@ export default function PricesBulkTab() {
   const clearReview = () => {
     setRows(undefined);
     setPreview(undefined);
-  };
-
-  const handleDownload = async () => {
-    setLoading(true);
-    try {
-      const blob = await buildPriceListBlob(
-        selection.sections,
-        rates,
-        t('prices').toLocaleUpperCase(router.locale),
-        {
-          editable: true,
-          soldOutLabel: t('outOfStock').toLocaleLowerCase(router.locale),
-        },
-      );
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = priceListFileName(selection.fileName);
-      link.style.display = 'none';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error(error);
-      showSnackbar('downloadPricesError', 'error');
-    } finally {
-      setLoading(false);
-    }
   };
 
   const postRows = <T,>(body: PriceBulkBody) =>
@@ -252,8 +201,7 @@ export default function PricesBulkTab() {
       }
       setUpdatedCount(data.updatedCount);
       showSnackbar('success', 'success');
-      // The next download should carry the figures just saved.
-      await reloadPrices();
+      onApplied?.();
     } catch (error) {
       console.error(error);
       showSnackbar('uploadPricesError', 'error');
@@ -262,137 +210,111 @@ export default function PricesBulkTab() {
     }
   };
 
-  const buttonSx = {
-    textTransform: 'none',
-    fontSize: isMdUp ? 18 : 16,
-    height: isMdUp ? 52 : 42,
-  };
-
   return (
     <>
-      <Typography fontSize={isMdUp ? 16 : 14}>
-        {t('bulkPricesDescription')}
-      </Typography>
-      <Alert severity="info" sx={{ maxWidth: 720 }}>
-        {t('bulkPricesHint')}
-      </Alert>
-
-      {/* Price changes still waiting, a Helper's sheet included. */}
-      <WaitingSuggestionsNote
-        itemType="price"
-        ids="all"
-        refreshKey={updatedCount}
-        sx={{ maxWidth: 720 }}
-      />
-
-      <PriceSelectionFields selection={selection} />
-
-      <Box className="flex flex-row gap-2 flex-wrap">
-        <Button
-          variant="contained"
-          disabled={
-            loading ||
-            selection.priceCount === 0 ||
-            rates.length === 0 ||
-            downloadLimitError != null
-          }
-          startIcon={<DownloadIcon />}
-          sx={buttonSx}
-          onClick={handleDownload}
-        >
-          <Typography>{t('downloadPrices')}</Typography>
-        </Button>
-        <Button
-          variant="contained"
-          disabled={loading}
-          startIcon={<UploadIcon />}
-          sx={buttonSx}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <Typography>{t('uploadPrices')}</Typography>
-        </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".xlsx"
-          hidden
-          onChange={handleUpload}
-        />
-      </Box>
-
-      {downloadLimitError != null && (
-        <Alert severity="warning" sx={{ maxWidth: 720 }}>
-          {t(ERROR_MESSAGE_KEYS[downloadLimitError.code], {
-            value: downloadLimitError.value ?? '',
-          })}
-        </Alert>
-      )}
-
-      {refusedFile != null && (
-        <Alert
-          severity="warning"
-          sx={{ maxWidth: 720, wordBreak: 'break-word' }}
-        >
-          <Typography fontWeight={600} fontSize={14}>
-            {refusedFile}
-          </Typography>
-          {t(HELPER_REFUSAL_MESSAGE_KEY)}
-        </Alert>
-      )}
-
-      {sentForApproval && (
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Alert severity="info" sx={{ maxWidth: 720 }}>
-          {t('helperSentForApproval')}
+          {t('bulkPricesHint')}
         </Alert>
-      )}
 
-      {updatedCount != null && (
-        <Typography fontWeight={600} fontSize={isMdUp ? 18 : 16}>
-          {t('priceBulkUpdated', { count: updatedCount })}
-        </Typography>
-      )}
-
-      {errors.length > 0 && (
-        <Box className="flex flex-col gap-2">
-          <Typography color="error" fontWeight={600}>
-            {t('bulkEditFixErrors')}
-          </Typography>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                {['row', 'name', 'errorMessage'].map((header) => (
-                  <TableCell key={header}>
-                    <Typography fontWeight={600}>{t(header)}</Typography>
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {errors.map((error, index) => (
-                <TableRow key={index}>
-                  <TableCell>{error.row > 0 ? error.row : '—'}</TableCell>
-                  <TableCell>{error.name ?? '—'}</TableCell>
-                  <TableCell>
-                    {t(ERROR_MESSAGE_KEYS[error.code], {
-                      value: error.value ?? '',
-                    })}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Box>
-      )}
-
-      {preview != null && (
-        <PriceReview
-          preview={preview}
-          sectionByRow={sectionByRow}
-          loading={loading}
-          onApply={handleApply}
-          onCancel={clearReview}
+        {/* Price changes still waiting, a Helper's sheet included. */}
+        <WaitingSuggestionsNote
+          itemType="price"
+          ids="all"
+          refreshKey={updatedCount}
+          sx={{ maxWidth: 720 }}
         />
-      )}
+
+        <Box className="flex flex-row gap-2 flex-wrap">
+          <Button
+            variant="contained"
+            disabled={loading}
+            startIcon={<UploadIcon />}
+            sx={{
+              textTransform: 'none',
+              fontSize: isMdUp ? 18 : 16,
+              fontWeight: 700,
+              height: isMdUp ? 52 : 42,
+            }}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {t('uploadPrices')}
+          </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx"
+            hidden
+            onChange={handleUpload}
+          />
+        </Box>
+
+        {refusedFile != null && (
+          <Alert
+            severity="warning"
+            sx={{ maxWidth: 720, wordBreak: 'break-word' }}
+          >
+            <Typography fontWeight={600} fontSize={14}>
+              {refusedFile}
+            </Typography>
+            {t(HELPER_REFUSAL_MESSAGE_KEY)}
+          </Alert>
+        )}
+
+        {sentForApproval && (
+          <Alert severity="info" sx={{ maxWidth: 720 }}>
+            {t('helperSentForApproval')}
+          </Alert>
+        )}
+
+        {updatedCount != null && (
+          <Typography fontWeight={700} fontSize={isMdUp ? 18 : 16}>
+            {t('priceBulkUpdated', { count: updatedCount })}
+          </Typography>
+        )}
+
+        {errors.length > 0 && (
+          <Box className="flex flex-col gap-2">
+            <Typography color="error" fontWeight={700} fontSize={16}>
+              {t('bulkEditFixErrors')}
+            </Typography>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  {['row', 'name', 'errorMessage'].map((header) => (
+                    <TableCell key={header}>
+                      <Typography fontWeight={600}>{t(header)}</Typography>
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {errors.map((error, index) => (
+                  <TableRow key={index}>
+                    <TableCell>{error.row > 0 ? error.row : '—'}</TableCell>
+                    <TableCell>{error.name ?? '—'}</TableCell>
+                    <TableCell>
+                      {t(ERROR_MESSAGE_KEYS[error.code], {
+                        value: error.value ?? '',
+                      })}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+        )}
+
+        {preview != null && (
+          <PriceReview
+            preview={preview}
+            sectionByRow={sectionByRow}
+            loading={loading}
+            onApply={handleApply}
+            onCancel={clearReview}
+          />
+        )}
+      </Box>
 
       <Snackbar
         open={snackbarOpen}

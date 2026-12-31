@@ -105,6 +105,7 @@ const ADMIN_ROUTES: Record<string, Rules> = {
     DELETE: 'forApproval',
   },
   'prices/bulk': { POST: 'forApproval' },
+  'prices/sheet': { POST: 'needsApproval' },
   'prices/assign-rate': { PUT: 'needsApproval' },
   'prices/brands': { GET: 'read' },
   'prices/categories': { GET: 'read' },
