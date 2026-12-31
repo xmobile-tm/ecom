@@ -1,4 +1,4 @@
-import { isStaffGrade } from '@/lib/roles';
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import { isStaffDmSession, isStaffOnlySession } from '@/lib/staffDirectChat';
 import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import { forwardedFromSessionId } from '@/lib/forwardedMessage';
@@ -16,6 +16,10 @@ import ChatWelcomeBanner from '@/pages/components/chat/ChatWelcomeBanner';
 import { useNotificationPrompt } from '@/pages/components/NotificationPrompt';
 import { useChatContext } from '@/pages/lib/ChatContext';
 import { getChatDraft, setChatDraft } from '@/pages/lib/chatDrafts';
+import {
+  subscribePendingChatText,
+  takePendingChatText,
+} from '@/pages/lib/pendingChatText';
 import { buildChatRows, ChatRow } from '@/pages/lib/chatFormat';
 import {
   AT_BOTTOM_PX,
@@ -199,6 +203,7 @@ const ChatWindowInner = (
   const [draftSessionId, setDraftSessionId] = useState<string | undefined>(
     currentSession?.id,
   );
+  const [inputVersion, setInputVersion] = useState(0);
 
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -238,12 +243,62 @@ const ChatWindowInner = (
     () => getChatDraft(user?.id, currentSession?.id),
     [user?.id, currentSession?.id],
   );
+  const sessionDraftKey = `${user?.id ?? ''}:${currentSession?.id ?? ''}`;
+  const liveDraftRef = useRef<{ key: string; text: string }>({
+    key: sessionDraftKey,
+    text: initialDraft,
+  });
+  if (liveDraftRef.current.key !== sessionDraftKey) {
+    liveDraftRef.current = { key: sessionDraftKey, text: initialDraft };
+  }
   const handleDraftChange = useCallback(
     (text: string) => {
+      liveDraftRef.current = {
+        key: `${user?.id ?? ''}:${currentSession?.id ?? ''}`,
+        text,
+      };
       setChatDraft(user?.id, currentSession?.id, text);
     },
     [user?.id, currentSession?.id],
   );
+  useEffect(() => {
+    const sessionId = currentSession?.id;
+    const userId = user?.id;
+    if (
+      !sessionId ||
+      !userId ||
+      isSessionClosed ||
+      isAdminView ||
+      isHelperGrade(user?.grade) ||
+      isStaffOnly
+    ) {
+      return undefined;
+    }
+
+    const applyPending = () => {
+      const pending = takePendingChatText(userId);
+      if (!pending) return;
+      const existing = liveDraftRef.current.text;
+      const next =
+        existing.trim().length > 0 ? `${existing}\n${pending}` : pending;
+      liveDraftRef.current = {
+        key: `${userId}:${sessionId}`,
+        text: next,
+      };
+      setChatDraft(userId, sessionId, next);
+      setInputVersion((v) => v + 1);
+    };
+
+    applyPending();
+    return subscribePendingChatText(applyPending);
+  }, [
+    currentSession?.id,
+    isSessionClosed,
+    isAdminView,
+    isStaffOnly,
+    user?.grade,
+    user?.id,
+  ]);
   const isCurrentSessionDraft = draftSessionId === currentSession?.id;
   const activeReplyDraft =
     isCurrentSessionDraft && !isSessionClosed ? replyDraft : null;
@@ -970,10 +1025,10 @@ const ChatWindowInner = (
       ) : (
         <>
           <ChatInput
-            key={`input-${currentSession?.id}`}
+            key={`input-${currentSession?.id}-${inputVersion}`}
             onSendMessage={handleSendMessage}
             disabled={!currentSession}
-            initialText={initialDraft}
+            initialText={liveDraftRef.current.text}
             onTextChange={handleDraftChange}
             replyDraft={replyDraftForInput}
             onCancelReply={() => setReplyDraft(null)}
