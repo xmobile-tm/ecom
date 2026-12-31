@@ -136,6 +136,10 @@ const ADMIN_ROUTES: Record<string, Rules> = {
     PATCH: 'needsApproval',
     DELETE: 'needsApproval',
   },
+  // 2nd hand listings: staff only (contains IMEI and private phones).
+  'admin/second-hand/index': { GET: 'staffOnly', POST: 'staffOnly' },
+  'admin/second-hand/[id]/index': { PUT: 'staffOnly', DELETE: 'staffOnly' },
+  'admin/second-hand/[id]/status': { PATCH: 'staffOnly' },
   // Superuser pages.
   'admin/users': { GET: 'superuserOnly', PATCH: 'superuserOnly' },
   'admin/activity/feed': { GET: 'superuserOnly' },
@@ -175,6 +179,7 @@ const NOT_ADMIN_ROUTES: Record<string, string> = {
   'product/filters': 'storefront read',
   'product/new': 'storefront read',
   'product/slugs': 'storefront read',
+  'second-hand/count': 'storefront read',
   'media/[...path]': 'public images',
   'approvals/image': 'a Helper sees only their own, see waiting-images',
   ping: 'health check',
