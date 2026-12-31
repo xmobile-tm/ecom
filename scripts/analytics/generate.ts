@@ -929,6 +929,7 @@ const PAGE_WEIGHT: Record<PageType, number> = {
   category: 1.1,
   product: 1.4,
   sale: 1.1,
+  secondHand: 1.1,
   cart: 0.8,
   checkout: 0.8,
   favorites: 0.9,
