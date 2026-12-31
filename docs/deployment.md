@@ -10,8 +10,8 @@ The workflow **Build and Deploy** (`.github/workflows/build-and-deploy.yml`) bui
 
 1. **Resolve** – The input ref (branch or commit hash) is resolved to a short commit SHA.
 2. **Check VM** – The build job checks whether `/home/ubuntu/tar-file/xmobile-v1-<short-sha>.tar.gz` already exists on the VM.
-3. **Build** (only if tar is missing) – In CI: checkout, `yarn install`, `npx prisma generate`, `yarn build`, `yarn build:ws`. The tar includes source, `node_modules`, and **pre-built** `.next` and `dist`, so no build runs on the VM. The build calls the live API through an SSH tunnel to the VM, so that nginx's API rate limits don't count it, and fails if the tunnel drops.
-4. **Deploy** – Extract the tar on the VM, copy files to `/home/ubuntu/xmobile-v1`, run `yarn db:generate-prod`, `yarn db:migrate-prod`, then restart the server. No `yarn build` / `yarn build:ws` on the VM.
+3. **Build** (only if tar is missing) – In CI: checkout, `yarn install`, `npx prisma generate`, `yarn build`, `yarn build:ws`. CI prerenders categories and the 50 most viewed products in 5 languages; the rest are built on first visit or by the page warm-up. The tar includes source, `node_modules`, and **pre-built** `.next` and `dist`, so no build runs on the VM. The build calls the live API through an SSH tunnel to the VM, so that nginx's API rate limits don't count it, and fails if the tunnel drops.
+4. **Deploy** – Extract the tar on the VM, copy files to `/home/ubuntu/xmobile-v1`, run `yarn db:generate-prod`, `yarn db:migrate-prod`, restart the server, then start the page warm-up in the background. No `yarn build` / `yarn build:ws` on the VM.
 5. **Prune** – Only the 3 most recent tar files (by modification time) are kept on the VM; older ones are deleted.
 
 **Rollback:** Run the workflow with an older commit hash. If that commit's tar is still on the VM, the build is skipped and only deploy runs.
@@ -49,13 +49,15 @@ Tar retention is controlled by `TAR_FILES_TO_KEEP` in the workflow (default: 3).
 
 systemd runs every process on the VM: it starts them on boot, restarts them 5 seconds after a crash, and never gives up. The units are in `scripts/systemd/`.
 
-| Service                | Runs                       | Log                                                      |
-| ---------------------- | -------------------------- | -------------------------------------------------------- |
-| `xmobile-next`         | Web app and API, port 3000 | `/home/ubuntu/scripts/next-server.log`                   |
-| `xmobile-ws`           | Chat server, port 4000     | `/home/ubuntu/scripts/websocket-server.log`              |
-| `xmobile-batch`        | Batch runner               | `/home/ubuntu/scripts/batch-runner.log`                  |
-| `xmobile-staging-next` | Staging web app, port 3001 | `/home/ubuntu/xmobile-staging/logs/next-server.log`      |
-| `xmobile-staging-ws`   | Staging chat, port 4001    | `/home/ubuntu/xmobile-staging/logs/websocket-server.log` |
+| Service                  | Runs                           | Log                                                      |
+| ------------------------ | ------------------------------ | -------------------------------------------------------- |
+| `xmobile-next`           | Web app and API, port 3000     | `/home/ubuntu/scripts/next-server.log`                   |
+| `xmobile-ws`             | Chat server, port 4000         | `/home/ubuntu/scripts/websocket-server.log`              |
+| `xmobile-batch`          | Batch runner                   | `/home/ubuntu/scripts/batch-runner.log`                  |
+| `xmobile-warmup`         | Page warm-up (oneshot)         | `journalctl -u xmobile-warmup`                           |
+| `xmobile-staging-next`   | Staging web app, port 3001     | `/home/ubuntu/xmobile-staging/logs/next-server.log`      |
+| `xmobile-staging-ws`     | Staging chat, port 4001        | `/home/ubuntu/xmobile-staging/logs/websocket-server.log` |
+| `xmobile-staging-warmup` | Staging page warm-up (oneshot) | `journalctl -u xmobile-staging-warmup`                   |
 
 On the VM:
 
@@ -69,6 +71,19 @@ Don't start these processes by hand (`yarn start &`): systemd wouldn't restart t
 Every deploy runs `scripts/systemd/install.sh prod` (or `staging`), which installs the units, the scripts above and log rotation outside the app folder. Deploying a commit from before systemd therefore keeps the installed services. To change a service, edit its unit and deploy. A changed `xmobile-batch` unit applies when the batch runner next restarts.
 
 `yarn test:systemd` tests this in a container that boots a real systemd: reboot, crashes, taking over from processes started by hand, and rollback.
+
+## Page warm-up
+
+CI only prerenders categories and the 50 most viewed products, so the rest would otherwise be slow on their first visit. `xmobile-warmup` is a systemd oneshot service that requests every page once after a deploy, 2 at a time, starting with the most viewed products.
+
+Every production deploy starts it automatically in the background (using `restart`, so a newer deploy replaces a warm-up that is still running). If it fails to start or fails while running, the deploy still succeeds.
+
+On the VM:
+
+- See progress and logs: `journalctl -u xmobile-warmup`
+- Run by hand: `sudo systemctl restart --no-block xmobile-warmup`
+- Stop a running warm-up: `sudo systemctl stop xmobile-warmup`
+- Run staging by hand: `sudo systemctl restart --no-block xmobile-staging-warmup` (nothing starts it automatically because staging shares production's CPU)
 
 ## Staging
 

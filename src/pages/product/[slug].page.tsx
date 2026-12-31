@@ -56,7 +56,10 @@ import {
   getCanonicalUrl,
   pickJsonLdOffer,
 } from '@/pages/lib/seo';
-import { expandDynamicPathsForAllLocales } from '@/pages/lib/ssgLocales';
+import {
+  expandDynamicPathsForAllLocales,
+  PRERENDERED_PRODUCTS,
+} from '@/pages/lib/ssgLocales';
 import {
   AddEditProductProps,
   ExtendedCategory,
@@ -150,7 +153,7 @@ async function resolveJsonLdVariants(tags: string[]) {
 // getStaticPaths for dynamic routes
 export const getStaticPaths: GetStaticPaths = async (context) => {
   try {
-    const slugs = await fetchAllProductSlugs();
+    const slugs = (await fetchAllProductSlugs()).slice(0, PRERENDERED_PRODUCTS);
     const paths = expandDynamicPathsForAllLocales(context, slugs);
 
     return {

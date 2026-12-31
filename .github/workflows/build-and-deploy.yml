@@ -53,7 +53,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     needs: resolve
     outputs:
       short_sha: ${{ needs.resolve.outputs.short_sha }}
@@ -278,6 +278,12 @@ jobs:
             # The installed copy, not this commit's: an older commit's script would start
             # processes outside systemd.
             /home/ubuntu/scripts/restart-server.sh
+
+            # Warm unbuilt pages in the background; restart replaces any older run, and a
+            # failure here must not fail the deploy.
+            if systemctl cat xmobile-warmup.service >/dev/null 2>&1; then
+              sudo systemctl restart --no-block xmobile-warmup.service || echo 'Warning: failed to start xmobile-warmup.service'
+            fi
 
             cd $TAR_DIR_ON_VM
             rm -rf app

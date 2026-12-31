@@ -16,6 +16,7 @@ SRC="$HERE/$ENV_NAME"
 
 # Check everything before changing anything.
 bash -n "$HERE/services.sh"
+node --check "$HERE/warm-pages.mjs"
 sudo systemd-analyze verify "$SRC"/*.service
 
 # systemd would create missing log files owned by root.
@@ -24,6 +25,7 @@ grep -ho '^StandardOutput=append:.*' "$SRC"/*.service | cut -d: -f2- | xargs tou
 
 sudo install -d -m 755 "/usr/local/lib/xmobile/$ENV_NAME"
 sudo install -m 755 "$HERE/services.sh" "/usr/local/lib/xmobile/$ENV_NAME/services.sh"
+sudo install -m 644 "$HERE/warm-pages.mjs" "/usr/local/lib/xmobile/$ENV_NAME/warm-pages.mjs"
 sudo install -m 644 "$SRC/logrotate.conf" "/etc/logrotate.d/xmobile-$ENV_NAME"
 sudo install -m 644 "$SRC"/*.service /etc/systemd/system/
 
@@ -41,6 +43,8 @@ fi
 
 sudo systemctl daemon-reload
 for unit in "$SRC"/*.service; do
-  sudo systemctl enable --quiet "$(basename "$unit")"
+  if grep -q '^\[Install\]' "$unit"; then
+    sudo systemctl enable --quiet "$(basename "$unit")"
+  fi
 done
 echo "Installed the $ENV_NAME services; they start on boot."

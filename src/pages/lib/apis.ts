@@ -251,7 +251,7 @@ export const fetchCategoryFacets = async ({
   return data;
 };
 
-/** All product slugs for SSG (e.g. getStaticPaths); uses /api/product/slugs */
+/** All active product slugs, most viewed first, for SSG; uses /api/product/slugs */
 export const fetchAllProductSlugs = async (): Promise<string[]> => {
   const { success, data, message }: ResponseApi<string[]> = await (
     await fetch(`${BASE_URL}/api/product/slugs`)
