@@ -360,6 +360,8 @@ export type BannerImgUrls = { default: string } & Record<string, string>;
 export interface StorefrontBanner {
   id: string;
   imgUrl: string;
+  /** Stored path of the smaller copy for phones, or null when there is none. */
+  mobileImgUrl?: string | null;
   redirectUrl: string | null;
 }
 

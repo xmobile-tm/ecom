@@ -1,5 +1,10 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { bannerMobilePath } from '@/lib/bannerMobilePath';
 import dbClient from '@/lib/dbClient';
 import {
   deriveBannerRedirect,
@@ -150,5 +155,41 @@ describe('getStorefrontBanners', () => {
 
     const [banner] = await getStorefrontBanners('en');
     expect(banner.redirectUrl).toBe('/category/phones');
+  });
+
+  it('sets mobileImgUrl to null when the mobile file is missing', async () => {
+    mockFindMany.mockResolvedValue([
+      makeBanner({ imgUrls: { default: '/nonexistent/banners/hero.webp' } }),
+    ]);
+    const [banner] = await getStorefrontBanners('en');
+    expect(banner.mobileImgUrl).toBeNull();
+  });
+
+  it('sets mobileImgUrl to null for remote image URLs', async () => {
+    mockFindMany.mockResolvedValue([
+      makeBanner({
+        imgUrls: { default: 'https://cdn.example.com/banners/hero.webp' },
+      }),
+    ]);
+    const [banner] = await getStorefrontBanners('en');
+    expect(banner.mobileImgUrl).toBeNull();
+  });
+
+  it('sets mobileImgUrl to the companion path when the mobile file exists', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'promo-banners-'));
+    try {
+      const imgPath = path.join(dir, 'hero-1600x800.webp');
+      const mobilePath = bannerMobilePath(imgPath);
+      fs.writeFileSync(imgPath, 'full');
+      fs.writeFileSync(mobilePath, 'mobile');
+
+      mockFindMany.mockResolvedValue([
+        makeBanner({ imgUrls: { default: imgPath } }),
+      ]);
+      const [banner] = await getStorefrontBanners('en');
+      expect(banner.mobileImgUrl).toBe(mobilePath);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

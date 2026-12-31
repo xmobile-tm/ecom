@@ -18,6 +18,7 @@ const filepath = 'src/lib/productImages.ts';
  * between quality passes: 3000x3000, about 27 MB as RGB.
  */
 const MAX_RAW_PASS_PIXELS = 9_000_000;
+const THUMBNAIL_WEBP_QUALITY = 75;
 
 // changes url from images/products/img -> images/compressed/products/img
 export function createCompressedImgUrl(
@@ -89,6 +90,56 @@ export async function deleteUnusedProductImageFiles(
 }
 
 /**
+ * Encodes a product image into its WebP thumbnail ('bad' tier): applies EXIF
+ * orientation, caps width at 600px without enlarging, flattens alpha onto
+ * white, and steps quality down from 75 until within the size target. Returns
+ * the source bytes unchanged when already <= 600px upright and no larger.
+ */
+export async function encodeThumbnail(img: Buffer): Promise<Buffer> {
+  const targetWidth = IMG_COMPRESSION_OPTIONS.bad.width;
+  const targetSize = IMG_COMPRESSION_OPTIONS.bad.size;
+  const { width, height, orientation } = await sharp(img).metadata();
+  // EXIF orientations 5-8 are rotated 90°, so the displayed width is the stored height.
+  const rotated = (orientation ?? 1) >= 5;
+  const displayedWidth = rotated ? height : width;
+
+  const pixels = await sharp(img)
+    .rotate()
+    .resize({ width: targetWidth, withoutEnlargement: true })
+    .flatten({ background: '#ffffff' })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const encode = (quality: number): Promise<Buffer> =>
+    sharp(pixels.data, {
+      raw: {
+        width: pixels.info.width,
+        height: pixels.info.height,
+        channels: pixels.info.channels,
+      },
+    })
+      .webp({ quality })
+      .toBuffer();
+
+  let quality = THUMBNAIL_WEBP_QUALITY;
+  let output = await encode(quality);
+  while (output.length > targetSize && quality > IMG_COMPRESSION_MIN_QUALITY) {
+    quality = Math.max(IMG_COMPRESSION_MIN_QUALITY, quality - 10);
+    output = await encode(quality);
+  }
+
+  if (
+    displayedWidth != null &&
+    displayedWidth <= targetWidth &&
+    (orientation ?? 1) === 1 &&
+    img.length <= output.length
+  ) {
+    return img;
+  }
+  return output;
+}
+
+/**
  * Writes the `type` compressed copy of the image at `imgUrl`. Pass `source`
  * when its bytes are already in memory, so they aren't read back from disk.
  */
@@ -104,24 +155,23 @@ export async function createCompressedImg(
         { recursive: true },
       );
       const img = source ?? (await fs.promises.readFile(imgUrl));
-      let compressedImg: Buffer = img;
-
       const targetUrl = createCompressedImgUrl(imgUrl, type);
-      const targetSize = IMG_COMPRESSION_OPTIONS[type].size;
-      const targetWidth =
-        IMG_COMPRESSION_OPTIONS[type].width === 0
-          ? null
-          : IMG_COMPRESSION_OPTIONS[type].width;
+
+      if (type === 'bad') {
+        const compressedImg = await encodeThumbnail(img);
+        await fs.promises.writeFile(targetUrl, new Uint8Array(compressedImg));
+        return compressedImg;
+      }
+
+      let compressedImg: Buffer = img;
+      const targetSize = IMG_COMPRESSION_OPTIONS.good.size;
       let quality = IMG_COMPRESSION_MAX_QUALITY;
       // The image is decoded once into raw pixels and each pass only encodes
-      // again, when those pixels are small enough to hold: always for a
-      // resized tier, and for a full-size one up to MAX_RAW_PASS_PIXELS.
-      // Past that, each pass decodes the source again rather than hold
-      // hundreds of MB.
-      const { width = 0, height = 0 } =
-        targetWidth == null ? await sharp(img).metadata() : {};
-      const holdPixels =
-        targetWidth != null || width * height <= MAX_RAW_PASS_PIXELS;
+      // again, when those pixels are small enough to hold (up to
+      // MAX_RAW_PASS_PIXELS). Past that, each pass decodes the source again
+      // rather than hold hundreds of MB.
+      const { width = 0, height = 0 } = await sharp(img).metadata();
+      const holdPixels = width * height <= MAX_RAW_PASS_PIXELS;
       let pixels: { data: Buffer; info: sharp.OutputInfo } | null = null;
       const encode = async (passQuality: number): Promise<Buffer> => {
         if (!holdPixels) {
@@ -133,11 +183,7 @@ export async function createCompressedImg(
               .toBuffer()
           );
         }
-        pixels ??= await (
-          targetWidth == null
-            ? sharp(img)
-            : sharp(img).resize({ width: targetWidth })
-        )
+        pixels ??= await sharp(img)
           .flatten({ background: '#ffffff' })
           .raw()
           .toBuffer({ resolveWithObject: true });
