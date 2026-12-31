@@ -47,6 +47,7 @@ model User {
   chatReactions   ChatMessageReaction[]
   notesAbout      CustomerNote[]  @relation("CustomerNoteCustomer")
   notesWritten    CustomerNote[]  @relation("CustomerNoteAuthor")
+  secondHandListings SecondHandListing[]
 
   lastSeenAt      DateTime?
   deletedAt       DateTime?
@@ -243,6 +244,7 @@ model Brand {
   name      String    @unique
   products  Product[]
   colors    Color[]
+  secondHandListings SecondHandListing[]
   
   productCount Int       @default(0)
 
@@ -851,4 +853,69 @@ model SuggestionLock {
   key          String     @id
   suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
   suggestionId String
+}
+
+enum SecondHandDevice {
+  PHONE
+  TABLET
+  WATCH
+  CONSOLE
+}
+
+enum SecondHandCondition {
+  LIKE_NEW
+  EXCELLENT
+  GOOD
+  FAIR
+}
+
+enum SecondHandSeller {
+  XMOBILE
+  PRIVATE
+}
+
+enum SecondHandStatus {
+  WAITING
+  ACTIVE
+  SOLD
+  REJECTED
+}
+
+model SecondHandListing {
+  id             String              @id @default(uuid())
+  slug           String              @unique
+  device         SecondHandDevice
+  brand          Brand?              @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  brandId        String?
+  model          String
+  color          String?
+  priceTmt       Int
+  imgUrls        String[]
+  condition      SecondHandCondition
+  repaired       String
+  waterDamage    String
+  defects        String[]
+  included       String[]
+  note           String?
+  details        Json                @default("{}")
+  warrantyDays   Int?
+  accountRemoved Boolean             @default(false)
+  imei           String?
+  seller         SecondHandSeller
+  sellerName     String?
+  sellerPhone    String?
+  sellerCity     String?
+  sellerAgreed   Boolean             @default(false)
+  owner          User?               @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId        String?
+  status         SecondHandStatus    @default(WAITING)
+  expiresAt      DateTime?
+  soldAt         DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([status, deletedAt, createdAt])
+  @@index([brandId])
+  @@index([ownerId])
 }
