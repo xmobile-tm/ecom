@@ -24,6 +24,8 @@ export const ROUTE_PAGE_TYPES: Readonly<Record<string, PageType>> = {
   '/product': 'category',
   '/product/[slug]': 'product',
   '/sale': 'sale',
+  '/second-hand': 'secondHand',
+  '/second-hand/[slug]': 'secondHand',
   '/cart': 'cart',
   '/cart/checkout': 'checkout',
   '/cart/checkout/success': 'checkout',

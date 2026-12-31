@@ -27,6 +27,7 @@ describe('adminNav', () => {
       '/admin/chat',
       '/admin/prices',
       '/admin/products',
+      '/admin/second-hand',
       '/admin/categories',
       '/admin/brands',
       '/admin/colors',
@@ -61,6 +62,14 @@ describe('adminNav', () => {
     });
     expect(entry(false, true)?.labelKey).toBe('mySuggestionsTitle');
     expect(entry(false, true)?.badge).toBeUndefined();
+  });
+
+  it('hides Second-hand from a Helper', () => {
+    const helperHrefs = visibleAdminNav(false, true).flatMap((g) =>
+      g.items.map((i) => i.href),
+    );
+    expect(helperHrefs).not.toContain('/admin/second-hand');
+    expect(hrefs(false)).toContain('/admin/second-hand');
   });
 
   it('nests the three price tools under Prices', () => {

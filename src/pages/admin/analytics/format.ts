@@ -227,6 +227,7 @@ const PAGE_LABEL_KEYS: Record<PageType, string> = {
   category: 'analyticsPageCategory',
   product: 'analyticsPageProduct',
   sale: 'analyticsPageSale',
+  secondHand: 'secondHand',
   cart: 'analyticsPageCart',
   checkout: 'analyticsPageCheckout',
   favorites: 'analyticsPageFavorites',

@@ -8,6 +8,8 @@ import PopularCategoriesSection, {
 } from '@/pages/components/PopularCategoriesSection';
 import ProductCard from '@/pages/components/ProductCard';
 import PromoBannerSection from '@/pages/components/PromoBannerSection';
+import SecondHandCard from '@/pages/components/secondHand/SecondHandCard';
+import ShopSwitch from '@/pages/components/secondHand/ShopSwitch';
 import { fetchProducts, ProductFeedRequest } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { isSecureRequest } from '@/pages/api/utils/requestScheme';
@@ -38,6 +40,7 @@ import { useHomeSearch } from '@/pages/lib/hooks/useHomeSearch';
 import { useImagelessProducts } from '@/pages/lib/hooks/useImagelessProducts';
 import { usePricelessProducts } from '@/pages/lib/hooks/usePricelessProducts';
 import { reportSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
+import { reportSecondHandCount } from '@/pages/lib/hooks/useSecondHandCount';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { readSearchKeyword } from '@/pages/lib/productSearch';
 import { useProductContext } from '@/pages/lib/ProductContext';
@@ -58,6 +61,8 @@ import { getHomeBrands, HomeBrand } from '@/lib/homeBrands';
 import { getHomeNewProductCategoryIds } from '@/lib/homeNewProducts';
 import { mixNewProducts } from '@/lib/mixNewProducts';
 import { getStorefrontBanners } from '@/lib/promoBanners';
+import { listVisible } from '@/lib/secondHand/listings';
+import type { SecondHandCard as SecondHandCardItem } from '@/lib/secondHand/types';
 import { homePageClasses } from '@/styles/classMaps';
 import { buttonClasses } from '@/styles/classMaps/components/button';
 import { fontClassName } from '@/styles/theme';
@@ -252,6 +257,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
     brandProducts,
     saleProducts,
     newProductGroups,
+    secondHandResult,
   ] = await Promise.all([
     fetchProducts({
       page: 1,
@@ -329,11 +335,21 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
         }),
       ),
     ),
+    listVisible({ sort: 'newest', page: 1 }).catch((error): null => {
+      console.error('Failed to load second-hand listings:', error);
+      return null;
+    }),
   ]);
   const hasMoreSale = (saleProducts?.length ?? 0) > HOME_SALE_PRODUCTS_WEB;
   const initialSearch = results ? { term: searchTerm, results } : null;
   const initialBrand =
     brandId && brandProducts ? { brandId, products: brandProducts } : null;
+  const secondHand = secondHandResult
+    ? {
+        items: secondHandResult.items.slice(0, 10),
+        total: secondHandResult.total,
+      }
+    : null;
 
   return {
     props: {
@@ -348,6 +364,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
       initialBrand,
       saleProducts: saleProducts?.slice(0, HOME_SALE_PRODUCTS_WEB) ?? null,
       hasMoreSale,
+      secondHand,
     },
   };
 }) satisfies GetServerSideProps<{
@@ -361,6 +378,7 @@ export const getServerSideProps: GetServerSideProps = (async (context) => {
   initialBrand: { brandId: string; products: ExtendedProduct[] } | null;
   saleProducts: ExtendedProduct[] | null;
   hasMoreSale: boolean;
+  secondHand: { items: SecondHandCardItem[]; total: number } | null;
 }>;
 
 /** A mobile section's title row, with its way on to the full catalog. */
@@ -496,6 +514,7 @@ export default function Home({
   initialBrand,
   saleProducts,
   hasMoreSale,
+  secondHand,
 }: InferGetServerSidePropsType<typeof getServerSideProps>) {
   const router = useRouter();
   const platform = usePlatform();
@@ -505,11 +524,15 @@ export default function Home({
   const products: ExtendedProduct[] = initialProducts ?? [];
   const recommended: Product[] = recommendedProducts ?? [];
   const onSale: Product[] = saleProducts ?? [];
+  const secondHandItems: SecondHandCardItem[] = secondHand?.items ?? [];
   // Home already knows whether anything is on sale; share it so the header
   // needn't ask.
   useEffect(() => {
     if (saleProducts) reportSaleAvailability(saleProducts.length > 0);
   }, [saleProducts]);
+  useEffect(() => {
+    if (secondHand) reportSecondHandCount(secondHand.total);
+  }, [secondHand]);
   // A header search on home stays on home: the results replace the banner and
   // sections, and clearing the field brings them back. The term is read from
   // home's URL (see HOME_PATHNAME), so back from a product restores them.
@@ -891,6 +914,33 @@ export default function Home({
             />
           )}
 
+          {secondHandItems.length > 0 && (
+            <Box component="section" className={web.sectionGap}>
+              <Box className={web.sectionHead}>
+                <Typography
+                  component="h2"
+                  className={`${fontClassName.className} ${web.sectionTitle}`}
+                >
+                  {t('secondHand')}
+                </Typography>
+                <Link href="/second-hand" className={web.viewAll}>
+                  {t('viewAll')}
+                  <ArrowRight size={16} />
+                </Link>
+              </Box>
+              <Typography
+                className={`${fontClassName.className} ${homePageClasses.staffHint}`}
+              >
+                {t('secondHandListNotice')}
+              </Typography>
+              <Box className={web.productGrid}>
+                {secondHandItems.slice(0, 5).map((item) => (
+                  <SecondHandCard item={item} key={item.slug} />
+                ))}
+              </Box>
+            </Box>
+          )}
+
           {/* new arrivals grid */}
           <Box component="section">
             <Box className={web.sectionHead}>
@@ -938,6 +988,11 @@ export default function Home({
     <Layout showHomeHeader>
       {!search.isSearching && (
         <Box className={homePageClasses.newProductsMobileAppbar[platform]}>
+          {(secondHand?.total ?? 0) > 0 && (
+            <Box className="w-full px-5 pt-3">
+              <ShopSwitch active="new" />
+            </Box>
+          )}
           <PromoBannerSection banners={banners} />
           <PopularCategoriesSection categories={categories} />
           <AppDownloadBanner />

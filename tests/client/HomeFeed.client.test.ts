@@ -31,12 +31,16 @@ vi.mock('@/pages/lib/hooks/usePricelessProducts', () => ({
 vi.mock('@/pages/lib/hooks/useSaleAvailability', () => ({
   reportSaleAvailability: vi.fn(),
 }));
+vi.mock('@/pages/lib/hooks/useSecondHandCount', () => ({
+  reportSecondHandCount: vi.fn(),
+}));
 vi.mock('@/pages/lib/PlatformContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/pages/lib/PlatformContext')>()),
   usePlatform: vi.fn(),
 }));
 vi.mock('@/lib/promoBanners', () => ({ getStorefrontBanners: vi.fn() }));
 vi.mock('@/lib/homeBrands', () => ({ getHomeBrands: vi.fn() }));
+vi.mock('@/lib/secondHand/listings', () => ({ listVisible: vi.fn() }));
 vi.mock('geoip-lite', () => ({ default: { lookup: vi.fn() } }));
 
 vi.mock('@/pages/components/Layout', () => ({
@@ -54,6 +58,9 @@ vi.mock('@/pages/components/ProductCard', () => ({
     createElement('div', { 'data-testid': 'card' }, product.name),
 }));
 vi.mock('@/pages/components/PromoBannerSection', () => ({
+  default: (): null => null,
+}));
+vi.mock('@/pages/components/secondHand/SecondHandCard', () => ({
   default: (): null => null,
 }));
 vi.mock('@/pages/components/SkeletonLoader', () => ({

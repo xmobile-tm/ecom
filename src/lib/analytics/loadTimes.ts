@@ -15,6 +15,7 @@ export const PAGE_TYPES = [
   'category',
   'product',
   'sale',
+  'secondHand',
   'cart',
   'checkout',
   'favorites',
