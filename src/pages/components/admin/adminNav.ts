@@ -12,6 +12,7 @@ import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import RecyclingOutlinedIcon from '@mui/icons-material/RecyclingOutlined';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
@@ -130,6 +131,12 @@ export const adminNav: AdminNavGroup[] = [
             superuserOnly: true,
           },
         ],
+      },
+      {
+        labelKey: 'adminNavSecondHand',
+        href: '/admin/second-hand',
+        staffOnly: true,
+        icon: RecyclingOutlinedIcon,
       },
       {
         labelKey: 'categories',
