@@ -1,4 +1,5 @@
 /* eslint-disable no-continue */
+import { rateForPrice, type RateLike } from '@/lib/dollarRates';
 import { salePriceOf } from '@/pages/lib/priceDisplay';
 import type { ExtendedCategory } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
@@ -35,6 +36,7 @@ export function buildRows(
   filter: RowFilter,
   edits: SheetEdits,
   noCategoryTitle: string,
+  rates: RateLike[] = [],
 ): SheetRow[] {
   const orderedIds: string[] = [];
   const titleById = new Map<string, string>();
@@ -113,10 +115,12 @@ export function buildRows(
     }
 
     if (filter.rateId !== null) {
-      const effectiveRateId =
+      const dollarRateId =
         patch?.dollarRateId !== undefined
           ? patch.dollarRateId
           : price.dollarRateId;
+      const effectiveRateId =
+        rateForPrice({ dollarRateId }, rates)?.id ?? dollarRateId;
       if (effectiveRateId !== filter.rateId) continue;
     }
 
@@ -179,6 +183,11 @@ export function buildRows(
   return rows;
 }
 
+export function queryRegExp(query: string, global = false): RegExp {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(escaped, global ? 'gi' : 'i');
+}
+
 export function findCells(
   rows: SheetRow[],
   getText: (row: SheetRow, col: number) => string,
@@ -186,7 +195,7 @@ export function findCells(
   query: string,
 ): { row: number; col: number }[] {
   if (query === '') return [];
-  const needle = query.toLowerCase();
+  const pattern = queryRegExp(query);
   const matches: { row: number; col: number }[] = [];
 
   for (let r = 0; r < rows.length; r += 1) {
@@ -194,7 +203,7 @@ export function findCells(
     if (row.kind !== 'price') continue;
     for (let c = 0; c < cols.length; c += 1) {
       const col = cols[c];
-      if (getText(row, col).toLowerCase().includes(needle)) {
+      if (pattern.test(getText(row, col))) {
         matches.push({ row: r, col });
       }
     }
@@ -209,24 +218,5 @@ export function replaceText(
   replacement: string,
 ): string {
   if (query === '') return text;
-  const lowerText = text.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-  const firstIdx = lowerText.indexOf(lowerQuery);
-  if (firstIdx === -1) return text;
-
-  const queryLen = lowerQuery.length;
-  let result = text.slice(0, firstIdx) + replacement;
-  let pos = firstIdx + queryLen;
-
-  while (pos <= text.length) {
-    const idx = lowerText.indexOf(lowerQuery, pos);
-    if (idx === -1) {
-      result += text.slice(pos);
-      break;
-    }
-    result += text.slice(pos, idx) + replacement;
-    pos = idx + queryLen;
-  }
-
-  return result;
+  return text.replace(queryRegExp(query, true), () => replacement);
 }

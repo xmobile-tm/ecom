@@ -822,6 +822,7 @@ export function useSheetSession(): SheetSession {
     async (options: {
       fromUserSave: boolean;
       silent?: boolean;
+      quietFailures?: boolean;
     }): Promise<void> => {
       if (
         senderRunningRef.current ||
@@ -834,11 +835,14 @@ export function useSheetSession(): SheetSession {
       if (!checkSessionCookie()) return;
 
       const epoch = ownerEpochRef.current;
+      const suppressRetryableMessage = Boolean(
+        options.silent || options.quietFailures,
+      );
 
       if (!isBrowserOnline()) {
         setBrowserOnline(false);
         needsRebaseBeforeSendRef.current = true;
-        if (options.fromUserSave && !options.silent) {
+        if (options.fromUserSave && !suppressRetryableMessage) {
           setMessage({ key: 'queued' });
         }
         return;
@@ -847,9 +851,10 @@ export function useSheetSession(): SheetSession {
       senderRunningRef.current = true;
       let totalSaved = 0;
       let anyChunkApplied = false;
-      let anyRowFailed = false;
+      let anyRowRejected = false;
       let sawConflicts = false;
       let aborted = false;
+      let abortedByRetryable = false;
       let processedCount = 0;
       const refusedIds = new Set<string>();
       // Rows the server failed on: still queued, left for a later pass.
@@ -913,7 +918,7 @@ export function useSheetSession(): SheetSession {
           }
           setConnectionFailed(true);
           needsRebaseBeforeSendRef.current = true;
-          if (!options.silent) {
+          if (!suppressRetryableMessage) {
             setMessage({ key: 'queued' });
           }
           return 'connectionError';
@@ -927,7 +932,7 @@ export function useSheetSession(): SheetSession {
         if (!isObjectResponse(raw)) {
           setConnectionFailed(true);
           needsRebaseBeforeSendRef.current = true;
-          if (!options.silent) {
+          if (!suppressRetryableMessage) {
             setMessage({ key: 'queued' });
           }
           return 'connectionError';
@@ -1041,7 +1046,7 @@ export function useSheetSession(): SheetSession {
             ownerEpochRef.current === epoch
           ) {
             needsRebaseBeforeSendRef.current = true;
-            if (!options.silent) {
+            if (!suppressRetryableMessage) {
               setMessage({ key: 'queued' });
             }
           } else if (
@@ -1049,7 +1054,7 @@ export function useSheetSession(): SheetSession {
             mountedRef.current &&
             ownerEpochRef.current === epoch
           ) {
-            if (!options.silent) {
+            if (!suppressRetryableMessage) {
               setMessage({ key: 'saveFailed' });
             }
           }
@@ -1075,7 +1080,7 @@ export function useSheetSession(): SheetSession {
           }
 
           if (refreshOutcome !== 'ok') {
-            if (!options.silent) {
+            if (!suppressRetryableMessage) {
               if (refreshOutcome === 'connectionError') {
                 setMessage({ key: 'queued' });
               } else if (refreshOutcome === 'serverError') {
@@ -1129,6 +1134,7 @@ export function useSheetSession(): SheetSession {
             outcome === 'sessionEnded'
           ) {
             aborted = true;
+            if (outcome === 'connectionError') abortedByRetryable = true;
             break;
           }
 
@@ -1147,14 +1153,14 @@ export function useSheetSession(): SheetSession {
             if (outcome === 'serverError') {
               heldIds.add(chunk[0].id);
               serverErrors += 1;
-              anyRowFailed = true;
               processedCount += 1;
               if (serverErrors < 2) continue;
               aborted = true;
+              abortedByRetryable = true;
               break;
             }
             unqueueIds([chunk[0].id]);
-            anyRowFailed = true;
+            anyRowRejected = true;
             processedCount += 1;
             setSaving({
               done: processedCount,
@@ -1188,19 +1194,22 @@ export function useSheetSession(): SheetSession {
               singleOutcome === 'sessionEnded'
             ) {
               aborted = true;
+              if (singleOutcome === 'connectionError') {
+                abortedByRetryable = true;
+              }
               break;
             }
             if (singleOutcome === 'rejected') {
               unqueueIds([singleItem.id]);
-              anyRowFailed = true;
+              anyRowRejected = true;
             }
             if (singleOutcome === 'serverError') {
               heldIds.add(singleItem.id);
               serverErrors += 1;
-              anyRowFailed = true;
               // Two in a row means the server, not a row.
               if (serverErrors >= 2) {
                 aborted = true;
+                abortedByRetryable = true;
                 break;
               }
             } else {
@@ -1248,8 +1257,24 @@ export function useSheetSession(): SheetSession {
           refreshStalePricesRef.current();
         }
 
-        if (anyRowFailed && aborted && !options.silent) {
-          setMessage({ key: 'saveFailed' });
+        const anyRowFailed = anyRowRejected || heldIds.size > 0;
+        const showSaveFailed = options.quietFailures
+          ? anyRowRejected
+          : anyRowFailed;
+
+        if (aborted && !options.silent) {
+          if (showSaveFailed) {
+            setMessage({ key: 'saveFailed' });
+          } else if (options.quietFailures && abortedByRetryable) {
+            const attentionCount = Array.from(refusedIds).filter(
+              (id) => editsRef.current[id]?.notice != null,
+            ).length;
+            if (attentionCount > 0) {
+              setMessage({ key: 'needsAttention', count: attentionCount });
+            } else if (totalSaved > 0) {
+              setMessage({ key: 'saved', count: totalSaved });
+            }
+          }
         }
 
         if (!aborted && !options.silent) {
@@ -1257,7 +1282,7 @@ export function useSheetSession(): SheetSession {
             (id) => editsRef.current[id]?.notice != null,
           ).length;
 
-          if (anyRowFailed) {
+          if (showSaveFailed) {
             setMessage({ key: 'saveFailed' });
           } else if (attentionCount > 0) {
             setMessage({ key: 'needsAttention', count: attentionCount });
@@ -1272,7 +1297,10 @@ export function useSheetSession(): SheetSession {
             setSaving(null);
             // Held rows wait for the retry timer.
             if (!aborted && heldIds.size === 0 && hasQueuedEdits()) {
-              runSender({ fromUserSave: false });
+              runSender({
+                fromUserSave: false,
+                ...(options.quietFailures ? { quietFailures: true } : {}),
+              });
             }
           }
         }
@@ -1571,7 +1599,7 @@ export function useSheetSession(): SheetSession {
         return;
       }
       if (!hasQueuedEdits() || senderRunningRef.current) return;
-      runSender({ fromUserSave: false });
+      runSender({ fromUserSave: false, quietFailures: true });
     }, RESUME_INTERVAL_MS);
 
     return () => clearInterval(timer);

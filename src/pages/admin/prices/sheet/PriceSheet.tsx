@@ -1,4 +1,5 @@
 /* eslint-disable no-continue, no-restricted-syntax */
+import { rateForPrice } from '@/lib/dollarRates';
 import { isStaffGrade } from '@/lib/roles';
 import { AUTH_REFRESH_COOKIE_NAME } from '@/pages/lib/constants';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
@@ -71,6 +72,7 @@ import ReviewDialog from './ReviewDialog';
 import {
   buildRows,
   findCells,
+  queryRegExp,
   replaceText,
   type RowFilter,
   type SheetRow,
@@ -861,8 +863,17 @@ function DesktopSheet() {
         deferredFilter,
         editsForRows,
         noCategoryTitle,
+        rates,
       ),
-    [prices, categories, locale, deferredFilter, editsForRows, noCategoryTitle],
+    [
+      prices,
+      categories,
+      locale,
+      deferredFilter,
+      editsForRows,
+      noCategoryTitle,
+      rates,
+    ],
   );
 
   const unsavedCount = useMemo(() => Object.keys(edits).length, [edits]);
@@ -1003,6 +1014,28 @@ function DesktopSheet() {
     gridRef.current?.focus();
   }, []);
 
+  const pickCurrent = useMemo<number | string | null | undefined>(() => {
+    if (pickState == null || pickState.ids.length === 0) return undefined;
+    let shared: number | string | null | undefined;
+    for (let i = 0; i < pickState.ids.length; i += 1) {
+      const id = pickState.ids[i];
+      const price = pricesById.get(id);
+      if (price == null) return undefined;
+      const row = applyPatch(price, edits[id]);
+      const value =
+        pickState.field === 'rate'
+          ? rateForPrice(row, rates)?.id
+          : row.categoryId ?? null;
+      if (value === undefined) return undefined;
+      if (i === 0) {
+        shared = value;
+      } else if (value !== shared) {
+        return undefined;
+      }
+    }
+    return shared;
+  }, [pickState, pricesById, edits, rates]);
+
   // Close open picker if visible columns change so anchor coordinates stay valid.
   useEffect(() => {
     setPickState(null);
@@ -1098,6 +1131,9 @@ function DesktopSheet() {
       return;
     }
     handleChange([nextChange]);
+    if (queryRegExp(findQuery).test(nextText)) {
+      handleFindNext();
+    }
   }, [
     matches,
     activeMatchIndex,
@@ -1202,6 +1238,7 @@ function DesktopSheet() {
     attentionOpen ||
     discardOpen ||
     addRateOpen ||
+    renamingRate != null ||
     uploadOpen ||
     pickState != null;
 
@@ -1633,6 +1670,7 @@ function DesktopSheet() {
         open={pickState != null}
         field={pickState?.field ?? null}
         ids={pickState?.ids ?? []}
+        current={pickCurrent}
         anchor={pickState?.anchor ?? null}
         rates={rates}
         categories={flattenedCategories}

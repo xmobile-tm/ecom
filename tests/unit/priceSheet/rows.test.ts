@@ -247,6 +247,63 @@ describe('buildRows', () => {
     expect(idsFor({ rateId: 2 })).toEqual(['p1', 'p3']);
     expect(idsFor({ rateId: 1 })).toEqual(['p2']);
   });
+
+  it('matches prices without a rate (or pending null rate) under the default rate when rates are provided', () => {
+    const rates = [
+      { id: 1, rate: 20, isDefault: true },
+      { id: 2, rate: 21, isDefault: false },
+    ];
+    const pNull = makePrice({
+      id: 'p-null',
+      name: 'A Null',
+      categoryId: 'apple',
+      dollarRateId: null,
+    });
+    const pOrphan = makePrice({
+      id: 'p-orphan',
+      name: 'B Orphan',
+      categoryId: 'apple',
+      dollarRateId: 99,
+    });
+    const pOther = makePrice({
+      id: 'p-other',
+      name: 'C Other',
+      categoryId: 'apple',
+      dollarRateId: 2,
+    });
+    const pNullToOther = makePrice({
+      id: 'p-null-to-2',
+      name: 'D NullToOther',
+      categoryId: 'apple',
+      dollarRateId: null,
+    });
+    const pOtherToNull = makePrice({
+      id: 'p-2-to-null',
+      name: 'E OtherToNull',
+      categoryId: 'apple',
+      dollarRateId: 2,
+    });
+    const edits: SheetEdits = {
+      'p-null-to-2': makeEdit(pNullToOther, { dollarRateId: 2 }),
+      'p-2-to-null': makeEdit(pOtherToNull, { dollarRateId: null }),
+    };
+
+    const idsFor = (rateId: number) =>
+      buildRows(
+        [pNull, pOrphan, pOther, pNullToOther, pOtherToNull],
+        categories,
+        'en',
+        { ...EMPTY_FILTER, rateId },
+        edits,
+        'No category',
+        rates,
+      )
+        .filter(isPriceRow)
+        .map((r) => r.id);
+
+    expect(idsFor(1)).toEqual(['p-null', 'p-orphan', 'p-2-to-null']);
+    expect(idsFor(2)).toEqual(['p-other', 'p-null-to-2']);
+  });
 });
 
 describe('findCells', () => {
@@ -274,6 +331,33 @@ describe('findCells', () => {
     ]);
     expect(findCells(rows, () => 'Apple', [0], '')).toEqual([]);
   });
+
+  it('handles Turkish I, consecutive Cyrillic matches, and regex metacharacters', () => {
+    const rows: SheetRow[] = [
+      { kind: 'price', id: 'p1', no: 1 },
+      { kind: 'price', id: 'p2', no: 2 },
+      { kind: 'price', id: 'p3', no: 3 },
+    ];
+    const names: Record<string, string> = {
+      p1: 'İnce Kabel 1m',
+      p2: 'Чехол (1+1)',
+      p3: 'ЧЕХОЛ (1+2)',
+    };
+    const getText = (row: SheetRow) =>
+      row.kind === 'price' ? names[row.id] : '';
+
+    expect(findCells(rows, getText, [0], 'kabel')).toEqual([
+      { row: 0, col: 0 },
+    ]);
+    expect(findCells(rows, getText, [0], 'чехол')).toEqual([
+      { row: 1, col: 0 },
+      { row: 2, col: 0 },
+    ]);
+    expect(findCells(rows, getText, [0], '(1+')).toEqual([
+      { row: 1, col: 0 },
+      { row: 2, col: 0 },
+    ]);
+  });
 });
 
 describe('replaceText', () => {
@@ -286,5 +370,16 @@ describe('replaceText', () => {
     );
     expect(replaceText('unchanged', '', 'x')).toBe('unchanged');
     expect(replaceText('unchanged', 'zzz', 'x')).toBe('unchanged');
+  });
+
+  it('preserves positions after Turkish İ, matches Cyrillic case-insensitively, escapes queries, and keeps $& literal', () => {
+    expect(replaceText('İnce Kabel 1m', 'Kabel', 'Cable')).toBe(
+      'İnce Cable 1m',
+    );
+    expect(replaceText('Чехол для iPhone', 'ЧЕХОЛ', 'Кейс')).toBe(
+      'Кейс для iPhone',
+    );
+    expect(replaceText('Pack (1+1)', '(1+', '(2+')).toBe('Pack (2+1)');
+    expect(replaceText('Cable 1m', 'Cable', '[$&]')).toBe('[$&] 1m');
   });
 });

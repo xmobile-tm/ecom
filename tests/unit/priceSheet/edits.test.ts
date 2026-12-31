@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { baseOf, SHEET_SAVE_CHUNK } from '@/lib/priceSheetSave';
+import { baseOf, hasConflict, SHEET_SAVE_CHUNK } from '@/lib/priceSheetSave';
 import {
   applyChanges,
   applyPatch,
@@ -140,7 +140,7 @@ describe('changeCell', () => {
     });
   });
 
-  it('tracks edit.rate for USD and rate edits and clears it on tmt or display edits', () => {
+  it('tracks edit.rate for USD and rate edits, keeps it on display, and clears it on tmt', () => {
     const row = makePrice({ dollarRateId: 1 });
     const rRate = changeCell(
       row,
@@ -176,7 +176,8 @@ describe('changeCell', () => {
       RATES,
     );
     const eDisplay = 'edit' in rDisplay ? rDisplay.edit! : undefined;
-    expect(eDisplay?.rate).toBeUndefined();
+    expect(eDisplay?.rate).toBe(25);
+    expect(eDisplay?.source).toBeUndefined();
   });
 
   it('converts USD and TMT at the pending rate when a rate edit is active', () => {
@@ -840,6 +841,57 @@ describe('applyChanges', () => {
     expect(patchedCustom.priceInTmt).toBe('305');
     expect(patchedCustom.price).toBe('12.2');
     expect(patchedCustom.displayPriceTmt).toBe('320');
+  });
+
+  it('applies pasted tmt when pasted usd matches saved usd without recalculating usd', () => {
+    // Saved USD 10, rate 20, manat 195; paste usd 10 + tmt 200.
+    const row1 = makePrice({
+      id: 'p1',
+      dollarRateId: 1,
+      price: '10',
+      priceInTmt: '195',
+      displayPriceTmt: '200',
+    });
+    const res1 = applyChanges(
+      {},
+      makeMap([row1]),
+      [
+        { id: 'p1', field: 'usd', value: 10 },
+        { id: 'p1', field: 'tmt', value: 200 },
+      ],
+      RATES,
+    );
+    expect(res1.edits.p1.patch).toEqual({ priceInTmt: '200' });
+    expect('price' in res1.edits.p1.patch).toBe(false);
+    expect(res1.edits.p1.rate).toBe(20);
+
+    // USD 10.01 at 19.5 -> tmtFromUsd is 196; saved manat 190, pasted 196: USD must stay 10.01.
+    const rates195: SheetRate[] = [
+      { id: 1, name: 'Default', rate: 19.5, isDefault: true },
+    ];
+    const row2 = makePrice({
+      id: 'p2',
+      dollarRateId: 1,
+      price: '10.01',
+      priceInTmt: '190',
+      displayPriceTmt: '190',
+    });
+    const res2 = applyChanges(
+      {},
+      makeMap([row2]),
+      [
+        { id: 'p2', field: 'usd', value: 10.01 },
+        { id: 'p2', field: 'tmt', value: 196 },
+      ],
+      rates195,
+    );
+    expect(res2.edits.p2.patch).toEqual({
+      priceInTmt: '196',
+      displayPriceTmt: '200',
+    });
+    expect('price' in res2.edits.p2.patch).toBe(false);
+    expect(applyPatch(row2, res2.edits.p2).price).toBe('10.01');
+    expect(res2.edits.p2.rate).toBe(19.5);
   });
 });
 
@@ -1519,6 +1571,250 @@ describe('rebase', () => {
     expect(partial.p1).toBe(edit1);
     expect(partial.p2).toBeUndefined();
   });
+
+  it('preserves a pinned shown price on rate move while updating priceInTmt, and keeps display-only conflict', () => {
+    const ratesBefore: SheetRate[] = [
+      { id: 1, name: 'A', rate: 20, isDefault: true },
+      { id: 2, name: 'B', rate: 19.5, isDefault: false },
+    ];
+    const ratesAfter: SheetRate[] = [
+      { id: 1, name: 'A', rate: 20, isDefault: true },
+      { id: 2, name: 'B', rate: 20, isDefault: false },
+    ];
+    const row = makePrice({
+      id: 'p1',
+      dollarRateId: 1,
+      price: '60',
+      priceInTmt: '1200',
+      displayPriceTmt: '1200',
+    });
+
+    // Order 1: switch to B, then type shown 1290.
+    const s1 = changeCell(
+      row,
+      undefined,
+      { id: row.id, field: 'rate', value: 2 },
+      ratesBefore,
+    );
+    const e1 = 'edit' in s1 ? s1.edit! : undefined;
+    const s2 = changeCell(
+      row,
+      e1,
+      { id: row.id, field: 'display', value: 1290 },
+      ratesBefore,
+    );
+    const eRateThenDisplay = 'edit' in s2 ? s2.edit! : undefined;
+    expect(eRateThenDisplay?.rate).toBe(19.5);
+
+    // Order 2: type shown 1290 first, then switch to B.
+    const d1 = changeCell(
+      row,
+      undefined,
+      { id: row.id, field: 'display', value: 1290 },
+      ratesBefore,
+    );
+    const eDisplayOnly = 'edit' in d1 ? d1.edit! : undefined;
+    expect(eDisplayOnly?.rate).toBeUndefined();
+    const d2 = changeCell(
+      row,
+      eDisplayOnly,
+      { id: row.id, field: 'rate', value: 2 },
+      ratesBefore,
+    );
+    const eDisplayThenRate = 'edit' in d2 ? d2.edit! : undefined;
+    expect(eDisplayThenRate?.rate).toBe(19.5);
+
+    // Rebase both orders when B moves to 20: priceInTmt updates to 1200, display stays 1290.
+    const rebased1 = rebase(
+      { p1: eRateThenDisplay! },
+      makeMap([row]),
+      ratesAfter,
+    );
+    expect(rebased1.p1).toEqual({
+      id: 'p1',
+      base: baseOf(row),
+      patch: { dollarRateId: 2, priceInTmt: '1200', displayPriceTmt: '1290' },
+      rate: 20,
+      notice: 'repriced',
+    });
+
+    const rebased2 = rebase(
+      { p1: eDisplayThenRate! },
+      makeMap([row]),
+      ratesAfter,
+    );
+    expect(rebased2.p1).toEqual({
+      id: 'p1',
+      base: baseOf(row),
+      patch: { dollarRateId: 2, priceInTmt: '1200', displayPriceTmt: '1290' },
+      rate: 20,
+      notice: 'repriced',
+    });
+
+    // Also when the row's own rate moves (conflict-branch reprice): USD edit + pinned display.
+    const u1 = changeCell(
+      row,
+      undefined,
+      { id: row.id, field: 'usd', value: 65 },
+      ratesBefore,
+    );
+    const u2 = changeCell(
+      row,
+      'edit' in u1 ? u1.edit! : undefined,
+      { id: row.id, field: 'display', value: 1290 },
+      ratesBefore,
+    );
+    const eUsdPinned = 'edit' in u2 ? u2.edit! : undefined;
+    expect(eUsdPinned?.rate).toBe(20);
+    const ratesAMoved: SheetRate[] = [
+      { id: 1, name: 'A', rate: 21, isDefault: true },
+      { id: 2, name: 'B', rate: 19.5, isDefault: false },
+    ];
+    const freshA = makePrice({
+      id: 'p1',
+      dollarRateId: 1,
+      price: '60',
+      priceInTmt: '1260',
+      displayPriceTmt: '1260',
+    });
+    const rebasedUsdPinned = rebase(
+      { p1: eUsdPinned! },
+      makeMap([freshA]),
+      ratesAMoved,
+    );
+    expect(rebasedUsdPinned.p1).toEqual({
+      id: 'p1',
+      base: baseOf(freshA),
+      patch: { price: '65', priceInTmt: '1365', displayPriceTmt: '1290' },
+      rate: 21,
+      notice: 'repriced',
+    });
+
+    // A display-only edit with no rate still conflicts when the server reprices the row.
+    const rebasedDisplayOnly = rebase(
+      { p1: eDisplayOnly! },
+      makeMap([freshA]),
+      ratesAMoved,
+    );
+    expect(rebasedDisplayOnly.p1.notice).toBe('conflict');
+    expect(rebasedDisplayOnly.p1.theirs).toEqual(baseOf(freshA));
+
+    // When the pinned display matches base.displayPriceTmt (so displayPriceTmt is omitted
+    // from the patch), rebase still preserves regularPriceOf(edit.base) as pinned.
+    const pinnedBaseRow = makePrice({
+      id: 'p2',
+      dollarRateId: 1,
+      price: '60',
+      priceInTmt: '1200',
+      displayPriceTmt: '1290',
+    });
+    const pb1 = changeCell(
+      pinnedBaseRow,
+      undefined,
+      { id: pinnedBaseRow.id, field: 'rate', value: 2 },
+      ratesBefore,
+    );
+    const pb2 = changeCell(
+      pinnedBaseRow,
+      'edit' in pb1 ? pb1.edit! : undefined,
+      { id: pinnedBaseRow.id, field: 'display', value: 1290 },
+      ratesBefore,
+    );
+    const ePinnedFromBase = 'edit' in pb2 ? pb2.edit! : undefined;
+    expect(ePinnedFromBase?.patch).toEqual({
+      dollarRateId: 2,
+      priceInTmt: '1170',
+    });
+    expect(ePinnedFromBase?.rate).toBe(19.5);
+    const rebasedFromBase = rebase(
+      { p2: ePinnedFromBase! },
+      makeMap([pinnedBaseRow]),
+      ratesAfter,
+    );
+    expect(rebasedFromBase.p2).toEqual({
+      id: 'p2',
+      base: baseOf(pinnedBaseRow),
+      patch: { dollarRateId: 2, priceInTmt: '1200', displayPriceTmt: '1290' },
+      rate: 20,
+      notice: 'repriced',
+    });
+  });
+
+  it('treats null dollarRateId as the default rate when rebasing and checking conflicts', () => {
+    const ratesBefore: SheetRate[] = [
+      { id: 1, name: 'Default', rate: 19.5, isDefault: true },
+      { id: 2, name: 'Bazar', rate: 25, isDefault: false },
+    ];
+    const ratesAfter: SheetRate[] = [
+      { id: 1, name: 'Default', rate: 20, isDefault: true },
+      { id: 2, name: 'Bazar', rate: 25, isDefault: false },
+    ];
+    const baseRow = makePrice({
+      id: 'p1',
+      dollarRateId: null,
+      price: '10',
+      priceInTmt: '195',
+      displayPriceTmt: '200',
+    });
+    const res = changeCell(
+      baseRow,
+      undefined,
+      { id: baseRow.id, field: 'usd', value: 12 },
+      ratesBefore,
+    );
+    const edit = 'edit' in res ? res.edit! : undefined;
+    expect(edit?.rate).toBe(19.5);
+
+    // Default rate (id 1) moves to 20 and server row now has dollarRateId: 1.
+    const freshDefault = makePrice({
+      id: 'p1',
+      dollarRateId: 1,
+      price: '10',
+      priceInTmt: '200',
+      displayPriceTmt: '200',
+    });
+    const rebased = rebase({ p1: edit! }, makeMap([freshDefault]), ratesAfter);
+    expect(rebased.p1).toEqual({
+      id: 'p1',
+      base: baseOf(freshDefault),
+      patch: { price: '12', priceInTmt: '240', displayPriceTmt: '240' },
+      source: 'usd',
+      rate: 20,
+      notice: 'repriced',
+    });
+
+    // Moving to a non-default rate (id 2) still conflicts.
+    const freshOther = makePrice({
+      id: 'p1',
+      dollarRateId: 2,
+      price: '10',
+      priceInTmt: '250',
+      displayPriceTmt: '250',
+    });
+    const conflicted = rebase({ p1: edit! }, makeMap([freshOther]), ratesAfter);
+    expect(conflicted.p1.notice).toBe('conflict');
+    expect(conflicted.p1.theirs).toEqual(baseOf(freshOther));
+
+    // Direct hasConflict check with defaultRateId.
+    const sameMoneyDefault = makePrice({
+      id: 'p1',
+      dollarRateId: 1,
+      price: '10',
+      priceInTmt: '195',
+      displayPriceTmt: '200',
+    });
+    expect(
+      hasConflict(
+        baseOf(baseRow),
+        baseOf(sameMoneyDefault),
+        { price: '12' },
+        1,
+      ),
+    ).toBe(false);
+    expect(
+      hasConflict(baseOf(baseRow), baseOf(freshOther), { price: '12' }, 1),
+    ).toBe(true);
+  });
 });
 
 describe('keepMine', () => {
@@ -1587,6 +1883,40 @@ describe('keepMine', () => {
       theirs: baseOf(currentRow),
     };
     expect(keepMine(edit, currentRow, RATES)).toBeNull();
+  });
+
+  it('preserves a pinned shown price in keepMine while updating priceInTmt', () => {
+    const oldRow = makePrice({
+      id: 'p1',
+      dollarRateId: 1,
+      price: '60',
+      priceInTmt: '1200',
+      displayPriceTmt: '1200',
+    });
+    const currentRow = makePrice({
+      id: 'p1',
+      dollarRateId: 1,
+      price: '62',
+      priceInTmt: '1302',
+      displayPriceTmt: '1310',
+    });
+    const newRates: SheetRate[] = [
+      { id: 1, name: 'Default', rate: 21, isDefault: true },
+    ];
+    const edit: SheetEdit = {
+      id: 'p1',
+      base: baseOf(oldRow),
+      patch: { price: '65', priceInTmt: '1300', displayPriceTmt: '1290' },
+      rate: 20,
+      notice: 'conflict',
+      theirs: baseOf(currentRow),
+    };
+    expect(keepMine(edit, currentRow, newRates)).toEqual({
+      id: 'p1',
+      base: baseOf(currentRow),
+      patch: { price: '65', priceInTmt: '1365', displayPriceTmt: '1290' },
+      rate: 21,
+    });
   });
 });
 
@@ -1658,6 +1988,10 @@ describe('reviewReasons', () => {
         toTmt: '270',
         fromUsd: '10',
         toUsd: '13.5',
+        fromShown: '200',
+        toShown: '270',
+        fromSale: null,
+        toSale: null,
       },
       {
         id: 'sale-ends',
@@ -1667,6 +2001,94 @@ describe('reviewReasons', () => {
         toTmt: '170',
         fromUsd: '10',
         toUsd: '8.5',
+        fromShown: '200',
+        toShown: '170',
+        fromSale: '180',
+        toSale: null,
+      },
+    ]);
+  });
+
+  it('flags big shown and sale price changes, ignores normal 10% sales and cleared sales', () => {
+    const pShown = makePrice({
+      id: 'shown-drop',
+      price: '60',
+      priceInTmt: '1200',
+      displayPriceTmt: '1290',
+    });
+    const pBigSale = makePrice({
+      id: 'big-sale',
+      price: '60',
+      priceInTmt: '1200',
+      displayPriceTmt: '1290',
+    });
+    const pNormalSale = makePrice({
+      id: 'normal-sale',
+      price: '60',
+      priceInTmt: '1200',
+      displayPriceTmt: '1290',
+    });
+    const pClearBigSale = makePrice({
+      id: 'clear-big-sale',
+      price: '60',
+      priceInTmt: '1200',
+      displayPriceTmt: '1290',
+      salePriceTmt: '129',
+    });
+
+    const edits: SheetEdits = {
+      'shown-drop': {
+        id: 'shown-drop',
+        base: baseOf(pShown),
+        patch: { displayPriceTmt: '129' },
+      },
+      'big-sale': {
+        id: 'big-sale',
+        base: baseOf(pBigSale),
+        patch: { salePriceTmt: '129' },
+      },
+      'normal-sale': {
+        id: 'normal-sale',
+        base: baseOf(pNormalSale),
+        patch: { salePriceTmt: '1161' },
+      },
+      'clear-big-sale': {
+        id: 'clear-big-sale',
+        base: baseOf(pClearBigSale),
+        patch: { salePriceTmt: null },
+      },
+    };
+
+    const reasons = reviewReasons(
+      edits,
+      makeMap([pShown, pBigSale, pNormalSale, pClearBigSale]),
+    );
+    expect(reasons).toEqual([
+      {
+        id: 'shown-drop',
+        big: true,
+        saleEnds: false,
+        fromTmt: '1200',
+        toTmt: '1200',
+        fromUsd: '60',
+        toUsd: '60',
+        fromShown: '1290',
+        toShown: '129',
+        fromSale: null,
+        toSale: null,
+      },
+      {
+        id: 'big-sale',
+        big: true,
+        saleEnds: false,
+        fromTmt: '1200',
+        toTmt: '1200',
+        fromUsd: '60',
+        toUsd: '60',
+        fromShown: '1290',
+        toShown: '1290',
+        fromSale: null,
+        toSale: '129',
       },
     ]);
   });

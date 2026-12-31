@@ -25,6 +25,7 @@ export interface PickMenuProps {
   open: boolean;
   field: 'rate' | 'category' | null;
   ids: string[];
+  current: number | string | null | undefined;
   anchor: PickAnchor | null;
   rates: SheetRate[];
   categories: CategoryOption[];
@@ -40,10 +41,19 @@ interface PickOption {
   hint?: string;
 }
 
+function initialIndex(
+  options: PickOption[],
+  current: number | string | null | undefined,
+): number {
+  if (current === undefined) return -1;
+  return options.findIndex((opt) => opt.value === current);
+}
+
 export default function PickMenu({
   open,
   field,
   ids,
+  current,
   anchor,
   rates,
   categories,
@@ -52,8 +62,11 @@ export default function PickMenu({
 }: PickMenuProps) {
   const t = useTranslations();
   const [search, setSearch] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [scrollSeq, setScrollSeq] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const optionRefs = useRef<(HTMLElement | null)[]>([]);
+  const lastScrolledSeqRef = useRef(0);
 
   const options = useMemo<PickOption[]>(() => {
     if (field === 'rate') {
@@ -90,10 +103,16 @@ export default function PickMenu({
     return options.filter((opt) => opt.label.toLowerCase().includes(q));
   }, [options, search]);
 
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const currentRef = useRef(current);
+  currentRef.current = current;
+
   useEffect(() => {
     if (!open) return undefined;
     setSearch('');
-    setActiveIndex(0);
+    setActiveIndex(initialIndex(optionsRef.current, currentRef.current));
+    setScrollSeq((n) => n + 1);
     const timer = setTimeout(() => {
       inputRef.current?.focus();
     }, 0);
@@ -102,12 +121,20 @@ export default function PickMenu({
 
   useEffect(() => {
     if (activeIndex >= filtered.length) {
-      setActiveIndex(Math.max(0, filtered.length - 1));
+      setActiveIndex(filtered.length - 1);
     }
   }, [activeIndex, filtered.length]);
 
+  useEffect(() => {
+    if (!open || scrollSeq === lastScrolledSeqRef.current) return;
+    lastScrolledSeqRef.current = scrollSeq;
+    if (activeIndex >= 0) {
+      optionRefs.current[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [open, activeIndex, scrollSeq]);
+
   const commit = (option: PickOption) => {
-    if (field == null || ids.length === 0) {
+    if (field == null || ids.length === 0 || option.value === current) {
       onClose();
       return;
     }
@@ -155,24 +182,30 @@ export default function PickMenu({
           placeholder={t('search')}
           value={search}
           onChange={(e) => {
-            setSearch(e.target.value);
-            setActiveIndex(0);
+            const next = e.target.value;
+            setSearch(next);
+            setActiveIndex(
+              next.trim() === '' ? initialIndex(options, current) : 0,
+            );
           }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
+              if (filtered.length === 0) return;
               setActiveIndex((prev) =>
-                filtered.length === 0 ? 0 : (prev + 1) % filtered.length,
+                prev < 0 ? 0 : (prev + 1) % filtered.length,
               );
+              setScrollSeq((n) => n + 1);
             } else if (e.key === 'ArrowUp') {
               e.preventDefault();
+              if (filtered.length === 0) return;
               setActiveIndex((prev) =>
-                filtered.length === 0
-                  ? 0
-                  : (prev - 1 + filtered.length) % filtered.length,
+                prev <= 0 ? filtered.length - 1 : prev - 1,
               );
+              setScrollSeq((n) => n + 1);
             } else if (e.key === 'Enter') {
               e.preventDefault();
+              if (e.repeat || activeIndex < 0) return;
               if (filtered[activeIndex] != null) {
                 commit(filtered[activeIndex]);
               }
@@ -202,6 +235,9 @@ export default function PickMenu({
         {filtered.map((option, index) => (
           <ListItemButton
             key={option.key}
+            ref={(el) => {
+              optionRefs.current[index] = el;
+            }}
             role="option"
             selected={index === activeIndex}
             aria-selected={index === activeIndex}

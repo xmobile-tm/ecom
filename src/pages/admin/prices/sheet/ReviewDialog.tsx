@@ -57,6 +57,8 @@ export default function ReviewDialog({
                 <TableCell>{t('priceColumnName')}</TableCell>
                 <TableCell align="right">MANAT</TableCell>
                 <TableCell align="right">USD</TableCell>
+                <TableCell align="right">{t('priceColumnDisplay')}</TableCell>
+                <TableCell align="right">{t('salePrice')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -94,6 +96,29 @@ export default function ReviewDialog({
                       }}
                     >
                       {reason.fromUsd} → <strong>{reason.toUsd}</strong>
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {reason.fromShown} → <strong>{reason.toShown}</strong>
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {reason.fromSale != null || reason.toSale != null ? (
+                        <>
+                          {reason.fromSale ?? '—'} →{' '}
+                          <strong>{reason.toSale ?? '—'}</strong>
+                        </>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import dbClient from '@/lib/dbClient';
 import {
+  findDefaultRate,
   rateForPrice,
   recomputedPriceFields,
   type RateLike,
@@ -16,7 +17,11 @@ import {
   type PriceBase,
   type PriceSheetPatch,
 } from '@/lib/priceSheetSave';
-import { updatePrices, type PriceEdit } from '@/lib/priceWrites';
+import {
+  resyncWrittenPrices,
+  updatePrices,
+  type PriceEdit,
+} from '@/lib/priceWrites';
 import addCors from '@/pages/api/utils/addCors';
 import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
 import { salePriceOf, type PriceRowLike } from '@/pages/lib/priceDisplay';
@@ -197,17 +202,23 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
   }
 
   const saveEdits = async () => {
-    const currentRows = (await dbClient.prices.findMany({
-      where: { id: { in: edits.map((edit) => edit.id) } },
-      include: PRODUCT_INCLUDE,
-    })) as PriceWithOwner[];
+    const [currentRowsRaw, rates] = await Promise.all([
+      dbClient.prices.findMany({
+        where: { id: { in: edits.map((edit) => edit.id) } },
+        include: PRODUCT_INCLUDE,
+      }),
+      dbClient.dollarRate.findMany({ where: { currency: 'TMT' } }),
+    ]);
+    const currentRows = currentRowsRaw as PriceWithOwner[];
     const currentById = new Map(currentRows.map((row) => [row.id, row]));
+    const defaultRateId = findDefaultRate(rates)?.id ?? null;
 
     const missing: string[] = [];
     const conflicts: PriceWithOwner[] = [];
     const saleInvalid: string[] = [];
     const choiceGone: string[] = [];
     const savedIds: string[] = [];
+    const appliedIds: string[] = [];
     const candidates: Array<{
       id: string;
       current: PriceWithOwner;
@@ -226,10 +237,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       const currentBase = baseOf(row);
       if (isApplied(currentBase, patch)) {
         savedIds.push(id);
+        appliedIds.push(id);
         return;
       }
 
-      if (hasConflict(base, currentBase, patch)) {
+      if (hasConflict(base, currentBase, patch, defaultRateId)) {
         conflicts.push(row);
         return;
       }
@@ -237,14 +249,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       candidates.push({ id, current: row, patch, rate });
     });
 
-    const needsRates = candidates.some(
-      ({ patch, rate }) =>
-        patch.dollarRateId != null ||
-        rate !== undefined ||
-        (patch.salePriceTmt != null &&
-          patch.dollarRateId !== undefined &&
-          patch.priceInTmt === undefined),
-    );
     const categoryIds = [
       ...new Set(
         candidates
@@ -253,17 +257,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
       ),
     ];
 
-    const [rates, validCategories] = await Promise.all([
-      needsRates
-        ? dbClient.dollarRate.findMany({ where: { currency: 'TMT' } })
-        : Promise.resolve<RateLike[]>([]),
+    const validCategories =
       categoryIds.length > 0
-        ? dbClient.category.findMany({
+        ? await dbClient.category.findMany({
             where: { id: { in: categoryIds }, deletedAt: null },
             select: { id: true },
           })
-        : Promise.resolve<Array<{ id: string }>>([]),
-    ]);
+        : [];
 
     const validRateIds = new Set(rates.map((rate) => rate.id));
     const validCategoryIds = new Set(validCategories.map((cat) => cat.id));
@@ -309,6 +309,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse<ResponseApi>) {
         via: 'price-sheet',
       });
       if (status !== 200) return res.status(status).json(body);
+    }
+
+    if (appliedIds.length > 0) {
+      await resyncWrittenPrices(appliedIds, res);
     }
 
     let saved: PriceWithOwner[];

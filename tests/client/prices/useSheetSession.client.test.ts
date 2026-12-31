@@ -2143,6 +2143,453 @@ describe('useSheetSession', () => {
     expect(result.current.edits.p2?.patch.priceInTmt).toBe('300');
     expect(result.current.edits.p2?.rate).toBe(25);
   });
+
+  it('suppresses repeated queued messages on 20s retries after clearMessage, then shows saved when online', async () => {
+    vi.useFakeTimers();
+    const p1 = makePrice('p1', { name: 'Retry Quiet' });
+    let failNetwork = false;
+
+    fetchMock.mockImplementation(async ({ path, method }) => {
+      if (failNetwork) throw new Error('Server unreachable');
+      if (path === '/api/prices' && method === 'GET') {
+        return { success: true, data: [p1] };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        return {
+          success: true,
+          data: {
+            saved: [{ ...p1, name: 'Saved Later' }],
+            conflicts: [],
+            missing: [],
+            saleInvalid: [],
+          },
+        };
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.status).toBe('ready');
+
+    failNetwork = true;
+    act(() => {
+      result.current.change([
+        { id: 'p1', field: 'name', value: 'Saved Later' },
+      ]);
+    });
+    act(() => {
+      result.current.save();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.message).toEqual({ key: 'queued' });
+    expect(result.current.queuedCount).toBe(1);
+
+    act(() => {
+      result.current.clearMessage();
+    });
+    expect(result.current.message).toBeNull();
+
+    // Several 20s retries while unreachable must leave message null.
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(result.current.message).toBeNull();
+      expect(result.current.queuedCount).toBe(1);
+    }
+
+    // Once reachable, the next retry shows saved.
+    failNetwork = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.message).toEqual({ key: 'saved', count: 1 });
+  });
+
+  it('suppresses repeated saveFailed messages for held serverError rows on 20s retries and shows saved when others save', async () => {
+    vi.useFakeTimers();
+    const p1 = makePrice('p1', { name: 'Row 1' });
+    const p2 = makePrice('p2', { name: 'Row 2' });
+    let mode: 'allServerError' | 'p1SavesP2ServerError' | 'allOk' =
+      'allServerError';
+
+    fetchMock.mockImplementation(async ({ path, method, body }) => {
+      if (path === '/api/prices' && method === 'GET') {
+        return { success: true, data: [p1, p2] };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        const items = body.edits as Array<{ id: string }>;
+        if (mode === 'allServerError') {
+          return { success: false, message: SHEET_SERVER_ERROR };
+        }
+        if (mode === 'p1SavesP2ServerError') {
+          if (items.some((e) => e.id === 'p2')) {
+            return { success: false, message: SHEET_SERVER_ERROR };
+          }
+          return {
+            success: true,
+            data: {
+              saved: [{ ...p1, name: 'Row 1 Updated' }],
+              conflicts: [],
+              missing: [],
+              saleInvalid: [],
+            },
+          };
+        }
+        return {
+          success: true,
+          data: {
+            saved: items.map((item) => ({
+              ...(item.id === 'p1' ? p1 : p2),
+              name: `${item.id} Updated`,
+            })),
+            conflicts: [],
+            missing: [],
+            saleInvalid: [],
+          },
+        };
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.status).toBe('ready');
+
+    act(() => {
+      result.current.change([
+        { id: 'p1', field: 'name', value: 'Row 1 Updated' },
+        { id: 'p2', field: 'name', value: 'Row 2 Updated' },
+      ]);
+    });
+    act(() => {
+      result.current.save();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.message).toEqual({ key: 'saveFailed' });
+    expect(result.current.queuedCount).toBe(2);
+
+    act(() => {
+      result.current.clearMessage();
+    });
+    expect(result.current.message).toBeNull();
+
+    // Repeated 20s retries returning SHEET_SERVER_ERROR stay quiet.
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(result.current.message).toBeNull();
+      expect(result.current.queuedCount).toBe(2);
+    }
+
+    // One row saves while the other is still held with serverError -> shows saved.
+    mode = 'p1SavesP2ServerError';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.message).toEqual({ key: 'saved', count: 1 });
+    expect(result.current.queuedCount).toBe(1);
+
+    // Clear and retry while p2 alone still hits serverError -> stays quiet.
+    act(() => {
+      result.current.clearMessage();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.message).toBeNull();
+    expect(result.current.queuedCount).toBe(1);
+
+    // p2 finally succeeds -> shows saved.
+    mode = 'allOk';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.message).toEqual({ key: 'saved', count: 1 });
+  });
+
+  it('still shows saveFailed when a row is rejected and unqueued during a 20s retry', async () => {
+    vi.useFakeTimers();
+    const p1 = makePrice('p1', { name: 'Bad Row' });
+    let rejectRow = false;
+
+    fetchMock.mockImplementation(async ({ path, method }) => {
+      if (path === '/api/prices' && method === 'GET') {
+        return { success: true, data: [p1] };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        if (!rejectRow) {
+          return { success: false, message: SHEET_SERVER_ERROR };
+        }
+        return { success: false, message: 'Validation failed' };
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.status).toBe('ready');
+
+    act(() => {
+      result.current.change([{ id: 'p1', field: 'name', value: 'Edited' }]);
+    });
+    act(() => {
+      result.current.save();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.message).toEqual({ key: 'saveFailed' });
+    expect(result.current.queuedCount).toBe(1);
+
+    act(() => {
+      result.current.clearMessage();
+    });
+    expect(result.current.message).toBeNull();
+
+    // Next 20s retry rejects and unqueues the row -> must show saveFailed.
+    rejectRow = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.message).toEqual({ key: 'saveFailed' });
+  });
+
+  it('still shows needsAttention during a 20s retry when a conflict occurs', async () => {
+    vi.useFakeTimers();
+    const p1 = makePrice('p1', { name: 'Orig' });
+    const serverP1 = makePrice('p1', { name: 'Changed By Other' });
+    let failNetwork = false;
+    let conflicted = false;
+
+    fetchMock.mockImplementation(async ({ path, method }) => {
+      if (failNetwork) throw new Error('Offline');
+      if (path === '/api/prices' && method === 'GET') {
+        return { success: true, data: conflicted ? [serverP1] : [p1] };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        conflicted = true;
+        return {
+          success: true,
+          data: {
+            saved: [],
+            conflicts: [serverP1],
+            missing: [],
+            saleInvalid: [],
+          },
+        };
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.status).toBe('ready');
+
+    failNetwork = true;
+    act(() => {
+      result.current.change([{ id: 'p1', field: 'name', value: 'Mine' }]);
+    });
+    act(() => {
+      result.current.save();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.message).toEqual({ key: 'queued' });
+
+    act(() => {
+      result.current.clearMessage();
+    });
+    failNetwork = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.message).toEqual({
+      key: 'needsAttention',
+      count: 1,
+    });
+  });
+
+  it('shows saved during a 20s retry when one row saves and two held rows abort on serverError', async () => {
+    vi.useFakeTimers();
+    const p1 = makePrice('p1', { name: 'Row 1' });
+    const p2 = makePrice('p2', { name: 'Row 2' });
+    const p3 = makePrice('p3', { name: 'Row 3' });
+    let phase: 'allFail' | 'p1Saves' = 'allFail';
+
+    fetchMock.mockImplementation(async ({ path, method, body }) => {
+      if (path === '/api/prices' && method === 'GET') {
+        return { success: true, data: [p1, p2, p3] };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        const items = body.edits as Array<{ id: string }>;
+        if (phase === 'allFail') {
+          return { success: false, message: SHEET_SERVER_ERROR };
+        }
+        if (items.length === 1 && items[0].id === 'p1') {
+          return {
+            success: true,
+            data: {
+              saved: [{ ...p1, name: 'Row 1 Updated' }],
+              conflicts: [],
+              missing: [],
+              saleInvalid: [],
+            },
+          };
+        }
+        return { success: false, message: SHEET_SERVER_ERROR };
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.status).toBe('ready');
+
+    act(() => {
+      result.current.change([
+        { id: 'p1', field: 'name', value: 'Row 1 Updated' },
+        { id: 'p2', field: 'name', value: 'Row 2 Updated' },
+        { id: 'p3', field: 'name', value: 'Row 3 Updated' },
+      ]);
+    });
+    act(() => {
+      result.current.save();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.message).toEqual({ key: 'saveFailed' });
+    expect(result.current.queuedCount).toBe(3);
+
+    act(() => {
+      result.current.clearMessage();
+    });
+    phase = 'p1Saves';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.message).toEqual({ key: 'saved', count: 1 });
+    expect(result.current.queuedCount).toBe(2);
+  });
+
+  it('shows saved during a 20s retry when the first chunk saves 25 edits and the second fails with a connection error', async () => {
+    vi.useFakeTimers();
+    const allPrices = Array.from({ length: 26 }, (_, i) =>
+      makePrice(`p${i + 1}`, { name: `Phone ${i + 1}` }),
+    );
+    let phase: 'offline' | 'partialRetry' = 'offline';
+    let retryPostCount = 0;
+
+    fetchMock.mockImplementation(async ({ path, method, body }) => {
+      if (path === '/api/prices' && method === 'GET') {
+        if (phase === 'offline' && fetchMock.mock.calls.length > 2) {
+          throw new Error('Offline');
+        }
+        return { success: true, data: allPrices };
+      }
+      if (path === '/api/prices/rate' && method === 'GET') {
+        return { success: true, data: rawRates };
+      }
+      if (path === '/api/prices/sheet' && method === 'POST') {
+        if (phase === 'offline') {
+          throw new Error('Offline');
+        }
+        retryPostCount += 1;
+        if (retryPostCount === 1) {
+          const items = body.edits as Array<{
+            id: string;
+            patch: { name?: string };
+          }>;
+          const saved = items.map((item) => ({
+            ...allPrices.find((p) => p.id === item.id)!,
+            name: item.patch.name ?? 'saved',
+          }));
+          return {
+            success: true,
+            data: {
+              saved,
+              conflicts: [],
+              missing: [],
+              saleInvalid: [],
+            },
+          };
+        }
+        throw new Error('Connection dropped on chunk 2');
+      }
+      return { success: true };
+    });
+
+    const { result } = renderHook(() => useSheetSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.status).toBe('ready');
+
+    act(() => {
+      result.current.change(
+        allPrices.map((p, idx) => ({
+          id: p.id,
+          field: 'name',
+          value: `Edited ${idx + 1}`,
+        })),
+      );
+    });
+    act(() => {
+      result.current.save();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.message).toEqual({ key: 'queued' });
+    expect(result.current.queuedCount).toBe(26);
+
+    act(() => {
+      result.current.clearMessage();
+    });
+    phase = 'partialRetry';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.message).toEqual({ key: 'saved', count: 25 });
+  });
 });
 
 describe('keepOfflineCopy', () => {

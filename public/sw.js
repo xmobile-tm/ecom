@@ -25,6 +25,7 @@ try {
 const CACHE_NAME = 'xmobile-notifications-v1';
 const SHEET_CACHE = 'xmobile-price-sheet-v1';
 const SHEET_ASSETS_PREFIX = '/__price-sheet-assets';
+const SHEET_PREV_ASSETS_PREFIX = '/__price-sheet-prev-assets';
 const SHEET_ASSET_DIR = '/_next/static/';
 const SHEET_PATH_RE = /^(?:\/(?:en|ru|tk|ch|tr))?\/admin\/prices\/sheet$/;
 const MAX_SHEET_ASSETS = 300;
@@ -575,6 +576,26 @@ async function isSheetCurrent(sheetPath, extraAssets) {
   });
 }
 
+async function addManifestAssets(cache, key, origin, keep) {
+  const manifestRes = await cache.match(key);
+  if (!manifestRes) {
+    return;
+  }
+  try {
+    const list = await manifestRes.json();
+    if (Array.isArray(list)) {
+      for (let j = 0; j < list.length; j += 1) {
+        const normalized = normalizeSheetAsset(list[j], origin);
+        if (normalized) {
+          keep.add(normalized);
+        }
+      }
+    }
+  } catch (e) {
+    // Ignore unreadable manifest
+  }
+}
+
 async function pruneSheetAssets(cache, currentAssets, origin) {
   const keep = new Set(currentAssets);
   const allKeys = await cache.keys();
@@ -589,19 +610,18 @@ async function pruneSheetAssets(cache, currentAssets, origin) {
 
   const sheetPaths = Array.from(storedSheetPaths);
   for (let i = 0; i < sheetPaths.length; i += 1) {
-    const manifestRes = await cache.match(SHEET_ASSETS_PREFIX + sheetPaths[i]);
-    if (!manifestRes) {
-      continue;
-    }
-    const list = await manifestRes.json();
-    if (Array.isArray(list)) {
-      for (let j = 0; j < list.length; j += 1) {
-        const normalized = normalizeSheetAsset(list[j], origin);
-        if (normalized) {
-          keep.add(normalized);
-        }
-      }
-    }
+    await addManifestAssets(
+      cache,
+      SHEET_ASSETS_PREFIX + sheetPaths[i],
+      origin,
+      keep,
+    );
+    await addManifestAssets(
+      cache,
+      SHEET_PREV_ASSETS_PREFIX + sheetPaths[i],
+      origin,
+      keep,
+    );
   }
 
   for (let i = 0; i < allKeys.length; i += 1) {
@@ -639,21 +659,30 @@ async function cachePriceSheet(sheetPath, extraAssets) {
 
     // Same deploy (identical HTML): keep previously cached dynamic chunks from
     // the manifest so a background navigation refresh does not prune them.
+    // New deploy (HTML changed): keep one previous build for the open page.
     let prevAssets = [];
+    let prevBuildAssets = null;
     const prevHtmlRes = await cache.match(sheetPath);
-    if (prevHtmlRes && (await prevHtmlRes.text()) === htmlText) {
+    if (prevHtmlRes) {
+      const prevHtmlText = await prevHtmlRes.text();
       const prevManifestRes = await cache.match(
         SHEET_ASSETS_PREFIX + sheetPath,
       );
+      let existingManifest = [];
       if (prevManifestRes) {
         try {
           const parsed = await prevManifestRes.json();
           if (Array.isArray(parsed)) {
-            prevAssets = parsed;
+            existingManifest = parsed;
           }
         } catch (e) {
-          prevAssets = [];
+          existingManifest = [];
         }
+      }
+      if (prevHtmlText === htmlText) {
+        prevAssets = existingManifest;
+      } else {
+        prevBuildAssets = existingManifest;
       }
     }
 
@@ -689,6 +718,14 @@ async function cachePriceSheet(sheetPath, extraAssets) {
     await Promise.all(
       fetched.map(([assetUrl, res]) => cache.put(assetUrl, res)),
     );
+    if (prevBuildAssets !== null) {
+      await cache.put(
+        SHEET_PREV_ASSETS_PREFIX + sheetPath,
+        new Response(JSON.stringify(prevBuildAssets), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    }
     await cache.put(sheetPath, htmlRes);
     await cache.put(
       SHEET_ASSETS_PREFIX + sheetPath,

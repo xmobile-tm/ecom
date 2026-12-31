@@ -607,10 +607,10 @@ describe('public/sw.js price sheet offline support', () => {
     releaseV2();
     await nav1.waitForBackground();
 
-    // Background refresh replaced v1 with v2 and pruned v1.js
+    // Background refresh replaced HTML with v2 while keeping v1.js for the open page
     const cache = await cacheStorage.open(SHEET_CACHE);
     expect(await cache.match('/_next/static/chunks/v2.js')).toBeDefined();
-    expect(await cache.match('/_next/static/chunks/v1.js')).toBeUndefined();
+    expect(await cache.match('/_next/static/chunks/v1.js')).toBeDefined();
 
     const nav2 = dispatchFetch({
       url: `${ORIGIN}/admin/prices/sheet`,
@@ -923,10 +923,18 @@ describe('public/sw.js price sheet offline support', () => {
       async (input) => {
         const url = typeof input === 'string' ? input : input.url;
         if (url === '/ru/admin/prices/sheet') {
+          if (ruVersion === 1) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/ru-v1.js"></script><script src="/_next/static/chunks/shared.js"></script>',
+            );
+          }
+          if (ruVersion === 2) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/ru-v2.js"></script><script src="/_next/static/chunks/shared.js"></script>',
+            );
+          }
           return htmlResponse(
-            ruVersion === 1
-              ? '<script src="/_next/static/chunks/ru-v1.js"></script><script src="/_next/static/chunks/shared.js"></script>'
-              : '<script src="/_next/static/chunks/ru-v2.js"></script><script src="/_next/static/chunks/shared.js"></script>',
+            '<script src="/_next/static/chunks/ru-v3.js"></script><script src="/_next/static/chunks/shared.js"></script>',
           );
         }
         if (url === '/en/admin/prices/sheet') {
@@ -949,7 +957,7 @@ describe('public/sw.js price sheet offline support', () => {
       assets: [],
     });
 
-    // Update /ru so ru-v1.js and ru-extra-v1.js are no longer referenced
+    // Update /ru to v2: v1 stays cached as the previous build
     advanceTime(FIVE_MINUTES_MS);
     ruVersion = 2;
     await dispatchMessage({
@@ -959,6 +967,24 @@ describe('public/sw.js price sheet offline support', () => {
     });
 
     const cache = await cacheStorage.open(SHEET_CACHE);
+    expect(cache.pathnames()).toEqual(
+      expect.arrayContaining([
+        '/_next/static/chunks/ru-v1.js',
+        '/_next/static/chunks/ru-extra-v1.js',
+        '/_next/static/chunks/ru-v2.js',
+        '/_next/static/chunks/ru-extra-v2.js',
+      ]),
+    );
+
+    // Update /ru to v3: v1 assets are pruned while v2, v3, shared, and /en assets remain
+    advanceTime(FIVE_MINUTES_MS);
+    ruVersion = 3;
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/ru/admin/prices/sheet',
+      assets: ['/_next/static/chunks/ru-extra-v3.js'],
+    });
+
     const keys = cache.pathnames();
     expect(keys).not.toContain('/_next/static/chunks/ru-v1.js');
     expect(keys).not.toContain('/_next/static/chunks/ru-extra-v1.js');
@@ -967,11 +993,14 @@ describe('public/sw.js price sheet offline support', () => {
         '/ru/admin/prices/sheet',
         '/en/admin/prices/sheet',
         '/__price-sheet-assets/ru/admin/prices/sheet',
+        '/__price-sheet-prev-assets/ru/admin/prices/sheet',
         '/__price-sheet-assets/en/admin/prices/sheet',
         '/_next/static/chunks/shared.js',
         '/_next/static/chunks/en-v1.js',
         '/_next/static/chunks/ru-v2.js',
         '/_next/static/chunks/ru-extra-v2.js',
+        '/_next/static/chunks/ru-v3.js',
+        '/_next/static/chunks/ru-extra-v3.js',
       ]),
     );
   });
@@ -1138,10 +1167,18 @@ describe('public/sw.js price sheet offline support', () => {
       async (input) => {
         const url = typeof input === 'string' ? input : input.url;
         if (url === '/admin/prices/sheet') {
+          if (version === 1) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/main-v1.js"></script>sheet-v1',
+            );
+          }
+          if (version === 2) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/main-v2.js"></script>sheet-v2',
+            );
+          }
           return htmlResponse(
-            version === 1
-              ? '<script src="/_next/static/chunks/main-v1.js"></script>sheet-v1'
-              : '<script src="/_next/static/chunks/main-v2.js"></script>sheet-v2',
+            '<script src="/_next/static/chunks/main-v3.js"></script>sheet-v3',
           );
         }
         return new Response(`asset:${url}`, { status: 200 });
@@ -1154,16 +1191,36 @@ describe('public/sw.js price sheet offline support', () => {
       assets: ['/_next/static/chunks/download-panel-v1.js'],
     });
 
-    // New deploy changes the HTML; background refresh must drop v1 chunks
+    // Deploy v2: v1 chunks are kept for the open page, but not added to v2's manifest
     version = 2;
-    const nav = dispatchFetch({
+    const navV2 = dispatchFetch({
       url: `${ORIGIN}/admin/prices/sheet`,
       mode: 'navigate',
     });
-    await nav.responsePromise!;
-    await nav.waitForBackground();
+    await navV2.responsePromise!;
+    await navV2.waitForBackground();
 
     const cache = await cacheStorage.open(SHEET_CACHE);
+    expect(await cache.match('/_next/static/chunks/main-v2.js')).toBeDefined();
+    expect(await cache.match('/_next/static/chunks/main-v1.js')).toBeDefined();
+    expect(
+      await cache.match('/_next/static/chunks/download-panel-v1.js'),
+    ).toBeDefined();
+    const v2Manifest = await (await cache.match(
+      '/__price-sheet-assets/admin/prices/sheet',
+    ))!.json();
+    expect(v2Manifest).toEqual(['/_next/static/chunks/main-v2.js']);
+
+    // Deploy v3: v1 chunks are now pruned while v2 and v3 remain
+    version = 3;
+    const navV3 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    await navV3.responsePromise!;
+    await navV3.waitForBackground();
+
+    expect(await cache.match('/_next/static/chunks/main-v3.js')).toBeDefined();
     expect(await cache.match('/_next/static/chunks/main-v2.js')).toBeDefined();
     expect(
       await cache.match('/_next/static/chunks/main-v1.js'),
@@ -1171,9 +1228,332 @@ describe('public/sw.js price sheet offline support', () => {
     expect(
       await cache.match('/_next/static/chunks/download-panel-v1.js'),
     ).toBeUndefined();
-    const manifest = await (await cache.match(
+  });
+
+  it('keeps v1 chunks for an open page across deploy v2, tolerates CACHE_PRICE_SHEET for 404 v1 files, and prunes v1-only files by deploy v4', async () => {
+    let version = 1;
+    const {
+      cacheStorage,
+      warnMock,
+      advanceTime,
+      dispatchMessage,
+      dispatchFetch,
+    } = loadServiceWorker(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/admin/prices/sheet') {
+        if (version === 1) {
+          return htmlResponse(
+            '<script src="/_next/static/chunks/main-v1.js"></script><script src="/_next/static/chunks/shared-v1-v2.js"></script>sheet-v1',
+          );
+        }
+        if (version === 2) {
+          return htmlResponse(
+            '<script src="/_next/static/chunks/main-v2.js"></script><script src="/_next/static/chunks/shared-v1-v2.js"></script>sheet-v2',
+          );
+        }
+        if (version === 3) {
+          return htmlResponse(
+            '<script src="/_next/static/chunks/main-v3.js"></script>sheet-v3',
+          );
+        }
+        return htmlResponse(
+          '<script src="/_next/static/chunks/main-v4.js"></script>sheet-v4',
+        );
+      }
+      // Server only serves chunks for the current deploy; older chunks return 404
+      if (version === 2 && url.includes('-v1.js')) {
+        return new Response('missing', { status: 404 });
+      }
+      if (version === 3 && !url.includes('-v3.js')) {
+        return new Response('missing', { status: 404 });
+      }
+      if (version === 4 && !url.includes('-v4.js')) {
+        return new Response('missing', { status: 404 });
+      }
+      return new Response(`asset:${url}`, { status: 200 });
+    });
+
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/lazy-v1.js'],
+    });
+
+    // Deploy v2: navigation returns cached v1 HTML and refreshes to v2 in the background
+    version = 2;
+    const navV2 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    expect(await (await navV2.responsePromise!).text()).toContain('sheet-v1');
+    await navV2.waitForBackground();
+
+    // Build B's manifest does not contain v1-only files after the deploy refresh
+    const cache = await cacheStorage.open(SHEET_CACHE);
+    const v2ManifestAfterNav = await (await cache.match(
       '/__price-sheet-assets/admin/prices/sheet',
     ))!.json();
-    expect(manifest).toEqual(['/_next/static/chunks/main-v2.js']);
+    expect(v2ManifestAfterNav).not.toContain('/_next/static/chunks/main-v1.js');
+    expect(v2ManifestAfterNav).not.toContain('/_next/static/chunks/lazy-v1.js');
+
+    // Open v1 page can still fetch both its main and lazy chunks from cache
+    const mainV1 = dispatchFetch({
+      url: `${ORIGIN}/_next/static/chunks/main-v1.js`,
+      referrer: `${ORIGIN}/admin/prices/sheet`,
+    });
+    expect(await (await mainV1.responsePromise!).text()).toBe(
+      'asset:/_next/static/chunks/main-v1.js',
+    );
+    const lazyV1 = dispatchFetch({
+      url: `${ORIGIN}/_next/static/chunks/lazy-v1.js`,
+      referrer: `${ORIGIN}/admin/prices/sheet`,
+    });
+    expect(await (await lazyV1.responsePromise!).text()).toBe(
+      'asset:/_next/static/chunks/lazy-v1.js',
+    );
+
+    // Open v1 page sends CACHE_PRICE_SHEET listing v1 files while server returns 404 for them
+    warnMock.mockClear();
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: [
+        '/_next/static/chunks/main-v1.js',
+        '/_next/static/chunks/lazy-v1.js',
+      ],
+    });
+    expect(warnMock).not.toHaveBeenCalled();
+
+    // Same-HTML refresh after TTL leaves the previous-build key untouched
+    advanceTime(FIVE_MINUTES_MS);
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: [],
+    });
+    expect(warnMock).not.toHaveBeenCalled();
+
+    const prevAssets = await (await cache.match(
+      '/__price-sheet-prev-assets/admin/prices/sheet',
+    ))!.json();
+    expect(prevAssets).toEqual(
+      expect.arrayContaining([
+        '/_next/static/chunks/main-v1.js',
+        '/_next/static/chunks/lazy-v1.js',
+      ]),
+    );
+
+    // Deploy v3: v2 chunks remain cached
+    version = 3;
+    warnMock.mockClear();
+    const navV3 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    expect(await (await navV3.responsePromise!).text()).toContain('sheet-v2');
+    await navV3.waitForBackground();
+
+    expect(await cache.match('/_next/static/chunks/main-v3.js')).toBeDefined();
+    expect(await cache.match('/_next/static/chunks/main-v2.js')).toBeDefined();
+    expect(
+      await cache.match('/_next/static/chunks/shared-v1-v2.js'),
+    ).toBeDefined();
+
+    // Deploy v4 with no v1 page open: v1-only files are gone while v3 and v4 remain
+    version = 4;
+    const navV4 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    expect(await (await navV4.responsePromise!).text()).toContain('sheet-v3');
+    await navV4.waitForBackground();
+
+    expect(await cache.match('/_next/static/chunks/main-v4.js')).toBeDefined();
+    expect(await cache.match('/_next/static/chunks/main-v3.js')).toBeDefined();
+    expect(
+      await cache.match('/_next/static/chunks/main-v1.js'),
+    ).toBeUndefined();
+    expect(
+      await cache.match('/_next/static/chunks/lazy-v1.js'),
+    ).toBeUndefined();
+  });
+
+  it('keeps a shared lazy chunk across v1 -> v2 -> v3 when v2 posts it and server returns 404 on v3', async () => {
+    let version = 1;
+    const { warnMock, dispatchMessage, dispatchFetch } = loadServiceWorker(
+      async (input) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (url === '/admin/prices/sheet') {
+          if (version === 1) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/main-v1.js"></script>sheet-v1',
+            );
+          }
+          if (version === 2) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/main-v2.js"></script>sheet-v2',
+            );
+          }
+          return htmlResponse(
+            '<script src="/_next/static/chunks/main-v3.js"></script>sheet-v3',
+          );
+        }
+        if (version === 3 && !url.includes('-v3.js')) {
+          return new Response('missing', { status: 404 });
+        }
+        return new Response(`asset:${url}`, { status: 200 });
+      },
+    );
+
+    // v1 posts lazy chunk shared.js
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/shared.js'],
+    });
+
+    // v2 is deployed and navigated
+    version = 2;
+    const navV2 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    await navV2.responsePromise!;
+    await navV2.waitForBackground();
+
+    // v2 page posts shared.js (same hash as in v1)
+    warnMock.mockClear();
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/shared.js'],
+    });
+    expect(warnMock).not.toHaveBeenCalled();
+
+    // v3 is deployed and navigated; server now returns 404 for shared.js
+    version = 3;
+    const navV3 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    expect(await (await navV3.responsePromise!).text()).toContain('sheet-v2');
+    await navV3.waitForBackground();
+
+    // Open v2 page must still get shared.js from cache
+    const sharedRes = dispatchFetch({
+      url: `${ORIGIN}/_next/static/chunks/shared.js`,
+      referrer: `${ORIGIN}/admin/prices/sheet`,
+    });
+    expect(await (await sharedRes.responsePromise!).text()).toBe(
+      'asset:/_next/static/chunks/shared.js',
+    );
+  });
+
+  it('succeeds when CACHE_PRICE_SHEET lists v1 files directly on deploy v2 while server returns 404 for them', async () => {
+    let version = 1;
+    const { cacheStorage, warnMock, advanceTime, dispatchMessage } =
+      loadServiceWorker(async (input) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (url === '/admin/prices/sheet') {
+          return htmlResponse(
+            version === 1
+              ? '<script src="/_next/static/chunks/main-v1.js"></script>sheet-v1'
+              : '<script src="/_next/static/chunks/main-v2.js"></script>sheet-v2',
+          );
+        }
+        if (version === 2 && url.includes('-v1.js')) {
+          return new Response('missing', { status: 404 });
+        }
+        return new Response(`asset:${url}`, { status: 200 });
+      });
+
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/lazy-v1.js'],
+    });
+
+    advanceTime(FIVE_MINUTES_MS);
+    version = 2;
+    warnMock.mockClear();
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: [
+        '/_next/static/chunks/main-v1.js',
+        '/_next/static/chunks/lazy-v1.js',
+      ],
+    });
+
+    expect(warnMock).not.toHaveBeenCalled();
+    const cache = await cacheStorage.open(SHEET_CACHE);
+    expect(await (await cache.match('/admin/prices/sheet'))!.text()).toContain(
+      'sheet-v2',
+    );
+    expect(await cache.match('/_next/static/chunks/main-v2.js')).toBeDefined();
+    expect(await cache.match('/_next/static/chunks/main-v1.js')).toBeDefined();
+    expect(await cache.match('/_next/static/chunks/lazy-v1.js')).toBeDefined();
+  });
+
+  it('leaves the previous build and current copy intact when a later deploy refresh fails', async () => {
+    let version = 1;
+    const { cacheStorage, warnMock, dispatchMessage, dispatchFetch } =
+      loadServiceWorker(async (input) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (url === '/admin/prices/sheet') {
+          if (version === 1) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/main-v1.js"></script>sheet-v1',
+            );
+          }
+          if (version === 2) {
+            return htmlResponse(
+              '<script src="/_next/static/chunks/main-v2.js"></script>sheet-v2',
+            );
+          }
+          return htmlResponse(
+            '<script src="/_next/static/chunks/main-v3.js"></script>sheet-v3',
+          );
+        }
+        if (url === '/_next/static/chunks/main-v3.js') {
+          return new Response('broken', { status: 500 });
+        }
+        return new Response(`asset:${url}`, { status: 200 });
+      });
+
+    await dispatchMessage({
+      type: 'CACHE_PRICE_SHEET',
+      path: '/admin/prices/sheet',
+      assets: ['/_next/static/chunks/lazy-v1.js'],
+    });
+
+    version = 2;
+    const navV2 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    await navV2.responsePromise!;
+    await navV2.waitForBackground();
+
+    version = 3;
+    warnMock.mockClear();
+    const navV3 = dispatchFetch({
+      url: `${ORIGIN}/admin/prices/sheet`,
+      mode: 'navigate',
+    });
+    expect(await (await navV3.responsePromise!).text()).toContain('sheet-v2');
+    await navV3.waitForBackground();
+
+    expect(warnMock).toHaveBeenCalled();
+    const cache = await cacheStorage.open(SHEET_CACHE);
+    expect(await (await cache.match('/admin/prices/sheet'))!.text()).toContain(
+      'sheet-v2',
+    );
+    expect(await cache.match('/_next/static/chunks/main-v2.js')).toBeDefined();
+    expect(await cache.match('/_next/static/chunks/main-v1.js')).toBeDefined();
+    expect(await cache.match('/_next/static/chunks/lazy-v1.js')).toBeDefined();
+    expect(
+      await cache.match('/_next/static/chunks/main-v3.js'),
+    ).toBeUndefined();
   });
 });

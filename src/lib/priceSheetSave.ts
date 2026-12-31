@@ -83,6 +83,7 @@ export function hasConflict(
   base: PriceBase,
   current: PriceBase,
   patch: PriceSheetPatch,
+  defaultRateId: number | null = null,
 ): boolean {
   const touchesMoney =
     patch.price !== undefined ||
@@ -94,7 +95,10 @@ export function hasConflict(
     if (!sameMoney(base.price, current.price)) return true;
     if (!sameMoney(base.priceInTmt, current.priceInTmt)) return true;
     if (!sameMoney(regularPriceOf(base), regularPriceOf(current))) return true;
-    if ((base.dollarRateId ?? null) !== (current.dollarRateId ?? null)) {
+    if (
+      (base.dollarRateId ?? defaultRateId) !==
+      (current.dollarRateId ?? defaultRateId)
+    ) {
       return true;
     }
   }

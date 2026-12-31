@@ -2,9 +2,10 @@ import handler from '@/pages/api/prices/sheet.page';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, updatePrices } = vi.hoisted(() => ({
+const { db, updatePrices, resyncWrittenPrices } = vi.hoisted(() => ({
   db: { price: '10' },
   updatePrices: vi.fn(),
+  resyncWrittenPrices: vi.fn(),
 }));
 
 // Columns that are empty on this row.
@@ -25,9 +26,12 @@ const row = () => ({
 });
 
 vi.mock('@/lib/dbClient', () => ({
-  default: { prices: { findMany: vi.fn(async () => [row()]) } },
+  default: {
+    prices: { findMany: vi.fn(async () => [row()]) },
+    dollarRate: { findMany: vi.fn(async () => []) },
+  },
 }));
-vi.mock('@/lib/priceWrites', () => ({ updatePrices }));
+vi.mock('@/lib/priceWrites', () => ({ updatePrices, resyncWrittenPrices }));
 vi.mock('@/pages/api/utils/staffAuth', () => ({
   requireStaffBearerAuth: vi.fn(async () => ({ userId: 'u1' })),
 }));
@@ -66,6 +70,8 @@ describe('POST /api/prices/sheet', () => {
   beforeEach(() => {
     db.price = '10';
     updatePrices.mockReset();
+    resyncWrittenPrices.mockReset();
+    resyncWrittenPrices.mockResolvedValue(undefined);
     updatePrices.mockImplementation(async (_userId, edits) => {
       await new Promise((resolve) => {
         setTimeout(resolve, 10);
@@ -91,5 +97,39 @@ describe('POST /api/prices/sheet', () => {
       message: 'serverError',
     });
     expect((await save('11')).data.saved).toHaveLength(1);
+  });
+
+  it('resyncs already-applied edits without calling updatePrices, and skips resync on a normal save', async () => {
+    expect((await save('11')).data.saved).toHaveLength(1);
+    expect(updatePrices).toHaveBeenCalledTimes(1);
+    expect(resyncWrittenPrices).not.toHaveBeenCalled();
+
+    expect((await save('11')).data.saved).toHaveLength(1);
+    expect(updatePrices).toHaveBeenCalledTimes(1);
+    expect(resyncWrittenPrices).toHaveBeenCalledTimes(1);
+    expect(resyncWrittenPrices).toHaveBeenCalledWith(['p1'], expect.anything());
+  });
+
+  it('returns serverError when resyncWrittenPrices throws, and retries it on the next save', async () => {
+    db.price = '11';
+    resyncWrittenPrices.mockRejectedValueOnce(new Error('sync failed'));
+
+    expect(await save('11')).toEqual({
+      success: false,
+      message: 'serverError',
+    });
+    expect((await save('11')).data.saved).toHaveLength(1);
+    expect(resyncWrittenPrices).toHaveBeenCalledTimes(2);
+    expect(resyncWrittenPrices).toHaveBeenNthCalledWith(
+      1,
+      ['p1'],
+      expect.anything(),
+    );
+    expect(resyncWrittenPrices).toHaveBeenNthCalledWith(
+      2,
+      ['p1'],
+      expect.anything(),
+    );
+    expect(updatePrices).not.toHaveBeenCalled();
   });
 });

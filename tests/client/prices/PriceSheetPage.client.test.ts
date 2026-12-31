@@ -3,6 +3,7 @@
 import enMessages from '@/i18n/en.json';
 import { baseOf } from '@/lib/priceSheetSave';
 import type { AddRateDialogProps } from '@/pages/admin/prices/sheet/AddRateDialog';
+import type { RenameRateDialogProps } from '@/pages/admin/prices/sheet/RenameRateDialog';
 import type {
   DownloadPanelProps,
   ExportActions,
@@ -10,6 +11,7 @@ import type {
 import PriceSheet, {
   formatSavedTime,
 } from '@/pages/admin/prices/sheet/PriceSheet';
+import ReviewDialog from '@/pages/admin/prices/sheet/ReviewDialog';
 import type { SheetGridProps } from '@/pages/admin/prices/sheet/SheetGrid';
 import type {
   CellChange,
@@ -20,6 +22,7 @@ import type {
 } from '@/pages/admin/prices/sheet/types';
 import type { UploadDialogProps } from '@/pages/admin/prices/sheet/UploadDialog';
 import type { SheetSession } from '@/pages/admin/prices/sheet/useSheetSession';
+import type { ReviewReason } from '@/pages/admin/prices/sheet/edits';
 import type { ExtendedCategory } from '@/pages/lib/types';
 import { createTheme, ThemeProvider } from '@mui/material';
 import {
@@ -133,6 +136,17 @@ vi.mock('@/pages/admin/prices/sheet/AddRateDialog', () => ({
         { type: 'button', onClick: props.onAdded },
         'Trigger rate added',
       ),
+    );
+  },
+}));
+
+vi.mock('@/pages/admin/prices/sheet/RenameRateDialog', () => ({
+  default: function MockRenameRateDialog(props: RenameRateDialogProps) {
+    if (props.rate == null) return null;
+    return React.createElement(
+      'div',
+      { role: 'dialog', 'data-testid': 'mock-rename-rate-dialog' },
+      props.rate.name,
     );
   },
 }));
@@ -505,6 +519,122 @@ describe('PriceSheet page', () => {
       expect(session.save).toHaveBeenCalledTimes(1);
     });
 
+    it('renders shown price and sale price columns in ReviewDialog', () => {
+      const reasons: ReviewReason[] = [
+        {
+          id: 'p1',
+          big: true,
+          saleEnds: false,
+          fromTmt: '1200',
+          toTmt: '2400',
+          fromUsd: '60',
+          toUsd: '120',
+          fromShown: '1200',
+          toShown: '2400',
+          fromSale: null,
+          toSale: null,
+        },
+        {
+          id: 'p2',
+          big: false,
+          saleEnds: true,
+          fromTmt: '1600',
+          toTmt: '2000',
+          fromUsd: '80',
+          toUsd: '100',
+          fromShown: '1600',
+          toShown: '2000',
+          fromSale: '1500',
+          toSale: null,
+        },
+        {
+          id: 'p3',
+          big: true,
+          saleEnds: false,
+          fromTmt: '1000',
+          toTmt: '1800',
+          fromUsd: '50',
+          toUsd: '90',
+          fromShown: '1000',
+          toShown: '1800',
+          fromSale: null,
+          toSale: '1500',
+        },
+      ];
+      const pricesById = new Map<string, SheetPrice>([
+        ['p1', samplePrices[0]],
+        ['p2', samplePrices[1]],
+        ['p3', makePrice({ id: 'p3', name: 'Cable' })],
+      ]);
+
+      render(
+        React.createElement(
+          ThemeProvider,
+          { theme: testTheme },
+          // eslint-disable-next-line react/no-children-prop
+          React.createElement(NextIntlClientProvider, {
+            locale: 'en',
+            messages: enMessages,
+            timeZone: 'Asia/Ashgabat',
+            children: React.createElement(ReviewDialog, {
+              open: true,
+              reasons: reasons as never,
+              pricesById,
+              edits: {},
+              onCancel: vi.fn(),
+              onConfirm: vi.fn(),
+            }),
+          } as React.ComponentProps<typeof NextIntlClientProvider>),
+        ),
+      );
+
+      const headers = screen.getAllByRole('columnheader');
+      expect(headers.map((h) => h.textContent)).toEqual([
+        enMessages.priceColumnName,
+        'MANAT',
+        'USD',
+        enMessages.priceColumnDisplay,
+        enMessages.salePrice,
+        '',
+      ]);
+      expect(headers[3]).toHaveClass('MuiTableCell-alignRight');
+      expect(headers[4]).toHaveClass('MuiTableCell-alignRight');
+
+      const bodyRows = screen.getAllByRole('row').slice(1);
+      const cells0 = within(bodyRows[0]).getAllByRole('cell');
+      expect(cells0[3]).toHaveTextContent('1200 → 2400');
+      expect(cells0[3]).toHaveClass('MuiTableCell-alignRight');
+      expect(cells0[4].textContent).toBe('');
+      expect(cells0[4]).toHaveClass('MuiTableCell-alignRight');
+
+      const cells1 = within(bodyRows[1]).getAllByRole('cell');
+      expect(cells1[3]).toHaveTextContent('1600 → 2000');
+      expect(cells1[4]).toHaveTextContent('1500 → —');
+
+      const cells2 = within(bodyRows[2]).getAllByRole('cell');
+      expect(cells2[3]).toHaveTextContent('1000 → 1800');
+      expect(cells2[4]).toHaveTextContent('— → 1500');
+    });
+
+    it('does not save on Ctrl+S while the rename rate dialog is open', () => {
+      const edit: SheetEdit = {
+        id: 'p1',
+        base: baseOf(samplePrices[0]),
+        patch: { price: '105', priceInTmt: '1260', displayPriceTmt: '1260' },
+      };
+      const session = makeSession({ edits: { p1: edit } });
+      renderSheet(session);
+
+      const renameButtons = screen.getAllByRole('button', {
+        name: enMessages.renameRate,
+      });
+      fireEvent.click(renameButtons[0]);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+      fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true });
+      expect(session.save).not.toHaveBeenCalled();
+    });
+
     it('blurs the grid cell editor before saving on Ctrl+S', async () => {
       const edit: SheetEdit = {
         id: 'p1',
@@ -695,6 +825,44 @@ describe('PriceSheet page', () => {
       ).not.toBeInTheDocument();
       expect(mockGridFocus).toHaveBeenCalledTimes(1);
     });
+
+    it('advances after Replace One when the replacement still matches, and keeps index when it does not', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      fireEvent.keyDown(window, { key: 'h', code: 'KeyH', ctrlKey: true });
+      const findInput = screen.getByPlaceholderText(enMessages.priceSheetFind);
+      const replaceInput = screen.getByPlaceholderText(
+        enMessages.priceSheetReplaceWith,
+      );
+      const replaceBtn = screen.getByRole('button', {
+        name: enMessages.priceSheetReplace,
+      });
+
+      fireEvent.change(findInput, { target: { value: 'iPhone' } });
+      fireEvent.change(replaceInput, { target: { value: 'New iPhone' } });
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+      mockGridReveal.mockClear();
+      fireEvent.click(replaceBtn);
+      expect(session.change).toHaveBeenCalledWith([
+        { id: 'p2', field: 'name', value: 'New iPhone 15 Mini' },
+      ]);
+      expect(screen.getByText('2 / 2')).toBeInTheDocument();
+      expect(mockGridReveal).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(findInput, { target: { value: '15' } });
+      fireEvent.change(replaceInput, { target: { value: '16' } });
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+      mockGridReveal.mockClear();
+      fireEvent.click(replaceBtn);
+      expect(session.change).toHaveBeenLastCalledWith([
+        { id: 'p2', field: 'name', value: 'iPhone 16 Mini' },
+      ]);
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+      expect(mockGridReveal).not.toHaveBeenCalled();
+    });
   });
 
   describe('PickMenu', () => {
@@ -729,6 +897,207 @@ describe('PriceSheet page', () => {
         { id: 'p2', field: 'category', value: 'cat-2' },
       ]);
       expect(mockGridFocus).toHaveBeenCalled();
+    });
+
+    it('ignores repeat Enter while still preventing default', () => {
+      const session = makeSession();
+      renderSheet(session);
+
+      act(() => {
+        gridState.latestProps?.onPick('category', ['p1'], {
+          x: 100,
+          y: 120,
+          width: 180,
+          height: 28,
+        });
+      });
+
+      const searchInput = screen
+        .getAllByPlaceholderText(enMessages.search)
+        .at(-1)!;
+      fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+
+      const repeatEv = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      searchInput.dispatchEvent(repeatEv);
+
+      expect(repeatEv.defaultPrevented).toBe(true);
+      expect(session.change).not.toHaveBeenCalled();
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+    });
+
+    it('highlights nothing on mixed values, ignores Enter at -1, navigates from -1, and restores opening highlight when search clears', () => {
+      const prices = [
+        makePrice({ id: 'p1', name: 'A', categoryId: 'cat-1' }),
+        makePrice({ id: 'p2', name: 'B', categoryId: 'cat-2' }),
+      ];
+      const session = makeSession({ prices });
+      renderSheet(session);
+
+      act(() => {
+        gridState.latestProps?.onPick('category', ['p1', 'p2'], {
+          x: 100,
+          y: 120,
+          width: 180,
+          height: 28,
+        });
+      });
+
+      const listbox = screen.getByRole('listbox');
+      const getOptions = () => within(listbox).getAllByRole('option');
+      expect(
+        getOptions().every(
+          (opt) => opt.getAttribute('aria-selected') === 'false',
+        ),
+      ).toBe(true);
+
+      const searchInput = screen
+        .getAllByPlaceholderText(enMessages.search)
+        .at(-1)!;
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+      expect(session.change).not.toHaveBeenCalled();
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+      fireEvent.keyDown(searchInput, { key: 'ArrowUp' });
+      expect(getOptions().at(-1)).toHaveAttribute('aria-selected', 'true');
+
+      fireEvent.change(searchInput, { target: { value: 'Pho' } });
+      expect(within(listbox).getAllByRole('option')[0]).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+
+      fireEvent.change(searchInput, { target: { value: '' } });
+      expect(
+        getOptions().every(
+          (opt) => opt.getAttribute('aria-selected') === 'false',
+        ),
+      ).toBe(true);
+
+      fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+      expect(getOptions()[0]).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('highlights the shared current value and only closes when choosing it', () => {
+      const scrollSpy = vi.fn();
+      const origScroll = HTMLElement.prototype.scrollIntoView;
+      HTMLElement.prototype.scrollIntoView = scrollSpy;
+      try {
+        const prices = [
+          makePrice({
+            id: 'p1',
+            name: 'A',
+            categoryId: 'cat-1',
+            dollarRateId: null,
+          }),
+          makePrice({
+            id: 'p2',
+            name: 'B',
+            categoryId: 'cat-1',
+            dollarRateId: 1,
+          }),
+        ];
+        const session = makeSession({ prices });
+        renderSheet(session);
+
+        act(() => {
+          gridState.latestProps?.onPick('category', ['p1', 'p2'], {
+            x: 100,
+            y: 120,
+            width: 180,
+            height: 28,
+          });
+        });
+
+        const listbox = screen.getByRole('listbox');
+        const options = within(listbox).getAllByRole('option');
+        expect(options[1]).toHaveAttribute('aria-selected', 'true');
+        expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+
+        scrollSpy.mockClear();
+        fireEvent.mouseEnter(options[2]);
+        expect(scrollSpy).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(
+          screen.getAllByPlaceholderText(enMessages.search).at(-1)!,
+          { key: 'ArrowUp' },
+        );
+        expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+
+        fireEvent.click(options[1]);
+        expect(session.change).not.toHaveBeenCalled();
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+        act(() => {
+          gridState.latestProps?.onPick('rate', ['p1', 'p2'], {
+            x: 100,
+            y: 120,
+            width: 180,
+            height: 28,
+          });
+        });
+        const rateOptions = within(screen.getByRole('listbox')).getAllByRole(
+          'option',
+        );
+        expect(rateOptions[0]).toHaveAttribute('aria-selected', 'true');
+        fireEvent.keyDown(
+          screen.getAllByPlaceholderText(enMessages.search).at(-1)!,
+          { key: 'Enter' },
+        );
+        expect(session.change).not.toHaveBeenCalled();
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      } finally {
+        HTMLElement.prototype.scrollIntoView = origScroll;
+      }
+    });
+
+    it('keeps search text when rates refresh while open', () => {
+      const session = makeSession();
+      const { rerender } = renderSheet(session);
+
+      act(() => {
+        gridState.latestProps?.onPick('rate', ['p1'], {
+          x: 100,
+          y: 120,
+          width: 180,
+          height: 28,
+        });
+      });
+
+      const searchInput = screen
+        .getAllByPlaceholderText(enMessages.search)
+        .at(-1)!;
+      fireEvent.change(searchInput, { target: { value: 'Baz' } });
+      expect(searchInput).toHaveValue('Baz');
+
+      const refreshedSession = makeSession({
+        rates: [
+          ...sampleRates,
+          { id: 3, name: 'VIP', rate: 22, isDefault: false },
+        ],
+      });
+      mockUseSheetSession.mockReturnValue(refreshedSession);
+      rerender(
+        React.createElement(
+          ThemeProvider,
+          { theme: testTheme },
+          // eslint-disable-next-line react/no-children-prop
+          React.createElement(NextIntlClientProvider, {
+            locale: 'en',
+            messages: enMessages,
+            timeZone: 'Asia/Ashgabat',
+            children: React.createElement(PriceSheet),
+          } as React.ComponentProps<typeof NextIntlClientProvider>),
+        ),
+      );
+
+      expect(
+        screen.getAllByPlaceholderText(enMessages.search).at(-1),
+      ).toHaveValue('Baz');
     });
   });
 
@@ -890,6 +1259,27 @@ describe('PriceSheet page', () => {
       fireEvent.click(within(listbox).getByText('Bazar (21)'));
       expect(rateSelect).toHaveTextContent('Bazar (21)');
       expect(gridState.latestProps?.rows).toEqual([]);
+    });
+
+    it('includes prices with no assigned rate when filtering by the default rate', () => {
+      const prices = [
+        makePrice({ id: 'p1', name: 'No Rate Item', dollarRateId: null }),
+        makePrice({ id: 'p2', name: 'Bazar Item', dollarRateId: 2 }),
+      ];
+      renderSheet(makeSession({ prices }));
+
+      const rateSelect = screen.getByRole('combobox', {
+        name: enMessages.rate,
+      });
+      fireEvent.mouseDown(rateSelect);
+      const listbox = screen.getByRole('listbox');
+      fireEvent.click(within(listbox).getByText('Default (20)'));
+
+      expect(
+        gridState.latestProps?.rows.flatMap((r) =>
+          r.kind === 'price' ? [r.id] : [],
+        ),
+      ).toEqual(['p1']);
     });
 
     it('updates status bar selection info and ignores equal updates', () => {

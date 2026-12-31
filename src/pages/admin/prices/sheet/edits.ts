@@ -55,6 +55,10 @@ export interface ReviewReason {
   toTmt: string;
   fromUsd: string;
   toUsd: string;
+  fromShown: string;
+  toShown: string;
+  fromSale: string | null;
+  toSale: string | null;
 }
 
 export interface SaveRequestItem {
@@ -345,6 +349,49 @@ export function applyPatch(price: SheetPrice, edit?: SheetEdit): SheetPrice {
   return next;
 }
 
+function buildEdit(
+  price: SheetPrice,
+  edit: SheetEdit | undefined,
+  merged: PriceEdit | null,
+  source: 'usd' | 'tmt' | undefined,
+  rate: number | undefined,
+  field: CellChange['field'],
+): SheetEdit | null {
+  if (merged == null) return null;
+
+  const patch = extractPatch(merged);
+  if (Object.keys(patch).length === 0) return null;
+
+  // Drop source once the dollar edit it described is gone.
+  const nextSource = patch.price === undefined ? undefined : source;
+  // Drop rate once no derived money figure remains in the patch.
+  const nextRate =
+    patch.price === undefined &&
+    patch.priceInTmt === undefined &&
+    patch.displayPriceTmt === undefined
+      ? undefined
+      : rate;
+
+  const nextEdit: SheetEdit = {
+    id: price.id,
+    base: edit != null ? edit.base : baseOf(price),
+    patch,
+  };
+  if (nextSource !== undefined) nextEdit.source = nextSource;
+  if (nextRate !== undefined) nextEdit.rate = nextRate;
+  if (edit?.notice === 'conflict') {
+    nextEdit.notice = 'conflict';
+    if (edit.theirs !== undefined) nextEdit.theirs = edit.theirs;
+  } else if (
+    edit?.notice === 'choiceGone' &&
+    field !== 'rate' &&
+    field !== 'category'
+  ) {
+    nextEdit.notice = 'choiceGone';
+  }
+  return nextEdit;
+}
+
 export function changeCell(
   price: SheetPrice,
   edit: SheetEdit | undefined,
@@ -416,9 +463,9 @@ export function changeCell(
     case 'display': {
       if (!isValidAmount(value)) return { error: 'invalid' };
       patchDelta = { displayPriceTmt: String(value) };
-      // Pinning the display price makes the edit no longer USD-driven.
+      // Pinning the display price makes the edit no longer USD-driven, while
+      // keeping edit.rate so priceInTmt can still reprice with the rate.
       nextSource = undefined;
-      nextRate = undefined;
       break;
     }
 
@@ -480,7 +527,7 @@ export function changeCell(
           : pricesFromUsd(dollars, newRate);
         patchDelta.priceInTmt = derived.priceInTmt;
         patchDelta.displayPriceTmt = pinnedDisplay ?? derived.displayPriceTmt;
-        nextRate = !backToSaved && pinnedDisplay == null ? newRate : undefined;
+        nextRate = backToSaved ? undefined : newRate;
       } else {
         nextRate = undefined;
       }
@@ -519,42 +566,9 @@ export function changeCell(
       false,
     );
   }
-  if (merged == null) return { edit: null };
-
-  const patch = extractPatch(merged);
-  if (Object.keys(patch).length === 0) return { edit: null };
-
-  // Drop source once the dollar edit it described is gone.
-  if (patch.price === undefined) {
-    nextSource = undefined;
-  }
-  // Drop rate once no derived money figure remains in the patch.
-  if (
-    patch.price === undefined &&
-    patch.priceInTmt === undefined &&
-    patch.displayPriceTmt === undefined
-  ) {
-    nextRate = undefined;
-  }
-
-  const nextEdit: SheetEdit = {
-    id: price.id,
-    base: edit != null ? edit.base : baseOf(price),
-    patch,
+  return {
+    edit: buildEdit(price, edit, merged, nextSource, nextRate, field),
   };
-  if (nextSource !== undefined) nextEdit.source = nextSource;
-  if (nextRate !== undefined) nextEdit.rate = nextRate;
-  if (edit?.notice === 'conflict') {
-    nextEdit.notice = 'conflict';
-    if (edit.theirs !== undefined) nextEdit.theirs = edit.theirs;
-  } else if (
-    edit?.notice === 'choiceGone' &&
-    field !== 'rate' &&
-    field !== 'category'
-  ) {
-    nextEdit.notice = 'choiceGone';
-  }
-  return { edit: nextEdit };
 }
 
 const MONEY_ORDER: Partial<Record<CellChange['field'], number>> = {
@@ -628,15 +642,42 @@ export function applyChanges(
 
     const initialEdit = edits[id];
     let currentEdit = initialEdit;
-    let lastUsdDerivedTmt: number | null = null;
+    let lastUsd: { usd: number; rate: number; derivedTmt: number } | null =
+      null;
 
     for (const change of orderRowChanges(rawRowChanges)) {
       if (
         change.field === 'tmt' &&
-        lastUsdDerivedTmt !== null &&
+        lastUsd !== null &&
         typeof change.value === 'number' &&
-        change.value === lastUsdDerivedTmt
+        change.value === lastUsd.derivedTmt
       ) {
+        if (
+          sameNumberStr(
+            applyPatch(price, currentEdit).priceInTmt,
+            String(change.value),
+          )
+        ) {
+          continue;
+        }
+        // Pasted USD reverted to saved USD, so merge the rate-derived manat
+        // directly instead of recalculating USD from the rounded manat.
+        const merged = mergePriceEdit(
+          price,
+          currentEdit?.patch,
+          pricesFromUsd(lastUsd.usd, lastUsd.rate),
+          false,
+        );
+        currentEdit =
+          buildEdit(
+            price,
+            currentEdit,
+            merged,
+            currentEdit?.source,
+            lastUsd.rate,
+            'tmt',
+          ) ?? undefined;
+        lastUsd = null;
         continue;
       }
 
@@ -651,10 +692,16 @@ export function applyChanges(
         const effRateId = effectiveRateIdOf(price, currentEdit?.patch);
         const effRate =
           rateForPrice({ dollarRateId: effRateId }, rates)?.rate ?? 0;
-        lastUsdDerivedTmt =
-          effRate > 0 ? tmtFromUsd(change.value, effRate) : null;
+        lastUsd =
+          effRate > 0
+            ? {
+                usd: change.value,
+                rate: effRate,
+                derivedTmt: tmtFromUsd(change.value, effRate),
+              }
+            : null;
       } else if (change.field === 'tmt' || change.field === 'rate') {
-        lastUsdDerivedTmt = null;
+        lastUsd = null;
       }
     }
 
@@ -984,6 +1031,27 @@ function refreshUntouchedBase(
   };
 }
 
+function repriceManat(
+  edit: SheetEdit,
+  usd: number,
+  nextRate: number,
+): { priceInTmt: string; displayPriceTmt: string } {
+  const derived = pricesFromUsd(usd, nextRate);
+  if (edit.rate === undefined) return derived;
+  // Check pinning against the USD the edit was originally derived from so
+  // keepMine on a rate-only edit whose server USD moved still re-derives.
+  const editUsd = parseFloat(edit.patch.price ?? edit.base.price ?? '');
+  const checkUsd = Number.isFinite(editUsd) && editUsd > 0 ? editUsd : usd;
+  const shown = edit.patch.displayPriceTmt ?? regularPriceOf(edit.base);
+  if (
+    isPlainPositiveDecimal(shown.trim()) &&
+    !sameNumberStr(shown, pricesFromUsd(checkUsd, edit.rate).displayPriceTmt)
+  ) {
+    return { priceInTmt: derived.priceInTmt, displayPriceTmt: shown };
+  }
+  return derived;
+}
+
 function rebaseOne(
   edit: SheetEdit,
   fresh: SheetPrice | undefined,
@@ -1021,13 +1089,14 @@ function rebaseOne(
     return gone;
   }
 
+  const defaultRateId = findDefaultRate(rates)?.id ?? null;
   const effRateId = effectiveRateIdOf(fresh, edit.patch);
   const currentRate =
     rateForPrice({ dollarRateId: effRateId }, rates)?.rate ?? 0;
   const rateMoved =
     edit.rate !== undefined && currentRate > 0 && currentRate !== edit.rate;
 
-  if (!hasConflict(edit.base, freshBase, edit.patch)) {
+  if (!hasConflict(edit.base, freshBase, edit.patch, defaultRateId)) {
     const refreshedBase = refreshUntouchedBase(
       edit.base,
       freshBase,
@@ -1036,14 +1105,12 @@ function rebaseOne(
     if (rateMoved) {
       const usd = parseFloat(edit.patch.price ?? fresh.price ?? '');
       if (Number.isFinite(usd) && usd > 0) {
-        const derived = pricesFromUsd(usd, currentRate);
         const repriced: SheetEdit = {
           id: edit.id,
           base: refreshedBase,
           patch: {
             ...edit.patch,
-            priceInTmt: derived.priceInTmt,
-            displayPriceTmt: derived.displayPriceTmt,
+            ...repriceManat(edit, usd, currentRate),
           },
           rate: currentRate,
           notice: 'repriced',
@@ -1075,10 +1142,12 @@ function rebaseOne(
     edit.base,
     freshBase,
     nonMoneyPart(edit.patch),
+    defaultRateId,
   );
   const baseUsdAndRateSame =
     sameNumberStr(freshBase.price, edit.base.price) &&
-    (freshBase.dollarRateId ?? null) === (edit.base.dollarRateId ?? null);
+    (freshBase.dollarRateId ?? defaultRateId) ===
+      (edit.base.dollarRateId ?? defaultRateId);
   const serverManatMoved = !sameNumberStr(
     freshBase.priceInTmt,
     edit.base.priceInTmt,
@@ -1099,14 +1168,12 @@ function rebaseOne(
   if (canAutoReprice && currentRate > 0) {
     const usd = parseFloat(edit.patch.price ?? fresh.price ?? '');
     if (Number.isFinite(usd) && usd > 0) {
-      const derived = pricesFromUsd(usd, currentRate);
       const repriced: SheetEdit = {
         id: edit.id,
         base: freshBase,
         patch: {
           ...edit.patch,
-          priceInTmt: derived.priceInTmt,
-          displayPriceTmt: derived.displayPriceTmt,
+          ...repriceManat(edit, usd, currentRate),
         },
         rate: currentRate,
         notice: 'repriced',
@@ -1172,11 +1239,9 @@ export function keepMine(
     const rateId = effectiveRateIdOf(current, patch);
     const rate = rateForPrice({ dollarRateId: rateId }, rates)?.rate ?? 0;
     if (Number.isFinite(usd) && usd > 0 && rate > 0) {
-      const derived = pricesFromUsd(usd, rate);
       patch = {
         ...patch,
-        priceInTmt: derived.priceInTmt,
-        displayPriceTmt: derived.displayPriceTmt,
+        ...repriceManat(edit, usd, rate),
       };
       nextRate = rate;
     }
@@ -1218,12 +1283,23 @@ export function reviewReasons(
     const toUsd = after.price;
     const fromTmt = price.priceInTmt;
     const toTmt = after.priceInTmt;
+    const fromShown = regularPriceOf(price);
+    const toShown = regularPriceOf(after);
+    const fromSale = salePriceOf(price);
+    const toSale = salePriceOf(after);
 
-    const big = isBigChange(fromUsd, toUsd) || isBigChange(fromTmt, toTmt);
+    const bigSale =
+      edit.patch.salePriceTmt != null &&
+      toSale != null &&
+      isBigChange(fromSale ?? toShown, toSale);
+    const big =
+      isBigChange(fromUsd, toUsd) ||
+      isBigChange(fromTmt, toTmt) ||
+      isBigChange(fromShown, toShown) ||
+      bigSale;
     const clearedSale =
       'salePriceTmt' in edit.patch && edit.patch.salePriceTmt == null;
-    const saleEnds =
-      !clearedSale && salePriceOf(price) != null && salePriceOf(after) == null;
+    const saleEnds = !clearedSale && fromSale != null && toSale == null;
 
     if (big || saleEnds) {
       reasons.push({
@@ -1234,6 +1310,10 @@ export function reviewReasons(
         toTmt,
         fromUsd,
         toUsd,
+        fromShown,
+        toShown,
+        fromSale,
+        toSale,
       });
     }
   }

@@ -16,12 +16,14 @@ const {
   findRatesMock,
   findCategoriesMock,
   updatePricesMock,
+  resyncWrittenPricesMock,
   requireStaffMock,
 } = vi.hoisted(() => ({
   findManyMock: vi.fn(),
   findRatesMock: vi.fn(),
   findCategoriesMock: vi.fn(),
   updatePricesMock: vi.fn(),
+  resyncWrittenPricesMock: vi.fn(),
   requireStaffMock: vi.fn(),
 }));
 
@@ -35,6 +37,7 @@ vi.mock('@/lib/dbClient', () => ({
 
 vi.mock('@/lib/priceWrites', () => ({
   updatePrices: updatePricesMock,
+  resyncWrittenPrices: resyncWrittenPricesMock,
 }));
 
 vi.mock('@/pages/api/utils/staffAuth', () => ({
@@ -367,6 +370,7 @@ describe('priceSheetSave pure helpers', () => {
 describe('POST /api/prices/sheet', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    findManyMock.mockReset();
     requireStaffMock.mockResolvedValue({ userId: 'staff-1', grade: 'ADMIN' });
     findRatesMock.mockResolvedValue([]);
     findCategoriesMock.mockResolvedValue([]);
@@ -374,6 +378,7 @@ describe('POST /api/prices/sheet', () => {
       status: 200,
       body: { success: true, message: 'Prices updated' },
     });
+    resyncWrittenPricesMock.mockResolvedValue(undefined);
   });
 
   it('rejects non-POST methods with 405 and sets CORS headers', async () => {
@@ -567,7 +572,7 @@ describe('POST /api/prices/sheet', () => {
     expect(body.data.missing).toEqual([]);
     expect(body.data.saleInvalid).toEqual([]);
     expect(body.data.choiceGone).toEqual([]);
-    expect(findRatesMock).not.toHaveBeenCalled();
+    expect(findRatesMock).toHaveBeenCalledWith({ where: { currency: 'TMT' } });
     expect(findCategoriesMock).not.toHaveBeenCalled();
   });
 
@@ -925,7 +930,7 @@ describe('POST /api/prices/sheet', () => {
 
     expect(status).toBe(200);
     expect(updatePricesMock).not.toHaveBeenCalled();
-    expect(findRatesMock).not.toHaveBeenCalled();
+    expect(findRatesMock).toHaveBeenCalledWith({ where: { currency: 'TMT' } });
     expect(body.data.saved.map((r: PriceRow) => r.id)).toEqual(['p-1']);
     expect(body.data.conflicts).toEqual([]);
   });
@@ -944,6 +949,48 @@ describe('POST /api/prices/sheet', () => {
     expect(status).toBe(409);
     expect(body).toEqual({ success: false, message: 'Conflict from write' });
     expect(findManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats null base dollarRateId as the default rate for conflict detection', async () => {
+    const defaultRow = makeRow({ id: 'p-default', dollarRateId: 1 });
+    const nonDefaultRow = makeRow({ id: 'p-other', dollarRateId: 2 });
+    const defaultAfter = makeRow({
+      id: 'p-default',
+      dollarRateId: 1,
+      price: '110',
+      priceInTmt: '2200',
+    });
+
+    findManyMock
+      .mockResolvedValueOnce([defaultRow, nonDefaultRow])
+      .mockResolvedValueOnce([defaultAfter]);
+    findRatesMock.mockResolvedValueOnce([
+      { id: 1, rate: 20, isDefault: true },
+      { id: 2, rate: 21, isDefault: false },
+    ]);
+
+    const { status, body } = await invoke('POST', {
+      edits: [
+        {
+          id: 'p-default',
+          base: makeBase({ dollarRateId: null }),
+          patch: { price: '110', priceInTmt: '2200' },
+        },
+        {
+          id: 'p-other',
+          base: makeBase({ dollarRateId: null }),
+          patch: { price: '110', priceInTmt: '2200' },
+        },
+      ],
+    });
+
+    expect(status).toBe(200);
+    expect(updatePricesMock).toHaveBeenCalledTimes(1);
+    expect(updatePricesMock.mock.calls[0][1]).toEqual([
+      { id: 'p-default', price: '110', priceInTmt: '2200' },
+    ]);
+    expect(body.data.saved.map((r: PriceRow) => r.id)).toEqual(['p-default']);
+    expect(body.data.conflicts.map((r: PriceRow) => r.id)).toEqual(['p-other']);
   });
 
   it('returns 500 when the database throws', async () => {
