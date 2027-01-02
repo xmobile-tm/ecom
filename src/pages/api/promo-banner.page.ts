@@ -1,6 +1,7 @@
 import { logAdminActivity } from '@/lib/adminActivity';
 import { buildBannerUpdateMeta } from '@/lib/bannerActivity';
-import { writeBannerWebp } from '@/lib/bannerImage';
+import { writeBannerMobileCopy, writeBannerWebp } from '@/lib/bannerImage';
+import { bannerMobilePath } from '@/lib/bannerMobilePath';
 import dbClient from '@/lib/dbClient';
 import {
   BannerImgUrls,
@@ -62,6 +63,13 @@ function unlinkIfLocal(storedPath: string | undefined | null) {
   }
 }
 
+function unlinkBannerAndMobile(storedPath: string | undefined | null) {
+  if (!storedPath || isRemoteImageUrl(storedPath)) return;
+  unlinkIfLocal(storedPath);
+  const mobilePath = bannerMobilePath(storedPath);
+  if (mobilePath !== storedPath) unlinkIfLocal(mobilePath);
+}
+
 /** Build the per-key image map from uploaded files / pasted URLs. */
 function collectImgUrls(fields: Fields, files: Files): Record<string, string> {
   const imgUrls: Record<string, string> = {};
@@ -98,6 +106,14 @@ async function compressUploads(
       // eslint-disable-next-line no-await-in-loop
       result[key] = await writeBannerWebp(value);
       written.push(result[key]);
+      // Best-effort mobile copy: never fail a banner save if it cannot be generated.
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const mobilePath = await writeBannerMobileCopy(result[key]);
+        if (mobilePath) written.push(mobilePath);
+      } catch (error) {
+        console.error(filepath, error);
+      }
     }
   }
   return result;
@@ -412,7 +428,7 @@ async function handleEditBanner(
         const kept = new Set(Object.values(imgUrls));
         Object.values(previousImgUrls)
           .filter((stored) => !kept.has(stored))
-          .forEach(unlinkIfLocal);
+          .forEach(unlinkBannerAndMobile);
 
         resolve({
           success: true,

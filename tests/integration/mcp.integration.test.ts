@@ -736,10 +736,10 @@ describe('MCP server and its OAuth flow (integration)', () => {
       );
       const previews = images.content.filter((c) => c.type === 'image');
       expect(previews).toHaveLength(2);
-      // Small PNGs are copied unchanged, so the previews are PNG, not JPEG.
+      // Thumbnails are encoded as WebP, so the previews come back as WebP.
       expect(previews.map((c) => c.mimeType)).toEqual([
-        'image/png',
-        'image/png',
+        'image/webp',
+        'image/webp',
       ]);
       expect(JSON.stringify(images)).not.toContain(root);
     });
