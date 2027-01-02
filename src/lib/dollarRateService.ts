@@ -135,7 +135,10 @@ export const updateRate = async (
 ): Promise<{ rate: DollarRate; updatedCount: number }> => {
   const cleanedRate = cleanRate(rate);
   const existing = await db.dollarRate.findUnique({ where: { id } });
-  if (existing == null) throw new RateError('Rate not found', 404);
+  // Procurement's AED/CNY/USD rows are edited by currency, never by id here.
+  if (existing == null || existing.currency !== PRICE_CURRENCY) {
+    throw new RateError('Rate not found', 404);
+  }
 
   // A name sent back as stored stays as it is.
   const cleanedName =

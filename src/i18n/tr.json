@@ -736,6 +736,7 @@
   "rateNameExists": "Bu adda bir kur zaten var.",
   "rateDeleted": "Kur silindi",
   "renameRate": "Kuru yeniden adlandır",
+  "editRate": "Kuru düzenle",
   "rateRenamed": "Kurun adı değiştirildi",
   "rateRenameFailed": "Kurun adı değiştirilemedi. Bu adda bir kur zaten olabilir.",
   "rateDeleteFailed": "Kur silinemedi",

@@ -1543,7 +1543,7 @@ describe('OfflineDownload', () => {
             exportActionsRef,
             onDownloadReadyChange,
             onAddRate: vi.fn(),
-            onRenameRate: vi.fn(),
+            onEditRate: vi.fn(),
           }),
         ),
       );
@@ -1591,7 +1591,7 @@ describe('OfflineDownload', () => {
             exportActionsRef: makeActionsRef(),
             onDownloadReadyChange: vi.fn(),
             onAddRate: vi.fn(),
-            onRenameRate: vi.fn(),
+            onEditRate: vi.fn(),
           }),
         ),
       );
