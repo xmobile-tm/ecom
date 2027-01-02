@@ -738,6 +738,7 @@
   "rateNameExists": "Bu atly kurs eýýäm bar.",
   "rateDeleted": "Kurs pozuldy",
   "renameRate": "Kursuň adyny üýtget",
+  "editRate": "Kursy üýtget",
   "rateRenamed": "Kursuň ady üýtgedildi",
   "rateRenameFailed": "Kursuň adyny üýtgedip bolmady. Bu atly kurs eýýäm bar bolmagy mümkin.",
   "rateDeleteFailed": "Kurs pozulmady",

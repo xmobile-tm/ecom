@@ -45,7 +45,7 @@ export interface SheetSidebarProps {
   exportActionsRef: React.MutableRefObject<ExportActions | null>;
   onDownloadReadyChange: (ready: boolean) => void;
   onAddRate: () => void;
-  onRenameRate: (rate: SheetRate) => void;
+  onEditRate: (rate: SheetRate) => void;
 }
 
 function DownloadChunkFallback({
@@ -197,7 +197,7 @@ export default function SheetSidebar({
   exportActionsRef,
   onDownloadReadyChange,
   onAddRate,
-  onRenameRate,
+  onEditRate,
 }: SheetSidebarProps) {
   const t = useTranslations();
 
@@ -293,10 +293,10 @@ export default function SheetSidebar({
                         <span>{rate.name}</span>
                         <IconButton
                           size="small"
-                          aria-label={t('renameRate')}
-                          title={t('renameRate')}
+                          aria-label={t('editRate')}
+                          title={t('editRate')}
                           disabled={!online}
-                          onClick={() => onRenameRate(rate)}
+                          onClick={() => onEditRate(rate)}
                           sx={{ p: 0.25 }}
                         >
                           <EditOutlinedIcon sx={{ fontSize: 18 }} />

@@ -53,10 +53,10 @@ import {
 
 import AddRateDialog from './AddRateDialog';
 import { isUnauthorizedResponse } from './authResponse';
-import RenameRateDialog from './RenameRateDialog';
 import AttentionDialog from './AttentionDialog';
 import { cookieUserId } from './cookieUser';
 import type { ExportActions } from './DownloadPanel';
+import EditRateDialog from './EditRateDialog';
 import { applyPatch, reviewReasons, type ReviewReason } from './edits';
 import FindBar from './FindBar';
 import { formatSavedTime } from './formatSavedTime';
@@ -638,7 +638,7 @@ function DesktopSheet() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('rates');
   const [downloadReady, setDownloadReady] = useState(false);
   const [addRateOpen, setAddRateOpen] = useState(false);
-  const [renamingRate, setRenamingRate] = useState<SheetRate | null>(null);
+  const [editingRate, setEditingRate] = useState<SheetRate | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadMounted, setUploadMounted] = useState(false);
 
@@ -1238,7 +1238,7 @@ function DesktopSheet() {
     attentionOpen ||
     discardOpen ||
     addRateOpen ||
-    renamingRate != null ||
+    editingRate != null ||
     uploadOpen ||
     pickState != null;
 
@@ -1523,7 +1523,7 @@ function DesktopSheet() {
           exportActionsRef={exportActionsRef}
           onDownloadReadyChange={setDownloadReady}
           onAddRate={() => setAddRateOpen(true)}
-          onRenameRate={setRenamingRate}
+          onEditRate={setEditingRate}
         />
       </Box>
 
@@ -1684,10 +1684,11 @@ function DesktopSheet() {
         onAdded={handleExternalDataChanged}
       />
 
-      <RenameRateDialog
-        rate={renamingRate}
-        onClose={() => setRenamingRate(null)}
-        onRenamed={handleExternalDataChanged}
+      <EditRateDialog
+        rate={editingRate}
+        prices={prices}
+        onClose={() => setEditingRate(null)}
+        onSaved={handleExternalDataChanged}
       />
 
       {uploadMounted && (

@@ -3,11 +3,11 @@
 import enMessages from '@/i18n/en.json';
 import { baseOf } from '@/lib/priceSheetSave';
 import type { AddRateDialogProps } from '@/pages/admin/prices/sheet/AddRateDialog';
-import type { RenameRateDialogProps } from '@/pages/admin/prices/sheet/RenameRateDialog';
 import type {
   DownloadPanelProps,
   ExportActions,
 } from '@/pages/admin/prices/sheet/DownloadPanel';
+import type { EditRateDialogProps } from '@/pages/admin/prices/sheet/EditRateDialog';
 import PriceSheet, {
   formatSavedTime,
 } from '@/pages/admin/prices/sheet/PriceSheet';
@@ -140,12 +140,12 @@ vi.mock('@/pages/admin/prices/sheet/AddRateDialog', () => ({
   },
 }));
 
-vi.mock('@/pages/admin/prices/sheet/RenameRateDialog', () => ({
-  default: function MockRenameRateDialog(props: RenameRateDialogProps) {
+vi.mock('@/pages/admin/prices/sheet/EditRateDialog', () => ({
+  default: function MockEditRateDialog(props: EditRateDialogProps) {
     if (props.rate == null) return null;
     return React.createElement(
       'div',
-      { role: 'dialog', 'data-testid': 'mock-rename-rate-dialog' },
+      { role: 'dialog', 'data-testid': 'mock-edit-rate-dialog' },
       props.rate.name,
     );
   },
@@ -616,7 +616,7 @@ describe('PriceSheet page', () => {
       expect(cells2[4]).toHaveTextContent('— → 1500');
     });
 
-    it('does not save on Ctrl+S while the rename rate dialog is open', () => {
+    it('does not save on Ctrl+S while the edit rate dialog is open', () => {
       const edit: SheetEdit = {
         id: 'p1',
         base: baseOf(samplePrices[0]),
@@ -625,10 +625,10 @@ describe('PriceSheet page', () => {
       const session = makeSession({ edits: { p1: edit } });
       renderSheet(session);
 
-      const renameButtons = screen.getAllByRole('button', {
-        name: enMessages.renameRate,
+      const editButtons = screen.getAllByRole('button', {
+        name: enMessages.editRate,
       });
-      fireEvent.click(renameButtons[0]);
+      fireEvent.click(editButtons[0]);
       expect(screen.getByRole('dialog')).toBeInTheDocument();
 
       fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true });

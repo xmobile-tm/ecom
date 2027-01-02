@@ -408,6 +408,62 @@ describe('per-price dollar rates (integration)', () => {
       ).toMatchObject({ priceInTmt: '0' });
     });
 
+    it('changes the name and rate together by a PUT id and reprices', async () => {
+      const price = await seedPrice('put both', '50', bazarRateId);
+
+      const res = await callRoute(
+        'PUT',
+        { id: bazarRateId, rate: 20, name: `${PREFIX}Optom` },
+        accessToken,
+      );
+
+      expect(res._getStatusCode()).toBe(200);
+      expect(
+        await prisma.dollarRate.findUniqueOrThrow({
+          where: { id: bazarRateId },
+        }),
+      ).toMatchObject({ name: `${PREFIX}Optom`, rate: 20 });
+      expect(
+        await prisma.prices.findUniqueOrThrow({ where: { id: price.id } }),
+      ).toMatchObject({ priceInTmt: '1000' });
+    });
+
+    it.each([0, -5, '20'])(
+      'answers 400 to a PUT id with rate %j and changes nothing',
+      async (rate) => {
+        const price = await seedPrice('put bad rate', '50', bazarRateId);
+
+        const res = await callRoute(
+          'PUT',
+          { id: bazarRateId, rate, name: `${PREFIX}Optom` },
+          accessToken,
+        );
+
+        expect(res._getStatusCode()).toBe(400);
+        expect(
+          await prisma.dollarRate.findUniqueOrThrow({
+            where: { id: bazarRateId },
+          }),
+        ).toMatchObject({ name: `${PREFIX}Bazar`, rate: 19.8 });
+        expect(
+          await prisma.prices.findUniqueOrThrow({ where: { id: price.id } }),
+        ).toMatchObject({ priceInTmt: '0' });
+      },
+    );
+
+    it('answers 404 to a PUT id naming a procurement rate', async () => {
+      const cny = await prisma.dollarRate.create({
+        data: { name: `${PREFIX}Yuan`, rate: 7, currency: 'CNY' },
+      });
+
+      const res = await callRoute('PUT', { id: cny.id, rate: 8 }, accessToken);
+
+      expect(res._getStatusCode()).toBe(404);
+      expect(
+        await prisma.dollarRate.findUniqueOrThrow({ where: { id: cny.id } }),
+      ).toMatchObject({ rate: 7 });
+    });
+
     it('answers 409 when a rename takes a name in use', async () => {
       const res = await callRoute(
         'PUT',

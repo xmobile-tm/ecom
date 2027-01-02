@@ -738,6 +738,7 @@
   "rateNameExists": "Şu atly kurs uže bar.",
   "rateDeleted": "Kurs udalit edildi",
   "renameRate": "Kursuň adyny üýtgät",
+  "editRate": "Kursy üýtgät",
   "rateRenamed": "Kursuň ady tazalandy",
   "rateRenameFailed": "Kursuň adyny tazalap bolmady. Şu atly kurs uže bar bolup biler.",
   "rateDeleteFailed": "Kurs udalit edilip bilmedi",
