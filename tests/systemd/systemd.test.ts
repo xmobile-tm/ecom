@@ -9,6 +9,7 @@ const SCRIPTS = '/home/ubuntu/scripts';
 const PROD_UNITS = ['xmobile-next', 'xmobile-ws', 'xmobile-batch'];
 const STAGING_UNITS = ['xmobile-staging-next', 'xmobile-staging-ws'];
 const ALL_UNITS = [...PROD_UNITS, ...STAGING_UNITS];
+const WARMUP_UNITS = ['xmobile-warmup', 'xmobile-staging-warmup'];
 
 // The tests share one container and run in order, like the life of the VM.
 describe('systemd services on a VM-like machine', () => {
@@ -49,6 +50,20 @@ describe('systemd services on a VM-like machine', () => {
       cp /stubs/batch.js batch-runner-dist/scripts/batch-runner/batch-runner.js
       echo STUB_WS_PORT=${wsPort} > .env
       rm -rf scripts && cp -r /repo-scripts scripts`);
+  const warmUp = async () => {
+    // 3 stub slugs x 5 locales = 15 pages; grep -c exits 1 on zero matches.
+    const countCmd =
+      "sudo journalctl -u xmobile-warmup --no-pager | grep -Fc 'Done: 15 pages, 0 failures' || true";
+    const beforeLines = Number(await sh(`wc -l < ${SCRIPTS}/next-server.log`));
+    const beforeDone = Number(await sh(countCmd));
+    const startedAt = Date.now();
+    await sh('sudo systemctl restart --no-block xmobile-warmup.service');
+    expect(Date.now() - startedAt).toBeLessThan(5000);
+    await until(
+      `[ "$(${countCmd})" -eq ${beforeDone + 1} ] && [ "$(systemctl is-active xmobile-warmup)" = "inactive" ]`,
+    );
+    return sh(`tail -n +${beforeLines + 1} ${SCRIPTS}/next-server.log`);
+  };
 
   beforeAll(async () => {
     const image = await GenericContainer.fromDockerfile(__dirname)
@@ -84,6 +99,10 @@ describe('systemd services on a VM-like machine', () => {
     await sh(`cd ${STAGING} && scripts/systemd/install.sh staging`);
     for (const unit of ALL_UNITS) {
       expect(await sh(`systemctl is-enabled ${unit}`)).toBe('enabled');
+      expect(await isActive(unit)).toBe('inactive');
+    }
+    for (const unit of WARMUP_UNITS) {
+      expect((await run(`systemctl is-enabled ${unit}`)).output).toBe('static');
       expect(await isActive(unit)).toBe('inactive');
     }
     expect(
@@ -190,7 +209,7 @@ describe('systemd services on a VM-like machine', () => {
 
   it('changes nothing when a unit is invalid', async () => {
     const installed =
-      'cat /etc/systemd/system/xmobile-*.service /usr/local/lib/xmobile/prod/services.sh | md5sum';
+      'cat /etc/systemd/system/xmobile-*.service /usr/local/lib/xmobile/prod/* | md5sum';
     const before = await sh(installed);
     const { exitCode } = await run(
       `cp -r ${APP}/scripts /tmp/bad && echo '# changed' >> /tmp/bad/systemd/services.sh && sed -i 's|^ExecStart=.*|ExecStart=/no/such/program|' /tmp/bad/systemd/prod/xmobile-ws.service && /tmp/bad/systemd/install.sh prod`,
@@ -200,7 +219,7 @@ describe('systemd services on a VM-like machine', () => {
   });
 
   it("doesn't let a staging deploy change production", async () => {
-    const production = `cat /etc/systemd/system/xmobile-{next,ws,batch}.service /usr/local/lib/xmobile/prod/* ${SCRIPTS}/*.sh /etc/logrotate.d/xmobile-prod | md5sum`;
+    const production = `cat /etc/systemd/system/xmobile-{next,ws,batch,warmup}.service /usr/local/lib/xmobile/prod/* ${SCRIPTS}/*.sh /etc/logrotate.d/xmobile-prod | md5sum`;
     const before = await sh(production);
     const pids = await Promise.all(PROD_UNITS.map(mainPid));
     await sh(
@@ -208,6 +227,16 @@ describe('systemd services on a VM-like machine', () => {
     );
     expect(await sh(production)).toBe(before);
     expect(await Promise.all(PROD_UNITS.map(mainPid))).toEqual(pids);
+  });
+
+  it('warms pages in the background after a restart', async () => {
+    await sh(`${SCRIPTS}/restart-server.sh`);
+    const log = await warmUp();
+    expect(log).toContain('request /api/category');
+    expect(log).toContain('request /api/product/slugs');
+    expect(log).toContain('request /ru/product-category/phones');
+    expect(log).toContain('request /en/product-category/accessories');
+    expect(log).toContain('request /ch/product/iphone-16');
   });
 
   it('survives a rollback to a commit from before systemd', async () => {
@@ -223,6 +252,13 @@ describe('systemd services on a VM-like machine', () => {
     expect(await isActive('xmobile-next')).toBe('active');
   });
 
+  it('still warms pages after a rollback removes scripts/systemd', async () => {
+    expect((await run(`test -e ${APP}/scripts/systemd`)).exitCode).toBe(1);
+    const log = await warmUp();
+    expect(log).toContain('request /ru/product-category/phones');
+    expect(log).toContain('request /ru/product/iphone-16');
+  });
+
   it('rotates logs without losing the services output', async () => {
     const log = `${SCRIPTS}/next-server.log`;
     await sh('logrotate -f /etc/logrotate.d/xmobile-prod', 'root');
@@ -236,6 +272,11 @@ describe('systemd services on a VM-like machine', () => {
     const bootId = await sh(
       'systemctl show -p KernelTimestampMonotonic; stat -c %Y /run/systemd',
     );
+    const countProduct = () =>
+      sh(
+        `grep -Fc 'request /ru/product/iphone-16' ${SCRIPTS}/next-server.log || true`,
+      );
+    const warmedBefore = await countProduct();
     await vm.restart();
     await booted();
     expect(
@@ -249,6 +290,10 @@ describe('systemd services on a VM-like machine', () => {
     await until(
       'curl -sf http://127.0.0.1:3000/ && curl -sf http://127.0.0.1:3001/',
     );
+    expect(await countProduct()).toBe(warmedBefore);
+    for (const unit of WARMUP_UNITS) {
+      expect(await isActive(unit)).toBe('inactive');
+    }
     expect(
       await sh('systemctl list-units --failed --plain --no-legend "xmobile*"'),
     ).toBe('');

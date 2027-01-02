@@ -35,13 +35,18 @@ const units = [
   ],
 ] as const;
 
+const warmupUnits = [
+  ['prod', 'xmobile-warmup', 'xmobile-next', 3000],
+  ['staging', 'xmobile-staging-warmup', 'xmobile-staging-next', 3001],
+] as const;
+
 describe('systemd units', () => {
   it.each(['prod', 'staging'])('has no untested %s unit', (env) => {
     const files = fs
       .readdirSync(path.join(root, 'scripts/systemd', env))
       .filter((file) => file.endsWith('.service'));
     expect(files.sort()).toEqual(
-      units
+      [...units, ...warmupUnits]
         .filter(([unitEnv]) => unitEnv === env)
         .map(([, name]) => `${name}.service`)
         .sort(),
@@ -65,14 +70,38 @@ describe('systemd units', () => {
     expect(read(`scripts/systemd/${env}/logrotate.conf`)).toContain(log);
   });
 
+  it.each(warmupUnits)(
+    '%s/%s warms pages on port %d',
+    (env, name, nextUnit, port) => {
+      const content = read(`scripts/systemd/${env}/${name}.service`);
+      const lines = content.split('\n');
+
+      expect(lines).toContain('Type=oneshot');
+      expect(lines).toContain('User=ubuntu');
+      expect(lines).toContain('Group=ubuntu');
+      expect(lines).toContain(`After=${nextUnit}.service`);
+      expect(lines).toContain(
+        `ExecStart=/usr/bin/node /usr/local/lib/xmobile/${env}/warm-pages.mjs http://127.0.0.1:${port}`,
+      );
+      expect(lines).toContain('TimeoutStartSec=3h');
+      expect(lines).toContain('SuccessExitStatus=143');
+      expect(lines).toContain('StandardOutput=journal');
+      expect(content).not.toMatch(/^Restart=/m);
+      expect(content).not.toMatch(/^\[Install\]/m);
+    },
+  );
+
   it('runs a Next.js file that exists', () => {
     expect(
       fs.existsSync(path.join(root, 'node_modules/next/dist/bin/next')),
     ).toBe(true);
+    expect(
+      fs.existsSync(path.join(root, 'scripts/systemd/warm-pages.mjs')),
+    ).toBe(true);
   });
 
   it('never points a staging unit at production', () => {
-    units
+    [...units, ...warmupUnits]
       .filter(([env]) => env === 'staging')
       .forEach(([, name]) => {
         expect(read(`scripts/systemd/staging/${name}.service`)).not.toMatch(
@@ -107,6 +136,18 @@ describe('deploy workflows', () => {
   it('ship the scripts folder with every build', () => {
     expect(prod).toMatch(/for item in .*\bscripts\b/);
     expect(staging).toMatch(/for item in .*\bscripts\b/);
+  });
+
+  it('starts warm-up only in production, after restart', () => {
+    const restartIndex = prod.search(
+      /^ +\/home\/ubuntu\/scripts\/restart-server\.sh$/m,
+    );
+    const warmupIndex = prod.search(
+      /^ +sudo systemctl restart --no-block xmobile-warmup\.service \|\| .+$/m,
+    );
+    expect(restartIndex).toBeGreaterThan(-1);
+    expect(warmupIndex).toBeGreaterThan(restartIndex);
+    expect(staging).not.toMatch(/warmup/i);
   });
 });
 
