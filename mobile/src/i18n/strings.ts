@@ -31,6 +31,9 @@ export type Strings = {
     connectionErrorBody: string;
     retry: string;
     supportLink: string;
+    /** The screen shown when the app's own code throws (CrashBoundary). */
+    appErrorTitle: string;
+    appErrorBody: string;
   };
 };
 
@@ -67,6 +70,9 @@ const tk: Strings = {
       'Internet baglanyşygyňyzy barlaň. Internetiňiz bar bolsa we VPN ýa-da proksi ulanýan bolsaňyz, ony öçürip täzeden synanyşyň.',
     retry: 'Täzeden synanyş',
     supportLink: 'Goldaw gullugyna ýüz tutuň',
+    appErrorTitle: 'Näsazlyk ýüze çykdy',
+    appErrorBody:
+      'Programmada ýalňyşlyk ýüze çykdy. Ony täzeden açmak üçin «Täzeden synanyş» düwmesine basyň.',
   },
 };
 
@@ -102,6 +108,9 @@ const ru: Strings = {
       'Проверьте подключение к интернету. Если интернет работает и вы используете VPN или прокси, отключите его и попробуйте снова.',
     retry: 'Повторить',
     supportLink: 'Обратиться в поддержку',
+    appErrorTitle: 'Что-то пошло не так',
+    appErrorBody:
+      'В приложении произошла ошибка. Нажмите «Повторить», чтобы открыть его снова.',
   },
 };
 
@@ -137,6 +146,8 @@ const en: Strings = {
       'Check your internet connection. If you have internet access and are using a VPN or proxy, try turning it off, then try again.',
     retry: 'Try again',
     supportLink: 'Contact support',
+    appErrorTitle: 'Something went wrong',
+    appErrorBody: 'The app ran into an error. Tap Try again to reopen it.',
   },
 };
 
@@ -172,6 +183,9 @@ const tr: Strings = {
       'İnternet bağlantınızı kontrol edin. İnternetiniz varsa ve VPN veya proxy kullanıyorsanız, kapatıp tekrar deneyin.',
     retry: 'Tekrar dene',
     supportLink: 'Destek ekibine başvurun',
+    appErrorTitle: 'Bir sorun oluştu',
+    appErrorBody:
+      'Uygulamada bir hata oluştu. Yeniden açmak için "Tekrar dene" düğmesine dokunun.',
   },
 };
 

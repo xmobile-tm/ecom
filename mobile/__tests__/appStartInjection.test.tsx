@@ -43,6 +43,14 @@ jest.mock('@react-native-firebase/messaging', () => ({
     onTokenRefresh: () => () => {},
   }),
 }));
+jest.mock('../src/lib/crashlytics', () => ({
+  breadcrumb: jest.fn(),
+  reportLoadFailure: jest.fn(),
+  reportRendererGone: jest.fn(),
+  reportWebError: jest.fn(),
+  setCrashKeys: jest.fn(),
+  setCrashUser: jest.fn(),
+}));
 jest.mock('react-native-device-info', () => ({
   __esModule: true,
   default: { getVersion: () => '1.0.0', getUniqueId: async () => 'id' },

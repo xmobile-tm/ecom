@@ -11,6 +11,7 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import CrashBoundary from './src/components/CrashBoundary';
 import WebAppScreen from './src/screens/WebAppScreen';
 
 /**
@@ -43,7 +44,9 @@ function AppFrame() {
         icons onto a white page in dark mode.
       */}
       <StatusBar barStyle="dark-content" />
-      <WebAppScreen />
+      <CrashBoundary>
+        <WebAppScreen />
+      </CrashBoundary>
     </View>
   );
 }

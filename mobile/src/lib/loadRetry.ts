@@ -30,6 +30,8 @@ export type LoadRetryController = {
   handleError: (detail: WebViewErrorDetail) => void;
   retry: () => void;
   retryOnReconnect: () => void;
+  /** Gives up on the load in flight and shows `detail`; only retry() resumes. */
+  stop: (detail: WebViewErrorDetail) => void;
   hasCommitted: () => boolean;
   dispose: () => void;
 };
@@ -152,6 +154,13 @@ export function createLoadRetryController(
     retry: () => startLoad(true),
 
     retryOnReconnect: () => startLoad(false),
+
+    // A pending commit would clear the error, a pending retry would reload
+    // and a deadline would replace the error with its own.
+    stop: (detail: WebViewErrorDetail) => {
+      clearCommit();
+      fail(detail);
+    },
 
     hasCommitted: () => committed,
 

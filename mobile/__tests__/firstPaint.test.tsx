@@ -7,6 +7,7 @@ import { DEV_ORIGINS } from '../src/lib/origins';
 
 const mockStorage = new Map<string, string>();
 const mockTakeAppStartScript = jest.fn();
+let mockPush: (message: unknown) => Promise<void>;
 
 jest.mock('../src/lib/appStart', () => ({
   takeAppStartScript: (showsOnboarding: boolean) =>
@@ -38,10 +39,21 @@ jest.mock('@react-native-firebase/messaging', () => ({
     isDeviceRegisteredForRemoteMessages: true,
     getToken: async () => null,
     getInitialNotification: async () => null,
-    onMessage: () => () => {},
+    onMessage: (handler: typeof mockPush) => {
+      mockPush = handler;
+      return () => {};
+    },
     onNotificationOpenedApp: () => () => {},
     onTokenRefresh: () => () => {},
   }),
+}));
+jest.mock('../src/lib/crashlytics', () => ({
+  breadcrumb: jest.fn(),
+  reportLoadFailure: jest.fn(),
+  reportRendererGone: jest.fn(),
+  reportWebError: jest.fn(),
+  setCrashKeys: jest.fn(),
+  setCrashUser: jest.fn(),
 }));
 jest.mock('react-native-device-info', () => ({
   __esModule: true,
@@ -80,16 +92,29 @@ const open = async () => {
   });
   await tick(0);
 };
-const sendFirstPaint = async (origin: string) => {
+// What the bridge guard puts in front of our own pages' messages on iOS.
+const bridgeCode = () =>
+  /xmb:[0-9a-f]{32}:/.exec(
+    webView().props.injectedJavaScriptBeforeContentLoaded,
+  )![0];
+const post = async (
+  message: object,
+  url = `${ORIGIN}/`,
+  code = bridgeCode(),
+) => {
   await act(async () => {
     webView().props.onMessage({
-      nativeEvent: {
-        data: JSON.stringify({ type: 'FIRST_PAINT', payload: { origin } }),
-      },
+      nativeEvent: { url, data: code + JSON.stringify(message) },
     });
   });
   await tick(0);
 };
+const sendFirstPaint = (origin: string) =>
+  post({ type: 'FIRST_PAINT', payload: { origin } });
+const killRenderer = () =>
+  act(async () => {
+    webView().props.onContentProcessDidTerminate();
+  });
 
 describe('WebAppScreen first paint', () => {
   beforeEach(() => {
@@ -129,6 +154,50 @@ describe('WebAppScreen first paint', () => {
     await open();
     await sendFirstPaint('https://other.example');
     expect(hasLogo()).toBe(true);
+  });
+
+  test('keeps the logo for a FIRST_PAINT the bridge does not trust', async () => {
+    await open();
+    const message = { type: 'FIRST_PAINT', payload: { origin: ORIGIN } };
+    await post(message, 'https://other.example/');
+    expect(hasLogo()).toBe(true);
+    await post(message, `${ORIGIN}/`, '');
+    expect(hasLogo()).toBe(true);
+  });
+
+  test('shows the logo after the renderer dies until the new WebView paints', async () => {
+    await open();
+    const firstWebView = webView();
+    await sendFirstPaint(ORIGIN);
+    expect(hasLogo()).toBe(false);
+
+    await killRenderer();
+    expect(webView()).not.toBe(firstWebView);
+    expect(hasLogo()).toBe(true);
+
+    await sendFirstPaint(ORIGIN);
+    expect(hasLogo()).toBe(false);
+  });
+
+  test('shows pushes itself again once the page with its own banner has died', async () => {
+    const bannerShown = () =>
+      tree.root.findAll(node => node.props.children === 'Order sent').length >
+      0;
+    const push = () =>
+      act(async () => {
+        await mockPush({
+          messageId: '1',
+          notification: { title: 'Order sent', body: 'Today' },
+        });
+      });
+    await open();
+    await post({ type: 'WEB_BANNER_READY' });
+    await push();
+    expect(bannerShown()).toBe(false);
+
+    await killRenderer();
+    await push();
+    expect(bannerShown()).toBe(true);
   });
 
   test('hides the logo on onLoad alone as a fallback', async () => {

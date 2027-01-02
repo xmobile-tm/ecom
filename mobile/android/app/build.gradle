@@ -2,6 +2,7 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 apply plugin: "com.google.gms.google-services"
+apply plugin: "com.google.firebase.crashlytics"
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -112,11 +113,19 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            // The local Next server is plain http.
+            manifestPlaceholders = [usesCleartextTraffic: "true"]
         }
         release {
+            // Every production address is https; an http page could be rewritten
+            // on the way and would see the app's login token and bridge.
+            manifestPlaceholders = [usesCleartextTraffic: "false"]
             signingConfig project.hasProperty('MYAPP_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            firebaseCrashlytics {
+                nativeSymbolUploadEnabled true
+            }
         }
     }
 }

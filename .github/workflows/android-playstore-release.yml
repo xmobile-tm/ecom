@@ -130,7 +130,7 @@ jobs:
             echo "Missing ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, or ANDROID_KEY_PASSWORD"
             exit 1
           fi
-          ./gradlew bundleRelease \
+          ./gradlew bundleRelease uploadCrashlyticsSymbolFileRelease \
             -PMYAPP_UPLOAD_STORE_FILE=release.keystore \
             -PMYAPP_UPLOAD_STORE_PASSWORD="$MYAPP_UPLOAD_STORE_PASSWORD" \
             -PMYAPP_UPLOAD_KEY_ALIAS="$MYAPP_UPLOAD_KEY_ALIAS" \
