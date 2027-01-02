@@ -208,6 +208,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
     vi.stubEnv('MCP_PUBLIC_ORIGIN', ORIGIN);
     vi.stubEnv('PRODUCT_IMAGES_DIR', path.join(root, 'products'));
     vi.stubEnv('COMPRESSED_PRODUCT_IMAGES_DIR', path.join(root, 'compressed'));
+    vi.stubEnv('CATEGORY_IMAGES_DIR', path.join(root, 'categories'));
 
     // Clients come from MCP_CLIENTS, the way `yarn mcp:create-client-*` makes them.
     const { newClientEntry } = await import('@/lib/mcp/clients');
@@ -362,6 +363,56 @@ describe('MCP server and its OAuth flow (integration)', () => {
       expect(refused.json.redirectTo).toBeUndefined();
       const live = await connect(admin);
       expect((await rpc(live.access_token, 'ping')).status).toBe(200);
+    });
+
+    it('refuses a Helper: approving, and trading a code', async () => {
+      const helper = await createStaffPrincipal(prisma, UserRole.HELPER);
+      try {
+        const { challenge, verifier } = pkcePair();
+        const refused = await authorize(helper, challenge);
+        expect(refused.status).toBe(403);
+        expect(refused.json.error).toBe('access_denied');
+
+        // Approved as an Admin, demoted before the app trades the code.
+        const setGrade = (grade: UserRole) =>
+          prisma.user.update({
+            where: { id: helper.userId },
+            data: { grade },
+          });
+        await setGrade(UserRole.ADMIN);
+        const approved = await authorize(helper, challenge);
+        const code = new URL(
+          approved.json.redirectTo as string,
+        ).searchParams.get('code')!;
+        await setGrade(UserRole.HELPER);
+        const traded = await exchange(code, verifier);
+        expect(traded.status).toBe(400);
+        expect(traded.json.error).toBe('invalid_grant');
+
+        const listed = await call('@/pages/api/mcp/grants.page', {
+          method: 'GET',
+          headers: { authorization: `Bearer ${helper.accessToken}` },
+        });
+        expect(listed.status).toBe(401);
+        expect(listed.json.data).toBeUndefined();
+      } finally {
+        await prisma.user.delete({ where: { id: helper.userId } });
+      }
+    });
+
+    it('stops a live connection once its Admin becomes a Helper', async () => {
+      const demoted = await createStaffPrincipal(prisma, UserRole.ADMIN);
+      try {
+        const { access_token: accessToken } = await connect(demoted);
+        expect((await rpc(accessToken, 'ping')).status).toBe(200);
+        await prisma.user.update({
+          where: { id: demoted.userId },
+          data: { grade: UserRole.HELPER },
+        });
+        expect((await rpc(accessToken, 'ping')).status).toBe(401);
+      } finally {
+        await prisma.user.delete({ where: { id: demoted.userId } });
+      }
     });
 
     it('refuses plain PKCE and an unregistered redirect', async () => {
@@ -662,7 +713,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
       const list = await rpc(tokens.access_token, 'tools/list');
       expect(
         (list.json as { result: { tools: unknown[] } }).result.tools,
-      ).toHaveLength(12);
+      ).toHaveLength(15);
     });
 
     it('finds the product and shows its images with previews', async () => {
@@ -685,10 +736,10 @@ describe('MCP server and its OAuth flow (integration)', () => {
       );
       const previews = images.content.filter((c) => c.type === 'image');
       expect(previews).toHaveLength(2);
-      // Small PNGs are copied unchanged, so the previews are PNG, not JPEG.
+      // Thumbnails are encoded as WebP, so the previews come back as WebP.
       expect(previews.map((c) => c.mimeType)).toEqual([
-        'image/png',
-        'image/png',
+        'image/webp',
+        'image/webp',
       ]);
       expect(JSON.stringify(images)).not.toContain(root);
     });
@@ -907,12 +958,15 @@ describe('MCP server and its OAuth flow (integration)', () => {
         .map((t) => t.name)
         .sort();
       expect(names).toEqual([
+        'get_category',
         'get_product',
         'get_product_images',
         'list_brands',
         'list_categories',
+        'list_deleted_products',
         'list_dollar_rates',
         'list_products_without_images',
+        'list_recent_changes',
         'remove_product_image',
         'reorder_product_images',
         'search_prices',
@@ -1058,18 +1112,27 @@ describe('MCP server and its OAuth flow (integration)', () => {
       'catalog.products.edit',
       'catalog.products.description',
       'catalog.products.category',
+      'catalog.products.stock',
+      'catalog.products.delete',
       'catalog.prices.create',
       'catalog.prices.edit',
       'catalog.prices.delete',
       'catalog.categories.create',
       'catalog.subcategories.create',
       'catalog.categories.rename',
+      'catalog.categories.move',
+      'catalog.categories.popular',
+      'catalog.categories.images',
+      'catalog.categories.delete',
+      'catalog.brands.create',
+      'catalog.brands.rename',
     ];
     const made = {
       products: [] as string[],
       prices: [] as string[],
       categories: [] as string[],
       rates: [] as number[],
+      brands: [] as string[],
     };
 
     async function connectWith(granted: string, requested?: string) {
@@ -1103,6 +1166,7 @@ describe('MCP server and its OAuth flow (integration)', () => {
         where: { id: { in: made.categories } },
       });
       await prisma.dollarRate.deleteMany({ where: { id: { in: made.rates } } });
+      await prisma.brand.deleteMany({ where: { id: { in: made.brands } } });
     });
 
     it('publishes every scope and asks for all of them', async () => {
@@ -1593,6 +1657,382 @@ describe('MCP server and its OAuth flow (integration)', () => {
         });
       });
     });
+
+    it('manages categories: order, parent, popular, image, and a confirmed delete', async () => {
+      const live = await connectWith(ALL_SCOPES.join(' '));
+      const stamp = Date.now();
+      const newCategory = async (name: string, parent?: string) => {
+        const created = data<{ categoryId: string }>(
+          parent != null
+            ? await tool(live.access_token, 'add_subcategory', {
+                parentCategoryId: parent,
+                name: { en: `${name} ${stamp}` },
+              })
+            : await tool(live.access_token, 'create_category', {
+                name: { en: `${name} ${stamp}` },
+              }),
+        );
+        made.categories.push(created.categoryId);
+        return created.categoryId;
+      };
+      const parent = await newCategory('MCP Parent');
+      const a = await newCategory('MCP A', parent);
+      const b = await newCategory('MCP B', parent);
+      const g = await newCategory('MCP G', a);
+
+      const read = data<{
+        subcategories: { categoryId: string }[];
+        productCount: number;
+      }>(await tool(live.access_token, 'get_category', { categoryId: parent }));
+      expect(read.subcategories.map((c) => c.categoryId)).toEqual([a, b]);
+      expect(read.productCount).toBe(0);
+
+      const reordered = data<{ categories: { categoryId: string }[] }>(
+        await tool(live.access_token, 'reorder_categories', {
+          parentCategoryId: parent,
+          categoryIds: [b, a],
+        }),
+      );
+      expect(reordered.categories.map((c) => c.categoryId)).toEqual([b, a]);
+      const partial = await tool(live.access_token, 'reorder_categories', {
+        parentCategoryId: parent,
+        categoryIds: [a],
+      });
+      expect(partial.isError).toBe(true);
+      expect(partial.content[0].text).toContain('exactly once');
+
+      const moved = data<{ parentId: string }>(
+        await tool(live.access_token, 'move_category', {
+          categoryId: g,
+          parentCategoryId: b,
+        }),
+      );
+      expect(moved.parentId).toBe(b);
+      const cycle = await tool(live.access_token, 'move_category', {
+        categoryId: b,
+        parentCategoryId: g,
+      });
+      expect(cycle.isError).toBe(true);
+      expect(cycle.content[0].text).toContain('inside itself');
+      const toTop = data<{ parentId: string | null }>(
+        await tool(live.access_token, 'move_category', {
+          categoryId: g,
+          parentCategoryId: null,
+        }),
+      );
+      expect(toTop.parentId).toBeNull();
+      await tool(live.access_token, 'move_category', {
+        categoryId: g,
+        parentCategoryId: a,
+      });
+
+      const popular = data<{ popular: boolean }>(
+        await tool(live.access_token, 'set_category_popular', {
+          categoryId: b,
+          popular: true,
+        }),
+      );
+      expect(popular.popular).toBe(true);
+      const again = await tool(live.access_token, 'set_category_popular', {
+        categoryId: b,
+        popular: true,
+      });
+      expect(again.content[0].text).toMatch(/^Nothing to change/);
+
+      // The image: set, replaced (the old file goes), read back, removed.
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockImplementation(
+            async () => new Response(new Uint8Array(pngBytes), { status: 200 }),
+          ),
+      );
+      const image = { download_url: FILE_URL, file_id: 'sediment://file_c' };
+      const set = await tool(live.access_token, 'set_category_image', {
+        categoryId: a,
+        image,
+      });
+      expect(set.isError, JSON.stringify(set.content)).toBeUndefined();
+      const first = (
+        await prisma.category.findUniqueOrThrow({ where: { id: a } })
+      ).imgUrl!;
+      expect(first.endsWith('.webp')).toBe(true);
+      expect(path.dirname(first)).toBe(path.join(root, 'categories'));
+      expect(fs.existsSync(first)).toBe(true);
+      await tool(live.access_token, 'set_category_image', {
+        categoryId: a,
+        image,
+      });
+      const second = (
+        await prisma.category.findUniqueOrThrow({ where: { id: a } })
+      ).imgUrl!;
+      expect(second).not.toBe(first);
+      expect(fs.existsSync(first)).toBe(false);
+      const withImage = await tool(live.access_token, 'get_category', {
+        categoryId: a,
+      });
+      expect(withImage.content.some((item) => item.type === 'image')).toBe(
+        true,
+      );
+      const notAnImage = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(new Uint8Array(Buffer.from('nope')), { status: 200 }),
+        );
+      vi.stubGlobal('fetch', notAnImage);
+      const bad = await tool(live.access_token, 'set_category_image', {
+        categoryId: a,
+        image,
+      });
+      expect(bad.isError).toBe(true);
+      expect(
+        (await prisma.category.findUniqueOrThrow({ where: { id: a } })).imgUrl,
+      ).toBe(second);
+      const removed = data<{ imageUrl: string | null }>(
+        await tool(live.access_token, 'remove_category_image', {
+          categoryId: a,
+        }),
+      );
+      expect(removed.imageUrl).toBeNull();
+      expect(fs.existsSync(second)).toBe(false);
+
+      // Deleting takes a preview, then the code from it.
+      const product = await prisma.product.create({
+        data: {
+          slug: `mcp-del-${stamp}`,
+          name: JSON.stringify({ en: `MCP Doomed ${stamp}` }),
+          categoryId: g,
+          brandId,
+        },
+      });
+      made.products.push(product.id);
+      const preview = data<{
+        subcategoryCount: number;
+        productCount: number;
+        confirmCode: string;
+      }>(
+        await tool(live.access_token, 'delete_category', {
+          categoryId: parent,
+        }),
+      );
+      expect(preview).toMatchObject({ subcategoryCount: 3, productCount: 1 });
+      expect(
+        (await prisma.category.findUniqueOrThrow({ where: { id: parent } }))
+          .deletedAt,
+      ).toBeNull();
+      const wrong = await tool(live.access_token, 'delete_category', {
+        categoryId: parent,
+        confirmCode: 'not-the-code',
+      });
+      expect(wrong.isError).toBe(true);
+      const late = await prisma.product.create({
+        data: {
+          slug: `mcp-late-${stamp}`,
+          name: JSON.stringify({ en: `MCP Late ${stamp}` }),
+          categoryId: b,
+          brandId,
+        },
+      });
+      made.products.push(late.id);
+      const stale = await tool(live.access_token, 'delete_category', {
+        categoryId: parent,
+        confirmCode: preview.confirmCode,
+      });
+      expect(stale.isError).toBe(true);
+      expect(stale.structuredContent).toMatchObject({ productCount: 2 });
+      expect(
+        (await prisma.category.findUniqueOrThrow({ where: { id: parent } }))
+          .deletedAt,
+      ).toBeNull();
+      const fresh = (stale.structuredContent as { confirmCode: string })
+        .confirmCode;
+      const deleted = data<{ categories: number; products: number }>(
+        await tool(live.access_token, 'delete_category', {
+          categoryId: parent,
+          confirmCode: fresh,
+        }),
+      );
+      expect(deleted).toMatchObject({ categories: 4, products: 2 });
+      const gone = await prisma.category.findMany({
+        where: { id: { in: [parent, a, b, g] } },
+      });
+      gone.forEach((row) => expect(row.deletedAt).not.toBeNull());
+      expect(
+        (await prisma.product.findUniqueOrThrow({ where: { id: product.id } }))
+          .deletedAt,
+      ).not.toBeNull();
+      await vi.waitFor(async () => {
+        const row = await prisma.adminActivity.findFirst({
+          where: { entityId: parent, action: 'DELETE' },
+        });
+        expect(row?.meta).toMatchObject({ via: 'mcp', products: 2 });
+      });
+    });
+
+    it('sets stock, moves, deletes and restores products, and manages brands', async () => {
+      const live = await connectWith(ALL_SCOPES.join(' '));
+      const stamp = Date.now();
+      const brand = data<{ brandId: string; name: string }>(
+        await tool(live.access_token, 'create_brand', {
+          name: `MCP Brand ${stamp}`,
+        }),
+      );
+      made.brands.push(brand.brandId);
+      const duplicate = await tool(live.access_token, 'create_brand', {
+        name: `MCP Brand ${stamp}`,
+      });
+      expect(duplicate.isError).toBe(true);
+      const renamed = data<{ name: string }>(
+        await tool(live.access_token, 'rename_brand', {
+          brandId: brand.brandId,
+          name: `MCP Brand Renamed ${stamp}`,
+        }),
+      );
+      expect(renamed.name).toBe(`MCP Brand Renamed ${stamp}`);
+
+      const target = data<{ categoryId: string }>(
+        await tool(live.access_token, 'add_subcategory', {
+          parentCategoryId: categoryId,
+          name: { en: `MCP Target ${stamp}` },
+        }),
+      );
+      made.categories.push(target.categoryId);
+      const products = await Promise.all(
+        [1, 2].map((n) =>
+          prisma.product.create({
+            data: {
+              slug: `mcp-stock-${n}-${stamp}`,
+              name: JSON.stringify({ en: `MCP Stock ${n} ${stamp}` }),
+              categoryId,
+              brandId: brand.brandId,
+            },
+          }),
+        ),
+      );
+      made.products.push(...products.map((p) => p.id));
+      const [one, two] = products;
+
+      const out = data<{ outOfStock: boolean }>(
+        await tool(live.access_token, 'set_product_stock', {
+          productId: one.id,
+          inStock: false,
+        }),
+      );
+      expect(out.outOfStock).toBe(true);
+      const outAgain = await tool(live.access_token, 'set_product_stock', {
+        productId: one.id,
+        inStock: false,
+      });
+      expect(outAgain.content[0].text).toMatch(/^Nothing to change/);
+      await tool(live.access_token, 'set_product_stock', {
+        productId: one.id,
+        inStock: true,
+      });
+      expect(
+        (await prisma.product.findUniqueOrThrow({ where: { id: one.id } }))
+          .outOfStockAt,
+      ).toBeNull();
+
+      const missing = crypto.randomUUID();
+      const bulk = data<{ results: { productId: string; result: string }[] }>(
+        await tool(live.access_token, 'move_products_to_category', {
+          productIds: [one.id, two.id, missing],
+          categoryId: target.categoryId,
+        }),
+      );
+      expect(
+        Object.fromEntries(bulk.results.map((r) => [r.productId, r.result])),
+      ).toEqual({
+        [one.id]: 'moved',
+        [two.id]: 'moved',
+        [missing]: 'not found',
+      });
+
+      const ask = data<{ confirmCode: string }>(
+        await tool(live.access_token, 'delete_product', { productId: one.id }),
+      );
+      expect(
+        (await prisma.product.findUniqueOrThrow({ where: { id: one.id } }))
+          .deletedAt,
+      ).toBeNull();
+      await tool(live.access_token, 'delete_product', {
+        productId: one.id,
+        confirmCode: ask.confirmCode,
+      });
+      expect(
+        (await prisma.product.findUniqueOrThrow({ where: { id: one.id } }))
+          .deletedAt,
+      ).not.toBeNull();
+      const listed = data<{ results: { productId: string }[] }>(
+        await tool(live.access_token, 'list_deleted_products', {
+          query: `MCP Stock 1 ${stamp}`,
+        }),
+      );
+      expect(listed.results.map((r) => r.productId)).toContain(one.id);
+      const restored = data<{ productId: string; categoryId: string }>(
+        await tool(live.access_token, 'restore_product', { productId: one.id }),
+      );
+      expect(restored).toMatchObject({
+        productId: one.id,
+        categoryId: target.categoryId,
+      });
+      const twice = await tool(live.access_token, 'restore_product', {
+        productId: one.id,
+      });
+      expect(twice.isError).toBe(true);
+
+      const changes = data<{
+        changes: { throughAi: boolean; entity: string }[];
+      }>(
+        await tool(live.access_token, 'list_recent_changes', {
+          entity: 'BRAND',
+        }),
+      );
+      expect(changes.changes.length).toBeGreaterThan(0);
+      changes.changes.forEach((change) => {
+        expect(change).toMatchObject({ throughAi: true, entity: 'BRAND' });
+      });
+
+      // Order entries can hold a customer's cancellation reason: never shown.
+      const order = await prisma.adminActivity.create({
+        data: {
+          userName: 'MCP test',
+          entity: 'ORDER',
+          action: 'UPDATE',
+          meta: { via: 'mcp', kind: 'CANCEL', reason: 'private' },
+        },
+      });
+      const declined = await prisma.adminActivity.create({
+        data: {
+          userName: 'MCP test',
+          entity: 'PRICE',
+          action: 'DECLINE',
+          meta: { name: 'Never changed' },
+        },
+      });
+      try {
+        const anyone = data<{
+          changes: { entity: string; action: string }[];
+        }>(
+          await tool(live.access_token, 'list_recent_changes', {
+            madeBy: 'anyone',
+            limit: 50,
+          }),
+        );
+        expect(anyone.changes.some((c) => c.entity === 'ORDER')).toBe(false);
+        // A declined suggestion is not a change.
+        expect(anyone.changes.some((c) => c.action === 'DECLINE')).toBe(false);
+        const asked = await tool(live.access_token, 'list_recent_changes', {
+          entity: 'ORDER',
+        });
+        expect(asked.isError).toBe(true);
+      } finally {
+        await prisma.adminActivity.deleteMany({
+          where: { id: { in: [order.id, declined.id] } },
+        });
+      }
+    });
   });
 
   describe('token lifecycle', () => {
@@ -1751,6 +2191,32 @@ describe('MCP server and its OAuth flow (integration)', () => {
           data: { grade: UserRole.SUPERUSER },
         });
       }
+    });
+
+    it("cuts off an Admin's connection once they are made a Helper", async () => {
+      const live = await connect(admin);
+      const setGrade = (grade: UserRole) =>
+        prisma.user.update({ where: { id: admin.userId }, data: { grade } });
+      const grants = (method: RequestMethod, query?: Record<string, string>) =>
+        call('@/pages/api/mcp/grants.page', {
+          method,
+          query,
+          headers: { authorization: `Bearer ${admin.accessToken}` },
+        });
+      try {
+        await setGrade(UserRole.HELPER);
+        expect((await rpc(live.access_token, 'ping')).status).toBe(401);
+        expect((await rpc(live.access_token, 'tools/list')).status).toBe(401);
+        expect((await refresh(live.refresh_token)).status).not.toBe(200);
+        expect((await grants('GET')).status).toBe(401);
+        const revoke = await grants('DELETE', { all: 'true' });
+        expect(revoke.status).toBe(403);
+        expect(revoke.json.code).toBe('HELPER_NEEDS_APPROVAL');
+      } finally {
+        await setGrade(UserRole.ADMIN);
+      }
+      // Nothing was ended: an Admin again, the connection works as before.
+      expect((await rpc(live.access_token, 'ping')).status).toBe(200);
     });
 
     it('lets an admin list and revoke only their own grants', async () => {

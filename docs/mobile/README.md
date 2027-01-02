@@ -13,6 +13,7 @@ Detailed documentation regarding the native wrappers implementation of complex h
 - [**Push Notifications**](./features/notifications.md): FCM Tokens, Foreground Banners, and Payload Deep Linking.
 - [**App Versioning**](./features/app-version.md): Forced WebView cache clears and web-side version requirements.
 - [**Offline Mode**](./features/offline-mode.md): Native UI block for loss of connectivity.
+- **App start time** (`mobile/src/lib/appStart.ts`): on a cold start the app sets `window.__XMOBILE_APP_STARTED_AT__` (epoch ms) in the first page it opens, and the web analytics use it to time "tap on the icon → first content". It is left out when that time would mislead (onboarding, a start in the background, a first load that failed or changed address), and older app versions never set it.
 
 ## General Architecture
 - **Web App URL**: `http://[IP_ADDRESS]` (Configurable via environment variables/constants in the app)

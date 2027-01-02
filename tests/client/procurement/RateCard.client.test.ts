@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import { usePlatform } from '@/pages/lib/PlatformContext';
-import RateCard from '@/pages/procurement/components/RateCard';
+import RateCard from '@/pages/admin/procurement/components/RateCard';
 import {
   ProcurementContextValue,
   useProcurement,
-} from '@/pages/procurement/lib/ProcurementContext';
+} from '@/pages/admin/procurement/lib/ProcurementContext';
 import { CURRENCY, DollarRate } from '@prisma/client';
 import { fireEvent, screen } from '@testing-library/react';
 import { createElement } from 'react';
@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from '../helpers/renderWithProviders';
 
-vi.mock('@/pages/procurement/lib/ProcurementContext', () => ({
+vi.mock('@/pages/admin/procurement/lib/ProcurementContext', () => ({
   useProcurement: vi.fn(),
 }));
 

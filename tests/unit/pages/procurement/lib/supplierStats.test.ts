@@ -2,9 +2,9 @@ import {
   getSupplierStats,
   supplierPriceIds,
   withoutSupplierPrices,
-} from '@/pages/procurement/lib/supplierStats';
-import { HistoryPrice } from '@/pages/procurement/lib/types';
-import { priceHash } from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/supplierStats';
+import { HistoryPrice } from '@/pages/admin/procurement/lib/types';
+import { priceHash } from '@/pages/admin/procurement/lib/utils';
 import { describe, expect, it } from 'vitest';
 
 const orderId = 'o1';

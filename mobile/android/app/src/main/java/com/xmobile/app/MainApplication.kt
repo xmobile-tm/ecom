@@ -42,8 +42,20 @@ class MainApplication : Application(), ReactApplication {
         setShowBadge(true)
       }
 
+      val quietChannel = NotificationChannel(
+        "xmobile_quiet",
+        "XMobile quiet updates",
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        description = "Silent updates, such as a chat another admin already answered"
+        enableVibration(false)
+        setSound(null, null)
+        setShowBadge(false)
+      }
+
       val notificationManager = getSystemService(NotificationManager::class.java)
       notificationManager?.createNotificationChannel(channel)
+      notificationManager?.createNotificationChannel(quietChannel)
     }
   }
 }

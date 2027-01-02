@@ -8,6 +8,7 @@ import {
   pricesAtRate,
   recomputedPriceFields,
 } from '@/lib/dollarRates';
+import { trimName } from '@/lib/trimName';
 
 // Carries the HTTP status the route should answer with, so the API layer stays a
 // thin translation of these errors rather than re-deriving each case.
@@ -43,14 +44,15 @@ const assertNameFree = async (
   name: string,
   exceptId?: number,
 ): Promise<void> => {
-  const clash = await db.dollarRate.findFirst({
+  // Compared here: a stored name may still carry outer spaces.
+  const others = await db.dollarRate.findMany({
     where: {
       currency: PRICE_CURRENCY,
-      name,
       ...(exceptId == null ? {} : { id: { not: exceptId } }),
     },
+    select: { name: true },
   });
-  if (clash != null) {
+  if (others.some((other) => trimName(other.name) === name)) {
     throw new RateError(`A rate with the name "${name}" already exists`, 409);
   }
 };
@@ -135,8 +137,10 @@ export const updateRate = async (
   const existing = await db.dollarRate.findUnique({ where: { id } });
   if (existing == null) throw new RateError('Rate not found', 404);
 
-  const cleanedName = name == null ? undefined : cleanName(name);
-  if (cleanedName != null && cleanedName !== existing.name) {
+  // A name sent back as stored stays as it is.
+  const cleanedName =
+    name == null || name === existing.name ? undefined : cleanName(name);
+  if (cleanedName != null) {
     await assertNameFree(db, cleanedName, id);
   }
 
@@ -176,8 +180,8 @@ export const renameRate = async (
     throw new RateError('Rate not found', 404);
   }
 
+  if (name === existing.name) return existing;
   const cleanedName = cleanName(name);
-  if (cleanedName === existing.name) return existing;
   await assertNameFree(db, cleanedName, id);
 
   return db.dollarRate.update({

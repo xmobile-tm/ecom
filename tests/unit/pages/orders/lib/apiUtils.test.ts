@@ -7,7 +7,7 @@ import {
 } from '@/pages/orders/lib/apiUtils';
 
 describe('getUserOrdersList', () => {
-  it('appends end-of-day when dateTo is date-only', async () => {
+  it('sends date-only values bare so the server reads them as shop days', async () => {
     const fetchWithCreds = vi.fn().mockResolvedValue({
       success: true,
       data: {
@@ -18,13 +18,14 @@ describe('getUserOrdersList', () => {
 
     await getUserOrdersList({
       accessToken: 't',
+      dateFrom: '2024-12-31',
       dateTo: '2024-12-31',
       fetchWithCreds,
     });
 
     expect(fetchWithCreds).toHaveBeenCalledWith(
       expect.objectContaining({
-        path: expect.stringContaining('dateTo=2024-12-31T23%3A59%3A59.999Z'),
+        path: expect.stringContaining('dateFrom=2024-12-31&dateTo=2024-12-31&'),
       }),
     );
   });

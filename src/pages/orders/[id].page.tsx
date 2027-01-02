@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import Layout from '@/pages/components/Layout';
 import { OrderDetailSkeleton } from '@/pages/components/SkeletonLoader';
 import VariantBadge from '@/pages/components/VariantBadge';
@@ -9,6 +10,7 @@ import {
   deliveryFeeLabel as formatDeliveryFee,
   isPickupOrder,
   MAX_DELIVERY_DAYS,
+  isCancelledOrder,
   orderDeliveryFee,
   orderItemsSubtotal,
   showDeliveryFee,
@@ -114,9 +116,9 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     // Redirect admins to admin order detail page
-    if (user && (user.grade === 'ADMIN' || user.grade === 'SUPERUSER')) {
+    if (user && isStaffGrade(user.grade)) {
       if (id && typeof id === 'string') {
-        router.push(`/orders/admin/${id}`);
+        router.push(`/admin/orders/${id}`);
       }
       return;
     }
@@ -292,24 +294,27 @@ export default function OrderDetailPage() {
       ];
 
   const timeline = [
-    { label: t('createdAt'), value: formatDate(order.createdAt, platform) },
+    {
+      label: t('createdAt'),
+      value: formatDate(order.createdAt, platform, router.locale),
+    },
     ...(order.completedAt
       ? [
           {
             label: t('completedAt'),
-            value: formatDate(order.completedAt, platform),
+            value: formatDate(order.completedAt, platform, router.locale),
           },
         ]
       : []),
-    ...(order.cancelledAt
+    ...(isCancelledOrder(order) && order.cancelledAt
       ? [
           {
             label: t('cancelledAt'),
-            value: formatDate(order.cancelledAt, platform),
+            value: formatDate(order.cancelledAt, platform, router.locale),
           },
         ]
       : []),
-    ...(order.cancellationReason
+    ...(isCancelledOrder(order) && order.cancellationReason
       ? [{ label: t('cancellationReason'), value: order.cancellationReason }]
       : []),
   ];
@@ -328,10 +333,10 @@ export default function OrderDetailPage() {
                 <Typography
                   className={`${fontClassName.className} ${ordersDetailClasses.statusDate.mobile}`}
                 >
-                  {formatDate(order.createdAt, platform)}
+                  {formatDate(order.createdAt, platform, router.locale)}
                 </Typography>
               </Box>
-              {order.cancellationReason && (
+              {isCancelledOrder(order) && order.cancellationReason && (
                 <Typography
                   className={`${fontClassName.className} ${ordersDetailClasses.infoText.mobile} mt-2`}
                 >
@@ -485,7 +490,8 @@ export default function OrderDetailPage() {
                 <Typography
                   className={`${fontClassName.className} ${ordersDetailClasses.web.orderNumber}`}
                 >
-                  {order.orderNumber} · {formatDate(order.createdAt, platform)}
+                  {order.orderNumber} ·{' '}
+                  {formatDate(order.createdAt, platform, router.locale)}
                 </Typography>
               </Box>
               <Box className="flex flex-row items-center gap-3 flex-none">

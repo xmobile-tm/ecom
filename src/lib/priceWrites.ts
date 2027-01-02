@@ -4,6 +4,7 @@ import { rateForPrice, recomputedPriceFields } from '@/lib/dollarRates';
 import {
   markProductsWithMissingPriceOutOfStock,
   productIdsWithPriceInTags,
+  initialOutOfStockFields,
   syncProductOutOfStockFromPrices,
 } from '@/lib/outOfStock';
 import {
@@ -17,6 +18,7 @@ import {
   productIdsReferencingPrices,
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
+import { trimName } from '@/lib/trimName';
 import { squareBracketRegex } from '@/pages/lib/constants';
 import {
   cachedPriceFrom,
@@ -166,11 +168,49 @@ export async function getPrice(priceId: string): Promise<Prices | null> {
   console.warn(filepath, 'priceId is null');
   return null; // not to crash the website return null;
 }
+type NewPriceColumns = {
+  name: string;
+  price: string;
+  priceInTmt: string;
+  displayPriceTmt: string;
+  salePriceTmt: string | null;
+};
+
+/**
+ * The columns a new price would be stored with, or why it cannot be. Shared
+ * with a Helper's suggested price, so both are held to the same rules.
+ */
+export function newPriceColumns(
+  body: Partial<Prices>,
+): { ok: false; error: string } | { ok: true; columns: NewPriceColumns } {
+  const { name, price, priceInTmt, displayPriceTmt, salePriceTmt } = body;
+  if (name == null || price == null || priceInTmt == null) {
+    return { ok: false, error: 'Missing required fields' };
+  }
+  const cleanedName = trimName(String(name));
+  if (cleanedName === '') return { ok: false, error: 'emptyField' };
+  const columns = {
+    name: cleanedName,
+    price,
+    priceInTmt,
+    // Derived, not pinned to priceInTmt: that is the exact conversion,
+    // so a new price would reach the storefront unrounded.
+    displayPriceTmt:
+      displayPriceTmt ?? derivedDisplayFrom(priceInTmt) ?? priceInTmt,
+    salePriceTmt: requestedSalePrice(salePriceTmt),
+  };
+  return hasInvalidSale(columns)
+    ? { ok: false, error: SALE_PRICE_INVALID }
+    : { ok: true, columns };
+}
+
 export async function createPrice(
   userId: string | undefined,
   body: Partial<Prices> | null | undefined,
   res: Revalidatable,
   activityMeta?: Prisma.InputJsonObject,
+  /** Only an approved suggestion starts a price sold out; the routes don't. */
+  { outOfStock = false }: { outOfStock?: boolean } = {},
 ): Promise<PriceWriteResult> {
   if (body == null) {
     return reply(400, {
@@ -179,50 +219,27 @@ export async function createPrice(
     });
   }
 
-  const {
-    name,
-    price,
-    priceInTmt,
-    displayPriceTmt,
-    salePriceTmt,
-    categoryId,
-    productId,
-    dollarRateId,
-  } = body;
-  if (name == null || price == null || priceInTmt == null) {
-    return reply(400, {
-      success: false,
-      message: 'Missing required fields',
-    });
+  const checked = newPriceColumns(body);
+  if (checked.ok === false) {
+    return reply(400, { success: false, message: checked.error });
   }
-  const priceFields = {
-    priceInTmt,
-    // Derived, not pinned to priceInTmt: that is the exact conversion,
-    // so a new price would reach the storefront unrounded.
-    displayPriceTmt:
-      displayPriceTmt ?? derivedDisplayFrom(priceInTmt) ?? priceInTmt,
-    salePriceTmt: requestedSalePrice(salePriceTmt),
-  };
-  if (hasInvalidSale(priceFields)) {
-    return reply(400, { success: false, message: SALE_PRICE_INVALID });
-  }
+  const { categoryId, productId, dollarRateId } = body;
   // A brand-new price has no owner yet, so it can always take the requested
   // product; an invalid id is caught by the foreign key.
   const newPrice = await dbClient.prices.create({
     data: {
-      name,
-      price,
-      ...priceFields,
+      ...checked.columns,
       categoryId: categoryId ?? null,
       dollarRateId: dollarRateId ?? null,
       productId: productId ?? null,
+      ...initialOutOfStockFields(outOfStock),
     },
   });
 
   recordPriceCreated(userId, newPrice, activityMeta).catch(() => undefined);
 
-  // A new price starts in stock, so attaching one to an out-of-stock
-  // product brings that product back — same rule as any other price edit.
+  // The product follows its prices: an in-stock one brings an out-of-stock
+  // product back, same rule as any other price edit.
   if (newPrice.productId != null) {
     await syncProductOutOfStockFromPrices(newPrice.productId);
     revalidateInBackground(res, () =>
@@ -295,6 +312,16 @@ export async function updatePrices(
     return reply(409, { success: false, message: rejected });
   }
 
+  // A new name is saved trimmed. One sent back as stored is left alone.
+  const isRename = (price: PriceEdit) =>
+    typeof price.name === 'string' &&
+    price.name !== currentById.get(price.id as string)!.name;
+  if (
+    pricePairs.some((price) => isRename(price) && trimName(price.name!) === '')
+  ) {
+    return reply(400, { success: false, message: 'emptyField' });
+  }
+
   // Only read when a pair actually moves rate, which most saves do not.
   const rates = pricePairs.some((price) => 'dollarRateId' in price)
     ? await dbClient.dollarRate.findMany({ where: { currency: 'TMT' } })
@@ -305,7 +332,9 @@ export async function updatePrices(
   // and a rejected one leaves the whole batch unapplied.
   const planned = pricePairs.map((price) => {
     const before = currentById.get(price.id as string)!;
-    const data: any = { name: price.name };
+    const data: any = {
+      name: isRename(price) ? trimName(price.name!) : price.name,
+    };
     if (price.price != null) {
       data.price = price.price;
     }
@@ -457,8 +486,6 @@ export async function updatePrices(
     }),
   );
 
-  await syncFallbackPrices();
-
   recordPricesUpdated(
     userId,
     updatedPrices.map((after) => ({
@@ -467,6 +494,8 @@ export async function updatePrices(
     })),
     activityMeta,
   ).catch(() => undefined);
+
+  await syncFallbackPrices();
 
   // A price's stock state or ownership changing can change its product's
   // stock state, so the affected products are re-derived. Both the old and
@@ -495,7 +524,7 @@ export async function updatePrices(
   // side is resolved live, and is the only link for a price whose FK was
   // never backfilled.
   //
-  // Bulk edits from /product/price-list overshoot the batch cap and are
+  // Bulk edits from /admin/prices/sheet overshoot the batch cap and are
   // skipped inside revalidateInBackground, which is intended for them.
   //
   // A pair that only marks the price as checked changes nothing a customer
@@ -525,6 +554,41 @@ export async function updatePrices(
     success: true,
     message: 'Prices updated',
   });
+}
+
+// Re-runs the post-write side effects (fallback prices, product stock, page
+// revalidation) for rows that were already written on a retried save.
+export async function resyncWrittenPrices(
+  priceIds: string[],
+  res: Revalidatable,
+): Promise<void> {
+  if (priceIds.length === 0) return;
+
+  const prices = await dbClient.prices.findMany({
+    where: { id: { in: priceIds } },
+    select: { productId: true },
+  });
+
+  await syncFallbackPrices();
+
+  const productIds = [
+    ...new Set(
+      prices
+        .map(({ productId }) => productId)
+        .filter((id): id is string => id != null),
+    ),
+  ];
+  await Promise.all(
+    productIds.map((productId) => syncProductOutOfStockFromPrices(productId)),
+  );
+
+  revalidateInBackground(res, async () =>
+    productRevalidationPaths([
+      ...productIds,
+      ...(await productIdsReferencingPrices(priceIds)),
+      ...(await productIdsWithPriceInTags(priceIds)),
+    ]),
+  );
 }
 
 export async function deletePrice(

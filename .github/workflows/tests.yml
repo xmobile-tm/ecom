@@ -31,3 +31,26 @@ jobs:
 
       - name: Run E2E tests (Docker + Next + browser)
         run: yarn test:e2e
+
+  systemd:
+    name: systemd services
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Shellcheck
+        run: shellcheck scripts/systemd/*.sh scripts/{prod,staging}_scripts/{start,stop,restart}-server.sh scripts/prod_scripts/restart-batch-runner.sh
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Boot, crash and rollback tests (Docker + systemd)
+        run: yarn test:systemd

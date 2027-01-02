@@ -1,14 +1,14 @@
 import { OrderPriceColor } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 
-import type { HistoryPrice } from '@/pages/procurement/lib/types';
+import type { HistoryPrice } from '@/pages/admin/procurement/lib/types';
 import {
   assignColorToPrices,
   dayMonthYearFromDate,
   IDS_SHEET_NAME,
   ORDER_SHEET_NAME,
   priceHash,
-} from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/utils';
 
 describe('sheet name constants', () => {
   it('matches procurement Excel layout', () => {

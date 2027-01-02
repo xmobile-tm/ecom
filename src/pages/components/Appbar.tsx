@@ -28,6 +28,7 @@ import {
   Flame,
   Globe,
   Heart,
+  LayoutDashboard,
   Menu as MenuIcon,
   Phone,
   Search,
@@ -37,15 +38,18 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 
+import { canViewAdminPanel } from '@/lib/roles';
 import CategoryMegaMenu from '@/pages/components/CategoryMegaMenu';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import NotificationBadge from '@/pages/components/NotificationBadge';
 import NotificationMenu from '@/pages/components/NotificationMenu';
 import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
+import { languages } from '@/pages/lib/languages';
 import { switchLocale } from '@/pages/lib/switchLocale';
 import {
   DeleteCategoriesProps,
@@ -176,7 +180,8 @@ export default function CustomAppBar({
   setDeleteCategoriesModal,
 }: CustomAppBarProps) {
   const { user } = useUserContext();
-  // Staff only: the count is always 0 for everyone else.
+  const showAdminPanel = canViewAdminPanel(user?.grade);
+  // Staff only: the count is always 0 for everyone else on the shop.
   const { staleCount } = useStalePrices();
   const { unreadCount } = useNotificationContext();
   const { cartCount } = useCartContext();
@@ -206,13 +211,6 @@ export default function CustomAppBar({
   const isFirstSearchRun = useRef(true);
   const [selectedLocale, setSelectedLocale] = useState('ru');
   const platform = usePlatform();
-  const languages = [
-    { val: 'ru', name: 'Русский', img: '/flags/Russia.png' },
-    { val: 'tk', name: 'Türkmençe', img: '/flags/Turkmenistan.png' },
-    { val: 'tr', name: 'Türkce', img: '/flags/Turkey.png' },
-    { val: 'ch', name: 'Çärjowça', img: '/flags/Turkmenistan.png' },
-    { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
-  ];
   const [menuStatus, setMenuStatus] = useState(false);
   const saleAvailable = useSaleAvailability();
   const { categories, setSelectedCategoryId } = useCategoryContext();
@@ -296,40 +294,69 @@ export default function CustomAppBar({
         {/* Header: logo, plus the notification bell for signed-in users */}
         <Box className={appbarClasses.boxes.header.mobile}>
           <SeasonalLights />
-          <SeasonalLogo>
-            <CardMedia
-              component="img"
-              src="/logo/xmobile-processed-logo.webp"
-              alt="Xmobile"
-              className={appbarClasses.boxes.logo.mobile}
-            />
-          </SeasonalLogo>
-          {user && (
-            <>
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={appbarClasses.boxes.logo.mobile}
+              />
+            </SeasonalLogo>
+          </Link>
+          <Box className="flex items-center gap-2 ml-auto">
+            {showAdminPanel && (
               <button
                 className={appbarClasses.notificationButton.mobile}
-                onClick={(e: React.MouseEvent<HTMLButtonElement>) =>
-                  setNotificationAnchorEl(e.currentTarget)
-                }
+                onClick={() => router.push('/admin')}
                 type="button"
-                aria-label="notifications"
+                aria-label={t('adminPanel')}
+                title={t('adminPanel')}
               >
-                <Bell size={20} className="text-[#20166E]" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-[#E41E2B]" />
-                )}
+                <LayoutDashboard size={20} className="text-[#20166E]" />
               </button>
-              <NotificationMenu
-                anchorEl={notificationAnchorEl}
-                open={Boolean(notificationAnchorEl)}
-                onClose={() => setNotificationAnchorEl(null)}
-              />
-            </>
-          )}
+            )}
+            <button
+              className={appbarClasses.notificationButton.mobile}
+              onClick={() => router.push('/favorites')}
+              type="button"
+              aria-label={t('favorites')}
+              title={t('favorites')}
+            >
+              <Heart size={20} className="text-[#20166E]" />
+            </button>
+            <MobileCartButton variant="soft" />
+            {user && (
+              <>
+                <button
+                  className={appbarClasses.notificationButton.mobile}
+                  onClick={(e: React.MouseEvent<HTMLButtonElement>) =>
+                    setNotificationAnchorEl(e.currentTarget)
+                  }
+                  type="button"
+                  aria-label="notifications"
+                >
+                  <Bell size={20} className="text-[#20166E]" />
+                  {unreadCount > 0 && (
+                    <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-[#E41E2B]" />
+                  )}
+                </button>
+                <NotificationMenu
+                  anchorEl={notificationAnchorEl}
+                  open={Boolean(notificationAnchorEl)}
+                  onClose={() => setNotificationAnchorEl(null)}
+                />
+              </>
+            )}
+          </Box>
         </Box>
 
         {/* Search bar with filter, pinned to the top while the page scrolls */}
-        <Box className={appbarClasses.appbar.mobile}>
+        <Box className={appbarClasses.appbar.mobile} data-mascot-ceiling>
           <SearchBar
             searchKeyword={localSearchKeyword}
             searchPlaceholder={t('search')}
@@ -372,6 +399,7 @@ export default function CustomAppBar({
         position="sticky"
         className={appbarClasses.appbar[platform]}
         elevation={0}
+        data-mascot-ceiling
       >
         {/* ---- Utility bar ---- */}
         <Box
@@ -491,14 +519,20 @@ export default function CustomAppBar({
               <ArrowLeft className={web.backIcon} />
             </button>
           )}
-          <SeasonalLogo>
-            <CardMedia
-              component="img"
-              src="/logo/xmobile-processed-logo.webp"
-              className={web.logo}
-              onClick={() => router.push('/')}
-            />
-          </SeasonalLogo>
+          <Link
+            href="/"
+            aria-label="Xmobile home"
+            className="flex flex-shrink-0"
+          >
+            <SeasonalLogo>
+              <CardMedia
+                component="img"
+                src="/logo/xmobile-processed-logo.webp"
+                alt="Xmobile"
+                className={web.logo}
+              />
+            </SeasonalLogo>
+          </Link>
           <form
             className={web.searchForm}
             onSubmit={(event) => {
@@ -538,6 +572,18 @@ export default function CustomAppBar({
           </form>
 
           <Box className={web.actions}>
+            {showAdminPanel && (
+              <button
+                type="button"
+                className={`${web.iconAction} gap-1.5 ${fontClassName.className}`}
+                onClick={() => router.push('/admin')}
+              >
+                <LayoutDashboard className={web.actionIcon} />
+                <span className="text-[clamp(13px,0.86vw,16px)] font-semibold">
+                  {t('adminPanel')}
+                </span>
+              </button>
+            )}
             <Box className={web.account} onClick={() => router.push('/user')}>
               <AttentionDot
                 show={staleCount > 0}

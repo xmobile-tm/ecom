@@ -1,4 +1,10 @@
 import dbClient from '@/lib/dbClient';
+import type { ChatReaction } from '@/lib/chatReactions';
+import { mentionedUserIds } from '@/lib/chatMentions';
+import { isStaffGrade } from '@/lib/roles';
+import { isStaffDmSession } from '@/lib/staffDirectChat';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
+import { internalAuthHeaders } from '@/ws-server/lib/internalAuth';
 import {
   ChatMessageProps,
   HistoryResponseMessage,
@@ -6,6 +12,7 @@ import {
 } from '@/pages/lib/types';
 import {
   createFCMNotificationPayload,
+  isStaffUser,
   recordNotificationDelivery,
   sendFCMNotificationToUser,
 } from '@/lib/fcm/fcmService';
@@ -26,10 +33,34 @@ export interface SessionVerificationResult {
   isParticipant: boolean;
 }
 
+function withoutReplyStaffName(replyTo: any) {
+  if (replyTo == null) {
+    return replyTo;
+  }
+  return { ...replyTo, senderName: undefined };
+}
+
+const withoutReactionNames = (reactions?: ChatReaction[]) =>
+  reactions?.map(({ userId, emoji }) => ({ userId, emoji }));
+
 // Customers must not learn which staff member replied.
 function withoutStaffName(message: any) {
+  if (message?.type === 'reactions') {
+    return { ...message, reactions: withoutReactionNames(message.reactions) };
+  }
   if (message?.type === 'message') {
-    return { ...message, senderName: undefined };
+    return {
+      ...message,
+      senderName: undefined,
+      replyTo: withoutReplyStaffName(message.replyTo),
+      reactions: withoutReactionNames(message.reactions),
+    };
+  }
+  if (message?.type === 'ack') {
+    return {
+      ...message,
+      replyTo: withoutReplyStaffName(message.replyTo),
+    };
   }
   if (message?.type === 'history') {
     return { ...message, messages: message.messages.map(withoutStaffName) };
@@ -59,6 +90,17 @@ export function broadcastToSession(
   session: ChatSessionWithUsers,
   message: ChatMessageProps,
 ) {
+  if (isStaffDmSession(session.id)) {
+    session.users
+      .filter((member) => isStaffGrade(member.grade))
+      .forEach((member) => {
+        connectionsMap
+          .get(member.id)
+          ?.forEach((conn) => sendMessage(conn, message));
+      });
+    return;
+  }
+
   const sentUserIds = new Set<string>();
 
   // 1. Send to all formal participants in the DB
@@ -151,6 +193,18 @@ export async function verifySessionParticipant(
 
   let session: ChatSessionWithUsers | null;
 
+  // One-to-one staff chats: only the two members, and only while they are
+  // staff. Superusers get no exception.
+  if (isStaffDmSession(sessionId)) {
+    session = isStaffGrade(effectiveGrade)
+      ? ((await dbClient.chatSession.findFirst({
+          where: { id: sessionId, users: { some: { id: userId } } },
+          include: { users: true },
+        })) as ChatSessionWithUsers | null)
+      : null;
+    return { session, isParticipant: session != null };
+  }
+
   if (
     effectiveGrade === UserRole.SUPERUSER ||
     effectiveGrade === UserRole.ADMIN
@@ -188,6 +242,7 @@ export async function getAllAdminUsers(): Promise<string[]> {
         grade: {
           in: ['ADMIN', 'SUPERUSER'],
         },
+        deletedAt: null,
       },
       select: {
         id: true,
@@ -199,6 +254,19 @@ export async function getAllAdminUsers(): Promise<string[]> {
     console.error('getAllAdminUsers error:', error);
     return [];
   }
+}
+
+// Re-check current DB staff so a demoted admin still in adminConnections stops receiving.
+export async function broadcastToStaffGroup(
+  adminConnections: Set<AuthenticatedConnection>,
+  message: ChatMessageProps,
+): Promise<void> {
+  const currentStaffIds = new Set(await getAllAdminUsers());
+  adminConnections.forEach((conn) => {
+    if (currentStaffIds.has(conn.userId)) {
+      sendMessage(conn, message);
+    }
+  });
 }
 
 /**
@@ -231,12 +299,39 @@ export async function createNotificationsForSession(
       select: { name: true, grade: true },
     });
 
-    const notificationTitle =
-      title || (sender ? `${sender.name}` : 'Новое сообщение');
+    const isGroup = isStaffGroupSession(sessionId);
+    let notificationTitle: string;
+    if (title) {
+      notificationTitle = title;
+    } else if (isGroup) {
+      notificationTitle = sender?.name
+        ? `${sender.name} · Чат админов`
+        : 'Чат админов';
+    } else {
+      notificationTitle = sender ? `${sender.name}` : 'Новое сообщение';
+    }
 
     let recipientIds: string[] = [];
+    let mentioned = new Set<string>();
 
-    if (sender?.grade === 'FREE') {
+    if (isGroup) {
+      const staff = await dbClient.user.findMany({
+        where: {
+          grade: { in: [UserRole.ADMIN, UserRole.SUPERUSER] },
+          deletedAt: null,
+        },
+        select: { id: true, name: true },
+      });
+      recipientIds = staff.map((s) => s.id).filter((id) => id !== senderId);
+      mentioned = mentionedUserIds(content, staff);
+    } else if (isStaffDmSession(sessionId)) {
+      recipientIds = session.users
+        .filter(
+          (u) =>
+            isStaffGrade(u.grade) && u.deletedAt == null && u.id !== senderId,
+        )
+        .map((u) => u.id);
+    } else if (sender?.grade === 'FREE') {
       // Message from customer: Notify all admins
       const adminIds = await getAllAdminUsers();
       recipientIds = adminIds;
@@ -260,7 +355,10 @@ export async function createNotificationsForSession(
             userId: recipientId,
             sessionId,
             type: NotificationType.CHAT_MESSAGE,
-            title: notificationTitle,
+            title:
+              mentioned.has(recipientId) && sender?.name
+                ? `${sender.name} упоминает вас · Чат админов`
+                : notificationTitle,
             content,
             isRead: false,
           },
@@ -272,6 +370,67 @@ export async function createNotificationsForSession(
     return createdNotifications;
   } catch (error) {
     console.error('createNotificationsForSession error:', error);
+    return [];
+  }
+}
+
+/**
+ * Marks all unread staff CHAT_MESSAGE notifications for a session as read
+ * and returns the resolved notification IDs grouped by userId.
+ */
+export async function resolveStaffChatNotifications(
+  sessionId: string,
+): Promise<Array<{ userId: string; notificationIds: string[] }>> {
+  try {
+    const unread = await dbClient.inAppNotification.findMany({
+      where: {
+        sessionId,
+        type: NotificationType.CHAT_MESSAGE,
+        isRead: false,
+        user: {
+          grade: {
+            in: [UserRole.ADMIN, UserRole.SUPERUSER],
+          },
+        },
+      },
+      select: {
+        id: true,
+        userId: true,
+      },
+    });
+
+    if (unread.length === 0) {
+      return [];
+    }
+
+    const ids = unread.map((n) => n.id);
+    await dbClient.inAppNotification.updateMany({
+      where: {
+        id: { in: ids },
+        isRead: false,
+      },
+      data: {
+        isRead: true,
+        readAt: new Date(),
+      },
+    });
+
+    const grouped = new Map<string, string[]>();
+    unread.forEach(({ id, userId }) => {
+      const existing = grouped.get(userId);
+      if (existing) {
+        existing.push(id);
+      } else {
+        grouped.set(userId, [id]);
+      }
+    });
+
+    return Array.from(grouped, ([userId, notificationIds]) => ({
+      userId,
+      notificationIds,
+    }));
+  } catch (error) {
+    console.error('resolveStaffChatNotifications error:', error);
     return [];
   }
 }
@@ -332,7 +491,11 @@ export async function sendNotificationWithFCMFallback(
 ): Promise<boolean> {
   try {
     // Try FCM first
-    const fcmPayload = createFCMNotificationPayload(notification);
+    const fcmPayload = createFCMNotificationPayload(
+      notification,
+      undefined,
+      await isStaffUser(userId),
+    );
     const fcmResult = await sendFCMNotificationToUser(userId, fcmPayload);
 
     if (fcmResult.success && fcmResult.tokensSent > 0) {
@@ -620,6 +783,7 @@ export async function sendNotificationToWebSocketServer(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...internalAuthHeaders(),
       },
       body: JSON.stringify({
         userId,

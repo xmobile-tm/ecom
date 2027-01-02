@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import ProductGridContent from '@/pages/components/ProductGridContent';
+import { useLoadMoreSentinel } from '@/pages/lib/hooks/useLoadMoreSentinel';
 import { resetSaleAvailability } from '@/pages/lib/hooks/useSaleAvailability';
 import PrevProductContextProvider from '@/pages/lib/PrevProductContext';
 import ProductContextProvider from '@/pages/lib/ProductContext';
@@ -22,11 +23,12 @@ const apis = vi.hoisted(() => ({
 }));
 vi.mock('@/pages/lib/apis', () => apis);
 
+const platform = vi.hoisted(() => ({ value: 'web' as 'mobile' | 'web' }));
 vi.mock('@/pages/lib/PlatformContext', async () => ({
   ...(await vi.importActual<typeof import('@/pages/lib/PlatformContext')>(
     '@/pages/lib/PlatformContext',
   )),
-  usePlatform: () => 'web',
+  usePlatform: () => platform.value,
 }));
 const session = vi.hoisted(() => ({
   current: { user: null } as {
@@ -124,6 +126,17 @@ describe('ProductGridContent listing products without photos', () => {
     expect(apis.fetchProducts).toHaveBeenCalledWith(staffQuery);
     expect(apis.fetchProductsCount).toHaveBeenCalledWith(staffQuery);
     expect(apis.fetchProductFilterOptions).toHaveBeenCalledWith(staffQuery);
+  });
+
+  it('marks the pinned search row as the ceiling for the mascot', () => {
+    session.current = { user: admin, accessToken: 'token', isLoading: false };
+    renderWithProviders(grid({}));
+
+    expect(
+      screen
+        .getByRole('button', { name: 'Back' })
+        .closest('[data-mascot-ceiling]'),
+    ).not.toBeNull();
   });
 
   it('waits for the session instead of asking without a token', async () => {
@@ -293,5 +306,77 @@ describe('ProductGridContent on the sale page', () => {
     expect(apis.fetchProducts).toHaveBeenCalledWith(
       expect.objectContaining({ sortBy: 'default', sale: undefined }),
     );
+  });
+});
+
+describe('ProductGridContent when a desktop leaves the server layout', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFilterApis();
+    apis.fetchProducts.mockResolvedValue(seeded);
+    session.current = { user: null };
+    mockRouter.setCurrentUrl('/product-category/phones');
+  });
+
+  const props = { landingCategoryId: 'phones', initialProducts: seeded };
+
+  // The server renders mobile, so every desktop load switches platform once.
+  // That is not a page change: a reader who already scrolled must stay put.
+  it('does not scroll back to the top', async () => {
+    const scrollTo = vi
+      .spyOn(window, 'scrollTo')
+      .mockImplementation(() => undefined);
+    platform.value = 'mobile';
+    const { rerender } = renderWithProviders(grid(props));
+    await act(async () => {});
+
+    platform.value = 'web';
+    rerender(grid(props));
+    await act(async () => {});
+
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
+  });
+
+  it('keeps the query it already sent instead of repeating it', async () => {
+    let answer: (products: Product[]) => void = () => undefined;
+    apis.fetchProducts.mockReturnValue(
+      new Promise<Product[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    platform.value = 'mobile';
+    const { rerender } = renderWithProviders(grid(props));
+    await act(async () => {});
+
+    platform.value = 'web';
+    rerender(grid(props));
+    await act(async () => answer([{ id: 'p2', name: 'Fresh' } as Product]));
+
+    expect(screen.getByText('Fresh')).toBeInTheDocument();
+    expect(apis.fetchProducts).toHaveBeenCalledTimes(1);
+    expect(apis.fetchProductsCount).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the pages scrolled so far when a tablet is rotated', async () => {
+    apis.fetchProducts.mockImplementation(
+      async ({ page }: { page: number }) => [
+        { id: `p${page}`, name: `Page ${page}` } as Product,
+      ],
+    );
+    platform.value = 'mobile';
+    const { rerender } = renderWithProviders(grid(props));
+    await act(async () => {});
+    await act(async () => {
+      vi.mocked(useLoadMoreSentinel).mock.lastCall?.[0].loadMore();
+    });
+
+    platform.value = 'web';
+    rerender(grid(props));
+    await act(async () => {});
+
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(apis.fetchProducts).toHaveBeenCalledTimes(2);
   });
 });

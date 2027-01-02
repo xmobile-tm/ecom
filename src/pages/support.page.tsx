@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import Layout from '@/pages/components/Layout';
 import {
   LOCALE_COOKIE_NAME,
@@ -5,9 +6,11 @@ import {
   SUPPORT_EMAIL,
   SUPPORT_PHONES,
 } from '@/pages/lib/constants';
+import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { generateHreflangLinks, getCanonicalUrl } from '@/pages/lib/seo';
 import { PageSeoData } from '@/pages/lib/types';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { accordionClasses } from '@/styles/classMaps/components/accordion';
 import { privacyPolicyClasses as supportClasses } from '@/styles/classMaps/privacy-policy.page';
 import { fontClassName, muted, navy } from '@/styles/theme';
@@ -83,6 +86,10 @@ export default function SupportPage() {
   const platform = usePlatform();
   const t = useTranslations();
   const router = useRouter();
+  const { user } = useUserContext();
+  // A Helper can't open a customer chat yet.
+  const showChat = !isHelperGrade(user?.grade);
+  const handleChatLinkClick = useChatLinkClick();
 
   const faqItems = [
     { id: 'faq1', question: t('supportFaq1'), answer: t('supportFaq1Answer') },
@@ -164,6 +171,7 @@ export default function SupportPage() {
               <ArrowLeft size={20} className="text-navy" />
             </button>
             <Typography
+              component="h1"
               className={`${fontClassName.className} ${supportClasses.headerTitle.mobile}`}
             >
               {t('supportTitle')}
@@ -191,24 +199,27 @@ export default function SupportPage() {
                 </Typography>
 
                 <Box className={supportClasses.support.heroRow}>
-                  <Link
-                    href="/chat"
-                    className={supportClasses.support.heroChat}
-                  >
-                    <MessageCircle
-                      className={supportClasses.support.heroIconChat}
-                    />
-                    <Typography
-                      className={`${fontClassName.className} ${supportClasses.support.heroTitleChat}`}
+                  {showChat && (
+                    <Link
+                      href="/chat"
+                      onClick={handleChatLinkClick}
+                      className={supportClasses.support.heroChat}
                     >
-                      {t('supportChatLink')}
-                    </Typography>
-                    <Typography
-                      className={`${fontClassName.className} ${supportClasses.support.heroSubtitleChat}`}
-                    >
-                      {t('supportChatNote')}
-                    </Typography>
-                  </Link>
+                      <MessageCircle
+                        className={supportClasses.support.heroIconChat}
+                      />
+                      <Typography
+                        className={`${fontClassName.className} ${supportClasses.support.heroTitleChat}`}
+                      >
+                        {t('supportChatLink')}
+                      </Typography>
+                      <Typography
+                        className={`${fontClassName.className} ${supportClasses.support.heroSubtitleChat}`}
+                      >
+                        {t('supportChatNote')}
+                      </Typography>
+                    </Link>
+                  )}
                   <a
                     href={`tel:${SUPPORT_PHONES[0].dial}`}
                     className={supportClasses.support.heroCall}
@@ -359,14 +370,20 @@ export default function SupportPage() {
                     ))}
                   </ul>
 
-                  <Typography
-                    className={`${fontClassName.className} ${supportClasses.p[platform]}`}
-                  >
-                    {t('supportChatNote')}:{' '}
-                    <Link href="/chat" className={supportClasses.link}>
-                      {t('supportChatLink')}
-                    </Link>
-                  </Typography>
+                  {showChat && (
+                    <Typography
+                      className={`${fontClassName.className} ${supportClasses.p[platform]}`}
+                    >
+                      {t('supportChatNote')}:{' '}
+                      <Link
+                        href="/chat"
+                        onClick={handleChatLinkClick}
+                        className={supportClasses.link}
+                      >
+                        {t('supportChatLink')}
+                      </Link>
+                    </Typography>
+                  )}
                 </Box>
 
                 <Box className={supportClasses.boxes.section[platform]}>

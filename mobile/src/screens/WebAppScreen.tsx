@@ -27,6 +27,8 @@ import DeviceInfo from 'react-native-device-info';
 import { WebView } from 'react-native-webview';
 import { isSupportedLocale, resolveLocale } from '../i18n/locale';
 import { getStrings } from '../i18n/strings';
+import { takeAppStartScript } from '../lib/appStart';
+import { FIRST_PAINT_JS, isFirstPaintOf } from '../lib/firstPaint';
 import {
   createLoadRetryController,
   LoadRetryController,
@@ -56,6 +58,7 @@ import {
   handleFilesRequest,
   NATIVE_FILES_FLAG_JS,
 } from '../lib/nativeFiles';
+import { NATIVE_BANNER_FLAG_JS } from '../lib/nativeBanner';
 import {
   handleShareLinkRequest,
   NATIVE_SHARE_FLAG_JS,
@@ -255,6 +258,7 @@ function LoadingView() {
   return (
     <View style={styles.loadingContainer}>
       <Animated.Image
+        testID="loading-logo"
         source={require('../assets/images/xmobile-logo.png')}
         style={[styles.loadingLogo, { transform: [{ scale: logoScale }] }]}
         resizeMode="contain"
@@ -273,6 +277,7 @@ function WebAppScreen() {
   );
   const [isReady, setIsReady] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState(false);
+  const [appStartJS, setAppStartJS] = useState('');
 
   // Language for the native screens (onboarding, offline, error). A stored
   // NEXT_LOCALE -- an explicit pick in the web app's language switcher -- always
@@ -296,6 +301,7 @@ function WebAppScreen() {
   const errorDetailRef = useRef<WebViewErrorDetail | null>(null);
   const httpErrorDetailRef = useRef<WebViewErrorDetail | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [paintedKey, setPaintedKey] = useState<string | null>(null);
   const canGoBackRef = useRef(false);
   const [canGoBack, setCanGoBack] = useState(false);
   const hasSeenOnboardingRef = useRef(false);
@@ -304,6 +310,7 @@ function WebAppScreen() {
   );
   const [isWebAppReady, setIsWebAppReady] = useState(false);
   const isWebAppReadyRef = useRef(false);
+  const webBannerReadyRef = useRef(false);
   const fcmTokenFetchedRef = useRef(false);
 
   // Notification queue: multiple foreground notifications are queued and shown one at a time
@@ -368,6 +375,7 @@ function WebAppScreen() {
   const isDevMode = __DEV__;
   // The address in use. Set from storage before the WebView first mounts.
   const [baseUrl, setBaseUrl] = useState<string>(ORIGINS[0]);
+  const webViewKey = `${baseUrl}-${reloadKey}`;
   const baseUrlRef = useRef(baseUrl);
   // The page the WebView is on, to reopen it after switching address.
   const currentUrlRef = useRef<string | null>(null);
@@ -393,6 +401,8 @@ function WebAppScreen() {
     (platform: string, didCrash?: boolean) => {
       reportRendererGone(platform, didCrash);
       rendererGoneRef.current = true;
+      // The page's own notification banner died with it.
+      webBannerReadyRef.current = false;
       if (rendererDeathsRef.current.allow()) {
         setInitialPath(pathToReopen());
         controller.retry();
@@ -522,32 +532,37 @@ function WebAppScreen() {
     const unsubscribeOnMessage = messaging().onMessage(async remoteMessage => {
       console.log('[Native] Foreground FCM message received:', remoteMessage);
 
-      const title =
-        remoteMessage.notification?.title ||
-        (remoteMessage.data?.title as string) ||
-        'Täze bildiriş';
-      const body =
-        remoteMessage.notification?.body ||
-        (remoteMessage.data?.body as string) ||
-        'Täze bildiriş aldyňyz.';
+      if (
+        !webBannerReadyRef.current &&
+        remoteMessage.data?.type !== 'CHAT_ANSWERED'
+      ) {
+        const title =
+          remoteMessage.notification?.title ||
+          (remoteMessage.data?.title as string) ||
+          'Täze bildiriş';
+        const body =
+          remoteMessage.notification?.body ||
+          (remoteMessage.data?.body as string) ||
+          'Täze bildiriş aldyňyz.';
 
-      // Use notificationId for deduplication in the queue
-      const notificationId =
-        (remoteMessage.data?.notificationId as string) ||
-        remoteMessage.messageId;
+        // Use notificationId for deduplication in the queue
+        const notificationId =
+          (remoteMessage.data?.notificationId as string) ||
+          remoteMessage.messageId;
 
-      setNotificationQueue(prev => {
-        // Prevent duplicate notifications in the queue
-        if (
-          prev.some(
-            notification =>
-              notification.data?.notificationId === notificationId,
-          )
-        ) {
-          return prev;
-        }
-        return [...prev, { title, body, data: remoteMessage.data || {} }];
-      });
+        setNotificationQueue(prev => {
+          // Prevent duplicate notifications in the queue
+          if (
+            prev.some(
+              notification =>
+                notification.data?.notificationId === notificationId,
+            )
+          ) {
+            return prev;
+          }
+          return [...prev, { title, body, data: remoteMessage.data || {} }];
+        });
+      }
 
       if (webViewRef.current && remoteMessage.data) {
         const payload = {
@@ -723,6 +738,7 @@ function WebAppScreen() {
         setStoredLocale(savedLocale);
         setStoredGuestSession(guestSession);
         setHasSeenOnboarding(!!seenOnboarding);
+        setAppStartJS(takeAppStartScript(!seenOnboarding));
 
         if (guestSession) {
           await CookieManager.set(origin, {
@@ -1013,7 +1029,9 @@ function WebAppScreen() {
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
+        ${NATIVE_BANNER_FLAG_JS}
         ${WEB_ERROR_HOOK_JS}
+        ${FIRST_PAINT_JS}
         true;
       `;
     } else {
@@ -1027,7 +1045,9 @@ function WebAppScreen() {
         ${localeCookie}
         ${NATIVE_FILES_FLAG_JS}
         ${NATIVE_SHARE_FLAG_JS}
+        ${NATIVE_BANNER_FLAG_JS}
         ${WEB_ERROR_HOOK_JS}
+        ${FIRST_PAINT_JS}
         true;
       `;
     }
@@ -1104,7 +1124,7 @@ function WebAppScreen() {
       )}
       {!rendererDead && (
         <WebView
-          key={`${baseUrl}-${reloadKey}`}
+          key={webViewKey}
           ref={webViewRef}
           source={{ uri: `${baseUrl}${initialPath}` }}
           // On iPad, WKWebView sends the desktop Safari UA ("Macintosh", no
@@ -1179,20 +1199,31 @@ function WebAppScreen() {
             );
           }}
           style={styles.webview}
-          startInLoadingState={true}
+          startInLoadingState={false}
+          // Our own error screen covers errors; suppress react-native-webview's default.
+          renderError={() => <View />}
           javaScriptEnabled={true}
-          renderLoading={() => <LoadingView />}
           allowsInlineMediaPlayback={true}
           mediaPlaybackRequiresUserAction={false}
           onLoadStart={syntheticEvent => {
             if (syntheticEvent.nativeEvent.url) {
               currentUrlRef.current = syntheticEvent.nativeEvent.url;
             }
+            // Android's RNCWebViewClient emits onLoadStart from
+            // doUpdateVisitedHistory too (Next.js history.pushState) with
+            // loading === false; only reset for a real document load.
+            if (
+              Platform.OS !== 'android' ||
+              syntheticEvent.nativeEvent.loading
+            ) {
+              webBannerReadyRef.current = false;
+            }
             httpErrorDetailRef.current = null;
             setHttpErrorDetail(null);
             controller.handleLoadStart();
           }}
           onLoad={() => {
+            setPaintedKey(webViewKey);
             controller.handleLoadEnd();
           }}
           onError={syntheticEvent => {
@@ -1260,6 +1291,13 @@ function WebAppScreen() {
               const data = JSON.parse(message);
               if (data.type === 'WEB_ERROR') {
                 reportWebError(data.payload);
+                return;
+              }
+              if (data.type === 'FIRST_PAINT') {
+                if (isFirstPaintOf(data.payload, baseUrlRef.current)) {
+                  setPaintedKey(webViewKey);
+                  controller.handleLoadEnd();
+                }
                 return;
               }
               console.log('WebView Message received:', data.type);
@@ -1418,6 +1456,8 @@ function WebAppScreen() {
                 }
               } else if (data.type === 'SHARE_LINK') {
                 await handleShareLinkRequest(data.payload);
+              } else if (data.type === 'WEB_BANNER_READY') {
+                webBannerReadyRef.current = true;
               } else if (data.type === 'LOGOUT') {
                 setCrashUser(null);
                 await AsyncStorage.removeItem('REFRESH_TOKEN');
@@ -1435,10 +1475,17 @@ function WebAppScreen() {
               console.error('Failed to parse WebView message:', err);
             }
           }}
-          injectedJavaScriptBeforeContentLoaded={documentStartJS}
+          // The app's start time goes to the launch's first WebView only. The key
+          // above includes reloadKey, so this never changes the script of a
+          // WebView that is already open.
+          injectedJavaScriptBeforeContentLoaded={
+            reloadKey === 0 ? appStartJS + documentStartJS : documentStartJS
+          }
         />
       )}
-      {isRetrying && !overlay && !showOnboarding && <LoadingView />}
+      {!showOnboarding &&
+        !overlay &&
+        (isRetrying || paintedKey !== webViewKey) && <LoadingView />}
       {overlay === 'error' ? (
         <View style={styles.stateContainer}>
           <View style={[styles.iconCircle, { backgroundColor: FILL }]}>
@@ -1610,10 +1657,10 @@ const styles = StyleSheet.create({
     left: 12,
     right: 12,
     zIndex: 100,
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderLeftWidth: 5,
-    borderLeftColor: '#ff624c',
+    backgroundColor: NAVY,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.2,
@@ -1625,13 +1672,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   fcmBannerTitle: {
-    color: '#1a1a1a',
-    fontSize: 16,
-    fontWeight: '700',
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
     marginBottom: 4,
   },
   fcmBannerBody: {
-    color: '#4a4a4a',
+    color: 'rgba(255,255,255,0.82)',
     fontSize: 14,
     lineHeight: 18,
   },

@@ -1,3 +1,5 @@
+import { isStaffGrade } from '@/lib/roles';
+import { customerChatWhere, isStaffOnlySession } from '@/lib/staffDirectChat';
 import { trackServer } from '@/lib/analytics/server';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
@@ -7,6 +9,15 @@ import { NextApiResponse } from 'next';
 
 import dbClient from '@/lib/dbClient';
 import { sendFCMWithCallbackFallback } from '@/lib/fcm/fcmService';
+import {
+  findOrCreateSessionForOrder,
+  findOrCreateStaffDm,
+  getStaffSessionById,
+  listClosedStaffSessions,
+  listOpenStaffSessions,
+  MAX_SEARCH_QUERY_LENGTH,
+  searchStaffSessions,
+} from '@/pages/api/chat/services/sessionService';
 import { ResponseApi } from '@/pages/lib/types';
 import { ChatStatus } from '@prisma/client';
 import {
@@ -15,6 +26,12 @@ import {
 } from '@/ws-server/lib/utils';
 
 const filepath = 'src/pages/api/chat/session.page.ts';
+
+function isSingleQueryParam(
+  value: string | string[] | undefined,
+): value is string | undefined {
+  return value === undefined || typeof value === 'string';
+}
 
 async function handler(
   req: AuthenticatedRequest,
@@ -26,36 +43,53 @@ async function handler(
 
   if (method === 'GET') {
     try {
-      if (grade === 'SUPERUSER' || grade === 'ADMIN') {
-        const allSessions = await dbClient.chatSession.findMany({
-          orderBy: { updatedAt: 'desc' },
-          include: {
-            users: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-                grade: true,
-              },
-            },
-            messages: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-              select: {
-                senderId: true,
-                senderRole: true,
-                content: true,
-                createdAt: true,
-              },
-            },
-          },
-        });
+      if (isStaffGrade(grade)) {
+        const { id, status, cursor, q } = req.query;
 
-        return res.status(200).json({ success: true, data: allSessions });
+        if (
+          !isSingleQueryParam(id) ||
+          !isSingleQueryParam(status) ||
+          !isSingleQueryParam(cursor) ||
+          !isSingleQueryParam(q)
+        ) {
+          return res
+            .status(400)
+            .json({ success: false, message: 'Invalid query parameter' });
+        }
+
+        if (id !== undefined) {
+          const sessions = await getStaffSessionById(id, userId);
+          return res.status(200).json({ success: true, data: sessions });
+        }
+
+        if (q !== undefined) {
+          const trimmed = q.trim();
+          if (trimmed.length > MAX_SEARCH_QUERY_LENGTH) {
+            return res
+              .status(400)
+              .json({ success: false, message: 'Search query too long' });
+          }
+          const result = await searchStaffSessions(trimmed, userId);
+          return res.status(200).json({ success: true, data: result });
+        }
+
+        if (status !== undefined) {
+          if (status !== 'CLOSED') {
+            return res
+              .status(400)
+              .json({ success: false, message: 'Invalid status' });
+          }
+          const result = await listClosedStaffSessions(cursor);
+          return res.status(200).json({ success: true, data: result });
+        }
+
+        const sessions = await listOpenStaffSessions(userId);
+        return res.status(200).json({ success: true, data: sessions });
       }
       if (grade === 'FREE') {
         const userSessions = await dbClient.chatSession.findMany({
           where: {
+            ...customerChatWhere,
             users: { some: { id: userId } },
             status: { in: ['PENDING', 'ACTIVE'] },
           },
@@ -86,6 +120,7 @@ async function handler(
       if (grade === 'FREE') {
         const existingSession = await dbClient.chatSession.findFirst({
           where: {
+            ...customerChatWhere,
             users: { some: { id: userId } },
             status: { in: ['PENDING', 'ACTIVE'] },
           },
@@ -140,9 +175,41 @@ async function handler(
         return res.status(201).json({ success: true, data: newSession });
       }
 
+      if (isStaffGrade(grade)) {
+        const peerId = req.body?.peerId;
+        if (typeof peerId === 'string' && peerId !== '') {
+          const session = await findOrCreateStaffDm(userId, peerId);
+          if (!session) {
+            return res
+              .status(404)
+              .json({ success: false, message: 'Staff member not found' });
+          }
+          return res.status(200).json({ success: true, data: { session } });
+        }
+
+        const orderId = req.body?.orderId;
+        if (typeof orderId !== 'string' || orderId.trim().length === 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'orderId is required',
+          });
+        }
+
+        const result = await findOrCreateSessionForOrder(orderId.trim());
+        if (result.ok === false) {
+          return res
+            .status(result.status)
+            .json({ success: false, message: result.message });
+        }
+
+        return res
+          .status(result.status)
+          .json({ success: true, data: result.data });
+      }
+
       return res.status(403).json({
         success: false,
-        message: 'Only regular users can create sessions',
+        message: 'Unauthorized',
       });
     } catch (error) {
       console.error(
@@ -157,6 +224,13 @@ async function handler(
         chatStatus,
         sessionId,
       }: { chatStatus: ChatStatus; sessionId: string } = req.body;
+
+      if (isStaffOnlySession(sessionId)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Staff chats cannot be modified',
+        });
+      }
 
       const existingSession = await dbClient.chatSession.findUnique({
         where: { id: sessionId },
@@ -209,27 +283,10 @@ async function handler(
       return res.status(400).json({ success: false, message: error.message });
     }
   } else if (method === 'DELETE') {
-    try {
-      if (grade !== 'SUPERUSER') {
-        return res
-          .status(403)
-          .json({ success: false, message: 'Unauthorized' });
-      }
-      const sessionId = req.body.sessionId;
-      await dbClient.chatSession.delete({
-        where: {
-          id: sessionId,
-        },
-      });
-
-      return res.status(200).json({ success: true });
-    } catch (error) {
-      console.error(
-        filepath,
-        `Couldn't delete session. sessionId: ${req.body?.sessionId}. Error: ${error}`,
-      );
-      return res.status(400).json({ success: false, message: error.message });
-    }
+    return res.status(403).json({
+      success: false,
+      message: 'Deleting chats is turned off',
+    });
   } else {
     console.error(`${filepath}: Method not allowed`);
     return res

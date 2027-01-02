@@ -1,6 +1,7 @@
 import BASE_URL from '@/lib/ApiEndpoints';
 import CategoryCard from '@/pages/components/CategoryCard';
 import Layout from '@/pages/components/Layout';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
@@ -73,12 +74,24 @@ export default function CategoriesPage() {
     <Layout>
       <Box className={categoryPageClasses.main[platform]}>
         <Box className={categoryPageClasses.header[platform]}>
-          <Typography
-            component={platform === 'web' ? 'h1' : 'p'}
-            className={`${fontClassName.className} ${categoryPageClasses.categoriesText[platform]}`}
-          >
-            {t('categories')}
-          </Typography>
+          {platform === 'mobile' ? (
+            <Box className="flex items-center justify-between gap-3">
+              <Typography
+                component="h1"
+                className={`${fontClassName.className} ${categoryPageClasses.categoriesText.mobile}`}
+              >
+                {t('categories')}
+              </Typography>
+              <MobileCartButton />
+            </Box>
+          ) : (
+            <Typography
+              component="h1"
+              className={`${fontClassName.className} ${categoryPageClasses.categoriesText.web}`}
+            >
+              {t('categories')}
+            </Typography>
+          )}
         </Box>
         <Box className={categoryPageClasses.card[platform]}>
           {allCategories?.map((category) => {

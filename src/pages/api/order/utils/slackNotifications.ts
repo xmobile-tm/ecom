@@ -26,7 +26,7 @@ export async function notifyOrderCreated(order: UserOrder): Promise<void> {
     return;
   }
 
-  const orderLink = `https://xmobile.com.tm/orders/admin/${order.id}`;
+  const orderLink = `https://xmobile.com.tm/admin/orders/${order.id}`;
   const statusRu = statusTranslations[order.status as string] || order.status;
   const deliveryRu = isPickupOrder(order)
     ? '*Получение:* Самовывоз'
@@ -56,7 +56,7 @@ export async function notifyOrderCancelledByUser(
     return;
   }
 
-  const orderLink = `https://xmobile.com.tm/orders/admin/${order.id}`;
+  const orderLink = `https://xmobile.com.tm/admin/orders/${order.id}`;
   const reasonText = order.cancellationReason
     ? `\n*Причина:* ${order.cancellationReason}`
     : '';
@@ -86,7 +86,7 @@ export async function notifyOrderStatusUpdated(
     return;
   }
 
-  const orderLink = `https://xmobile.com.tm/orders/admin/${order.id}`;
+  const orderLink = `https://xmobile.com.tm/admin/orders/${order.id}`;
   let statusEmoji = '📋';
   if (order.status === 'COMPLETED') {
     statusEmoji = '✅';

@@ -1,3 +1,4 @@
+import { isHigherVersion } from '@/lib/appVersion';
 import dbClient from '@/lib/dbClient';
 import addCors from '@/pages/api/utils/addCors';
 import { requireSuperuserBearerAuth } from '@/pages/api/utils/staffAuth';
@@ -56,6 +57,12 @@ export default async function handler(
       return res
         .status(400)
         .json({ message: 'Versions must be in semver format: X.Y.Z' });
+    }
+
+    if (isHigherVersion(hardMinVersion, softMinVersion)) {
+      return res.status(400).json({
+        message: 'hardMinVersion cannot be higher than softMinVersion',
+      });
     }
 
     try {

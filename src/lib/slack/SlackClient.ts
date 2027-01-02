@@ -129,7 +129,8 @@ export class SlackClient {
           body += chunk;
         });
 
-        res.on('end', () => {
+        // Unlike 'end', also fires when the reply is cut off.
+        res.on('close', () => {
           if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
             if (body === 'ok') {
               resolve({
@@ -202,7 +203,8 @@ export class SlackClient {
           body += chunk;
         });
 
-        res.on('end', () => {
+        // Unlike 'end', also fires when the reply is cut off.
+        res.on('close', () => {
           if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
             if (body === 'ok') {
               resolve({

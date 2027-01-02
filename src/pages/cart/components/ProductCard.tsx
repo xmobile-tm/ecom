@@ -72,7 +72,11 @@ export default function CartProductCard({
 
   return (
     <Box>
-      <Card className={cartProductCardClasses.card[platform]} elevation={0}>
+      <Card
+        className={cartProductCardClasses.card[platform]}
+        elevation={0}
+        data-mascot-surface
+      >
         <Box
           className={cartProductCardClasses.boxes.main[platform]}
           onClick={() => {
@@ -147,11 +151,14 @@ export default function CartProductCard({
                     <Typography
                       className={`${fontClassName.className} ${cartProductCardClasses.typo2[platform]}`}
                     >
-                      {product?.price}
-                      <span
-                        className={cartProductCardClasses.priceUnit[platform]}
-                      >
-                        {t('manat')}
+                      {/* Its own span: the line is as wide as the row. */}
+                      <span data-mascot-avoid>
+                        {product?.price}
+                        <span
+                          className={cartProductCardClasses.priceUnit[platform]}
+                        >
+                          {t('manat')}
+                        </span>
                       </span>
                     </Typography>
                   )}

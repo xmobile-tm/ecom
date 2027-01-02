@@ -1,5 +1,9 @@
+import { promises as fs } from 'fs';
+
+import { bannerMobilePath } from '@/lib/bannerMobilePath';
 import dbClient from '@/lib/dbClient';
 import { whereActiveBanner } from '@/lib/prismaActiveScope';
+import { isRemoteImageUrl } from '@/pages/lib/mediaUrls';
 import { BannerImgUrls, StorefrontBanner } from '@/pages/lib/types';
 import { PromoBanner } from '@prisma/client';
 
@@ -116,14 +120,31 @@ export async function getAllBanners(): Promise<ResolvedBanner[]> {
   return banners.map((b) => toResolved(b, redirectUrls));
 }
 
+async function resolveMobileImgUrl(imgUrl: string): Promise<string | null> {
+  if (!imgUrl || isRemoteImageUrl(imgUrl)) return null;
+  const mobilePath = bannerMobilePath(imgUrl);
+  try {
+    await fs.access(mobilePath);
+    return mobilePath;
+  } catch {
+    return null;
+  }
+}
+
 /** Slim, serializable banners for the given locale (image override falls back to default). */
 export async function getStorefrontBanners(
   locale: string | undefined,
 ): Promise<StorefrontBanner[]> {
   const banners = await getActiveBanners();
-  return banners.map((b) => ({
-    id: b.id,
-    imgUrl: (locale && b.imgUrls[locale]) || b.imgUrls.default,
-    redirectUrl: b.redirectUrl,
-  }));
+  return Promise.all(
+    banners.map(async (b) => {
+      const imgUrl = (locale && b.imgUrls[locale]) || b.imgUrls.default;
+      return {
+        id: b.id,
+        imgUrl,
+        mobileImgUrl: await resolveMobileImgUrl(imgUrl),
+        redirectUrl: b.redirectUrl,
+      };
+    }),
+  );
 }

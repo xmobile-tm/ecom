@@ -8,10 +8,7 @@ import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { CartItemWithProduct } from '@/pages/lib/types';
 import { isCartLineOutOfStock } from '@/pages/lib/utils';
 import { fetchWithoutCreds, useFetchWithCreds } from '@/pages/lib/fetch';
-import {
-  mobileBottomNavHeight,
-  mobileCheckoutBarHeight,
-} from '@/pages/lib/constants';
+import { mobileCheckoutBarHeight } from '@/pages/lib/constants';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { computeProductPrice } from '@/pages/product/utils';
@@ -309,6 +306,7 @@ export default function CartPage() {
         component={NextLink}
         href="/"
         className={cartIndexClasses.emptyCart.link[platform]}
+        data-mascot-avoid
       >
         <IconButton
           disableRipple
@@ -360,6 +358,7 @@ export default function CartPage() {
                 <Typography
                   className={`${fontClassName.className} ${cartIndexClasses.cartClearBtn}`}
                   onClick={handleClearCart}
+                  data-mascot-avoid
                 >
                   {t('clear')}
                 </Typography>
@@ -386,12 +385,7 @@ export default function CartPage() {
   }
 
   return (
-    <Layout
-      handleHeaderBackButton={() => router.push('/')}
-      mobileChatFabBottom={
-        hasItems ? mobileBottomNavHeight + checkoutBarHeight + 16 : undefined
-      }
-    >
+    <Layout handleHeaderBackButton={() => router.push('/')}>
       <Box className={cartIndexClasses.box[platform]}>
         {breadcrumbs}
         <Box
@@ -415,6 +409,7 @@ export default function CartPage() {
                 <Typography
                   className={`${fontClassName.className} ${cartIndexClasses.cartClearBtn}`}
                   onClick={handleClearCart}
+                  data-mascot-avoid
                 >
                   {t('clear')}
                 </Typography>

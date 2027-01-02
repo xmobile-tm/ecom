@@ -1,3 +1,4 @@
+import type { ChatReaction } from '@/lib/chatReactions';
 import {
   Brand,
   CartItem,
@@ -7,6 +8,7 @@ import {
   Prices,
   Product,
   User,
+  UserOrderStatus,
   UserRole,
 } from '@prisma/client';
 import { JwtPayload } from 'jsonwebtoken';
@@ -18,6 +20,8 @@ export interface ResponseApi<K = any> {
   success: boolean;
   data?: K;
   message?: string;
+  /** Machine-readable reason, for refusals the UI has to translate. */
+  code?: string;
 }
 
 export interface BrandProps {
@@ -54,6 +58,40 @@ export interface ExtendedProduct extends Product {
 
 export interface ProtectedUser extends Omit<User, 'password'> {}
 
+export interface ChatReplyPreview {
+  messageId: string;
+  senderId: string;
+  senderRole: UserRole;
+  senderName?: string; // staff only; stripped for customers
+  content: string; // first 200 chars
+}
+
+export interface ChatOrderRef {
+  id: string;
+  orderNumber: string;
+  status: UserOrderStatus;
+  totalPrice: string;
+  createdAt: Date | string;
+  productNames: string[];
+  customerName?: string; // staff group chat only
+}
+
+export interface ChatProductRef {
+  id: string;
+  slug: string;
+  name: string; // raw multi-locale JSON, parseName on the client
+  imgUrl: string | null; // imgUrls[0], raw stored value; client uses productThumbnailUrl
+  price: number | null; // Product.cachedPrice (shown TMT); null when missing or <= 0
+  outOfStock: boolean;
+}
+
+/** Side panel of the staff group chat. Mentions are newest first. */
+export interface ChatGroupInfo {
+  members: Array<{ id: string; name: string }>;
+  orders: ChatOrderRef[];
+  products: ChatProductRef[];
+}
+
 export interface ChatMessage {
   type: 'message';
   sessionId: string;
@@ -63,12 +101,21 @@ export interface ChatMessage {
   content: string;
   tempId?: string;
 
+  replyToId?: string | null;
+  orderId?: string | null;
+  productId?: string | null;
+  replyTo?: ChatReplyPreview | null;
+  order?: ChatOrderRef | null;
+  product?: ChatProductRef | null;
+
   isRead?: boolean;
+  id?: string;
   messageId?: string;
   date?: Date | string;
   timestamp?: string;
   updatedAt?: Date | string;
   createdAt?: Date | string;
+  reactions?: ChatReaction[];
   status?: 'sending' | 'sent' | 'error';
 }
 
@@ -79,12 +126,33 @@ export interface ChatSession {
   updatedAt: string | Date;
   users?: ProtectedUser[];
   messages?: Partial<ChatMessage>[];
+  match?: string;
+  ratedGood?: boolean | null;
+  ratingComment?: string | null;
+}
+
+export interface ChatPinnedMessage {
+  messageId: string;
+  content: string;
+  senderName?: string;
+}
+
+export interface CustomerNoteInfo {
+  id: string;
+  content: string;
+  createdAt: Date | string;
+  authorId: string | null;
+  authorName: string | null;
 }
 
 export interface HistoryResponseMessage {
   type: 'history';
   sessionId: string;
+  /** The cursor that was asked for; null for the newest page. */
+  cursorId?: string | null;
   messages: ChatMessage[];
+  /** Staff group only, with its newest page. */
+  pinned?: ChatPinnedMessage | null;
 }
 
 export interface InAppNotification {
@@ -122,6 +190,12 @@ export type ChatEvent =
       date?: Date;
       messageId?: string;
       error?: string;
+      replyToId?: string | null;
+      orderId?: string | null;
+      productId?: string | null;
+      replyTo?: ChatReplyPreview | null;
+      order?: ChatOrderRef | null;
+      product?: ChatProductRef | null;
     }
   | {
       type: 'read';
@@ -146,8 +220,29 @@ export type ChatEvent =
   | {
       type: 'typing';
       sessionId: string;
-      userId: string;
-      isTyping: boolean;
+      senderName?: string; // staff recipients only
+    }
+  /** Staff messages read by the customer, or by the other admin in a DM. */
+  | {
+      type: 'messages_seen';
+      sessionId: string;
+      messageIds: string[];
+    }
+  | {
+      type: 'reactions';
+      sessionId: string;
+      messageId: string;
+      reactions: ChatReaction[];
+    }
+  | {
+      type: 'pinned_message';
+      sessionId: string;
+      pinned: ChatPinnedMessage | null;
+    }
+  | {
+      type: 'forward_ack';
+      tempId?: string;
+      success: boolean;
     }
   | {
       type: 'error';
@@ -176,6 +271,15 @@ export type ChatEvent =
       type: 'mark_notification_read_ack';
       notificationIds: string[];
       success: boolean;
+    }
+  /**
+   * Sent to a staff member when another staff reply answered a chat: these
+   * CHAT_MESSAGE notifications were marked read on the server.
+   */
+  | {
+      type: 'notifications_resolved';
+      sessionId: string;
+      notificationIds: string[];
     }
   /**
    * Presence snapshot, sent once to every client right after it connects so a
@@ -256,6 +360,8 @@ export type BannerImgUrls = { default: string } & Record<string, string>;
 export interface StorefrontBanner {
   id: string;
   imgUrl: string;
+  /** Stored path of the smaller copy for phones, or null when there is none. */
+  mobileImgUrl?: string | null;
   redirectUrl: string | null;
 }
 

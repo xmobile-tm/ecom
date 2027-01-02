@@ -8,6 +8,7 @@ export interface FCMNotificationPayload {
     type: NotificationType;
     sessionId?: string;
     orderId?: string;
+    tag?: string;
     click_action: string;
   };
 }

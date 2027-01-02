@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 
-import SuppliersPanel from '@/pages/procurement/components/SuppliersPanel';
+import SuppliersPanel from '@/pages/admin/procurement/components/SuppliersPanel';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   deletePricesUtil,
   editHistoryUtil,
-} from '@/pages/procurement/lib/apiUtils';
+} from '@/pages/admin/procurement/lib/apiUtils';
 import {
   ProcurementContextValue,
   useProcurement,
-} from '@/pages/procurement/lib/ProcurementContext';
-import { HistoryPrice } from '@/pages/procurement/lib/types';
-import { priceHash } from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/ProcurementContext';
+import { HistoryPrice } from '@/pages/admin/procurement/lib/types';
+import { priceHash } from '@/pages/admin/procurement/lib/utils';
 import { ProcurementSupplier } from '@prisma/client';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -23,11 +23,11 @@ import { renderWithProviders } from '../helpers/renderWithProviders';
 
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
-vi.mock('@/pages/procurement/lib/apiUtils', () => ({
+vi.mock('@/pages/admin/procurement/lib/apiUtils', () => ({
   editHistoryUtil: vi.fn(),
   deletePricesUtil: vi.fn(),
 }));
-vi.mock('@/pages/procurement/lib/ProcurementContext', () => ({
+vi.mock('@/pages/admin/procurement/lib/ProcurementContext', () => ({
   useProcurement: vi.fn(),
 }));
 

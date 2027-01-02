@@ -2,9 +2,10 @@
 
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { PRICE_SEARCH_DELAY_MS } from '@/pages/product/components/PriceSearchBox';
-import UpdatePrices from '@/pages/product/update-prices/index.page';
+import UpdatePrices from '@/pages/admin/prices/update.page';
 import {
   act,
   fireEvent,
@@ -13,8 +14,9 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import mockRouter from 'next-router-mock';
 import { createElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { renderWithProviders } from '../helpers/renderWithProviders';
 
@@ -200,6 +202,259 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
     });
   });
 
+  const signInAsHelper = () =>
+    vi.mocked(useUserContext).mockReturnValue({
+      user: { id: 'me', grade: 'HELPER' } as never,
+      setUser: vi.fn(),
+      accessToken: 'token',
+      setAccessToken: vi.fn(),
+      isLoading: false,
+    });
+
+  // Writes are answered the way fetchWithCreds hands back a Helper's refusal.
+  const refuseWrites = () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request) =>
+      request.method === 'GET'
+        ? answer(request)
+        : {
+            success: false,
+            code: 'HELPER_NEEDS_APPROVAL',
+            message: 'helperChangeRefused',
+          },
+    );
+  };
+
+  const leaveTo = async (url: string) => {
+    let held = false;
+    await act(async () => {
+      await mockRouter.push(url).catch(() => {
+        held = true;
+      });
+    });
+    return held;
+  };
+
+  // Writes answered as fetchWithCreds hands back a Helper's answer, the layout
+  // snackbar and the waiting note included.
+  const answerWrites = (code: string) => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request) =>
+      request.method === 'GET'
+        ? answer(request)
+        : reportHelperRefusal({ success: false, code }),
+    );
+  };
+
+  const typeDollars = async (value: string) => {
+    const cell = screen.getAllByText('10')[0];
+    cell.textContent = value;
+    fireEvent.input(cell);
+    fireEvent.blur(cell);
+    await screen.findByText(/unsaved changes/);
+  };
+
+  const waitingReads = () =>
+    fetchMock.mock.calls.filter(([{ path }]) =>
+      path.startsWith('/api/approvals/item?itemType=price'),
+    ).length;
+
+  it("clears a Helper's edits once they are sent for approval", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    await typeDollars('15');
+    const readsBefore = waitingReads();
+
+    await userEvent.setup().click(saveChangesButton());
+
+    await waitFor(() =>
+      expect(screen.queryByText(/unsaved changes/)).toBeNull(),
+    );
+    expect(screen.queryByText('15')).toBeNull();
+    expect(screen.getAllByText('10')).toHaveLength(2);
+    expect(screen.queryByText('Prices updated successfully!')).toBeNull();
+    expect(screen.queryByText('Failed to update prices.')).toBeNull();
+    expect(await leaveTo('/admin/orders')).toBe(false);
+    await waitFor(() => expect(waitingReads()).toBeGreaterThan(readsBefore));
+  });
+
+  it("closes a Helper's add dialog once the price is sent", async () => {
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    const dialog = await fillAddDialog();
+
+    await userEvent
+      .setup()
+      .click(within(dialog).getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Charger')).toBeNull();
+    // Only the layout's word: no "added", no error.
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Sent for approval. Not live yet.',
+    );
+  });
+
+  it("closes a Helper's delete confirmation and keeps the price", async () => {
+    signInAsHelper();
+    answerWrites('SENT_FOR_APPROVAL');
+    await renderPage();
+    await typeDollars('15');
+    const user = userEvent.setup();
+
+    fireEvent.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('iPhone')).toBeTruthy();
+    expect(screen.getByText('Cable')).toBeTruthy();
+    // Its unsaved edit went with it.
+    expect(screen.queryByText(/unsaved changes/)).toBeNull();
+    expect(screen.queryByText('15')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Sent for approval. Not live yet.',
+    );
+  });
+
+  it("keeps a Helper's edits while someone else's change waits", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    answerWrites('SUGGESTION_HELD');
+    await renderPage();
+    await typeDollars('15');
+
+    await userEvent.setup().click(saveChangesButton());
+
+    await waitFor(() => expect(sentWith('PUT')).toBeTruthy());
+    await waitFor(() =>
+      expect((saveChangesButton() as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(screen.getByText('15')).toBeTruthy();
+    // Only the layout's word on why, no error of the screen's own.
+    expect(screen.queryByText('Failed to update prices.')).toBeNull();
+    expect(await leaveTo('/admin/orders')).toBe(true);
+  });
+
+  it('says why a save was rejected, in the user’s language', async () => {
+    fetchMock.mockImplementation(
+      ((answer) => async (request: { method: string }) =>
+        request.method === 'PUT'
+          ? { success: false, message: 'Price not found' }
+          : answer(request))(fetchMock.getMockImplementation()!),
+    );
+    await renderPage();
+    await typeDollars('15');
+
+    await userEvent.setup().click(saveChangesButton());
+
+    expect(
+      await screen.findByText('Price not found. It may have been deleted.'),
+    ).toBeTruthy();
+    expect(screen.getByText('15')).toBeTruthy();
+  });
+
+  it('offers a Helper no dollar rate controls', async () => {
+    signInAsHelper();
+    await renderPage();
+    // Picking a rate is how the editor opens for staff.
+    fireEvent.click(screen.getByRole('button', { name: 'Bazar · 25' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All rates' }));
+
+    expect(screen.queryByRole('button', { name: '+ Add rate' })).toBeNull();
+    // A row's rate is plain text: clicking it opens no picker.
+    fireEvent.click(screen.getAllByText('Manat (20)')[0]);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rename rate' })).toBeNull();
+    expect(screen.queryByText('$1 =')).toBeNull();
+  });
+
+  it('lets a Helper neither refile a price nor mark it checked', async () => {
+    signInAsHelper();
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Phones', { selector: 'td *' }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    screen.getAllByTestId('RefreshIcon').forEach((icon) => {
+      expect(icon.closest('button')!.disabled).toBe(true);
+    });
+  });
+
+  it("keeps a Helper's edits pending and warns on the way out", async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await user.click(saveChangesButton());
+    await waitFor(() => expect(sentWith('PUT')).toBeDefined());
+
+    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    expect(await leaveTo('/admin/brands')).toBe(true);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mockRouter.asPath).toBe('/admin/prices/update');
+    expect(screen.getByText(/^1 unsaved changes/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it("keeps a Helper's refused new price in its dialog", async () => {
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    const dialog = await fillAddDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(sentWith('POST')).toBeDefined());
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(
+      (within(dialog).getByPlaceholderText('Product Name') as HTMLInputElement)
+        .value,
+    ).toBe('Charger');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the price a Helper may not delete', async () => {
+    signInAsHelper();
+    refuseWrites();
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sentWith('DELETE')).toBeDefined());
+
+    expect(screen.getByRole('dialog').textContent).toContain('«iPhone»');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('iPhone')).toBeTruthy();
+  });
+
+  it('remembers the page size under its own storage key', async () => {
+    window.localStorage.setItem('updatePricesPageSize', '50');
+    await renderPage();
+    expect(
+      screen.getByRole('combobox', { name: 'Rows per page' }).textContent,
+    ).toBe('50');
+    window.localStorage.clear();
+  });
+
   it('keeps the category filter after adding a price', async () => {
     const user = userEvent.setup();
     await renderPage();
@@ -279,6 +534,93 @@ describe('update-prices filters', { timeout: 20_000 }, () => {
       expect(priceReads().at(-1)).toBe('/api/prices?searchKeyword=iph'),
     );
     expect(screen.queryByText('Cable')).toBeNull();
+  });
+
+  it.each([
+    ['Manat · 20', 'all 2 prices'],
+    ['Bazar · 25', 'Recalculate 0 prices'],
+  ])(
+    'counts every price the rate %s rewrites while searching',
+    async (chip, text) => {
+      const user = userEvent.setup();
+      await renderPage();
+      await search('iph');
+      await user.click(screen.getByRole('button', { name: chip }));
+      await user.clear(screen.getByRole('spinbutton'));
+      await user.type(screen.getByRole('spinbutton'), '30');
+      await user.click(
+        screen.getByTestId('CheckCircleOutlineIcon').closest('button')!,
+      );
+
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain(text);
+    },
+  );
+
+  it('names the price in the delete confirmation', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getAllByTestId('DeleteIcon')[0].closest('button')!);
+
+    expect(screen.getByRole('dialog').textContent).toContain('«iPhone»');
+  });
+
+  it('says a rate name is taken without sending it', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: '+ Add rate' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Rate name'), 'Bazar ');
+    await user.type(within(dialog).getByLabelText('Rate'), '22');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(
+      screen.getByText('A rate with this name already exists.'),
+    ).toBeTruthy();
+    expect(sentWith('POST')).toBeUndefined();
+  });
+
+  it('holds a way out while edits are unsaved, until discarded', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getAllByRole('checkbox')[0]);
+
+    expect(await leaveTo('/admin/brands')).toBe(true);
+    expect(mockRouter.asPath).toBe('/admin/prices/update');
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+
+    await waitFor(() => expect(mockRouter.asPath).toBe('/admin/brands'));
+    expect(sentWith('PUT')).toBeUndefined();
+  });
+
+  it('saves first when asked to on the way out', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await leaveTo('/admin/brands');
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }),
+    );
+
+    await waitFor(() => expect(mockRouter.asPath).toBe('/admin/brands'));
+    expect(sentWith('PUT')).toBeDefined();
+  });
+
+  it('lets a way out through when nothing is unsaved', async () => {
+    mockRouter.setCurrentUrl('/admin/prices/update');
+    await renderPage();
+
+    expect(await leaveTo('/admin/brands')).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('renames a rate without sending a rate value', async () => {
@@ -741,5 +1083,40 @@ describe('update-prices sale price', { timeout: 20_000 }, () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
     expect(await screen.findByText('iPhone')).toBeTruthy();
+  });
+
+  it('gives the name column all the room the other columns leave on desktop', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query.includes('min-width'),
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        }) as never,
+    );
+    onTestFinished(() => media.mockRestore());
+    await renderPage();
+
+    const table = screen.getByRole('table');
+    const widths = Array.from(table.querySelectorAll('col'), (col) =>
+      parseInt(col.style.width || '0', 10),
+    );
+    expect(widths).toHaveLength(
+      within(table).getAllByRole('columnheader').length,
+    );
+    expect(widths[0]).toBe(0);
+    expect(widths.slice(1).every((width) => width > 0)).toBe(true);
+    // 1366px screen, less the side menu (264), page margins (32) and a
+    // scrollbar (17): the name still gets a comfortable column.
+    const others = widths.reduce((sum, width) => sum + width, 0);
+    expect(1366 - 264 - 32 - 17 - others).toBeGreaterThanOrEqual(230);
+  });
+
+  it('leaves the phone table to size its own columns', async () => {
+    await renderPage();
+    expect(screen.getByRole('table').querySelector('col')).toBeNull();
   });
 });

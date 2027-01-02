@@ -1,3 +1,3 @@
-cd /home/ubuntu/xmobile-v1
-yarn start &> /home/ubuntu/scripts/next-server.log &
-yarn start:ws &> /home/ubuntu/scripts/websocket-server.log &
+#!/bin/bash
+# Starts next (3000) and ws (4000) and waits until they answer.
+exec /usr/local/lib/xmobile/prod/services.sh prod start

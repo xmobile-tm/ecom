@@ -151,4 +151,15 @@ describe('CartProductCard — out-of-stock price slot', () => {
     });
     expect(screen.queryByText('Out of stock')).not.toBeInTheDocument();
   });
+
+  it('marks the row and only the text of its price for the mascot', async () => {
+    const { container } = renderCard();
+
+    const price = await screen.findByText(/5\.00/);
+    expect(price.tagName).toBe('SPAN');
+    expect(price).toHaveAttribute('data-mascot-avoid');
+    expect(container.querySelector('.MuiCard-root')).toHaveAttribute(
+      'data-mascot-surface',
+    );
+  });
 });

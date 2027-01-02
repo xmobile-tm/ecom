@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import NameDialog from '@/pages/procurement/components/NameDialog';
+import NameDialog from '@/pages/admin/procurement/components/NameDialog';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import AdminOrderStatusBadge from '@/pages/orders/admin/components/OrderStatusBadge';
+import AdminOrderStatusBadge from '@/pages/admin/orders/components/OrderStatusBadge';
 import UserOrderStatusBadge from '@/pages/orders/components/OrderStatusBadge';
 import { UserOrderStatus } from '@prisma/client';
 import { screen } from '@testing-library/react';

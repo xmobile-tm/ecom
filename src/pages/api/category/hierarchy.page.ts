@@ -7,19 +7,21 @@ import {
   categorySiblingOrderBy,
   collectActiveSubtreeCategoryIds,
   nextSiblingSortOrder,
+  stepSiblingOrder,
 } from '@/lib/categoryHierarchy';
+import { popularRootLimitReached } from '@/lib/categoryWrites';
 import { parseCategoryHierarchyBody } from '@/lib/categoryHierarchyBody';
 import { revalidateInBackground } from '@/lib/revalidate';
+import { isHelperGrade } from '@/lib/roles';
+import { categoryHierarchyRequest } from '@/lib/suggestions/requests';
 import { categoryRevalidationPaths } from '@/lib/revalidateTargets';
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
-import { isStaff } from '@/pages/api/utils/staffAuth';
-import {
-  POPULAR_CATEGORIES_SECTION_MAX,
-  POPULAR_ROOT_LIMIT_CODE,
-} from '@/pages/lib/popularCategoriesLayout';
+import { sendForApproval } from '@/pages/api/utils/helperGate';
+import { passStaffGate } from '@/pages/api/utils/staffAuth';
+import { POPULAR_ROOT_LIMIT_CODE } from '@/pages/lib/popularCategoriesLayout';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiResponse } from 'next';
 
@@ -61,16 +63,15 @@ async function handleReorderSibling(
   });
 
   const ids = siblings.map((s) => s.id);
-  const idx = ids.indexOf(categoryId);
-  if (idx < 0) {
+  if (!ids.includes(categoryId)) {
     return {
       status: 500,
       resp: { success: false, message: 'Category not in sibling list' },
     };
   }
 
-  const swapWith = direction === 'up' ? idx - 1 : idx + 1;
-  if (swapWith < 0 || swapWith >= ids.length) {
+  const newOrder = stepSiblingOrder(ids, categoryId, direction);
+  if (newOrder == null) {
     return {
       status: 400,
       resp: {
@@ -82,9 +83,6 @@ async function handleReorderSibling(
       },
     };
   }
-
-  const newOrder = [...ids];
-  [newOrder[idx], newOrder[swapWith]] = [newOrder[swapWith], newOrder[idx]];
 
   await dbClient.$transaction(
     newOrder.map((id, sortOrder) =>
@@ -165,17 +163,28 @@ async function handleSetParent(
 
   const sortOrder = await nextSiblingSortOrder(newPredecessorId);
 
+  // Only a top-level category can be popular: moving under a parent clears the
+  // flag, and so does arriving at the top level with the limit already full.
+  let { popular } = cat;
+  if (newPredecessorId != null) {
+    popular = false;
+  } else if (popular && cat.predecessorId != null) {
+    popular = !(await popularRootLimitReached(categoryId));
+  }
+
   await dbClient.category.update({
     where: { id: categoryId },
     data: {
       predecessorId: newPredecessorId,
       sortOrder,
+      popular,
     },
   });
 
   recordCategoryUpdated(actorId, cat, {
     ...cat,
     predecessorId: newPredecessorId,
+    popular,
   }).catch(() => undefined);
 
   // Both parents' grids, plus the moved category itself: `/category/{slug}`
@@ -220,23 +229,11 @@ async function handleSetPopular(
     };
   }
 
-  if (popular === true && !cat.popular) {
-    const popularRootCount = await dbClient.category.count({
-      where: {
-        predecessorId: null,
-        deletedAt: null,
-        popular: true,
-      },
-    });
-    if (popularRootCount >= POPULAR_CATEGORIES_SECTION_MAX) {
-      return {
-        status: 400,
-        resp: {
-          success: false,
-          message: POPULAR_ROOT_LIMIT_CODE,
-        },
-      };
-    }
+  if (popular === true && !cat.popular && (await popularRootLimitReached())) {
+    return {
+      status: 400,
+      resp: { success: false, message: POPULAR_ROOT_LIMIT_CODE },
+    };
   }
 
   await dbClient.category.update({
@@ -265,11 +262,18 @@ async function handler(
       .json({ success: false, message: 'Method not allowed' });
   }
 
-  if (!isStaff(req.grade)) {
-    return res.status(401).json({
-      success: false,
-      message: 'Unauthorized',
-    });
+  if (isHelperGrade(req.grade)) {
+    return sendForApproval(res, req.userId, () =>
+      categoryHierarchyRequest(req.body, req.userId!),
+    );
+  }
+
+  if (
+    !passStaffGate(req, res, req.grade, () =>
+      res.status(401).json({ success: false, message: 'Unauthorized' }),
+    )
+  ) {
+    return undefined;
   }
 
   try {

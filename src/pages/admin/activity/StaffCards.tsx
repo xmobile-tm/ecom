@@ -1,3 +1,4 @@
+import { isHelperGrade } from '@/lib/roles';
 import {
   relativeSeen,
   StaffMember,
@@ -65,6 +66,10 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
     >
       {staff.map((member) => {
         const selected = member.id === selectedId;
+        const helper = isHelperGrade(member.grade);
+        let badge: string | undefined;
+        if (helper) badge = t('roleHelper');
+        if (member.grade === 'SUPERUSER') badge = t('activitySuperuserBadge');
         return (
           <ButtonBase
             key={member.id}
@@ -85,58 +90,73 @@ export default function StaffCards({ staff, selectedId, onSelect }: Props) {
             }}
           >
             <Box className="flex flex-row items-center gap-2">
+              {!helper && (
+                <Box
+                  aria-hidden
+                  sx={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    backgroundColor: member.online ? onlineGreen : muted,
+                  }}
+                />
+              )}
+              {/* The badge drops below a name it has no room beside. */}
               <Box
-                aria-hidden
-                sx={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  flexShrink: 0,
-                  backgroundColor: member.online ? onlineGreen : muted,
-                }}
-              />
+                className="flex flex-row flex-wrap items-center gap-x-2 gap-y-1"
+                sx={{ flex: 1, minWidth: 0 }}
+              >
+                <Typography
+                  fontWeight={600}
+                  sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+                  className={fontClassName.className}
+                >
+                  {member.name}
+                </Typography>
+                {badge && (
+                  <Typography
+                    component="span"
+                    fontSize={11}
+                    fontWeight={600}
+                    color={navy}
+                    className={fontClassName.className}
+                    sx={{
+                      flexShrink: 0,
+                      px: 1,
+                      py: 0.25,
+                      borderRadius: '999px',
+                      backgroundColor: fill,
+                    }}
+                  >
+                    {badge}
+                  </Typography>
+                )}
+              </Box>
+            </Box>
+            {!helper && (
               <Typography
-                fontWeight={600}
-                noWrap
+                fontSize={13}
+                color={member.online ? onlineGreen : muted}
                 className={fontClassName.className}
               >
-                {member.name}
+                {presenceText(member)}
               </Typography>
-              {member.grade === 'SUPERUSER' && (
-                <Typography
-                  component="span"
-                  fontSize={11}
-                  fontWeight={600}
-                  color={navy}
-                  className={fontClassName.className}
-                  sx={{
-                    flexShrink: 0,
-                    px: 1,
-                    py: 0.25,
-                    borderRadius: '999px',
-                    backgroundColor: fill,
-                  }}
-                >
-                  {t('activitySuperuserBadge')}
-                </Typography>
-              )}
-            </Box>
-            <Typography
-              fontSize={13}
-              color={member.online ? onlineGreen : muted}
-              className={fontClassName.className}
-            >
-              {presenceText(member)}
-            </Typography>
+            )}
             <Box className="flex flex-row gap-6">
               <Stat
-                value={member.totalChanges}
-                label={t('activityChangesLabel')}
+                value={helper ? member.totalSuggestions : member.totalChanges}
+                label={t(
+                  helper ? 'activitySuggestionsLabel' : 'activityChangesLabel',
+                )}
               />
-              <Stat
-                value={member.customersAnswered}
-                label={t('activityAnsweredLabel')}
-              />
+              {/* A Helper does not answer customers as support. */}
+              {!helper && (
+                <Stat
+                  value={member.customersAnswered}
+                  label={t('activityAnsweredLabel')}
+                />
+              )}
             </Box>
           </ButtonBase>
         );

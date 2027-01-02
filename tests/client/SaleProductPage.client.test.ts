@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { useFetchWithCreds } from '@/pages/lib/fetch';
+import { usePlatform } from '@/pages/lib/PlatformContext';
 import Product from '@/pages/product/[slug].page';
 import type { Product as PrismaProduct } from '@prisma/client';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
@@ -11,6 +12,11 @@ import { renderWithProviders } from './helpers/renderWithProviders';
 
 vi.mock('next/router', () => ({
   useRouter: () => ({ locale: 'en', back: vi.fn(), push: vi.fn() }),
+}));
+
+vi.mock('@/pages/lib/PlatformContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/pages/lib/PlatformContext')>()),
+  usePlatform: vi.fn(),
 }));
 
 vi.mock('@/pages/lib/UserContext', () => ({
@@ -52,6 +58,10 @@ vi.mock('@/pages/components/Layout', () => ({
 }));
 
 vi.mock('@/pages/components/SimpleBreadcrumbs', () => ({
+  default: (): null => null,
+}));
+
+vi.mock('@/pages/components/EndlessFeed', () => ({
   default: (): null => null,
 }));
 
@@ -104,6 +114,7 @@ const selected = () =>
 
 describe('product page with a variant on sale', () => {
   beforeEach(() => {
+    vi.mocked(usePlatform).mockReturnValue('web');
     vi.mocked(useFetchWithCreds).mockReturnValue((async ({
       path,
     }: {
@@ -158,5 +169,32 @@ describe('product page with a variant on sale', () => {
       createElement(Product, { product: makeProduct('prod-2') } as never),
     );
     await waitFor(() => expect(selected()).toBe('128gb [p2]'));
+  });
+
+  it('marks the plain and the sale price for the mascot', async () => {
+    renderWithProviders(
+      createElement(Product, { product: makeProduct() } as never),
+    );
+    expect(await screen.findByText('2000')).toHaveAttribute(
+      'data-mascot-avoid',
+    );
+
+    fireEvent.click(screen.getByText('64gb'));
+    expect(screen.getByText('1000')).toHaveAttribute('data-mascot-avoid');
+  });
+
+  it('marks the sold-out bar on a phone as a floor for the mascot', async () => {
+    vi.mocked(usePlatform).mockReturnValue('mobile');
+    const { container } = renderWithProviders(
+      createElement(Product, {
+        product: { ...makeProduct(), outOfStockAt: new Date() },
+      } as never),
+    );
+
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-mascot-floor]')?.className,
+      ).toContain('fixed bottom-0'),
+    );
   });
 });

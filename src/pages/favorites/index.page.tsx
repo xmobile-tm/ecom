@@ -3,6 +3,7 @@ import FilterEmptyState from '@/pages/components/FilterEmptyState';
 import FilterSheet from '@/pages/components/FilterSheet';
 import FilterSidebar from '@/pages/components/FilterSidebar';
 import Layout from '@/pages/components/Layout';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import ProductCard from '@/pages/components/ProductCard';
 import { ProductGridSkeleton } from '@/pages/components/SkeletonLoader';
 import SortDropdown from '@/pages/components/SortDropdown';
@@ -136,6 +137,7 @@ export default function FavoritesPage() {
         <Box className="mt-5 mx-auto max-w-[280px]">
           <ButtonBase
             disableRipple
+            data-mascot-avoid
             onClick={() => router.push(action[1])}
             className={`${fontClassName.className} ${buttonClasses.primary[platform]}`}
           >
@@ -321,16 +323,19 @@ export default function FavoritesPage() {
           >
             {t('favorites')}
           </Typography>
-          {canFilter && (
-            <button
-              className={appbarClasses.filterButton.mobile}
-              onClick={() => setMobileFilterOpen(true)}
-              type="button"
-              aria-label={t('filters')}
-            >
-              <SlidersHorizontal size={20} />
-            </button>
-          )}
+          <Box className="flex items-center gap-2.5">
+            {canFilter && (
+              <button
+                className={appbarClasses.filterButton.mobile}
+                onClick={() => setMobileFilterOpen(true)}
+                type="button"
+                aria-label={t('filters')}
+              >
+                <SlidersHorizontal size={20} />
+              </button>
+            )}
+            <MobileCartButton />
+          </Box>
         </Box>
         <Box className={ordersIndexClasses.content.mobile}>
           {renderContent()}

@@ -81,12 +81,43 @@ describe('mobile home header', () => {
     expect(screen.queryByLabelText('notifications')).toBeNull();
   });
 
+  it('shows the cart link for a guest', () => {
+    setUser(undefined);
+    renderHeader();
+
+    expect(
+      screen.getByRole('link', { name: 'Cart' }).getAttribute('href'),
+    ).toBe('/cart');
+  });
+
   it('shows the logo and the bell for a signed-in user', () => {
     setUser({ id: 1, name: 'Test User' });
     renderHeader();
 
     expect(screen.getByAltText('Xmobile')).toBeTruthy();
     expect(screen.getByLabelText('notifications')).toBeTruthy();
+  });
+
+  it('opens favorites from the mobile header for a guest', async () => {
+    setUser(undefined);
+    renderHeader();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Favorites' }));
+
+    expect(mockRouter.asPath).toBe('/favorites');
+  });
+
+  it('opens favorites from the mobile header for a signed-in user', async () => {
+    setUser({ id: 1, name: 'Test User' });
+    renderHeader();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Favorites' }));
+
+    expect(mockRouter.asPath).toBe('/favorites');
   });
 
   it('has no sale link, even while something is on sale', () => {
@@ -130,4 +161,17 @@ describe('mobile home header', () => {
 
     expect(mockRouter.query.searchKeyword).toBe('iphone');
   });
+
+  it.each(['mobile', 'web'] as const)(
+    'marks its sticky part as the ceiling for the mascot (%s)',
+    (platform) => {
+      setUser(undefined);
+      vi.mocked(usePlatform).mockReturnValue(platform);
+      const { container } = renderHeader();
+
+      const ceilings = container.querySelectorAll('[data-mascot-ceiling]');
+      expect(ceilings).toHaveLength(1);
+      expect(ceilings[0].className).toContain('top-0');
+    },
+  );
 });

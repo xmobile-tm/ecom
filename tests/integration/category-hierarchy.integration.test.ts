@@ -522,4 +522,79 @@ describe('Category hierarchy API (integration)', () => {
     expect(idxHigh).toBeGreaterThanOrEqual(0);
     expect(idxLow).toBeLessThan(idxHigh);
   });
+  async function popularRoots(count: number) {
+    for (let i = 0; i < count; i += 1) {
+      const r = await prisma.category.create({
+        data: {
+          name: `{"en":"full ${i}"}`,
+          slug: `full-${i}`,
+          popular: true,
+        },
+      });
+      trackRoot(r.id);
+    }
+  }
+
+  async function popularOf(id: string) {
+    const row = await prisma.category.findUniqueOrThrow({ where: { id } });
+    return row.popular;
+  }
+
+  it('POST setParent clears popular under a parent, so no 8th can come back', async () => {
+    const parent = await prisma.category.create({
+      data: { name: '{"en":"move parent"}', slug: 'move-parent' },
+    });
+    trackRoot(parent.id);
+    const starred = await prisma.category.create({
+      data: { name: '{"en":"starred"}', slug: 'starred', popular: true },
+    });
+    trackRoot(starred.id);
+
+    await postHierarchy(adminToken, {
+      action: 'setParent',
+      categoryId: starred.id,
+      newPredecessorId: parent.id,
+    });
+    expect(await popularOf(starred.id)).toBe(false);
+
+    await popularRoots(7);
+    const { status } = await postHierarchy(adminToken, {
+      action: 'setParent',
+      categoryId: starred.id,
+      newPredecessorId: null,
+    });
+    expect(status).toBe(200);
+    expect(await popularOf(starred.id)).toBe(false);
+  });
+
+  it.each([
+    [6, true],
+    [7, false],
+  ])(
+    'POST setParent to the top with an old flag and %i popular keeps it: %s',
+    async (others, kept) => {
+      const parent = await prisma.category.create({
+        data: { name: '{"en":"stale parent"}', slug: 'stale-parent' },
+      });
+      trackRoot(parent.id);
+      const stale = await prisma.category.create({
+        data: {
+          name: '{"en":"stale"}',
+          slug: 'stale',
+          popular: true,
+          predecessorId: parent.id,
+        },
+      });
+      trackRoot(stale.id);
+      await popularRoots(others);
+
+      const { status } = await postHierarchy(adminToken, {
+        action: 'setParent',
+        categoryId: stale.id,
+        newPredecessorId: null,
+      });
+      expect(status).toBe(200);
+      expect(await popularOf(stale.id)).toBe(kept);
+    },
+  );
 });

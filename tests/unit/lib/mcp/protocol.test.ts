@@ -32,14 +32,32 @@ const ctx = {
 };
 
 const READ_TOOLS = [
+  'get_category',
   'get_product',
   'get_product_images',
   'list_brands',
   'list_categories',
+  'list_deleted_products',
   'list_dollar_rates',
   'list_products_without_images',
+  'list_recent_changes',
   'search_prices',
   'search_products',
+];
+/** The tools added with the category, stock, delete and brand scopes. */
+const MANAGEMENT_TOOLS = [
+  'move_category',
+  'reorder_categories',
+  'set_category_popular',
+  'set_category_image',
+  'remove_category_image',
+  'delete_category',
+  'set_product_stock',
+  'move_products_to_category',
+  'delete_product',
+  'restore_product',
+  'create_brand',
+  'rename_brand',
 ];
 const claudeCtx = {
   ...ctx,
@@ -163,9 +181,12 @@ describe('MCP protocol', () => {
         'create_category',
         'add_subcategory',
         'rename_category',
+        ...MANAGEMENT_TOOLS,
       ]),
     );
-    expect(everything).toHaveLength(READ_TOOLS.length + 4 + 10);
+    expect(everything).toHaveLength(
+      READ_TOOLS.length + 4 + 10 + MANAGEMENT_TOOLS.length,
+    );
 
     const refused = await handleMessage(ctx, {
       jsonrpc: '2.0',
@@ -234,6 +255,51 @@ describe('MCP protocol', () => {
         _meta: { 'openai/fileParams': ['image'] },
       });
     });
+  });
+
+  it('offers category images to Claude only as a removal, and marks deletes destructive', async () => {
+    const { handleMessage } = await import('@/lib/mcp/protocol');
+    const { scopeLabelKey } = await import('@/lib/mcp/scopeLabels');
+    const list = async (context: typeof ctx, scopes: McpScope[]) => {
+      const reply = (await handleMessage(
+        { ...context, principal: { ...context.principal, scopes } },
+        { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      )) as {
+        result: {
+          tools: {
+            name: string;
+            annotations: { destructiveHint: boolean };
+            _meta?: Record<string, unknown>;
+          }[];
+        };
+      };
+      return new Map(reply.result.tools.map((tool) => [tool.name, tool]));
+    };
+    const chatTools = await list(ctx, ['catalog.categories.images']);
+    expect(chatTools.get('set_category_image')).toMatchObject({
+      _meta: { 'openai/fileParams': ['image'] },
+    });
+    expect(chatTools.has('remove_category_image')).toBe(true);
+    const claudeTools = await list(claudeCtx, ['catalog.categories.images']);
+    expect(claudeTools.has('set_category_image')).toBe(false);
+    expect(claudeTools.has('remove_category_image')).toBe(true);
+    expect(scopeLabelKey('catalog.categories.images', false)).toBe(
+      'mcpScopeCategoriesImagesNoUploads',
+    );
+    expect(scopeLabelKey('catalog.categories.images', true)).toBe(
+      'mcpScopeCategoriesImages',
+    );
+
+    const deletes = await list(ctx, [
+      'catalog.categories.delete',
+      'catalog.products.delete',
+    ]);
+    ['delete_category', 'delete_product'].forEach((name) => {
+      expect(deletes.get(name)!.annotations.destructiveHint).toBe(true);
+    });
+    expect(deletes.get('restore_product')!.annotations.destructiveHint).toBe(
+      false,
+    );
   });
 
   it('returns bad arguments as a tool error the model can read', async () => {

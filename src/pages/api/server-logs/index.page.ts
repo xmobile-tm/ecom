@@ -1,10 +1,11 @@
 import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
+  currentGrade,
 } from '@/pages/api/utils/authMiddleware';
 import { ResponseApi } from '@/pages/lib/types';
 import { NextApiRequest, NextApiResponse } from 'next';
-import { checkAdmin } from '../order/utils/checkAdmin';
+import { isSuperuser } from '@/pages/api/utils/staffAuth';
 import { listLogFiles } from './utils/logUtils';
 
 const filepath = 'src/pages/api/server-logs/index.page.ts';
@@ -17,9 +18,12 @@ async function handler(
   const { method } = req;
   const { userId } = req as AuthenticatedRequest;
 
-  // Check admin permissions
-  if (!userId || !(await checkAdmin(userId))) {
+  // Server logs are SUPERUSER-only; the grade is read fresh, not from the token.
+  if (!userId) {
     return res.status(401).json({ success: false, message: 'Unauthorized' });
+  }
+  if (!isSuperuser((await currentGrade(userId)) ?? undefined)) {
+    return res.status(403).json({ success: false, message: 'Forbidden' });
   }
 
   if (method === 'GET') {

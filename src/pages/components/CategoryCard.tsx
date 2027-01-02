@@ -86,6 +86,7 @@ export default function CategoryCard({
         className={categoryCardClasses.card[platform]}
         onClick={onClick}
         elevation={0}
+        data-mascot-surface
       >
         {content}
       </Card>
@@ -97,6 +98,7 @@ export default function CategoryCard({
       className={categoryCardClasses.card[platform]}
       onClick={onClick}
       elevation={0}
+      data-mascot-surface
     >
       {content}
     </Card>

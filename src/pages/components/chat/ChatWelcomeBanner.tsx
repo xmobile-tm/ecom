@@ -1,8 +1,8 @@
 import { usePlatform } from '@/pages/lib/PlatformContext';
-import { colors } from '@/styles/theme';
 import { chatClasses } from '@/styles/classMaps/components/chat';
-import HeadsetMicOutlinedIcon from '@mui/icons-material/HeadsetMicOutlined';
+import { chatMeta, hairline, ink, navy } from '@/styles/theme';
 import { alpha, Box, Typography } from '@mui/material';
+import { Headset } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 const ChatWelcomeBanner = () => {
@@ -12,39 +12,55 @@ const ChatWelcomeBanner = () => {
 
   return (
     <Box
-      className={classes.container[platform]}
       sx={{
         display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
+        justifyContent: 'center',
+        px: 2,
+        py: 3,
+        my: 'auto',
       }}
     >
       <Box
-        className={classes.iconWrapper[platform]}
+        className={classes.container[platform]}
         sx={{
-          borderRadius: '50%',
-          backgroundColor: alpha(colors.main, 0.1),
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
+          backgroundColor: '#fff',
+          borderRadius: '12px',
+          border: `1px solid ${hairline}`,
+          boxShadow: '0 2px 12px rgba(20, 16, 60, 0.06)',
+          maxWidth: 360,
+          width: '100%',
         }}
       >
-        <HeadsetMicOutlinedIcon sx={{ color: colors.main, fontSize: 24 }} />
+        <Box
+          className={classes.iconWrapper[platform]}
+          sx={{
+            borderRadius: '50%',
+            backgroundColor: alpha(navy, 0.1),
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Headset size={24} color={navy} aria-hidden="true" />
+        </Box>
+
+        <Typography
+          className={classes.title[platform]}
+          sx={{ color: ink, textAlign: 'center' }}
+        >
+          {t('chatCustomerSupport')}
+        </Typography>
+
+        <Typography
+          className={classes.message[platform]}
+          sx={{ color: chatMeta, textAlign: 'center' }}
+        >
+          {t('chatWelcomeMessage')}
+        </Typography>
       </Box>
-
-      <Typography
-        className={classes.title[platform]}
-        sx={{ color: colors.blackText }}
-      >
-        {t('chatCustomerSupport')}
-      </Typography>
-
-      <Typography
-        className={classes.message[platform]}
-        sx={{ color: colors.placeholder, textAlign: 'center' }}
-      >
-        {t('chatWelcomeMessage')}
-      </Typography>
     </Box>
   );
 };

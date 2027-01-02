@@ -71,7 +71,7 @@ describe('withAuth', () => {
 
     const wrapped = withAuth(handler);
     const req = {
-      url: '/api/prices',
+      url: '/api/brand',
       method: 'GET',
       headers: {},
       cookies: {},
@@ -83,6 +83,25 @@ describe('withAuth', () => {
     expect(handler).toHaveBeenCalled();
     expect(jwt.verify).not.toHaveBeenCalled();
   });
+
+  it.each(['/api/prices', '/api/prices?categoryId=c1', '/api/prices/rate'])(
+    'does not let GET %s through without a session',
+    async (url) => {
+      const handler = vi.fn();
+      const req = {
+        url,
+        method: 'GET',
+        headers: {},
+        cookies: {},
+      } as unknown as NextApiRequest;
+      const res = createMockRes();
+
+      await withAuth(handler)(req, res);
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(401);
+    },
+  );
 
   it('returns 401 when neither Bearer header nor refresh cookie is present', async () => {
     const wrapped = withAuth(

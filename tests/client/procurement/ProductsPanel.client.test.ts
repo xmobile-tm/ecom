@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 
-import ProductsPanel from '@/pages/procurement/components/ProductsPanel';
-import { parseQuantityInput } from '@/pages/procurement/components/products/quantity';
+import ProductsPanel from '@/pages/admin/procurement/components/ProductsPanel';
+import { parseQuantityInput } from '@/pages/admin/procurement/components/products/quantity';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
 import {
   ProcurementContextValue,
   useProcurement,
-} from '@/pages/procurement/lib/ProcurementContext';
-import { HistoryPrice } from '@/pages/procurement/lib/types';
-import { priceHash } from '@/pages/procurement/lib/utils';
+} from '@/pages/admin/procurement/lib/ProcurementContext';
+import { HistoryPrice } from '@/pages/admin/procurement/lib/types';
+import { priceHash } from '@/pages/admin/procurement/lib/utils';
 import {
   ProcurementOrderProductQuantity,
   ProcurementProduct,
@@ -24,7 +24,7 @@ import { renderWithProviders } from '../helpers/renderWithProviders';
 
 vi.mock('@/pages/lib/UserContext', () => ({ useUserContext: vi.fn() }));
 vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
-vi.mock('@/pages/procurement/lib/ProcurementContext', () => ({
+vi.mock('@/pages/admin/procurement/lib/ProcurementContext', () => ({
   useProcurement: vi.fn(),
 }));
 

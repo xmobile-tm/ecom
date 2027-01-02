@@ -79,6 +79,10 @@ type Props = {
   action?: ReactNode;
   children: ReactNode;
   testId?: string;
+  /** A taller title row (the Overview's cards). Off for the analytics page. */
+  roomy?: boolean;
+  /** h3 inside a section that has its own h2. */
+  heading?: 'h2' | 'h3';
 };
 
 export default function WidgetCard({
@@ -88,6 +92,8 @@ export default function WidgetCard({
   action,
   children,
   testId,
+  roomy = false,
+  heading = 'h2',
 }: Props) {
   const t = useTranslations();
   const superuserOnly =
@@ -99,11 +105,14 @@ export default function WidgetCard({
       data-testid={testId}
       sx={{ ...cardSx, display: 'flex', flexDirection: 'column', gap: 1.5 }}
     >
-      <Box className="flex flex-row flex-wrap items-center gap-1">
+      <Box
+        className="flex flex-row flex-wrap items-center gap-1"
+        sx={roomy ? { minHeight: 40 } : undefined}
+      >
         <Typography
-          component="h2"
+          component={heading}
           fontWeight={600}
-          fontSize={15}
+          fontSize={roomy ? 16 : 15}
           className={fontClassName.className}
         >
           {title}
@@ -148,6 +157,17 @@ export function WidgetMessage({
     >
       {kind === 'error' ? t('analyticsWidgetError') : t('analyticsNoData')}
     </Typography>
+  );
+}
+
+/** A value that wasn't measured: a dash, read out as "no data". */
+export function NoValue() {
+  const t = useTranslations();
+  return (
+    <>
+      <span aria-hidden>—</span>
+      <span className="sr-only">{t('analyticsNoValue')}</span>
+    </>
   );
 }
 

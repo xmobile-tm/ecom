@@ -66,12 +66,20 @@ export const MCP_SCOPES = [
   'catalog.products.edit',
   'catalog.products.description',
   'catalog.products.category',
+  'catalog.products.stock',
+  'catalog.products.delete',
   'catalog.prices.create',
   'catalog.prices.edit',
   'catalog.prices.delete',
   'catalog.categories.create',
   'catalog.subcategories.create',
   'catalog.categories.rename',
+  'catalog.categories.move',
+  'catalog.categories.popular',
+  'catalog.categories.images',
+  'catalog.categories.delete',
+  'catalog.brands.create',
+  'catalog.brands.rename',
 ] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
 

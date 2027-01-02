@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { productCardClasses } from '@/styles/classMaps/components/productCard';
 import { useProductView } from '@/lib/analytics/client';
 import BASE_URL, { SITE_URL } from '@/lib/ApiEndpoints';
@@ -5,6 +6,7 @@ import AddEditProductDialog from '@/pages/components/AddEditProductDialog';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import FavoriteButton from '@/pages/components/FavoriteButton';
 import Layout from '@/pages/components/Layout';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import ProductImageGallery from '@/pages/components/ProductImageGallery';
 import ProductImageLightbox from '@/pages/components/ProductImageLightbox';
 import SaleBadge from '@/pages/components/sale/SaleBadge';
@@ -54,7 +56,10 @@ import {
   getCanonicalUrl,
   pickJsonLdOffer,
 } from '@/pages/lib/seo';
-import { expandDynamicPathsForAllLocales } from '@/pages/lib/ssgLocales';
+import {
+  expandDynamicPathsForAllLocales,
+  PRERENDERED_PRODUCTS,
+} from '@/pages/lib/ssgLocales';
 import {
   AddEditProductProps,
   ExtendedCategory,
@@ -148,7 +153,7 @@ async function resolveJsonLdVariants(tags: string[]) {
 // getStaticPaths for dynamic routes
 export const getStaticPaths: GetStaticPaths = async (context) => {
   try {
-    const slugs = await fetchAllProductSlugs();
+    const slugs = (await fetchAllProductSlugs()).slice(0, PRERENDERED_PRODUCTS);
     const paths = expandDynamicPathsForAllLocales(context, slugs);
 
     return {
@@ -349,7 +354,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   useProductView(initialProduct?.id);
   const router = useRouter();
   // "You might also like" under the product: its own category first, then
-  // outward (issue #533). Mobile only; it loads once scrolled near.
+  // outward (issue #533). It loads once scrolled near.
   const feedRequest = useMemo<ProductFeedRequest | null>(
     () =>
       initialProduct
@@ -525,7 +530,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
   }, [initialProduct]);
 
   // Staff see every variant; shoppers only those with a price.
-  const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
+  const isStaff = isStaffGrade(user?.grade);
   const variants = useMemo(
     () =>
       isStaff ? allVariants : allVariants.filter((v) => v.priceTmt != null),
@@ -820,6 +825,10 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
     }
   }, [initialProduct]);
 
+  const endlessFeed = (
+    <EndlessFeed request={feedRequest} hideWhenEmpty restoreScroll />
+  );
+
   return product ? (
     <Layout
       handleHeaderBackButton={() => {
@@ -831,330 +840,341 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
         categoryPath={categoryPath}
       />
       {platform === 'web' ? (
-        <Box className={detailPageClasses.boxes.main.web}>
-          {/* gallery — spec 1506 */}
-          <Box className={detailPageClasses.boxes.images.web}>
-            {displayImgUrls.length > 0 && (
-              <ProductImageGallery
-                displayImgUrls={displayImgUrls}
-                altText={product?.name ?? ''}
-                selectedIndex={imageIndex}
-                onSelect={setImageIndex}
-                onExpand={handleLightboxOpen}
-              />
-            )}
-            {product.videoUrls.some((videoUrl) => videoUrl.length !== 0) && (
-              <Box className={detailPageClasses.boxes.video.web}>
-                {product.videoUrls.map(
-                  (videoUrl, index) =>
-                    videoUrl.length !== 0 && (
-                      <Link
-                        key={index}
-                        target="_blank"
-                        href={videoUrl}
-                        className={detailPageClasses.link.web}
-                      >
-                        <IconButton>
-                          {(() => {
-                            if (index === 0) return <TikTokIcon />;
-                            if (index === 1)
-                              return <InstagramIcon className="text-black" />;
-                            return <YouTubeIcon className="text-black" />;
-                          })()}
-                        </IconButton>
-                      </Link>
-                    ),
-                )}
-              </Box>
-            )}
-          </Box>
-
-          {/* info — spec 1517 */}
-          <Box className={detailPageClasses.boxes.sideInfo.web}>
-            {brokenPriceNote}
-            {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
-              <Box className="flex flex-row justify-end -mt-2">
-                <IconButton onClick={openEditProductDialog}>
-                  <EditIcon color="primary" fontSize="medium" />
-                </IconButton>
-                <IconButton
-                  onClick={() => {
-                    setShowDeleteProductDialog({
-                      show: true,
-                      productId: product.id,
-                    });
-                  }}
-                >
-                  <DeleteIcon color="error" fontSize="medium" />
-                </IconButton>
-              </Box>
-            )}
-            <Box className={detailPageClasses.boxes.info.web}>
-              {brandName && (
-                <Typography
-                  className={`${fontClassName.className} ${detailPageClasses.brandEyebrow}`}
-                >
-                  {brandName}
-                </Typography>
+        <>
+          <Box className={detailPageClasses.boxes.main.web}>
+            {/* gallery — spec 1506 */}
+            <Box className={detailPageClasses.boxes.images.web}>
+              {displayImgUrls.length > 0 && (
+                <ProductImageGallery
+                  displayImgUrls={displayImgUrls}
+                  altText={product?.name ?? ''}
+                  selectedIndex={imageIndex}
+                  onSelect={setImageIndex}
+                  onExpand={handleLightboxOpen}
+                />
               )}
-              <Box className={detailPageClasses.titleRow}>
-                <Typography
-                  variant="h1"
-                  className={`${fontClassName.className} ${detailPageClasses.productName.web} min-w-0`}
-                >
-                  {parseName(product?.name ?? '{}', router.locale ?? 'tk')}
-                </Typography>
-                <Box className={detailPageClasses.titleActions}>
-                  <ButtonBase
-                    disableRipple
-                    aria-label={t('share')}
-                    title={t('share')}
-                    className={detailPageClasses.webShareButton}
-                    onClick={handleShare}
-                  >
-                    <Share2 className={detailPageClasses.webShareIcon} />
-                  </ButtonBase>
-                  <FavoriteButton productId={product.id} variant="detail" />
-                </Box>
-              </Box>
-            </Box>
-
-            {/* colors — spec 1523 */}
-            {colorOptions.length > 0 && (
-              <Box className={detailPageClasses.optionGroup}>
-                <Typography
-                  className={`${fontClassName.className} ${detailPageClasses.optionLabel}`}
-                >
-                  {selectedColorName
-                    ? `${t('color')} — ${selectedColorName}`
-                    : t('color')}
-                </Typography>
-                <Box className={detailPageClasses.optionRow}>
-                  {colorOptions.map((colorId) => {
-                    const color = colorsMap.get(colorId);
-                    // Not offered for this spec and sold out for this spec get
-                    // the same treatment: you cannot pick either.
-                    const available =
-                      availableColorIds.has(colorId) &&
-                      !soldOutColorIds.has(colorId);
-                    const isSel = colorId === selectedColorId && available;
-                    const select = () =>
-                      available && handleSelectColor(colorId);
-                    return canUseSwatches ? (
-                      <Box
-                        key={colorId}
-                        role="button"
-                        aria-label={color?.name ?? colorId}
-                        aria-pressed={isSel}
-                        title={color?.name ?? colorId}
-                        onClick={select}
-                        className={swatchClass(isSel, !available)}
-                        sx={{ backgroundColor: color?.hex }}
-                      />
-                    ) : (
-                      <Box
-                        key={colorId}
-                        onClick={select}
-                        className={fontClassName.className}
-                        sx={chipSx(isSel, !available)}
-                      >
-                        {color?.name ?? colorId}
-                        {unpricedColorIds.has(colorId) && ` · ${t('noPrice')}`}
-                      </Box>
-                    );
-                  })}
-                </Box>
-              </Box>
-            )}
-
-            {/* variants — spec 1524 */}
-            {specOptions.length > 0 && (
-              <Box className={detailPageClasses.optionGroup}>
-                <Typography
-                  className={`${fontClassName.className} ${detailPageClasses.optionLabel}`}
-                >
-                  {t('tags')}
-                </Typography>
-                <Box className={detailPageClasses.optionRow}>
-                  {specOptions.map((spec) => {
-                    const delta = specPriceDelta(spec);
-                    const soldOut = soldOutSpecs.has(spec);
-                    const salePercent = specSalePercents.get(spec);
-                    return (
-                      <Box
-                        key={spec}
-                        onClick={() => !soldOut && handleSelectSpec(spec)}
-                        className={fontClassName.className}
-                        sx={chipSx(spec === selectedSpec && !soldOut, soldOut)}
-                      >
-                        {spec}
-                        {unpricedSpecs.has(spec) && ` · ${t('noPrice')}`}
-                        {delta != null && (
-                          <Box
-                            component="span"
-                            sx={{ color: muted, fontWeight: 500 }}
-                          >
-                            {`+${delta}`}
-                          </Box>
-                        )}
-                        {salePercent != null && (
-                          <SaleBadge percent={salePercent} size="chip" />
-                        )}
-                      </Box>
-                    );
-                  })}
-                </Box>
-              </Box>
-            )}
-          </Box>
-
-          {/* buy box — spec 1528 */}
-          <Box className={detailPageClasses.boxes.buyBox.web}>
-            {/* Out-of-stock products never show a price; the stock pill below
-                carries the state instead. */}
-            {!selectionOutOfStock && (
-              <Box className={detailPageClasses.buyBox.priceRow}>
-                {/* eslint-disable-next-line no-nested-ternary */}
-                {priceIsLoading ? (
-                  <CircularProgress
-                    className={detailPageClasses.circProgress.web}
-                  />
-                ) : selectedSale != null && !priceIsNull ? (
-                  <SalePrice
-                    price={displayPrice}
-                    oldPrice={selectedSale.oldPrice}
-                    percent={selectedSale.percent}
-                    size="detailWeb"
-                  />
-                ) : (
-                  <>
-                    <Typography
-                      className={`${fontClassName.className} ${detailPageClasses.buyBox.price}`}
-                    >
-                      {priceIsNull ? t('nullPrice') : displayPrice}
-                    </Typography>
-                    {!priceIsNull && (
-                      <Typography
-                        className={`${fontClassName.className} ${detailPageClasses.buyBox.priceUnit}`}
-                      >
-                        {t('manat')}
-                      </Typography>
-                    )}
-                  </>
-                )}
-              </Box>
-            )}
-
-            <Box
-              className={`${fontClassName.className} ${
-                selectionOutOfStock
-                  ? detailPageClasses.buyBox.stockOut
-                  : detailPageClasses.buyBox.stockIn
-              }`}
-            >
-              {selectionOutOfStock ? (
-                <XCircle className={detailPageClasses.buyBox.stockIcon} />
-              ) : (
-                <CheckCircle2 className={detailPageClasses.buyBox.stockIcon} />
-              )}
-              {selectionOutOfStock ? t('outOfStock') : t('inStock')}
-            </Box>
-
-            {/* Real store promises only — the mockup's dated delivery ETA and
-                "Pay in 4" installments have no backing data (see skip table) */}
-            <Box className={detailPageClasses.buyBox.promises}>
-              {[
-                { Icon: Truck, label: t('nationwideDelivery') },
-                { Icon: ShieldCheck, label: t('officialWarranty') },
-                { Icon: Banknote, label: t('cashOnDelivery') },
-              ].map(({ Icon, label }) => (
-                <Box
-                  key={label}
-                  className={`${fontClassName.className} ${detailPageClasses.buyBox.promiseRow}`}
-                >
-                  <Icon className={detailPageClasses.buyBox.promiseIcon} />
-                  {label}
-                </Box>
-              ))}
-            </Box>
-
-            {selectionOutOfStock ? (
-              <Typography
-                className={`${fontClassName.className} ${detailPageClasses.buyBox.outOfStock}`}
-              >
-                {t('outOfStock')}
-              </Typography>
-            ) : (
-              <AddToCart
-                productId={product.id}
-                cartAction="detail"
-                price={displayPrice ?? product.price}
-                selectedVariant={selectedVariant?.raw}
-              />
-            )}
-          </Box>
-
-          {/* specs strip — spec 1540 (reviews card skipped: no Review model) */}
-          {webSpecKeys.length > 0 && (
-            <Box className={detailPageClasses.boxes.detail.web}>
-              <Box className={detailPageClasses.specs.tabBar}>
-                <Typography
-                  className={`${fontClassName.className} ${detailPageClasses.specs.tabActive}`}
-                >
-                  {t('specification')}
-                </Typography>
-              </Box>
-              <Box className={detailPageClasses.specs.grid}>
-                {webSpecKeys.map((key) => {
-                  const isLong = longSpecKeySet.has(key);
-                  return (
-                    <Box
-                      key={key}
-                      className={
-                        isLong
-                          ? detailPageClasses.specs.rowLong
-                          : detailPageClasses.specs.row
-                      }
-                    >
-                      <Typography
-                        className={`${fontClassName.className} ${
-                          isLong
-                            ? detailPageClasses.specs.rowKeyLong
-                            : detailPageClasses.specs.rowKey
-                        }`}
-                      >
-                        {key}
-                      </Typography>
-                      {isLong ? (
-                        <Box className={detailPageClasses.specs.rowValLong}>
-                          {description?.[key].map((descLine, index) => (
-                            <Typography
-                              key={index}
-                              className={`${fontClassName.className} ${detailPageClasses.specs.rowValLongLine}`}
-                            >
-                              {descLine}
-                            </Typography>
-                          ))}
-                        </Box>
-                      ) : (
-                        <Typography
-                          className={`${fontClassName.className} ${detailPageClasses.specs.rowVal}`}
+              {product.videoUrls.some((videoUrl) => videoUrl.length !== 0) && (
+                <Box className={detailPageClasses.boxes.video.web}>
+                  {product.videoUrls.map(
+                    (videoUrl, index) =>
+                      videoUrl.length !== 0 && (
+                        <Link
+                          key={index}
+                          target="_blank"
+                          href={videoUrl}
+                          className={detailPageClasses.link.web}
                         >
-                          {description?.[key].join(' · ')}
+                          <IconButton>
+                            {(() => {
+                              if (index === 0) return <TikTokIcon />;
+                              if (index === 1)
+                                return <InstagramIcon className="text-black" />;
+                              return <YouTubeIcon className="text-black" />;
+                            })()}
+                          </IconButton>
+                        </Link>
+                      ),
+                  )}
+                </Box>
+              )}
+            </Box>
+
+            {/* info — spec 1517 */}
+            <Box className={detailPageClasses.boxes.sideInfo.web}>
+              {brokenPriceNote}
+              {isStaffGrade(user?.grade) && (
+                <Box className="flex flex-row justify-end -mt-2">
+                  <IconButton onClick={openEditProductDialog}>
+                    <EditIcon color="primary" fontSize="medium" />
+                  </IconButton>
+                  <IconButton
+                    onClick={() => {
+                      setShowDeleteProductDialog({
+                        show: true,
+                        productId: product.id,
+                      });
+                    }}
+                  >
+                    <DeleteIcon color="error" fontSize="medium" />
+                  </IconButton>
+                </Box>
+              )}
+              <Box className={detailPageClasses.boxes.info.web}>
+                {brandName && (
+                  <Typography
+                    className={`${fontClassName.className} ${detailPageClasses.brandEyebrow}`}
+                  >
+                    {brandName}
+                  </Typography>
+                )}
+                <Box className={detailPageClasses.titleRow}>
+                  <Typography
+                    variant="h1"
+                    className={`${fontClassName.className} ${detailPageClasses.productName.web} min-w-0`}
+                  >
+                    {parseName(product?.name ?? '{}', router.locale ?? 'tk')}
+                  </Typography>
+                  <Box className={detailPageClasses.titleActions}>
+                    <ButtonBase
+                      disableRipple
+                      aria-label={t('share')}
+                      title={t('share')}
+                      className={detailPageClasses.webShareButton}
+                      onClick={handleShare}
+                    >
+                      <Share2 className={detailPageClasses.webShareIcon} />
+                    </ButtonBase>
+                    <FavoriteButton productId={product.id} variant="detail" />
+                  </Box>
+                </Box>
+              </Box>
+
+              {/* colors — spec 1523 */}
+              {colorOptions.length > 0 && (
+                <Box className={detailPageClasses.optionGroup}>
+                  <Typography
+                    className={`${fontClassName.className} ${detailPageClasses.optionLabel}`}
+                  >
+                    {selectedColorName
+                      ? `${t('color')} — ${selectedColorName}`
+                      : t('color')}
+                  </Typography>
+                  <Box className={detailPageClasses.optionRow}>
+                    {colorOptions.map((colorId) => {
+                      const color = colorsMap.get(colorId);
+                      // Not offered for this spec and sold out for this spec get
+                      // the same treatment: you cannot pick either.
+                      const available =
+                        availableColorIds.has(colorId) &&
+                        !soldOutColorIds.has(colorId);
+                      const isSel = colorId === selectedColorId && available;
+                      const select = () =>
+                        available && handleSelectColor(colorId);
+                      return canUseSwatches ? (
+                        <Box
+                          key={colorId}
+                          role="button"
+                          aria-label={color?.name ?? colorId}
+                          aria-pressed={isSel}
+                          title={color?.name ?? colorId}
+                          onClick={select}
+                          className={swatchClass(isSel, !available)}
+                          sx={{ backgroundColor: color?.hex }}
+                        />
+                      ) : (
+                        <Box
+                          key={colorId}
+                          onClick={select}
+                          className={fontClassName.className}
+                          sx={chipSx(isSel, !available)}
+                        >
+                          {color?.name ?? colorId}
+                          {unpricedColorIds.has(colorId) &&
+                            ` · ${t('noPrice')}`}
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                </Box>
+              )}
+
+              {/* variants — spec 1524 */}
+              {specOptions.length > 0 && (
+                <Box className={detailPageClasses.optionGroup}>
+                  <Typography
+                    className={`${fontClassName.className} ${detailPageClasses.optionLabel}`}
+                  >
+                    {t('tags')}
+                  </Typography>
+                  <Box className={detailPageClasses.optionRow}>
+                    {specOptions.map((spec) => {
+                      const delta = specPriceDelta(spec);
+                      const soldOut = soldOutSpecs.has(spec);
+                      const salePercent = specSalePercents.get(spec);
+                      return (
+                        <Box
+                          key={spec}
+                          onClick={() => !soldOut && handleSelectSpec(spec)}
+                          className={fontClassName.className}
+                          sx={chipSx(
+                            spec === selectedSpec && !soldOut,
+                            soldOut,
+                          )}
+                        >
+                          {spec}
+                          {unpricedSpecs.has(spec) && ` · ${t('noPrice')}`}
+                          {delta != null && (
+                            <Box
+                              component="span"
+                              sx={{ color: muted, fontWeight: 500 }}
+                            >
+                              {`+${delta}`}
+                            </Box>
+                          )}
+                          {salePercent != null && (
+                            <SaleBadge percent={salePercent} size="chip" />
+                          )}
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                </Box>
+              )}
+            </Box>
+
+            {/* buy box — spec 1528 */}
+            <Box className={detailPageClasses.boxes.buyBox.web}>
+              {/* Out-of-stock products never show a price; the stock pill below
+                  carries the state instead. */}
+              {!selectionOutOfStock && (
+                <Box className={detailPageClasses.buyBox.priceRow}>
+                  {/* eslint-disable-next-line no-nested-ternary */}
+                  {priceIsLoading ? (
+                    <CircularProgress
+                      className={detailPageClasses.circProgress.web}
+                    />
+                  ) : selectedSale != null && !priceIsNull ? (
+                    <SalePrice
+                      price={displayPrice}
+                      oldPrice={selectedSale.oldPrice}
+                      percent={selectedSale.percent}
+                      size="detailWeb"
+                    />
+                  ) : (
+                    <>
+                      <Typography
+                        className={`${fontClassName.className} ${detailPageClasses.buyBox.price}`}
+                        data-mascot-avoid
+                      >
+                        {priceIsNull ? t('nullPrice') : displayPrice}
+                      </Typography>
+                      {!priceIsNull && (
+                        <Typography
+                          className={`${fontClassName.className} ${detailPageClasses.buyBox.priceUnit}`}
+                          data-mascot-avoid
+                        >
+                          {t('manat')}
                         </Typography>
                       )}
-                    </Box>
-                  );
-                })}
+                    </>
+                  )}
+                </Box>
+              )}
+
+              <Box
+                className={`${fontClassName.className} ${
+                  selectionOutOfStock
+                    ? detailPageClasses.buyBox.stockOut
+                    : detailPageClasses.buyBox.stockIn
+                }`}
+              >
+                {selectionOutOfStock ? (
+                  <XCircle className={detailPageClasses.buyBox.stockIcon} />
+                ) : (
+                  <CheckCircle2
+                    className={detailPageClasses.buyBox.stockIcon}
+                  />
+                )}
+                {selectionOutOfStock ? t('outOfStock') : t('inStock')}
               </Box>
+
+              {/* Real store promises only — the mockup's dated delivery ETA and
+                  "Pay in 4" installments have no backing data (see skip table) */}
+              <Box className={detailPageClasses.buyBox.promises}>
+                {[
+                  { Icon: Truck, label: t('nationwideDelivery') },
+                  { Icon: ShieldCheck, label: t('officialWarranty') },
+                  { Icon: Banknote, label: t('cashOnDelivery') },
+                ].map(({ Icon, label }) => (
+                  <Box
+                    key={label}
+                    className={`${fontClassName.className} ${detailPageClasses.buyBox.promiseRow}`}
+                  >
+                    <Icon className={detailPageClasses.buyBox.promiseIcon} />
+                    {label}
+                  </Box>
+                ))}
+              </Box>
+
+              {selectionOutOfStock ? (
+                <Typography
+                  className={`${fontClassName.className} ${detailPageClasses.buyBox.outOfStock}`}
+                >
+                  {t('outOfStock')}
+                </Typography>
+              ) : (
+                <AddToCart
+                  productId={product.id}
+                  cartAction="detail"
+                  price={displayPrice ?? product.price}
+                  selectedVariant={selectedVariant?.raw}
+                />
+              )}
             </Box>
-          )}
-        </Box>
+
+            {/* specs strip — spec 1540 (reviews card skipped: no Review model) */}
+            {webSpecKeys.length > 0 && (
+              <Box className={detailPageClasses.boxes.detail.web}>
+                <Box className={detailPageClasses.specs.tabBar}>
+                  <Typography
+                    className={`${fontClassName.className} ${detailPageClasses.specs.tabActive}`}
+                  >
+                    {t('specification')}
+                  </Typography>
+                </Box>
+                <Box className={detailPageClasses.specs.grid}>
+                  {webSpecKeys.map((key) => {
+                    const isLong = longSpecKeySet.has(key);
+                    return (
+                      <Box
+                        key={key}
+                        className={
+                          isLong
+                            ? detailPageClasses.specs.rowLong
+                            : detailPageClasses.specs.row
+                        }
+                      >
+                        <Typography
+                          className={`${fontClassName.className} ${
+                            isLong
+                              ? detailPageClasses.specs.rowKeyLong
+                              : detailPageClasses.specs.rowKey
+                          }`}
+                        >
+                          {key}
+                        </Typography>
+                        {isLong ? (
+                          <Box className={detailPageClasses.specs.rowValLong}>
+                            {description?.[key].map((descLine, index) => (
+                              <Typography
+                                key={index}
+                                className={`${fontClassName.className} ${detailPageClasses.specs.rowValLongLine}`}
+                              >
+                                {descLine}
+                              </Typography>
+                            ))}
+                          </Box>
+                        ) : (
+                          <Typography
+                            className={`${fontClassName.className} ${detailPageClasses.specs.rowVal}`}
+                          >
+                            {description?.[key].join(' · ')}
+                          </Typography>
+                        )}
+                      </Box>
+                    );
+                  })}
+                </Box>
+              </Box>
+            )}
+          </Box>
+          <Box className="w-full pb-10">{endlessFeed}</Box>
+        </>
       ) : (
         <>
           <Box className={detailPageClasses.boxes.main.mobile}>
             {brokenPriceNote}
-            {['SUPERUSER', 'ADMIN'].includes(user?.grade) && (
+            {isStaffGrade(user?.grade) && (
               <Box>
                 <IconButton onClick={openEditProductDialog}>
                   <EditIcon color="primary" fontSize="medium" />
@@ -1181,13 +1201,18 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                   className={detailPageClasses.floatingIcon[platform]}
                 />
               </IconButton>
-              <IconButton
-                aria-label={t('share')}
-                className={detailPageClasses.floatingButton[platform]}
-                onClick={handleShare}
-              >
-                <Share2 className={detailPageClasses.floatingIcon[platform]} />
-              </IconButton>
+              <Box className="flex items-center gap-[10px]">
+                <MobileCartButton className="mt-1 mb-2" />
+                <IconButton
+                  aria-label={t('share')}
+                  className={detailPageClasses.floatingButton[platform]}
+                  onClick={handleShare}
+                >
+                  <Share2
+                    className={detailPageClasses.floatingIcon[platform]}
+                  />
+                </IconButton>
+              </Box>
             </Box>
             {/* images */}
             <Box className={detailPageClasses.boxes.images[platform]}>
@@ -1239,6 +1264,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                 <Box className={detailPageClasses.titleRow}>
                   <Typography
                     variant="h5"
+                    component="h1"
                     className={`${fontClassName.className} ${detailPageClasses.productName.mobile} min-w-0`}
                   >
                     {parseName(product?.name ?? '{}', router.locale ?? 'tk')}
@@ -1264,6 +1290,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                       <>
                         <Typography
                           className={`${fontClassName.className} text-[26px] font-bold text-navy leading-none`}
+                          data-mascot-avoid
                         >
                           {displayPrice === '' || displayPrice.includes('null')
                             ? t('nullPrice')
@@ -1273,6 +1300,7 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
                           !displayPrice.includes('null') && (
                             <Typography
                               className={`${fontClassName.className} text-[13px] font-medium text-muted`}
+                              data-mascot-avoid
                             >
                               {t('manat')}
                             </Typography>
@@ -1422,11 +1450,12 @@ export default function Product({ product: initialProduct }: ProductPageProps) {
             </Box>
           )}
           {/* Clears the fixed add-to-cart bar, feed or not. */}
-          <Box className="w-full px-4 mb-[120px]">
-            <EndlessFeed request={feedRequest} hideWhenEmpty restoreScroll />
-          </Box>
+          <Box className="w-full px-4 mb-[120px]">{endlessFeed}</Box>
           {selectionOutOfStock ? (
-            <Box className="w-full fixed bottom-0 left-0 right-0 z-10">
+            <Box
+              className="w-full fixed bottom-0 left-0 right-0 z-10"
+              data-mascot-floor
+            >
               <Box
                 className="bg-white rounded-t-[24px] px-4 pt-3 shadow-[0px_-6px_20px_0px_rgba(20,16,60,0.06)] flex items-center justify-center"
                 sx={{ paddingBottom: `${mobileBottomNavHeight}px` }}

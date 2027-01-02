@@ -1,0 +1,71 @@
+import { usePlatform } from '@/pages/lib/PlatformContext';
+import { userOrdersComponentClasses } from '@/styles/classMaps/userOrders/components';
+import { fontClassName } from '@/styles/theme';
+import { Box, Typography } from '@mui/material';
+import { UserOrder } from '@prisma/client';
+import { formatDate } from '@/pages/orders/lib/utils';
+import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/router';
+import OrderStatusBadge from './OrderStatusBadge';
+
+interface OrderCardProps {
+  order: UserOrder & {
+    user?: {
+      name: string;
+      phoneNumber: string | null;
+    };
+  };
+}
+
+export default function OrderCard({ order }: OrderCardProps) {
+  const router = useRouter();
+  const t = useTranslations();
+  const platform = usePlatform();
+
+  // The name typed at checkout; guests have no user record.
+  const customerName = order.userName || order.user?.name;
+
+  return (
+    <Box
+      className={userOrdersComponentClasses.orderCard[platform]}
+      onClick={() => router.push(`/admin/orders/${order.id}`)}
+    >
+      <Box className="flex flex-row justify-between items-start gap-2 mb-2">
+        <Typography
+          className={`${fontClassName.className} font-bold text-lg whitespace-nowrap`}
+        >
+          {order.orderNumber}
+        </Typography>
+        <OrderStatusBadge status={order.status} />
+      </Box>
+      {(customerName || order.user) && (
+        <Box className="mb-2">
+          <Typography
+            className={`${fontClassName.className} text-sm text-gray-600`}
+          >
+            {t('userName')}: {customerName || '-'}
+          </Typography>
+          {order.user?.phoneNumber && (
+            <Typography
+              className={`${fontClassName.className} text-sm text-gray-600`}
+            >
+              {t('userPhone')}: {order.user.phoneNumber}
+            </Typography>
+          )}
+        </Box>
+      )}
+      <Box className="flex flex-row justify-between items-center">
+        <Typography className={`${fontClassName.className} font-semibold`}>
+          {order.totalPrice} TMT
+        </Typography>
+        <Typography
+          className={`${fontClassName.className} text-sm text-gray-500`}
+        >
+          {formatDate(order.createdAt, platform, router.locale, {
+            withTime: platform !== 'mobile',
+          })}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}

@@ -1,4 +1,5 @@
 import BASE_URL from '@/lib/ApiEndpoints';
+import { reportHelperRefusal } from '@/pages/lib/helperRefusal';
 import { fetchProducts } from '@/pages/lib/apis';
 import { bannerCropSize } from '@/pages/lib/bannerCrop';
 import {
@@ -89,15 +90,35 @@ export async function deleteCategory(
   categoryId: string,
   accessToken: string | undefined,
 ): Promise<ResponseApi> {
-  return (
-    await fetch(`${BASE_URL}/api/category?categoryId=${categoryId}`, {
+  const response = await fetch(
+    `${BASE_URL}/api/category?categoryId=${categoryId}`,
+    {
       method: 'DELETE',
       credentials: 'include',
       headers: accessToken
         ? { Authorization: `Bearer ${accessToken}` }
         : undefined,
-    })
-  ).json();
+    },
+  );
+  return reportHelperRefusal(await response.json());
+}
+
+/** Soft-delete a product via API. */
+export async function deleteProduct(
+  productId: string,
+  accessToken: string | undefined,
+): Promise<ResponseApi> {
+  const response = await fetch(
+    `${BASE_URL}/api/product?productId=${productId}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: accessToken
+        ? { Authorization: `Bearer ${accessToken}` }
+        : undefined,
+    },
+  );
+  return reportHelperRefusal(await response.json());
 }
 
 export interface BannerImageInput {
@@ -258,7 +279,7 @@ export const addEditBanner = async ({
   });
 
   if (!response.ok) {
-    const { message } = await response.json();
+    const { message } = reportHelperRefusal(await response.json());
     throw new Error(message || 'Failed to save banner');
   }
 };
@@ -325,6 +346,8 @@ export const addEditCategory = async ({
   formJson,
   categoryImageUrl,
   categoryImageFile,
+  removeImage,
+  imagesBase,
   selectedCategoryId,
   categoryIdForEdit,
   popular,
@@ -336,6 +359,10 @@ export const addEditCategory = async ({
   formJson: { [k: string]: FormDataEntryValue };
   categoryImageUrl: string | undefined;
   categoryImageFile: File | undefined;
+  /** The admin took the stored image off; ignored when a new one is given. */
+  removeImage?: boolean;
+  /** A Helper's dialog that showed their waiting picture: that suggestion. */
+  imagesBase?: string;
   selectedCategoryId: string | undefined;
   categoryIdForEdit?: string;
   popular?: boolean;
@@ -371,6 +398,11 @@ export const addEditCategory = async ({
       CATEGORY_IMAGE_WIDTH,
     );
     newFormData.append('imageUrl', resizedImage);
+  } else if (type === 'edit' && removeImage) {
+    newFormData.append('imageUrl', '');
+  }
+  if (type === 'edit' && imagesBase) {
+    newFormData.append('imagesBase', imagesBase);
   }
 
   const authHeaders = accessToken
@@ -395,8 +427,9 @@ export const addEditCategory = async ({
       headers: authHeaders,
     });
 
-    if (!response.ok) {
-      const { message } = await response.json();
+    // 202 is a Helper's new category sent for approval: not created.
+    if (!response.ok || response.status === 202) {
+      const { message } = reportHelperRefusal(await response.json());
       throw new Error(message || 'Failed to add category');
     }
   } else {
@@ -419,8 +452,9 @@ export const addEditCategory = async ({
       },
     );
 
-    if (!response.ok) {
-      const { message } = await response.json();
+    // 202 is a Helper's change sent for approval: not saved.
+    if (!response.ok || response.status === 202) {
+      const { message } = reportHelperRefusal(await response.json());
       throw new Error(message || 'Failed to edit category');
     }
   }
@@ -451,6 +485,7 @@ export async function addEditProduct({
   productImageFiles,
   deleteImageUrls,
   imageOrder,
+  imagesBase,
   tags,
   videoUrls,
   selectedProductId,
@@ -468,6 +503,8 @@ export async function addEditProduct({
   deleteImageUrls: string[];
   // Final image order, see src/lib/productImageOrder.ts
   imageOrder?: string[];
+  /** A Helper's form that showed their waiting pictures: that suggestion. */
+  imagesBase?: string;
   setProducts: Dispatch<SetStateAction<Product[]>>;
   setPrevProducts: Dispatch<SetStateAction<Product[]>>;
   setPrevCategory: Dispatch<SetStateAction<string | undefined>>;
@@ -550,6 +587,7 @@ export async function addEditProduct({
   if (imageOrder != null) {
     newFormData.append('imageOrder', JSON.stringify(imageOrder));
   }
+  if (imagesBase) newFormData.append('imagesBase', imagesBase);
 
   newFormData.append('tags', JSON.stringify(tags));
 
@@ -568,25 +606,28 @@ export async function addEditProduct({
 
   let product: Product;
   if (type === 'add') {
-    const { success, data, message }: ResponseApi<Product> = await (
-      await fetch(`${BASE_URL}/api/product`, {
-        method: 'POST',
-        body: newFormData,
-        credentials: 'include',
-        headers: authHeaders,
-      })
-    ).json();
+    const response = await fetch(`${BASE_URL}/api/product`, {
+      method: 'POST',
+      body: newFormData,
+      credentials: 'include',
+      headers: authHeaders,
+    });
+    const { success, data, message }: ResponseApi<Product> =
+      reportHelperRefusal(await response.json());
     if (!success || data == null) throw new Error(message);
     product = data;
   } else {
-    const { success, data, message }: ResponseApi<Product> = await (
-      await fetch(`${BASE_URL}/api/product?productId=${selectedProductId}`, {
+    const response = await fetch(
+      `${BASE_URL}/api/product?productId=${selectedProductId}`,
+      {
         method: 'PUT',
         body: newFormData,
         credentials: 'include',
         headers: authHeaders,
-      })
-    ).json();
+      },
+    );
+    const { success, data, message }: ResponseApi<Product> =
+      reportHelperRefusal(await response.json());
     if (!success || data == null) throw new Error(message);
     product = data;
   }

@@ -1,3 +1,4 @@
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import {
   ManagedUser,
   ManagedUserPage,
@@ -32,6 +33,12 @@ type PendingChange = { user: ManagedUser; grade: UserRole };
 type Props = {
   /** Called after a role changes, so the Activity tab's staff list reloads. */
   onRoleChanged: () => void;
+};
+
+const hintText = {
+  fontSize: 13,
+  color: muted,
+  className: fontClassName.className,
 };
 
 const toQuery = (q: string, cursor?: string) => {
@@ -182,11 +189,27 @@ export default function RolesPanel({ onRoleChanged }: Props) {
                   setPending({ user: item, grade });
                 }
               }}
+              // Keeps the hint under an option out of the closed picker.
+              SelectProps={{ renderValue: () => roleLabel(item.grade) }}
               sx={{ minWidth: 170 }}
             >
               {USER_ROLES.map((grade) => (
-                <MenuItem key={grade} value={grade}>
+                <MenuItem
+                  key={grade}
+                  value={grade}
+                  sx={{
+                    display: 'block',
+                    whiteSpace: 'normal',
+                    maxWidth: 280,
+                    minHeight: 44,
+                  }}
+                >
                   {roleLabel(grade)}
+                  {isHelperGrade(grade) && (
+                    <Typography component="span" display="block" {...hintText}>
+                      {t('roleHelperHint')}
+                    </Typography>
+                  )}
                 </MenuItem>
               ))}
             </TextField>
@@ -281,6 +304,14 @@ export default function RolesPanel({ onRoleChanged }: Props) {
               })}
             </Typography>
           )}
+          {pending && isHelperGrade(pending.grade) && (
+            <Typography {...hintText}>{t('roleHelperHint')}</Typography>
+          )}
+          {pending &&
+            isHelperGrade(pending.user.grade) &&
+            isStaffGrade(pending.grade) && (
+              <Alert severity="warning">{t('rolePromoteHelperWarning')}</Alert>
+            )}
           {saveError && <Alert severity="error">{t('rolesChangeError')}</Alert>}
         </DialogContent>
         <DialogActions>

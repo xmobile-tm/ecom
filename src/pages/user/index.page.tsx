@@ -1,3 +1,5 @@
+import { canViewAdminPanel, isStaffGrade } from '@/lib/roles';
+import { useUnsentPrices } from '@/pages/admin/prices/sheet/useUnsentPrices';
 import Layout from '@/pages/components/Layout';
 import NotificationResultSnackbar from '@/pages/components/NotificationResultSnackbar';
 import { ProfileSkeleton } from '@/pages/components/SkeletonLoader';
@@ -10,6 +12,8 @@ import {
   isNotificationsActive,
   isNotificationsSupported,
 } from '@/pages/lib/fcm/fcmClient';
+import { setMascotHidden, useMascotHidden } from '@/pages/lib/mascot/choice';
+import { useMascotRow } from '@/pages/lib/mascot/useMascotRow';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
@@ -21,6 +25,7 @@ import { useStalePrices } from '@/pages/lib/StalePricesContext';
 import { profileClasses } from '@/styles/classMaps/user/profile';
 import { fontClassName, navy } from '@/styles/theme';
 import {
+  Alert,
   Box,
   ButtonBase,
   CardMedia,
@@ -29,32 +34,18 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  Activity,
-  BarChart3,
   Bell,
   Bot,
-  Boxes,
   Check,
   ChevronRight,
-  Download,
-  FileDown,
-  FileSpreadsheet,
-  FolderTree,
   Headphones,
   Heart,
-  Images,
   Languages,
-  ListOrdered,
+  LayoutDashboard,
   LogOut,
   Package,
-  Palette,
-  RotateCcw,
-  ScrollText,
   ShieldCheck,
-  Star,
   Trash2,
-  Truck,
-  Upload,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -140,6 +131,7 @@ function MenuCard({
                 onChange={row.toggle.onChange}
                 disabled={row.toggle.disabled}
                 sx={navySwitchSx}
+                inputProps={{ 'aria-label': row.label }}
               />
             ) : (
               <ChevronRight className={profileClasses.chevron} />
@@ -173,6 +165,7 @@ export default function Profile() {
   const [open, setOpen] = useState(false);
   const [openLang, setOpenLang] = useState(false);
   const [openDeleteAccount, setOpenDeleteAccount] = useState(false);
+  const unsentPrices = useUnsentPrices(open || openDeleteAccount);
   const [deleteAccountError, setDeleteAccountError] = useState<string | null>(
     null,
   );
@@ -193,10 +186,10 @@ export default function Profile() {
     { val: 'ch', name: 'Çärjowça', img: '/flags/Turkmenistan.png' },
     { val: 'en', name: 'English', img: '/flags/UnitedKingdom.png' },
   ];
-  const isAdmin = user && ['SUPERUSER', 'ADMIN'].includes(user.grade);
-  // Bulk import/export rewrites the whole catalog, so its link is superuser-only.
-  // Staff get the read-only price list export instead.
-  const isSuperuser = user?.grade === 'SUPERUSER';
+  const isAdmin = isStaffGrade(user?.grade);
+  const mascotHidden = useMascotHidden();
+  const showMascotRow = useMascotRow();
+  const showAdminPanel = canViewAdminPanel(user?.grade);
 
   useEffect(() => {
     if (router.locale && router.locale !== router.defaultLocale) {
@@ -257,8 +250,7 @@ export default function Profile() {
     setOpenLang(false);
   };
   const handleToggle = () => setOpen(!open);
-  const handleToggleMyOrders = () =>
-    router.push(isAdmin ? '/orders/admin' : '/orders');
+  const handleToggleMyOrders = () => router.push('/orders');
 
   const signOut = async () => {
     try {
@@ -335,110 +327,46 @@ export default function Profile() {
           .toUpperCase()
       : '';
 
+  // Staff and Helpers get one entry point; the panel's own menu holds every tool.
   const adminRows: MenuRow[] = [
     {
-      icon: <Boxes className={profileClasses.icon.primary} />,
-      label: t('productsOverview'),
-      onClick: () => router.push('/product/overview'),
-    },
-    {
-      icon: <Upload className={profileClasses.icon.primary} />,
-      label: t('updatePrices'),
-      onClick: () => router.push('/product/update-prices'),
+      icon: <LayoutDashboard className={profileClasses.icon.primary} />,
+      label: t('adminPanel'),
+      onClick: () => router.push('/admin'),
       dot: { show: staleCount > 0, label: t('stalePricesAttention') },
     },
-    {
-      icon: <Palette className={profileClasses.icon.primary} />,
-      label: t('updateColors'),
-      onClick: () => router.push('/product/update-colors'),
-    },
-    {
-      icon: <FileDown className={profileClasses.icon.primary} />,
-      label: t('downloadPriceList'),
-      onClick: () => router.push('/product/price-list'),
-    },
-    // The bulk page's Products tab rewrites the whole catalog, so only
-    // superusers land there; admins get its Prices tab.
-    isSuperuser
-      ? {
-          icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
-          label: t('bulkEditProducts'),
-          onClick: () => router.push('/product/bulk-edit'),
-        }
-      : {
-          icon: <FileSpreadsheet className={profileClasses.icon.primary} />,
-          label: t('bulkUploadPrices'),
-          onClick: () => router.push('/product/bulk-edit?tab=prices'),
-        },
-    {
-      icon: <FolderTree className={profileClasses.icon.primary} />,
-      label: t('categoryHierarchy'),
-      onClick: () => router.push('/user/category-hierarchy'),
-    },
-    {
-      icon: <ListOrdered className={profileClasses.icon.primary} />,
-      label: t('brandOrder'),
-      onClick: () => router.push('/user/brand-order'),
-    },
-    {
-      icon: <Images className={profileClasses.icon.primary} />,
-      label: t('promoBanners'),
-      onClick: () => router.push('/admin/banners'),
-    },
-    {
-      icon: <Star className={profileClasses.icon.primary} />,
-      label: t('recommendedProducts'),
-      onClick: () => router.push('/admin/recommended'),
-    },
-    {
-      icon: <BarChart3 className={profileClasses.icon.primary} />,
-      label: t('analytics'),
-      onClick: () => router.push('/admin/analytics'),
-    },
-    {
-      icon: <ScrollText className={profileClasses.icon.primary} />,
-      label: t('serverLogs'),
-      onClick: () => router.push('/server-logs'),
-    },
-    {
-      icon: <Bot className={profileClasses.icon.primary} />,
-      label: t('aiApps'),
-      onClick: () => router.push('/admin/ai-apps'),
-    },
-    ...(user?.grade === 'SUPERUSER'
-      ? [
-          {
-            icon: <Truck className={profileClasses.icon.primary} />,
-            label: t('procurement'),
-            onClick: () => router.push('/procurement'),
-          },
-          {
-            icon: <Download className={profileClasses.icon.primary} />,
-            label: t('appVersions'),
-            onClick: () => router.push('/admin/app-version'),
-          },
-          {
-            icon: <RotateCcw className={profileClasses.icon.primary} />,
-            label: t('pushRetryConfig'),
-            onClick: () => router.push('/admin/push-retry-config'),
-          },
-          {
-            icon: <Activity className={profileClasses.icon.primary} />,
-            label: t('adminActivity'),
-            onClick: () => router.push('/admin/activity'),
-          },
-        ]
-      : []),
   ];
 
   const currentLangName = lang.find((l) => l.val === selectedLocale)?.name;
 
+  // Last in its card: on the first visit it waits for a request, and must not
+  // push the other rows away from under a finger.
+  const mascotRows = (tone: MenuRow['tone']): MenuRow[] =>
+    showMascotRow
+      ? [
+          {
+            icon: <Bot className={profileClasses.icon[tone]} />,
+            label: t('mascotToggle'),
+            tone,
+            toggle: {
+              checked: !mascotHidden,
+              onChange: () => setMascotHidden(!mascotHidden),
+            },
+          },
+        ]
+      : [];
+
   const accountRows: MenuRow[] = [
-    {
-      icon: <Package className={profileClasses.icon.primary} />,
-      label: isAdmin ? t('userOrders') : t('myOrders'),
-      onClick: handleToggleMyOrders,
-    },
+    // Staff manage orders inside the admin panel.
+    ...(isAdmin
+      ? []
+      : [
+          {
+            icon: <Package className={profileClasses.icon.primary} />,
+            label: t('myOrders'),
+            onClick: handleToggleMyOrders,
+          },
+        ]),
     {
       icon: <Heart className={profileClasses.icon.primary} />,
       label: t('favorites'),
@@ -462,6 +390,7 @@ export default function Profile() {
       label: t('appLanguage'),
       onClick: handleToggleLang,
     },
+    ...mascotRows('primary'),
   ];
 
   const moreRows: MenuRow[] = [
@@ -507,6 +436,7 @@ export default function Profile() {
       onClick: () => router.push('/privacy-policy'),
       tone: 'muted',
     },
+    ...mascotRows('muted'),
   ];
 
   // Sign out / delete account / language + the permission snackbar. Shared by
@@ -532,6 +462,13 @@ export default function Profile() {
               {t('signOutVerify')}
             </Typography>
           </Box>
+          {unsentPrices > 0 && (
+            <Box className="mt-[12px] px-[10px]">
+              <Alert severity="warning" className={fontClassName.className}>
+                {t('priceSheetSignOutWarning', { count: unsentPrices })}
+              </Alert>
+            </Box>
+          )}
           <Box className={profileClasses.dialogActions}>
             <ButtonBase
               disableRipple
@@ -569,6 +506,13 @@ export default function Profile() {
               {t('deleteAccountVerify')}
             </Typography>
           </Box>
+          {unsentPrices > 0 && (
+            <Box className="mt-[12px] px-[10px]">
+              <Alert severity="warning" className={fontClassName.className}>
+                {t('priceSheetSignOutWarning', { count: unsentPrices })}
+              </Alert>
+            </Box>
+          )}
           {deleteAccountError && (
             <Box className="flex justify-center mt-[8px]">
               <Typography
@@ -686,7 +630,7 @@ export default function Profile() {
   // preferences, the admin tools and the destructive action.
   if (platform === 'web') {
     const webPreferenceRows = accountRows.filter(
-      (row) => row.label !== t('myOrders') && row.label !== t('userOrders'),
+      (row) => row.label !== t('myOrders'),
     );
     const webGuestRows = guestRows.filter((row) => row.label !== t('myOrders'));
 
@@ -703,7 +647,7 @@ export default function Profile() {
             {user ? (
               <>
                 <MenuCard variant="web" rows={webPreferenceRows} />
-                {isAdmin && <MenuCard variant="web" rows={adminRows} />}
+                {showAdminPanel && <MenuCard variant="web" rows={adminRows} />}
                 <ButtonBase
                   disableRipple
                   onClick={() => {
@@ -808,7 +752,7 @@ export default function Profile() {
           {user ? (
             <>
               <MenuCard rows={accountRows} />
-              {isAdmin && <MenuCard rows={adminRows} />}
+              {showAdminPanel && <MenuCard rows={adminRows} />}
               <MenuCard rows={moreRows} />
               <ButtonBase
                 disableRipple

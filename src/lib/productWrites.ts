@@ -9,8 +9,11 @@ import {
 } from '@/lib/outOfStock';
 import { recordPricesUpdated } from '@/lib/priceActivity';
 import { getPrice } from '@/lib/priceWrites';
+import type { FieldChange } from '@/lib/adminActivity';
 import {
   recordProductCreated,
+  recordProductDeleted,
+  recordProductRestored,
   recordProductUpdated,
 } from '@/lib/productActivity';
 import { deleteUnusedProductImageFiles } from '@/lib/productImages';
@@ -35,8 +38,9 @@ import {
   categoryListingPaths,
   productRevalidationPaths,
 } from '@/lib/revalidateTargets';
+import { isBlankLocaleName, trimLocaleName } from '@/lib/trimName';
 import { RECOMMENDED_FULL_MESSAGE } from '@/pages/lib/constants';
-import { baseCachedPriceFrom } from '@/pages/lib/priceDisplay';
+import { baseCachedPriceFrom, storedPrice } from '@/pages/lib/priceDisplay';
 import { slugify } from '@/pages/lib/utils';
 import { parseVariantTag } from '@/pages/product/utils';
 import { Prisma, Product } from '@prisma/client';
@@ -90,6 +94,12 @@ export interface ProductWriteResult {
 export type ProductWriteActor = {
   userId: string | undefined;
   activityMeta?: Prisma.InputJsonObject;
+  /**
+   * An approved Helper change (`createProduct` and `editProduct`): the log gets
+   * just the product's entry, without rows for the prices the save moved.
+   * `nameChange` puts a name edit in that entry whatever its language.
+   */
+  approval?: { nameChange?: FieldChange };
 };
 
 export type NewProduct = {
@@ -115,65 +125,88 @@ const refuse = (message: string, status: number): ProductWriteResult => ({
   status,
 });
 
+export type NewProductCheck =
+  | {
+      ok: true;
+      name: string;
+      slug: string;
+      categoryId: string;
+      brandId: string;
+    }
+  | { ok: false; message: string; status: number };
+
+/**
+ * Why a new product can't be made, or the columns that follow from its input.
+ * A Helper's suggestion is checked with it too: `waiting` says the category or
+ * brand named is one that still waits to be made.
+ */
+export async function checkNewProduct(
+  input: Pick<NewProduct, 'name' | 'categoryId' | 'brandId' | 'price' | 'tags'>,
+  waiting: { category?: boolean; brand?: boolean } = {},
+): Promise<NewProductCheck> {
+  const no = (message: string, status: number): NewProductCheck => ({
+    ok: false,
+    message,
+    status,
+  });
+  const { categoryId, brandId } = input;
+
+  const categoryOk =
+    waiting.category ||
+    (categoryId
+      ? await dbClient.category.findFirst({
+          where: { id: categoryId, deletedAt: null },
+        })
+      : null);
+  if (!categoryOk || categoryId == null) return no(CATEGORY_NOT_FOUND, 404);
+
+  const brandError = waiting.brand ? null : await brandFieldError(brandId);
+  if (brandError || brandId == null) {
+    return no(brandError ?? 'brandRequired', 400);
+  }
+
+  const name = trimLocaleName(input.name || '{}');
+  const productEnglishName = JSON.parse(name)?.en;
+  if (!productEnglishName) return no('englishNameRequired', 400);
+
+  const slug = slugify(productEnglishName);
+  if (!slug) return no('invalidSlugError', 400);
+  if (slug.length > 80) return no('slugTooLongError', 400);
+
+  const existingProduct = await dbClient.product.findUnique({
+    where: { slug },
+  });
+  if (existingProduct) return no('duplicateProductError', 400);
+
+  const linked = ownedPriceIds(storedPrice(input.price), input.tags);
+  if (await hasPriceLinkConflict(dbClient, null, [], linked)) {
+    return no(PRICE_TAKEN_MESSAGE, 409);
+  }
+  return { ok: true, name, slug, categoryId, brandId };
+}
+
 export async function createProduct(
   actor: ProductWriteActor,
   input: NewProduct,
   res: Revalidatable,
 ): Promise<ProductWriteResult> {
-  const categoryOk = input.categoryId
-    ? await dbClient.category.findFirst({
-        where: { id: input.categoryId, deletedAt: null },
-      })
-    : null;
-  if (!categoryOk || input.categoryId == null) {
-    return refuse(CATEGORY_NOT_FOUND, 404);
-  }
+  const checked = await checkNewProduct(input);
+  if (checked.ok === false) return refuse(checked.message, checked.status);
+  const { name, slug: productSlug, categoryId, brandId } = checked;
 
-  const brandError = await brandFieldError(input.brandId);
-  if (brandError || input.brandId == null) {
-    return refuse(brandError ?? 'brandRequired', 400);
-  }
-
-  const parsedName = JSON.parse(input.name || '{}');
-  const productEnglishName = parsedName?.en;
-
-  if (!productEnglishName || productEnglishName.trim() === '') {
-    return refuse('englishNameRequired', 400);
-  }
-
-  const productSlug = slugify(productEnglishName);
-  if (!productSlug) {
-    return refuse('invalidSlugError', 400);
-  }
-
-  if (productSlug.length > 80) {
-    return refuse('slugTooLongError', 400);
-  }
-
-  const existingProduct = await dbClient.product.findUnique({
-    where: { slug: productSlug },
-  });
-  if (existingProduct) {
-    return refuse('duplicateProductError', 400);
-  }
-
-  const basePrice = input.price || null;
+  const basePrice = storedPrice(input.price);
   const basePriceRow = await getPrice(basePrice);
   const cachedPrice = baseCachedPriceFrom(basePrice, basePriceRow);
   const productTags = input.tags;
   const variantColumns = deriveVariantColumns(productTags);
 
   const linkedPriceIds = ownedPriceIds(basePrice, productTags);
-  if (await hasPriceLinkConflict(dbClient, null, [], linkedPriceIds)) {
-    return refuse(PRICE_TAKEN_MESSAGE, 409);
-  }
 
   const wantsRecommended = input.isRecommended;
   if (wantsRecommended && (await recommendedListIsFull(dbClient))) {
     return refuse(RECOMMENDED_FULL_MESSAGE, 400);
   }
 
-  const { categoryId, brandId } = input;
   let product: Product;
   let priceLinkChanges: PriceLinkChange[];
   try {
@@ -181,7 +214,7 @@ export async function createProduct(
       if (wantsRecommended) await lockRecommendedList(tx);
       let created = await tx.product.create({
         data: {
-          name: input.name,
+          name,
           slug: productSlug,
           categoryId,
           brandId,
@@ -243,9 +276,13 @@ export async function createProduct(
   recordProductCreated(actor.userId, created, actor.activityMeta).catch(
     () => undefined,
   );
-  recordPricesUpdated(actor.userId, priceLinkChanges, actor.activityMeta).catch(
-    () => undefined,
-  );
+  if (actor.approval == null) {
+    recordPricesUpdated(
+      actor.userId,
+      priceLinkChanges,
+      actor.activityMeta,
+    ).catch(() => undefined);
+  }
   revalidateInBackground(res, () => productRevalidationPaths([created.id]));
 
   return { success: true, data: created, status: 200 };
@@ -287,14 +324,17 @@ export async function editProduct(
     data.categoryId = edit.categoryId;
   }
   if (edit.name !== undefined) {
-    data.name = edit.name;
+    if (isBlankLocaleName(edit.name)) {
+      return refuse('englishNameRequired', 400);
+    }
+    data.name = trimLocaleName(edit.name);
   }
   if (edit.description !== undefined) {
     data.description = edit.description;
   }
   if (edit.price !== undefined) {
     // Empty clears the base price; the form always posts the field.
-    data.price = edit.price || null;
+    data.price = storedPrice(edit.price);
     const basePriceRow = await getPrice(data.price);
     data.cachedPrice = baseCachedPriceFrom(data.price, basePriceRow);
   }
@@ -491,10 +531,15 @@ export async function editProduct(
     edited,
     recommendedChange ?? undefined,
     actor.activityMeta,
+    actor.approval?.nameChange,
   ).catch(() => undefined);
-  recordPricesUpdated(actor.userId, priceLinkChanges, actor.activityMeta).catch(
-    () => undefined,
-  );
+  if (actor.approval == null) {
+    recordPricesUpdated(
+      actor.userId,
+      priceLinkChanges,
+      actor.activityMeta,
+    ).catch(() => undefined);
+  }
   // Both categories: the listing the product left loses a card, the one it
   // joined gains one. The old category is deduped away when the product
   // didn't move.
@@ -504,4 +549,108 @@ export async function editProduct(
   ]);
 
   return { success: true, data: edited, status: 200 };
+}
+
+/** Refusal codes of the delete and restore writes. */
+export const PRODUCT_HAS_ACTIVE_BANNER = 'productHasActiveBanner';
+export const PRODUCT_NOT_DELETED = 'productNotDeleted';
+
+/**
+ * Soft-deletes a product and empties it from every cart. An active promo
+ * banner leading to it blocks the delete, so no banner points at a 404.
+ */
+export async function deleteProduct(
+  actor: ProductWriteActor,
+  productId: string,
+  res: Revalidatable,
+): Promise<ProductWriteResult> {
+  const existing = await dbClient.product.findFirst({
+    where: { id: productId, deletedAt: null },
+    select: { id: true, brandId: true, name: true },
+  });
+  if (existing == null) return refuse(PRODUCT_NOT_FOUND, 404);
+
+  const activeBanner = await dbClient.promoBanner.findFirst({
+    where: { deletedAt: null, isActive: true, redirectProductId: existing.id },
+    select: { id: true },
+  });
+  if (activeBanner) return refuse(PRODUCT_HAS_ACTIVE_BANNER, 409);
+
+  const now = new Date();
+  await dbClient.$transaction([
+    dbClient.product.update({
+      where: { id: existing.id },
+      data: { deletedAt: now, recommendedOrder: null, listingRank: null },
+    }),
+    dbClient.cartItem.deleteMany({ where: { productId: existing.id } }),
+  ]);
+
+  recordProductDeleted(actor.userId, existing, actor.activityMeta);
+  if (existing.brandId) await syncBrandProductCount(existing.brandId);
+
+  // The lookup is unscoped by `deletedAt`, so the now soft-deleted row still
+  // resolves, which is what rebuilds its cached page into a 404.
+  revalidateInBackground(res, () => productRevalidationPaths([existing.id]));
+  return { success: true, status: 200 };
+}
+
+/**
+ * Brings a soft-deleted product back. Its category must be active, or
+ * `categoryId` must name an active one to put it in instead; likewise its
+ * brand. A product still out of stock restarts its out-of-stock clock, or the
+ * nightly job that retired it after a year would retire it again at once.
+ * Carts emptied by the delete stay empty.
+ */
+export async function restoreProduct(
+  actor: ProductWriteActor,
+  productId: string,
+  into: { categoryId?: string; brandId?: string },
+  res: Revalidatable,
+): Promise<ProductWriteResult> {
+  const product = await dbClient.product.findUnique({
+    where: { id: productId },
+    select: {
+      id: true,
+      name: true,
+      deletedAt: true,
+      categoryId: true,
+      brandId: true,
+      outOfStockAt: true,
+    },
+  });
+  if (product == null) return refuse(PRODUCT_NOT_FOUND, 404);
+  if (product.deletedAt == null) return refuse(PRODUCT_NOT_DELETED, 409);
+
+  const categoryId = into.categoryId ?? product.categoryId;
+  const category =
+    categoryId != null
+      ? await dbClient.category.findFirst({
+          where: { id: categoryId, deletedAt: null },
+          select: { id: true },
+        })
+      : null;
+  if (category == null) return refuse(CATEGORY_NOT_FOUND, 404);
+
+  const brandId = into.brandId ?? product.brandId ?? undefined;
+  const brandError = await brandFieldError(brandId);
+  if (brandError) return refuse(brandError, 400);
+
+  const restored = await dbClient.product.update({
+    where: { id: product.id },
+    data: {
+      deletedAt: null,
+      categoryId,
+      brandId,
+      ...(product.outOfStockAt != null ? { outOfStockAt: new Date() } : {}),
+    },
+  });
+
+  recordProductRestored(actor.userId, restored, actor.activityMeta);
+  const brandIds = new Set([product.brandId, brandId]);
+  await Promise.all([...brandIds].map((id) => syncBrandProductCount(id)));
+  revalidateInBackground(res, async () => [
+    ...(await productRevalidationPaths([product.id])),
+    ...(await categoryListingPaths([product.categoryId, categoryId])),
+  ]);
+  return { success: true, status: 200, data: restored };
 }

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import CatalogSheet from '@/pages/procurement/components/CatalogSheet';
+import CatalogSheet from '@/pages/admin/procurement/components/CatalogSheet';
 import type {
   CatalogItem,
   ProcurementContextValue,
-} from '@/pages/procurement/lib/ProcurementContext';
-import type { ProductsSuppliersType } from '@/pages/procurement/lib/types';
+} from '@/pages/admin/procurement/lib/ProcurementContext';
+import type { ProductsSuppliersType } from '@/pages/admin/procurement/lib/types';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement, useState } from 'react';
@@ -16,7 +16,7 @@ import { renderWithProviders } from '../helpers/renderWithProviders';
 // The sheet only talks to useProcurement(); a tiny stateful fake stands in for
 // the provider so adds/creates/edits show up the way they do on the page.
 let current: Partial<ProcurementContextValue> = {};
-vi.mock('@/pages/procurement/lib/ProcurementContext', () => ({
+vi.mock('@/pages/admin/procurement/lib/ProcurementContext', () => ({
   useProcurement: () => current,
 }));
 

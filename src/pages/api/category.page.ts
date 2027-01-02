@@ -1,32 +1,35 @@
-import { syncBrandProductCount } from '@/lib/brandProductCount';
-import { writeCategoryWebp } from '@/lib/categoryImage';
-import { recordCategoryDeleted } from '@/lib/categoryActivity';
 import {
-  categorySiblingOrderBy,
-  collectActiveSubtreeCategoryIds,
-} from '@/lib/categoryHierarchy';
+  deleteUnusedCategoryImage,
+  writeCategoryWebp,
+} from '@/lib/categoryImage';
+import { categorySiblingOrderBy } from '@/lib/categoryHierarchy';
 import {
   CategoryEdit,
   CategoryWriteResult,
   createCategory,
+  deleteCategoryTree,
   editCategory,
 } from '@/lib/categoryWrites';
 import dbClient from '@/lib/dbClient';
 import { whereActiveCategory } from '@/lib/prismaActiveScope';
-import { revalidateInBackground } from '@/lib/revalidate';
+import { isHelperGrade } from '@/lib/roles';
 import { withSale } from '@/lib/saleProducts';
 import {
-  categoryRevalidationPaths,
-  productRevalidationPaths,
-} from '@/lib/revalidateTargets';
+  categoryCreateRequest,
+  categoryDeleteRequest,
+  categoryEditRequest,
+} from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
 import addCors from '@/pages/api/utils/addCors';
-import { requireStaffBearerAuth } from '@/pages/api/utils/staffAuth';
+import {
+  readHelperPictureForm,
+  sendForApproval,
+} from '@/pages/api/utils/helperGate';
+import { requireSuggesterBearerAuth } from '@/pages/api/utils/staffAuth';
 import { localeOptions } from '@/pages/lib/constants';
 import { displayPriceOf } from '@/pages/lib/priceDisplay';
 import { ExtendedCategory, ResponseApi } from '@/pages/lib/types';
 import { sanitizeCategoryLocale } from '@/pages/lib/utils';
-import fs from 'fs';
 import multiparty from 'multiparty';
 import { NextApiRequest, NextApiResponse } from 'next';
 
@@ -231,24 +234,37 @@ function handleEditCategory(
         resolve({ success: false, message: err.message, status: 500 });
         return;
       }
+      // The image this save takes off the category, if any.
+      let removed: string | null = null;
       try {
         const edit: CategoryEdit = {
           popular: parsePopularField(fields),
           predecessorId: fields.predecessorId?.[0],
           image: async (existing) => {
             if (files.imageUrl?.length > 0) {
-              if (existing.imgUrl != null && fs.existsSync(existing.imgUrl)) {
-                fs.unlinkSync(existing.imgUrl);
-              }
+              removed = existing.imgUrl;
               return storeCategoryImage(files.imageUrl[0].path);
             }
-            return fields.imageUrl?.length > 0 ? fields.imageUrl[0] : undefined;
+            // An empty value removes the image; no value keeps it.
+            if (fields.imageUrl?.[0] === '') {
+              removed = existing.imgUrl;
+              return null;
+            }
+            return fields.imageUrl?.[0];
           },
         };
         if (fields.name?.length > 0) edit.name = fields.name[0];
-        resolve(
-          await editCategory({ userId }, categoryId as string, edit, res),
+        const result = await editCategory(
+          { userId },
+          categoryId as string,
+          edit,
+          res,
         );
+        // Only once saved: the file stays if another category still uses it.
+        if (result.success && removed != null) {
+          await deleteUnusedCategoryImage(removed);
+        }
+        resolve(result);
       } catch (error) {
         reject(error);
       }
@@ -273,9 +289,17 @@ export default async function handler(
         .json({ success: false, message: "Couldn't get categories" });
     }
   } else if (method === 'POST') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) {
       return undefined;
+    }
+    // A HELPER's new category waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          categoryCreateRequest(form, actor.userId!),
+        ),
+      );
     }
     try {
       const { status, success, data, message } = await handlePostCategory(
@@ -294,7 +318,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't create a new category" });
     }
   } else if (method === 'PUT') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) {
       return undefined;
     }
@@ -304,6 +328,14 @@ export default async function handler(
       return res
         .status(400)
         .json({ success: false, message: 'Category ID not provided' });
+    }
+    // A HELPER's edit waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          categoryEditRequest(categoryId, form, actor.userId!),
+        ),
+      );
     }
     try {
       const { status, success, data, message } = await handleEditCategory(
@@ -322,7 +354,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't edit the category" });
     }
   } else if (method === 'DELETE') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) {
       return undefined;
     }
@@ -333,102 +365,23 @@ export default async function handler(
         .status(400)
         .json({ success: false, message: 'Category ID not provided' });
     }
+    // A HELPER's delete waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        categoryDeleteRequest(categoryId, actor.userId!),
+      );
+    }
     try {
-      const subtreeIds = await collectActiveSubtreeCategoryIds(
+      const result = await deleteCategoryTree(
+        { userId: actor.userId },
         categoryId as string,
+        res,
       );
-      if (subtreeIds.length === 0) {
-        return res.status(404).json({
-          success: false,
-          message: 'Category not found',
-        });
-      }
-
-      const productsToSoftDelete = await dbClient.product.findMany({
-        where: {
-          categoryId: { in: subtreeIds },
-          deletedAt: null,
-        },
-        select: { id: true, brandId: true },
-      });
-
-      // Read while the row is still active; the subtree lookups below are
-      // unscoped by `deletedAt` and stay valid after the transaction.
-      const parent = await dbClient.category.findUnique({
-        where: { id: categoryId as string },
-        select: { predecessorId: true, name: true },
-      });
-
-      const brandIds = new Set(
-        productsToSoftDelete
-          .map((p) => p.brandId)
-          .filter((id): id is string => id != null),
-      );
-
-      const activeBanner = await dbClient.promoBanner.findFirst({
-        where: {
-          deletedAt: null,
-          isActive: true,
-          OR: [
-            { redirectCategoryId: { in: subtreeIds } },
-            {
-              redirectProductId: {
-                in: productsToSoftDelete.map((p) => p.id),
-              },
-            },
-          ],
-        },
-        select: { id: true },
-      });
-      if (activeBanner) {
+      if (!result.success) {
         return res
-          .status(409)
-          .json({ success: false, message: 'categoryHasActiveBanner' });
+          .status(result.status)
+          .json({ success: false, message: result.message });
       }
-
-      const now = new Date();
-
-      await dbClient.$transaction(async (tx) => {
-        await tx.product.updateMany({
-          where: {
-            categoryId: { in: subtreeIds },
-            deletedAt: null,
-          },
-          data: { deletedAt: now, recommendedOrder: null, listingRank: null },
-        });
-        await tx.category.updateMany({
-          where: { id: { in: subtreeIds } },
-          data: { deletedAt: now },
-        });
-        await tx.cartItem.deleteMany({
-          where: { productId: { in: productsToSoftDelete.map((p) => p.id) } },
-        });
-      });
-
-      await Promise.all([...brandIds].map((bid) => syncBrandProductCount(bid)));
-
-      recordCategoryDeleted(
-        actor.userId,
-        { id: categoryId as string, name: parent?.name ?? null },
-        {
-          subcategories: subtreeIds.length - 1,
-          products: productsToSoftDelete.length,
-        },
-      );
-
-      // The one place products are fanned out: a category delete soft-deletes
-      // everything under it, and those product pages would otherwise keep
-      // serving deleted products until the TTL expires.
-      revalidateInBackground(res, async () => [
-        ...(await categoryRevalidationPaths([
-          ...subtreeIds,
-          parent?.predecessorId,
-        ])),
-        ...(await productRevalidationPaths(
-          productsToSoftDelete.map((p) => p.id),
-        )),
-      ]);
-
       return res.status(200).json({ success: true });
     } catch (error) {
       console.error(filepath, error);

@@ -53,6 +53,8 @@ type SnackbarSeverity = 'error' | 'warning' | 'success';
 interface ListingOrderTabProps {
   accessToken: string | null | undefined;
   showSnackbar: (message: string, severity: SnackbarSeverity) => void;
+  /** Look only: categories and lists, without anything that changes them. */
+  readOnly?: boolean;
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -61,6 +63,7 @@ const PATH = '/api/product/listing-rank';
 export default function ListingOrderTab({
   accessToken,
   showSnackbar,
+  readOnly = false,
 }: ListingOrderTabProps) {
   const router = useRouter();
   const theme = useTheme();
@@ -392,33 +395,35 @@ export default function ListingOrderTab({
         >
           {categoryMenuItems(categoryOptions)}
         </TextField>
-        <Box className="flex flex-row items-center gap-2">
-          {isDirty && (
-            <>
-              <Typography fontSize={13} color="text.secondary">
-                {t('unsavedChanges', { count: changes.length })}
-              </Typography>
-              <Button
-                sx={{ textTransform: 'none' }}
-                disabled={saving}
-                onClick={() => {
-                  setItems(saved);
-                  setRankDrafts({});
-                }}
-              >
-                {t('cancel')}
-              </Button>
-            </>
-          )}
-          <Button
-            variant="contained"
-            sx={{ textTransform: 'none', minWidth: 96 }}
-            disabled={!isDirty || saving}
-            onClick={handleSave}
-          >
-            {saving ? <CircularProgress size={20} /> : t('save')}
-          </Button>
-        </Box>
+        {!readOnly && (
+          <Box className="flex flex-row items-center gap-2">
+            {isDirty && (
+              <>
+                <Typography fontSize={13} color="text.secondary">
+                  {t('unsavedChanges', { count: changes.length })}
+                </Typography>
+                <Button
+                  sx={{ textTransform: 'none' }}
+                  disabled={saving}
+                  onClick={() => {
+                    setItems(saved);
+                    setRankDrafts({});
+                  }}
+                >
+                  {t('cancel')}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="contained"
+              sx={{ textTransform: 'none', minWidth: 96 }}
+              disabled={!isDirty || saving}
+              onClick={handleSave}
+            >
+              {saving ? <CircularProgress size={20} /> : t('save')}
+            </Button>
+          </Box>
+        )}
       </Box>
 
       <Typography fontSize={13} color="text.secondary">
@@ -438,39 +443,50 @@ export default function ListingOrderTab({
           </Typography>
           {items.length === 0 && (
             <Typography color="text.secondary" fontSize={14}>
-              {t('listingOrderEmpty')}
+              {t(readOnly ? 'noProductsFound' : 'listingOrderEmpty')}
             </Typography>
           )}
           {items.length > 0 && (
             <SortableProductList
               items={items}
+              readOnly={readOnly}
               imgUrl={(item) => item.imgUrl}
               onReorder={reorder}
               onRemove={(item) => remove(item.id)}
-              renderLeading={(item) => (
-                <TextField
-                  size="small"
-                  value={rankDrafts[item.id] ?? String(item.listingRank)}
-                  onChange={(event) =>
-                    setRankDrafts((prev) => ({
-                      ...prev,
-                      [item.id]: event.target.value.replace(/\D/g, ''),
-                    }))
-                  }
-                  onBlur={() => commitRank(item)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') commitRank(item);
-                    if (event.key === 'Escape') clearDraft(item.id);
-                  }}
-                  onDragStart={(event) => event.preventDefault()}
-                  inputProps={{
-                    inputMode: 'numeric',
-                    'aria-label': t('listingOrderNumber'),
-                    draggable: false,
-                  }}
-                  sx={{ width: 84, flexShrink: 0 }}
-                />
-              )}
+              renderLeading={(item) =>
+                readOnly ? (
+                  <Typography
+                    fontWeight={600}
+                    fontSize={14}
+                    sx={{ minWidth: 32, textAlign: 'center', flexShrink: 0 }}
+                  >
+                    {item.listingRank}
+                  </Typography>
+                ) : (
+                  <TextField
+                    size="small"
+                    value={rankDrafts[item.id] ?? String(item.listingRank)}
+                    onChange={(event) =>
+                      setRankDrafts((prev) => ({
+                        ...prev,
+                        [item.id]: event.target.value.replace(/\D/g, ''),
+                      }))
+                    }
+                    onBlur={() => commitRank(item)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commitRank(item);
+                      if (event.key === 'Escape') clearDraft(item.id);
+                    }}
+                    onDragStart={(event) => event.preventDefault()}
+                    inputProps={{
+                      inputMode: 'numeric',
+                      'aria-label': t('listingOrderNumber'),
+                      draggable: false,
+                    }}
+                    sx={{ width: 84, flexShrink: 0 }}
+                  />
+                )
+              }
               renderDetails={(item) => (
                 <>
                   {nameAndCategory(item)}
@@ -520,14 +536,16 @@ export default function ListingOrderTab({
                   {nameAndCategory(product)}
                 </Box>
                 {hiddenNotes(product)}
-                <Button
-                  size="small"
-                  variant="outlined"
-                  sx={{ textTransform: 'none', flexShrink: 0 }}
-                  onClick={() => add(product)}
-                >
-                  {t('add')}
-                </Button>
+                {!readOnly && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    sx={{ textTransform: 'none', flexShrink: 0 }}
+                    onClick={() => add(product)}
+                  >
+                    {t('add')}
+                  </Button>
+                )}
               </Box>
             ))}
           </Box>

@@ -50,6 +50,7 @@ export default function FavoriteButton({
       aria-pressed={favorite}
       onClick={handleClick}
       className={favoriteButtonClasses.button[variant]}
+      data-mascot-avoid
     >
       <Heart
         onAnimationEnd={() => setAnimating(false)}

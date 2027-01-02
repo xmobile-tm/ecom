@@ -13,7 +13,9 @@ import {
 } from 'vitest';
 
 import {
+  createCompressedImg,
   createCompressedImgUrl,
+  encodeThumbnail,
   MAX_IMAGE_INPUT_PIXELS,
   MAX_STORED_IMAGE_SIDE,
   ProductImageError,
@@ -30,6 +32,17 @@ function solid(width: number, height: number) {
       background: { r: 10, g: 120, b: 200, alpha: 1 },
     },
   });
+}
+
+function noisyRgb(width: number, height: number) {
+  const data = Buffer.alloc(width * height * 3);
+  let state = 1;
+  for (let i = 0; i < data.length; i += 1) {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    // eslint-disable-next-line no-bitwise
+    data[i] = (state >>> 24) & 0xff;
+  }
+  return sharp(data, { raw: { width, height, channels: 3 } });
 }
 
 describe('sniffImageFormat', () => {
@@ -129,5 +142,77 @@ describe('storeProductImage', () => {
     await expect(
       storeProductImage(await solid(50, 400).png().toBuffer()),
     ).rejects.toThrow(/at least/);
+  });
+});
+
+describe('createCompressedImg and encodeThumbnail', () => {
+  let root: string;
+
+  beforeAll(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'compress-image-'));
+  });
+
+  beforeEach(() => {
+    vi.stubEnv('PRODUCT_IMAGES_DIR', path.join(root, 'products'));
+    vi.stubEnv('COMPRESSED_PRODUCT_IMAGES_DIR', path.join(root, 'compressed'));
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("writes a 600px wide WebP for the 'bad' copy of an 800x600 PNG", async () => {
+    const src = await solid(800, 600).png().toBuffer();
+    const imgUrl = path.join(root, 'products', 'sample.png');
+    fs.mkdirSync(path.dirname(imgUrl), { recursive: true });
+    fs.writeFileSync(imgUrl, new Uint8Array(src));
+
+    const bad = await createCompressedImg(imgUrl, 'bad', src);
+    expect(bad).not.toBeNull();
+    const meta = await sharp(bad!).metadata();
+    expect(meta.format).toBe('webp');
+    expect(meta.width).toBe(600);
+    expect(meta.height).toBe(450);
+
+    const onDisk = fs.readFileSync(createCompressedImgUrl(imgUrl, 'bad')!);
+    expect(onDisk.equals(bad!)).toBe(true);
+  });
+
+  it("keeps 'good' copy of a big JPEG as JPEG", async () => {
+    const bigJpeg = await noisyRgb(800, 800).jpeg({ quality: 95 }).toBuffer();
+    expect(bigJpeg.length).toBeGreaterThan(150 * 1024);
+
+    const imgUrl = path.join(root, 'products', 'big.jpg');
+    fs.mkdirSync(path.dirname(imgUrl), { recursive: true });
+    fs.writeFileSync(imgUrl, new Uint8Array(bigJpeg));
+
+    const good = await createCompressedImg(imgUrl, 'good', bigJpeg);
+    expect(good).not.toBeNull();
+    const meta = await sharp(good!).metadata();
+    expect(meta.format).toBe('jpeg');
+    expect(meta.width).toBe(800);
+    expect(good!.length).toBeLessThan(bigJpeg.length);
+  });
+
+  it('does not enlarge a 300px source', async () => {
+    const small = await solid(300, 200).png().toBuffer();
+    const thumb = await encodeThumbnail(small);
+    const meta = await sharp(thumb).metadata();
+    expect(meta.width).toBe(300);
+    expect(meta.height).toBe(200);
+  });
+
+  it('rotates an EXIF orientation 6 source upright', async () => {
+    const rotated = await solid(800, 400)
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    const thumb = await encodeThumbnail(rotated);
+    const meta = await sharp(thumb).metadata();
+    expect(meta.format).toBe('webp');
+    expect(meta.width).toBe(400);
+    expect(meta.height).toBe(800);
+    expect(meta.orientation ?? 1).toBe(1);
   });
 });

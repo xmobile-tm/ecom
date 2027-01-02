@@ -37,7 +37,7 @@ test.describe('Products on sale', () => {
     const adminContext = await browser.newContext();
     await signInAs(adminContext, 'superuser');
     const adminPage = await adminContext.newPage();
-    await adminPage.goto('/product/update-prices', {
+    await adminPage.goto('/admin/prices/update', {
       waitUntil: 'domcontentloaded',
     });
     const row = adminPage

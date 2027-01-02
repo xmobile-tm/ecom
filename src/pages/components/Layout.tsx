@@ -1,4 +1,5 @@
 import BASE_URL from '@/lib/ApiEndpoints';
+import { isHelperGrade } from '@/lib/roles';
 import AddEditCategoriesDialog from '@/pages/components/AddEditCategoriesDialog';
 import AppInstallBar from '@/pages/components/AppInstallBar';
 import CustomAppBar from '@/pages/components/Appbar';
@@ -6,6 +7,7 @@ import ChatWidget from '@/pages/components/chat/ChatWidget';
 import DeleteDialog from '@/pages/components/DeleteDialog';
 import Footer from '@/pages/components/Footer';
 import FcmManager from '@/pages/components/FcmManager';
+import MobileCartButton from '@/pages/components/MobileCartButton';
 import HomeSnowfall from '@/pages/components/seasonal/HomeSnowfall';
 import { fetchCategories, fetchProducts } from '@/pages/lib/apis';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
@@ -50,7 +52,6 @@ interface LayoutProps {
   mobilePageTitle?: string;
   showHomeHeader?: boolean;
   onHomeFilterClick?: () => void;
-  mobileChatFabBottom?: number;
 }
 
 export default function Layout({
@@ -60,7 +61,6 @@ export default function Layout({
   mobilePageTitle,
   showHomeHeader = false,
   onHomeFilterClick,
-  mobileChatFabBottom,
 }: LayoutProps) {
   const [editCategoriesModal, setEditCategoriesModal] =
     useState<EditCategoriesProps>({ open: false });
@@ -72,7 +72,7 @@ export default function Layout({
     severity: SnackbarSeverity;
   }>({ open: false, message: '', severity: 'success' });
   const t = useTranslations();
-  const { accessToken } = useUserContext();
+  const { accessToken, user } = useUserContext();
   const { setCategories, setSelectedCategoryId, categories } =
     useCategoryContext();
   const { setProducts } = useProductContext();
@@ -130,11 +130,13 @@ export default function Layout({
               </IconButton>
               {mobilePageTitle && (
                 <Typography
+                  component="h1"
                   className={`${fontClassName.className} ${layoutClasses.mobilePageTitle}`}
                 >
                   {mobilePageTitle}
                 </Typography>
               )}
+              <MobileCartButton className="ml-auto" />
             </Box>
           )}
         <Box
@@ -268,7 +270,8 @@ export default function Layout({
           </Typography>
         </Box>
       </Snackbar>
-      <ChatWidget mobileFabBottom={mobileChatFabBottom} />
+      {/* A Helper can't open a customer chat yet. */}
+      {!isHelperGrade(user?.grade) && <ChatWidget />}
     </Box>
   );
 }

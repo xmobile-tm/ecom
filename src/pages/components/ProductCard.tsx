@@ -1,3 +1,4 @@
+import { isStaffGrade } from '@/lib/roles';
 import { markProductViewSource } from '@/lib/analytics/client';
 import FavoriteButton from '@/pages/components/FavoriteButton';
 import OtherModelSaleBadge from '@/pages/components/sale/OtherModelSaleBadge';
@@ -81,7 +82,7 @@ export default function ProductCard({
       : initialProduct,
   );
   const { user, accessToken } = useUserContext();
-  const isStaff = ['SUPERUSER', 'ADMIN'].includes(user?.grade);
+  const isStaff = isStaffGrade(user?.grade);
   const fetchWithCreds = useFetchWithCreds();
   const platform = usePlatform();
   const { staleByProductId } = useStalePrices();
@@ -172,9 +173,12 @@ export default function ProductCard({
         <Typography
           className={`${fontClassName.className} ${productCardClasses.typo2[platform]}`}
         >
-          {product.price}
-          <span className={productCardClasses.priceUnit[platform]}>
-            {t('manat')}
+          {/* Its own span: the line itself is as wide as the card. */}
+          <span data-mascot-avoid>
+            {product.price}
+            <span className={productCardClasses.priceUnit[platform]}>
+              {t('manat')}
+            </span>
           </span>
         </Typography>
       );
@@ -222,6 +226,8 @@ export default function ProductCard({
     <Card
       className={`${productCardClasses.card[platform]}${stale != null ? ` ${productCardClasses.staleRing[stale.tier]}` : ''}`}
       elevation={0}
+      // Not on the "add new product" card.
+      data-mascot-surface={product != null || undefined}
     >
       {product != null ? (
         <Box className={productCardClasses.boxes.main}>
@@ -292,7 +298,13 @@ export default function ProductCard({
               onRemove={onFavoriteRemove}
             />
           )}
-          <Box className={productCardClasses.boxes.detail[platform]}>
+          <Box
+            className={productCardClasses.boxes.detail[platform]}
+            // The end of the picture. On top of the card, the price and button
+            // of the card above and the heart of this one often leave Max no
+            // room to stand or sit. Here only the picture is behind him.
+            data-mascot-surface
+          >
             {/* With no image box to sit on, the badge leads the details. */}
             {cardImageSrc == null && saleBadge != null && (
               <Box className="flex mb-1">{saleBadge}</Box>

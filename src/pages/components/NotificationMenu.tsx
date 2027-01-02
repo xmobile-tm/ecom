@@ -1,3 +1,4 @@
+import { useOpenChat } from '@/pages/lib/hooks/useOpenChat';
 import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { groupChatNotifications } from '@/pages/lib/notificationGrouping';
 import { usePlatform } from '@/pages/lib/PlatformContext';
@@ -60,6 +61,7 @@ export default function NotificationMenu({
   const platform = usePlatform();
   const t = useTranslations();
   const router = useRouter();
+  const openChat = useOpenChat();
   const listRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(
@@ -89,9 +91,9 @@ export default function NotificationMenu({
     async (sessionId: string) => {
       await markSessionAsRead(sessionId);
       onClose();
-      router.push(`/chat?sessionId=${sessionId}`);
+      openChat(sessionId);
     },
-    [markSessionAsRead, onClose, router],
+    [markSessionAsRead, onClose, openChat],
   );
 
   const handleNotificationClick = useCallback(
@@ -108,16 +110,16 @@ export default function NotificationMenu({
         notification.type === 'CHAT_MESSAGE' &&
         notification.sessionId
       ) {
-        router.push(`/chat?sessionId=${notification.sessionId}`);
+        openChat(notification.sessionId);
       } else if (notification.type === 'PRICE_STALENESS') {
-        router.push('/product/update-prices');
+        router.push('/admin/prices/update');
       } else if (notification.type === 'TELEKOM_BALANCE') {
         router.push('/admin/analytics');
       } else {
         router.push('/');
       }
     },
-    [markAsRead, onClose, router],
+    [markAsRead, onClose, router, openChat],
   );
 
   const handleMarkAllRead = useCallback(async () => {

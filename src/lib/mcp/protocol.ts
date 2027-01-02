@@ -32,12 +32,13 @@ const SERVER_INFO = { name: 'xmobile', title: 'xmobile', version: '1.0.0' };
  */
 function instructions({ canSendFiles }: ToolAudience): string {
   return [
-    'Tools for the xmobile.com.tm catalog. Find products with search_products (or list_products_without_images), read one with get_product and get_product_images, and look up ids with list_categories, list_brands, search_prices and list_dollar_rates.',
+    'Tools for the xmobile.com.tm catalog. Find products with search_products (or list_products_without_images), read one with get_product and get_product_images, read a category with get_category, and look up ids with list_categories, list_brands, search_prices and list_dollar_rates. list_recent_changes shows what was changed through AI apps.',
     'Changes go live on the public site at once. Only the changes the admin allowed for this app are offered; the admin can allow more on the Connected AI apps page in the xmobile admin, and they show up in a new chat.',
     'Names and descriptions are given per language: en, ru, tk, tr, and ch, which is the Chärjew dialect of Turkmen, not Chinese.',
+    'Deleting takes two calls: the first only returns what would be deleted and a confirmCode. Show that to the user, and pass the confirmCode only after they confirm in the chat.',
     canSendFiles
       ? 'Image arguments must be images from this conversation.'
-      : 'Adding or replacing an image needs ChatGPT, which can hand an image from the chat to the server; this app cannot.',
+      : 'Adding or replacing a product or category image needs ChatGPT, which can hand an image from the chat to the server; this app cannot.',
   ].join(' ');
 }
 

@@ -329,6 +329,10 @@ export const foldSavedEdit = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { isOutOfStock, markChecked, ...columns } = edit;
   const folded = { ...price, ...columns };
+  // The server saves a changed name trimmed.
+  if (columns.name != null && columns.name !== price.name) {
+    folded.name = columns.name.trim();
+  }
   if (editChecksPrice(price, edit, rates)) folded.priceCheckedAt = new Date();
   if (isOutOfStock == null) return folded;
   return {
@@ -604,7 +608,7 @@ export const collectCategorySubtreeIds = (
 
 // Fetches the price's TMT value from the db. Deliberately uncached: this used
 // to memoize into sessionStorage with nothing to invalidate it, so any price
-// edit (bulk upload, /product/update-prices, the product dialog) stayed
+// edit (bulk upload, /admin/prices/update, the product dialog) stayed
 // invisible for the rest of the tab's session — including in the cart.
 export const fetchPriceRow = async ({
   accessToken,

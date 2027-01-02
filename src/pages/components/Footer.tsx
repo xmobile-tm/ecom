@@ -1,12 +1,15 @@
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
 import AttentionDot from '@/pages/components/AttentionDot';
 import CountBadge from '@/pages/components/CountBadge';
 import StoreBadge from '@/pages/components/StoreBadge';
-import { useCartContext } from '@/pages/lib/CartContext';
 import { useCategoryContext } from '@/pages/lib/CategoryContext';
 import { SUPPORT_EMAIL, SUPPORT_PHONES } from '@/pages/lib/constants';
+import { useChatLinkClick } from '@/pages/lib/hooks/useOpenChat';
+import { useNotificationContext } from '@/pages/lib/NotificationContext';
 import { usePlatform } from '@/pages/lib/PlatformContext';
 import { useProductContext } from '@/pages/lib/ProductContext';
 import { useStalePrices } from '@/pages/lib/StalePricesContext';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { ExtendedCategory } from '@/pages/lib/types';
 import { parseName } from '@/pages/lib/utils';
 import { appDownloadClasses } from '@/styles/classMaps/components/appDownload';
@@ -19,14 +22,14 @@ import {
   Banknote,
   Clock,
   Headset,
-  Heart,
   Home,
   LayoutGrid,
   Mail,
   MapPin,
+  MessageCircle,
+  Package,
   Phone,
   ShieldCheck,
-  ShoppingBag,
   Truck,
   User,
 } from 'lucide-react';
@@ -48,8 +51,8 @@ const mapsUrl = 'https://maps.app.goo.gl/sYc6VJSSFJW1aUd76';
 const navItems = [
   { href: '/', labelKey: 'home', Icon: Home },
   { href: '/category', labelKey: 'categories', Icon: LayoutGrid },
-  { href: '/favorites', labelKey: 'favorites', Icon: Heart },
-  { href: '/cart', labelKey: 'cart', Icon: ShoppingBag },
+  { href: '/chat', labelKey: 'adminNavChat', Icon: MessageCircle },
+  { href: '/orders', labelKey: 'chatOrdersTab', Icon: Package },
   { href: '/user', labelKey: 'profileNav', Icon: User },
 ] as const;
 
@@ -71,9 +74,29 @@ export default function Footer() {
   const { categories: allCategories, setSelectedCategoryId } =
     useCategoryContext();
   const { setProducts } = useProductContext();
-  const { cartCount } = useCartContext();
+  const { user } = useUserContext();
+  // A Helper can't open a customer chat yet.
+  const isHelper = isHelperGrade(user?.grade);
+  const shownHelpLinks = helpLinks.filter(
+    ({ href }) => !(isHelper && href === '/chat'),
+  );
+  const shownNavItems = navItems.filter(
+    ({ href }) => !(isHelper && href === '/chat'),
+  );
   // Staff only: the count is always 0 for everyone else.
   const { staleCount } = useStalePrices();
+  const { notifications } = useNotificationContext();
+  const handleHelpChatClick = useChatLinkClick();
+
+  let chatHref = '/chat';
+  if (!user) chatHref = '/user/signin';
+  else if (isStaffGrade(user.grade)) chatHref = '/admin/chat';
+
+  const ordersHref = isStaffGrade(user?.grade) ? '/admin/orders' : '/orders';
+
+  const unreadChatCount = user
+    ? notifications.filter((n) => n.type === 'CHAT_MESSAGE' && !n.isRead).length
+    : 0;
 
   const goTo = (href: string) => {
     router.push(href, href, { locale: router.locale });
@@ -129,22 +152,36 @@ export default function Footer() {
           zIndex: 1000,
         }}
         className={footerClasses.boxes.mainMobile[platform]}
+        data-mascot-floor={platform === 'mobile' || undefined}
       >
         <Box className={footerClasses.boxes.bottomNavigation}>
-          {navItems.map(({ href, labelKey, Icon }) => {
-            const active = router.pathname === href;
+          {shownNavItems.map(({ href, labelKey, Icon }) => {
+            let targetHref: string = href;
+            if (href === '/chat') targetHref = chatHref;
+            else if (href === '/orders') targetHref = ordersHref;
+
+            let active = router.pathname === href;
+            if (href === '/chat') {
+              active = Boolean(user) && router.pathname === chatHref;
+            } else if (href === '/orders') {
+              active =
+                router.pathname === targetHref ||
+                router.pathname.startsWith(`${targetHref}/`);
+            }
+
+            const badgeCount = href === '/chat' ? unreadChatCount : 0;
             return (
               <button
                 key={href}
                 type="button"
-                onClick={() => goTo(href)}
+                onClick={() => goTo(targetHref)}
                 className={`${footerClasses.navItem.wrapper} ${
                   active
                     ? footerClasses.navItem.active
                     : footerClasses.navItem.inactive
                 }`}
               >
-                <CountBadge count={href === '/cart' ? cartCount : 0}>
+                <CountBadge count={badgeCount}>
                   <AttentionDot
                     show={href === '/user' && staleCount > 0}
                     label={t('stalePricesAttention')}
@@ -272,10 +309,11 @@ export default function Footer() {
               {t('help')}
             </Typography>
             <Box className={web.colList}>
-              {helpLinks.map(({ href, labelKey }) => (
+              {shownHelpLinks.map(({ href, labelKey }) => (
                 <Link
                   key={href}
                   href={href}
+                  onClick={href === '/chat' ? handleHelpChatClick : undefined}
                   className={`${fontClassName.className} ${web.colLink}`}
                 >
                   {t(labelKey)}

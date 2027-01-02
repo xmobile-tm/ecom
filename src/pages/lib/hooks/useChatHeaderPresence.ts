@@ -1,4 +1,7 @@
+import { isStaffDmSession } from '@/lib/staffDirectChat';
+import { isStaffGroupSession } from '@/lib/staffGroupChat';
 import { useChatContext } from '@/pages/lib/ChatContext';
+import { useUserContext } from '@/pages/lib/UserContext';
 import { useTranslations } from 'next-intl';
 
 export interface ChatHeaderPresence {
@@ -10,6 +13,8 @@ export interface ChatHeaderPresence {
    * avatar to hang a dot on and nobody whose presence would be meaningful.
    */
   showPresence: boolean;
+  /** True when the open conversation is the permanent staff group chat. */
+  isStaffGroup?: boolean;
   /**
    * The subject is online *and* we can currently hear the server. Callers can
    * render this directly; the "are we even connected" qualifier is already
@@ -35,15 +40,31 @@ export interface ChatHeaderPresence {
  */
 export function useChatHeaderPresence(isAdmin: boolean): ChatHeaderPresence {
   const t = useTranslations();
+  const { user } = useUserContext();
   const { isConnected, onlineUserIds, isSupportOnline, currentSession } =
     useChatContext();
 
   const inSession = currentSession != null;
+  const isStaffGroup = isStaffGroupSession(currentSession?.id);
+
+  if (isStaffGroup) {
+    return {
+      inSession,
+      showPresence: true,
+      isStaffGroup: true,
+      online: false,
+      statusLabel: isConnected ? '' : t('chatConnecting'),
+      title: t('chatStaffGroup'),
+    };
+  }
 
   // Only admins resolve a specific peer: `onlineUserIds` is populated for
   // admins alone, so a customer asking it about anyone would read offline.
+  const isDirect = isStaffDmSession(currentSession?.id);
   const peer = isAdmin
-    ? currentSession?.users?.find((u) => u.grade === 'FREE')
+    ? currentSession?.users?.find((u) =>
+        isDirect ? u.id !== user?.id : u.grade === 'FREE',
+      )
     : undefined;
 
   const peerOnline = isAdmin
@@ -71,6 +92,7 @@ export function useChatHeaderPresence(isAdmin: boolean): ChatHeaderPresence {
   return {
     inSession,
     showPresence: !isAdmin || inSession,
+    isStaffGroup: false,
     online,
     statusLabel,
     title,

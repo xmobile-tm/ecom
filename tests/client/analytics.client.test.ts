@@ -646,16 +646,9 @@ describe('normalizePath / isExcludedPath', () => {
     '/admin',
     '/admin/banners',
     '/analytics',
-    '/server-logs',
-    '/procurement',
-    '/orders/admin/123',
-    '/product/update-prices',
-    '/product/bulk-edit',
-    '/product/price-list',
-    '/product/update-colors',
-    '/product/overview',
-    '/user/category-hierarchy',
-    '/user/brand-order',
+    '/admin/prices/update',
+    '/admin/procurement',
+    '/admin/server-logs',
   ])('excludes staff route %s', (path) => {
     expect(analytics.isExcludedPath(path)).toBe(true);
   });
@@ -719,7 +712,17 @@ describe('automatic page views', () => {
     expect((await sentEvents()).map((e) => [e.name, e.props])).toEqual([
       ['page_view', { path: '/', device: 'desktop' }],
       ['product_view', { productId: 'p1' }],
-      ['page_view', { path: '/cart', device: 'desktop' }],
+      [
+        'page_view',
+        // An in-app navigation, so it's timed.
+        {
+          path: '/cart',
+          device: 'desktop',
+          navMs: expect.any(Number),
+          page: 'other',
+          site: 'main',
+        },
+      ],
       ['product_view', { productId: 'p1' }],
     ]);
   });
@@ -859,9 +862,9 @@ describe('automatic page views', () => {
     const router = createFakeRouter();
     analytics.initAnalytics(router);
     router.navigate('/analytics');
-    router.navigate('/en/server-logs');
-    router.navigate('/procurement');
-    router.navigate('/orders/admin/1');
+    router.navigate('/en/admin/server-logs');
+    router.navigate('/admin/procurement');
+    router.navigate('/admin/orders/1');
     router.navigate('/cart');
     analytics.flush();
 

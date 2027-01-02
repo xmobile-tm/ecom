@@ -1,7 +1,5 @@
 import { AnalyticsRequest, trackSearch } from '@/lib/analytics/server';
 import dbClient from '@/lib/dbClient';
-import { syncBrandProductCount } from '@/lib/brandProductCount';
-import { recordProductDeleted } from '@/lib/productActivity';
 import {
   applyImageOrder,
   fileToken,
@@ -10,13 +8,18 @@ import {
 import { createCompressedImg } from '@/lib/productImages';
 import {
   createProduct as createProductRecord,
+  deleteProduct,
   editProduct,
   ProductEdit,
   ProductWriteResult,
 } from '@/lib/productWrites';
-import { revalidateInBackground } from '@/lib/revalidate';
+import { isHelperGrade } from '@/lib/roles';
 import { getOnSaleProducts, withSale } from '@/lib/saleProducts';
-import { productRevalidationPaths } from '@/lib/revalidateTargets';
+import {
+  productCreateRequest,
+  productDeleteRequest,
+  productEditRequest,
+} from '@/lib/suggestions/requests';
 import { getPrice } from '@/pages/api/prices/index.page';
 import {
   listingOrderBy,
@@ -29,8 +32,12 @@ import {
 } from '@/pages/api/product/productWhere';
 import addCors from '@/pages/api/utils/addCors';
 import {
+  readHelperPictureForm,
+  sendForApproval,
+} from '@/pages/api/utils/helperGate';
+import {
   hasStaffBearer,
-  requireStaffBearerAuth,
+  requireSuggesterBearerAuth,
 } from '@/pages/api/utils/staffAuth';
 import {
   PRODUCTS_PER_PAGE,
@@ -38,7 +45,7 @@ import {
   localeOptions,
 } from '@/pages/lib/constants';
 import { ExtendedProduct, ResponseApi, SortOption } from '@/pages/lib/types';
-import { displayPriceOrNull } from '@/pages/lib/priceDisplay';
+import { servedPrice, storedPrice } from '@/pages/lib/priceDisplay';
 import { sanitizeProductLocale } from '@/pages/lib/utils';
 import { Prisma } from '@prisma/client';
 import multiparty from 'multiparty';
@@ -151,15 +158,14 @@ async function getProduct(
     include: { brand: true },
   });
 
-  // product.price = [id]{value}
-  const productPrice = await getPrice(product?.price as string);
   if (!product) return product;
 
-  // `?? undefined` keeps the dangling-reference shape: a missing price has
-  // always interpolated as "{undefined}", and the PDP keys off that text.
-  product.price = `${product.price}{${
-    displayPriceOrNull(productPrice) ?? undefined
-  }}`;
+  // product.price = [id]{value}
+  const price = storedPrice(product.price);
+  product.price = servedPrice(
+    price,
+    price == null ? null : await getPrice(price),
+  );
 
   const [annotated] = await withSale([product]);
   return annotated;
@@ -477,8 +483,16 @@ export default async function handler(
   addCors(res);
   const { method, query } = req;
   if (method === 'POST') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
+    // A HELPER's new product waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          productCreateRequest(form, actor.userId!),
+        ),
+      );
+    }
     try {
       const retData = await createProduct(req, res, actor.userId);
       return res.status(retData.status).json(retData);
@@ -506,8 +520,14 @@ export default async function handler(
       };
     }
   } else if (method === 'DELETE') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
+    // A HELPER's delete waits for approval.
+    if (isHelperGrade(actor.grade) && query.productId != null) {
+      return sendForApproval(res, actor.userId, () =>
+        productDeleteRequest(query.productId, actor.userId!),
+      );
+    }
     try {
       const { productId } = query;
       if (productId == null) {
@@ -517,57 +537,28 @@ export default async function handler(
           .json({ success: false, message: 'No product id provided' });
       }
 
-      const existing = await dbClient.product.findFirst({
-        where: { id: productId as string, deletedAt: null },
-        select: { id: true, brandId: true, name: true },
-      });
-
-      if (!existing) {
-        console.error(
-          filepath,
-          'Product not found',
-          `Method: ${method}`,
-          `productId: ${productId}`,
-        );
-        return res
-          .status(404)
-          .json({ success: false, message: "Couldn't find the product" });
-      }
-
-      const activeBanner = await dbClient.promoBanner.findFirst({
-        where: {
-          deletedAt: null,
-          isActive: true,
-          redirectProductId: existing.id,
-        },
-        select: { id: true },
-      });
-      if (activeBanner) {
-        return res
-          .status(409)
-          .json({ success: false, message: 'productHasActiveBanner' });
-      }
-
-      const now = new Date();
-      await dbClient.$transaction([
-        dbClient.product.update({
-          where: { id: existing.id },
-          data: { deletedAt: now, recommendedOrder: null, listingRank: null },
-        }),
-        dbClient.cartItem.deleteMany({ where: { productId: existing.id } }),
-      ]);
-
-      recordProductDeleted(actor.userId, existing);
-
-      if (existing.brandId) {
-        await syncBrandProductCount(existing.brandId);
-      }
-
-      // The lookup is unscoped by `deletedAt`, so the now soft-deleted row still
-      // resolves — which is what rebuilds its cached page into a 404.
-      revalidateInBackground(res, () =>
-        productRevalidationPaths([existing.id]),
+      const result = await deleteProduct(
+        { userId: actor.userId },
+        productId as string,
+        res,
       );
+      if (!result.success) {
+        if (result.status === 404) {
+          console.error(
+            filepath,
+            'Product not found',
+            `Method: ${method}`,
+            `productId: ${productId}`,
+          );
+        }
+        return res.status(result.status).json({
+          success: false,
+          message:
+            result.status === 404
+              ? "Couldn't find the product"
+              : result.message,
+        });
+      }
 
       return res.status(200).json({ success: true });
     } catch (error) {
@@ -577,7 +568,7 @@ export default async function handler(
         .json({ success: false, message: "Couldn't delete the product" });
     }
   } else if (method === 'PUT') {
-    const actor = await requireStaffBearerAuth(req, res);
+    const actor = await requireSuggesterBearerAuth(req, res);
     if (!actor) return undefined;
     const { productId } = query;
     if (productId == null) {
@@ -585,6 +576,15 @@ export default async function handler(
       return res
         .status(404)
         .json({ success: false, message: 'No product id provided' });
+    }
+
+    // A HELPER's edit waits for approval.
+    if (isHelperGrade(actor.grade)) {
+      return sendForApproval(res, actor.userId, () =>
+        readHelperPictureForm(req, (form) =>
+          productEditRequest(productId as string, form, actor.userId!),
+        ),
+      );
     }
 
     try {

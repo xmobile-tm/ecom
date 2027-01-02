@@ -30,6 +30,9 @@ describe('PopularCategoriesSection navigation', () => {
     );
 
     expect(screen.getByText('Name 6')).toBeTruthy();
+    expect(screen.getByText('Name 6').closest('button')).toHaveAttribute(
+      'data-mascot-surface',
+    );
     expect(screen.queryByText('Name 7')).toBeNull();
 
     await user.click(screen.getByText('Other Categories'));

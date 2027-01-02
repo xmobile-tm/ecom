@@ -3,11 +3,11 @@
 import { useDollarRateContext } from '@/pages/lib/DollarRateContext';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import * as api from '@/pages/procurement/lib/apiUtils';
+import * as api from '@/pages/admin/procurement/lib/apiUtils';
 import {
   ProcurementProvider,
   useProcurement,
-} from '@/pages/procurement/lib/ProcurementContext';
+} from '@/pages/admin/procurement/lib/ProcurementContext';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,7 @@ vi.mock('@/pages/lib/DollarRateContext', () => ({
   useDollarRateContext: vi.fn(),
 }));
 vi.mock('@/pages/lib/fetch', () => ({ useFetchWithCreds: vi.fn() }));
-vi.mock('@/pages/procurement/lib/apiUtils', () => ({
+vi.mock('@/pages/admin/procurement/lib/apiUtils', () => ({
   getHistoryListUtil: vi.fn(),
   getHistoryUtil: vi.fn(),
   createHistoryUtil: vi.fn(),
@@ -83,7 +83,7 @@ const wrapper = ({ children }: { children: ReactNode }) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  window.history.replaceState(null, '', '/procurement');
+  window.history.replaceState(null, '', '/admin/procurement');
   vi.mocked(useUserContext).mockReturnValue({
     user: { grade: 'SUPERUSER' },
     accessToken: 'token',
@@ -111,7 +111,7 @@ describe('ProcurementProvider', () => {
   });
 
   it('opens the order named in ?order= instead of the latest', async () => {
-    window.history.replaceState(null, '', '/procurement?order=abc');
+    window.history.replaceState(null, '', '/admin/procurement?order=abc');
     const { result } = renderHook(() => useProcurement(), { wrapper });
 
     await waitFor(() => expect(result.current.selectedHistory?.id).toBe('abc'));

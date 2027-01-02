@@ -1,0 +1,15 @@
+# Only a deploy starts this, never a boot: saved pages survive a reboot.
+[Unit]
+Description=xmobile page cache warm-up (port 3000)
+After=xmobile-next.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+ExecStart=/usr/bin/node /usr/local/lib/xmobile/prod/warm-pages.mjs http://127.0.0.1:3000
+TimeoutStartSec=3h
+# How node reports being stopped by SIGTERM when a new deploy replaces warm-up.
+SuccessExitStatus=143
+StandardOutput=journal
+StandardError=inherit

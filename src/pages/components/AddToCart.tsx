@@ -71,7 +71,8 @@ export default function AddToCart({
   const router = useRouter();
 
   const addCartItems = async () => {
-    if (price.includes('null')) {
+    // A product without a price is served as null until its price resolves.
+    if (price == null || price.includes('null')) {
       setSnackbarOpen(true);
       setSnackbarMessage({
         message: 'nullPriceCart',
@@ -256,6 +257,7 @@ export default function AddToCart({
             aria-label={t('addToCart')}
             title={t('addToCart')}
             className={addToCartClasses.cartButton.button[platform]}
+            data-mascot-avoid
           >
             <ShoppingCart
               className={addToCartClasses.cartButton.icon[platform]}
@@ -272,7 +274,7 @@ export default function AddToCart({
           <Box className={addToCartClasses.circIcon.box[platform]}>
             {/* line total — first in the DOM for the web column's price/stepper/
                 remove order; hidden on mobile, so the row there is unchanged */}
-            <Box className={addToCartClasses.price[platform]}>
+            <Box className={addToCartClasses.price[platform]} data-mascot-avoid>
               <Typography
                 className={`${fontClassName.className} ${addToCartClasses.priceText[platform]}`}
               >
@@ -287,7 +289,10 @@ export default function AddToCart({
               )}
             </Box>
 
-            <Box className={addToCartClasses.quanChange[platform]}>
+            <Box
+              className={addToCartClasses.quanChange[platform]}
+              data-mascot-avoid
+            >
               {/* removeButton */}
               <IconButton
                 disableRipple
@@ -322,6 +327,7 @@ export default function AddToCart({
               <IconButton
                 disableRipple
                 className={addToCartClasses.deleteButton.iconButton[platform]}
+                data-mascot-avoid
                 type="submit"
                 onClick={() => {
                   onDelete(cartItemId);
@@ -345,7 +351,10 @@ export default function AddToCart({
         )}
 
         {cartAction === 'detail' && (
-          <Box className={addToCartClasses.detail.box[platform]}>
+          <Box
+            className={addToCartClasses.detail.box[platform]}
+            data-mascot-floor={platform === 'mobile' || undefined}
+          >
             <Box
               className={addToCartClasses.detail.bg[platform]}
               sx={
@@ -354,7 +363,10 @@ export default function AddToCart({
                   : undefined
               }
             >
-              <Box className={addToCartClasses.detail.stepper[platform]}>
+              <Box
+                className={addToCartClasses.detail.stepper[platform]}
+                data-mascot-avoid
+              >
                 {/* removeButton */}
                 <IconButton
                   onClick={handleProductQuantity('quantityRemove')}
@@ -388,6 +400,7 @@ export default function AddToCart({
               {/* addCart */}
               <IconButton
                 className={addToCartClasses.detail.addToCart[platform]}
+                data-mascot-avoid
                 onClick={addCartItems}
                 disableRipple
               >

@@ -5,6 +5,7 @@ import {
   GetMessagesSchema,
   MarkNotificationReadSchema,
   MessageSchema,
+  ViewingSessionSchema,
 } from '@/ws-server/messageSchemas';
 
 describe('MessageSchema', () => {
@@ -53,6 +54,88 @@ describe('MessageSchema', () => {
     });
     expect(r.success).toBe(false);
   });
+
+  it('accepts optional replyToId, orderId and productId strings', () => {
+    const parsed = MessageSchema.parse({
+      sessionId: 's',
+      senderId: 'u',
+      senderRole: UserRole.FREE,
+      content: 'hi',
+      timestamp: 't',
+      replyToId: 'msg-123',
+      orderId: 'ord-456',
+      productId: 'prod-789',
+    });
+    expect(parsed.replyToId).toBe('msg-123');
+    expect(parsed.orderId).toBe('ord-456');
+    expect(parsed.productId).toBe('prod-789');
+  });
+
+  it('allows omitting replyToId, orderId and productId', () => {
+    const parsed = MessageSchema.parse({
+      sessionId: 's',
+      senderId: 'u',
+      senderRole: UserRole.FREE,
+      content: 'hi',
+      timestamp: 't',
+    });
+    expect(parsed.replyToId).toBeUndefined();
+    expect(parsed.orderId).toBeUndefined();
+    expect(parsed.productId).toBeUndefined();
+  });
+
+  it('accepts null for replyToId, orderId and productId', () => {
+    const parsed = MessageSchema.parse({
+      sessionId: 's',
+      senderId: 'u',
+      senderRole: UserRole.FREE,
+      content: 'hi',
+      timestamp: 't',
+      replyToId: null,
+      orderId: null,
+      productId: null,
+    });
+    expect(parsed.replyToId).toBeNull();
+    expect(parsed.orderId).toBeNull();
+    expect(parsed.productId).toBeNull();
+  });
+
+  it('rejects non-string or overlong replyToId, orderId and productId', () => {
+    const base = {
+      sessionId: 's',
+      senderId: 'u',
+      senderRole: UserRole.FREE,
+      content: 'hi',
+      timestamp: 't',
+    };
+    expect(MessageSchema.safeParse({ ...base, replyToId: 123 }).success).toBe(
+      false,
+    );
+    expect(MessageSchema.safeParse({ ...base, orderId: 456 }).success).toBe(
+      false,
+    );
+    expect(MessageSchema.safeParse({ ...base, productId: 789 }).success).toBe(
+      false,
+    );
+    expect(MessageSchema.safeParse({ ...base, replyToId: {} }).success).toBe(
+      false,
+    );
+    expect(MessageSchema.safeParse({ ...base, orderId: true }).success).toBe(
+      false,
+    );
+    expect(MessageSchema.safeParse({ ...base, productId: [] }).success).toBe(
+      false,
+    );
+    expect(
+      MessageSchema.safeParse({ ...base, replyToId: 'a'.repeat(65) }).success,
+    ).toBe(false);
+    expect(
+      MessageSchema.safeParse({ ...base, orderId: 'b'.repeat(65) }).success,
+    ).toBe(false);
+    expect(
+      MessageSchema.safeParse({ ...base, productId: 'c'.repeat(65) }).success,
+    ).toBe(false);
+  });
 });
 
 describe('GetMessagesSchema', () => {
@@ -82,5 +165,38 @@ describe('MarkNotificationReadSchema', () => {
       notificationIds: ['n1', 'n2'],
     });
     expect(parsed.notificationIds).toEqual(['n1', 'n2']);
+  });
+});
+
+describe('ViewingSessionSchema', () => {
+  it('accepts a session id string and null', () => {
+    expect(
+      ViewingSessionSchema.parse({
+        type: 'viewing_session',
+        viewingSessionId: 'sess-1',
+      }).viewingSessionId,
+    ).toBe('sess-1');
+
+    expect(
+      ViewingSessionSchema.parse({
+        type: 'viewing_session',
+        viewingSessionId: null,
+      }).viewingSessionId,
+    ).toBeNull();
+  });
+
+  it('rejects missing viewingSessionId and values over 128 chars', () => {
+    expect(
+      ViewingSessionSchema.safeParse({
+        type: 'viewing_session',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ViewingSessionSchema.safeParse({
+        type: 'viewing_session',
+        viewingSessionId: 'a'.repeat(129),
+      }).success,
+    ).toBe(false);
   });
 });

@@ -477,6 +477,9 @@ export default function FilterSidebar({
         width: '100%',
         minWidth: 0,
         display: variant === 'sidebar' ? { xs: 'none', md: 'block' } : 'block',
+        // As tall as the list beside it, so the rail has room to stay in view
+        // while the list scrolls.
+        alignSelf: variant === 'sidebar' ? 'stretch' : 'auto',
       }}
     >
       <Paper

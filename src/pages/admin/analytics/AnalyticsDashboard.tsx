@@ -17,7 +17,7 @@ import type {
 } from '@/lib/analytics/metrics/types';
 import { useFetchWithCreds } from '@/pages/lib/fetch';
 import { useUserContext } from '@/pages/lib/UserContext';
-import { fontClassName } from '@/styles/theme';
+import { fontClassName, muted } from '@/styles/theme';
 import {
   Alert,
   Box,
@@ -38,6 +38,7 @@ import BreakdownTable from './BreakdownTable';
 import FunnelWidget from './FunnelWidget';
 import KpiCard, { StatCard } from './KpiCard';
 import TimeseriesChart from './TimeseriesChart';
+import TimingTable from './TimingTable';
 import TopNList from './TopNList';
 import WidgetCard, {
   useAnalyticsLabel,
@@ -64,6 +65,12 @@ const WIDE_GRID = {
   gap: 1.5,
 } as const;
 
+/** The table by page type is about as tall as the other three together. */
+const TIMING_GRID = {
+  ...WIDE_GRID,
+  '& > :first-of-type': { gridRow: 'span 3' },
+} as const;
+
 const LIST_GRID = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
@@ -73,7 +80,26 @@ const LIST_GRID = {
 type Props = {
   /** Today in Ashgabat, fixed; injectable for tests. */
   today?: string;
+  /**
+   * The slim version for the Overview page: last 30 days, no range controls,
+   * and only the revenue chart (weekly by default) and the 7 most viewed
+   * products, side by side at the same height. The numbers (Telekom balance
+   * and so on) are the Overview's own stat tiles.
+   */
+  overview?: boolean;
 };
+
+const OVERVIEW_WIDGETS = ['revenue', 'top_products'] as const;
+/** Seven rows are as tall as the revenue chart next to them. */
+const OVERVIEW_TOP_LIMIT = 7;
+const OVERVIEW_CHART_HEIGHT = 320;
+
+const OVERVIEW_GRID = {
+  display: 'grid',
+  gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '2fr 1fr' },
+  gap: 1.5,
+  alignItems: 'stretch',
+} as const;
 
 type Range = { from: string; to: string };
 
@@ -99,6 +125,17 @@ const INTERVAL_LABEL_KEYS: Record<Granularity, string> = {
   month: 'analyticsGranularityMonth',
 };
 
+/** Widgets by the block they go in: number cards, wide charts, lists. */
+const byBlock = (widgets: AnalyticsWidgetResult[]) => ({
+  kpis: widgets.filter(({ kind }) => kind === 'kpi'),
+  charts: widgets.filter(
+    ({ kind }) => kind === 'timeseries' || kind === 'funnel',
+  ),
+  lists: widgets.filter(
+    ({ kind }) => kind === 'topN' || kind === 'breakdown' || kind === 'timing',
+  ),
+});
+
 type ChartCardProps = {
   /** The chart as the dashboard's request returned it, at `defaultInterval`. */
   widget: AnalyticsWidgetResult;
@@ -112,6 +149,11 @@ type ChartCardProps = {
   range: Range;
   locale: string | undefined;
   today: string;
+  /** Plot height; the Overview passes a taller one. */
+  chartHeight?: number;
+  /** Roomier title row (Overview only). */
+  roomy?: boolean;
+  heading?: 'h2' | 'h3';
   /** User and role the cache belongs to; null while signed out. */
   owner: string | null;
   fetcher: Fetcher;
@@ -136,6 +178,9 @@ function ChartCard({
   today,
   owner,
   fetcher,
+  chartHeight,
+  roomy,
+  heading,
 }: ChartCardProps) {
   const t = useTranslations();
   const ownRequest = interval !== defaultInterval;
@@ -176,6 +221,7 @@ function ChartCard({
         title={title}
         from={range.from}
         to={range.to}
+        height={chartHeight}
       />
     );
   } else {
@@ -188,6 +234,8 @@ function ChartCard({
       hint={hint}
       widgetId={widget.id}
       testId={`widget-${widget.id}`}
+      roomy={roomy}
+      heading={heading}
       action={
         <ToggleButtonGroup
           exclusive
@@ -217,7 +265,10 @@ function ChartCard({
   );
 }
 
-export default function AnalyticsDashboard({ today: todayProp }: Props) {
+export default function AnalyticsDashboard({
+  today: todayProp,
+  overview = false,
+}: Props) {
   const t = useTranslations();
   const label = useAnalyticsLabel();
   const hintFor = (id: string): string | undefined => {
@@ -241,7 +292,9 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
 
   // Charts open at an interval that suits the range; one picked on a chart
   // lasts until the range changes.
-  const defaultInterval = defaultChartInterval(range.from, range.to);
+  const defaultInterval: Granularity = overview
+    ? 'week'
+    : defaultChartInterval(range.from, range.to);
   const intervals = chartIntervals(range.from, range.to);
   const rangeKey = `${range.from}|${range.to}`;
   const [picked, setPicked] = useState<{
@@ -272,6 +325,8 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
     ...range,
     granularity: defaultInterval,
     locale,
+    limit: overview ? OVERVIEW_TOP_LIMIT : undefined,
+    widgets: overview ? OVERVIEW_WIDGETS : undefined,
   });
   const fetcher: Fetcher = async ([key, keyOwner]) => {
     const response = await fetchWithCreds<AnalyticsResponse>({
@@ -296,18 +351,23 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
   });
   const data = cached && cached.owner === owner ? cached.response : undefined;
 
-  const byKind = (kind: AnalyticsWidgetResult['kind']) =>
-    (data?.widgets ?? []).filter((widget) => widget.kind === kind);
-  const kpis = byKind('kpi');
-  const charts = (data?.widgets ?? []).filter(
-    (widget) => widget.kind === 'timeseries' || widget.kind === 'funnel',
+  // The server already limits the response to what was asked for; the
+  // overview also checks, so it can never grow past its four blocks.
+  const shown = (data?.widgets ?? []).filter(
+    (widget) =>
+      !overview || (OVERVIEW_WIDGETS as readonly string[]).includes(widget.id),
   );
-  const lists = (data?.widgets ?? []).filter(
-    (widget) => widget.kind === 'topN' || widget.kind === 'breakdown',
+  const { kpis, charts, lists } = byBlock(
+    shown.filter((widget) => widget.unit !== 'ms'),
   );
-  const failedCount = (data?.widgets ?? []).filter(
-    (widget) => widget.data == null,
-  ).length;
+  // Every time is a load time, and they have a section of their own.
+  const speedWidgets = shown.filter((widget) => widget.unit === 'ms');
+  const speed = byBlock(speedWidgets);
+  const failedCount = shown.filter((widget) => widget.data == null).length;
+
+  // Cards in the page speed section sit under its h2.
+  const headingOf = (widget: AnalyticsWidgetResult) =>
+    widget.unit === 'ms' ? 'h3' : 'h2';
 
   const renderWide = (widget: AnalyticsWidgetResult) => {
     const title = label(widget.labelKey, widget.id);
@@ -322,6 +382,9 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
           defaultInterval={defaultInterval}
           intervals={intervals}
           onInterval={(interval) => pickInterval(widget.id, interval)}
+          chartHeight={overview ? OVERVIEW_CHART_HEIGHT : undefined}
+          roomy={overview}
+          heading={headingOf(widget)}
           range={range}
           locale={locale}
           today={today}
@@ -341,27 +404,76 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
         hint={hintFor(widget.id)}
         widgetId={widget.id}
         testId={`widget-${widget.id}`}
+        roomy={overview}
+        heading={headingOf(widget)}
       >
         {body}
       </WidgetCard>
     );
   };
 
+  const renderList = (widget: AnalyticsWidgetResult) => (
+    <WidgetCard
+      key={widget.id}
+      title={label(widget.labelKey, widget.id)}
+      hint={hintFor(widget.id)}
+      widgetId={widget.id}
+      testId={`widget-${widget.id}`}
+      roomy={overview}
+      heading={headingOf(widget)}
+    >
+      {widget.data?.kind === 'topN' && (
+        <TopNList
+          widgetId={widget.id}
+          unit={widget.unit}
+          data={widget.data}
+          locale={locale}
+        />
+      )}
+      {widget.data?.kind === 'breakdown' && (
+        <BreakdownTable
+          widgetId={widget.id}
+          data={widget.data}
+          locale={locale}
+        />
+      )}
+      {widget.data?.kind === 'timing' && (
+        <TimingTable widgetId={widget.id} data={widget.data} locale={locale} />
+      )}
+      {widget.data?.kind !== 'topN' &&
+        widget.data?.kind !== 'breakdown' &&
+        widget.data?.kind !== 'timing' && <WidgetMessage kind="error" />}
+    </WidgetCard>
+  );
+
+  const renderKpi = (widget: AnalyticsWidgetResult) => (
+    <KpiCard
+      key={widget.id}
+      title={label(widget.labelKey, widget.id)}
+      hint={hintFor(widget.id)}
+      unit={widget.unit}
+      data={widget.data?.kind === 'kpi' ? widget.data : null}
+      locale={locale}
+    />
+  );
+
   return (
     <Box className="flex flex-col gap-4">
-      <AnalyticsControls
-        choice={choice}
-        from={range.from}
-        to={range.to}
-        today={today}
-        onPreset={setChoice}
-        onCustom={() => {
-          // Start from the dates on screen.
-          setCustomRange(range);
-          setChoice('custom');
-        }}
-        onCustomRange={(from, to) => setCustomRange({ from, to })}
-      />
+      {!overview && (
+        <AnalyticsControls
+          choice={choice}
+          from={range.from}
+          to={range.to}
+          today={today}
+          onPreset={setChoice}
+          onCustom={() => {
+            // Start from the dates on screen.
+            setCustomRange(range);
+            setChoice('custom');
+          }}
+          onCustomRange={(from, to) => setCustomRange({ from, to })}
+        />
+      )}
 
       <Box sx={{ height: 4 }}>
         {isValidating && data && (
@@ -404,19 +516,17 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
         </>
       )}
 
-      {data && (
+      {data && overview && (
+        <Box sx={OVERVIEW_GRID} data-testid="overview-analytics">
+          {charts.map(renderWide)}
+          {lists.map(renderList)}
+        </Box>
+      )}
+
+      {data && !overview && (
         <>
           <Box sx={KPI_GRID} data-testid="analytics-kpis">
-            {kpis.map((widget) => (
-              <KpiCard
-                key={widget.id}
-                title={label(widget.labelKey, widget.id)}
-                hint={hintFor(widget.id)}
-                unit={widget.unit}
-                data={widget.data?.kind === 'kpi' ? widget.data : null}
-                locale={locale}
-              />
-            ))}
+            {kpis.map(renderKpi)}
             <StatCard
               title={t('totalUserCount')}
               value={
@@ -440,36 +550,43 @@ export default function AnalyticsDashboard({ today: todayProp }: Props) {
           )}
 
           {lists.length > 0 && (
-            <Box sx={LIST_GRID}>
-              {lists.map((widget) => (
-                <WidgetCard
-                  key={widget.id}
-                  title={label(widget.labelKey, widget.id)}
-                  hint={hintFor(widget.id)}
-                  widgetId={widget.id}
-                  testId={`widget-${widget.id}`}
+            <Box sx={LIST_GRID}>{lists.map(renderList)}</Box>
+          )}
+
+          {speedWidgets.length > 0 && (
+            <Box
+              component="section"
+              aria-labelledby="analytics-page-speed"
+              data-testid="analytics-page-speed"
+              className="flex flex-col gap-4"
+              sx={{ mt: 2 }}
+            >
+              <Box>
+                <Typography
+                  id="analytics-page-speed"
+                  component="h2"
+                  fontWeight={700}
+                  fontSize={18}
+                  className={fontClassName.className}
                 >
-                  {widget.data?.kind === 'topN' && (
-                    <TopNList
-                      widgetId={widget.id}
-                      unit={widget.unit}
-                      data={widget.data}
-                      locale={locale}
-                    />
-                  )}
-                  {widget.data?.kind === 'breakdown' && (
-                    <BreakdownTable
-                      widgetId={widget.id}
-                      data={widget.data}
-                      locale={locale}
-                    />
-                  )}
-                  {widget.data?.kind !== 'topN' &&
-                    widget.data?.kind !== 'breakdown' && (
-                      <WidgetMessage kind="error" />
-                    )}
-                </WidgetCard>
-              ))}
+                  {t('analyticsPageSpeed')}
+                </Typography>
+                <Typography
+                  fontSize={13}
+                  color={muted}
+                  className={fontClassName.className}
+                  sx={{ mt: 0.5 }}
+                >
+                  {t('analyticsPageSpeedNote')}
+                </Typography>
+              </Box>
+              {speed.kpis.length > 0 && (
+                <Box sx={KPI_GRID}>{speed.kpis.map(renderKpi)}</Box>
+              )}
+              {speed.charts.map(renderWide)}
+              {speed.lists.length > 0 && (
+                <Box sx={TIMING_GRID}>{speed.lists.map(renderList)}</Box>
+              )}
             </Box>
           )}
         </>

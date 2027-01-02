@@ -1,0 +1,16 @@
+# Nothing starts this automatically because staging shares production's CPU.
+# Run it by hand when needed: sudo systemctl start --no-block xmobile-staging-warmup
+[Unit]
+Description=xmobile staging page cache warm-up (port 3001)
+After=xmobile-staging-next.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+ExecStart=/usr/bin/node /usr/local/lib/xmobile/staging/warm-pages.mjs http://127.0.0.1:3001
+TimeoutStartSec=3h
+# How node reports being stopped by SIGTERM when a new run replaces warm-up.
+SuccessExitStatus=143
+StandardOutput=journal
+StandardError=inherit

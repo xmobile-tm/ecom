@@ -1,12 +1,15 @@
+import { isHelperGrade, isStaffGrade } from '@/lib/roles';
+import { useUnsentPrices } from '@/pages/admin/prices/sheet/useUnsentPrices';
 import { clearSessionOnDevice } from '@/pages/lib/signOut';
 import { useUserContext } from '@/pages/lib/UserContext';
 import { accountNavClasses } from '@/styles/classMaps/user/accountNav';
 import { profileClasses } from '@/styles/classMaps/user/profile';
 import { fontClassName } from '@/styles/theme';
-import { Box, ButtonBase, Dialog, Typography } from '@mui/material';
+import { Alert, Box, ButtonBase, Dialog, Typography } from '@mui/material';
 import {
   Headphones,
   Heart,
+  LayoutDashboard,
   LogIn,
   LogOut,
   Package,
@@ -30,7 +33,7 @@ import { ReactNode, useState } from 'react';
 export type AccountNavSection = 'orders' | 'favorites' | 'account';
 
 interface NavRow {
-  key: AccountNavSection | 'support' | 'privacy';
+  key: AccountNavSection | 'admin' | 'support' | 'privacy';
   icon: ReactNode;
   label: string;
   onClick: () => void;
@@ -41,8 +44,9 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
   const t = useTranslations();
   const { user, accessToken, setUser, setAccessToken } = useUserContext();
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const unsentPrices = useUnsentPrices(signOutOpen);
 
-  const isAdmin = user != null && ['SUPERUSER', 'ADMIN'].includes(user.grade);
+  const isAdmin = isStaffGrade(user?.grade);
   const displayName =
     user && user.name.trim() !== '' ? user.name.trim() : t('guest');
   const contact = user?.phoneNumber || user?.email;
@@ -65,10 +69,25 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
   const rows: NavRow[] = [
     {
       key: 'orders',
-      icon: <Package className={iconCls(active === 'orders')} />,
-      label: isAdmin ? t('userOrders') : t('myOrders'),
-      onClick: () => router.push(isAdmin ? '/orders/admin' : '/orders'),
+      icon: isAdmin ? (
+        <LayoutDashboard className={iconCls(active === 'orders')} />
+      ) : (
+        <Package className={iconCls(active === 'orders')} />
+      ),
+      label: isAdmin ? t('adminPanel') : t('myOrders'),
+      onClick: () => router.push(isAdmin ? '/admin' : '/orders'),
     },
+    // A Helper shops like a customer, so the panel is an extra row.
+    ...(isHelperGrade(user?.grade)
+      ? [
+          {
+            key: 'admin' as const,
+            icon: <LayoutDashboard className={iconCls(false)} />,
+            label: t('adminPanel'),
+            onClick: () => router.push('/admin'),
+          },
+        ]
+      : []),
     {
       key: 'favorites',
       icon: <Heart className={iconCls(active === 'favorites')} />,
@@ -200,6 +219,13 @@ export default function AccountNav({ active }: { active: AccountNavSection }) {
               {t('signOutVerify')}
             </Typography>
           </Box>
+          {unsentPrices > 0 && (
+            <Box className="mt-[12px] px-[10px]">
+              <Alert severity="warning" className={fontClassName.className}>
+                {t('priceSheetSignOutWarning', { count: unsentPrices })}
+              </Alert>
+            </Box>
+          )}
           <Box className={profileClasses.dialogActions}>
             <ButtonBase
               disableRipple

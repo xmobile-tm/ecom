@@ -2,11 +2,12 @@ import addCors from '@/pages/api/utils/addCors';
 import withAuth, {
   AuthenticatedRequest,
 } from '@/pages/api/utils/authMiddleware';
+import { isStaff } from '@/pages/api/utils/staffAuth';
 import { NextApiResponse } from 'next';
 
 import dbClient from '@/lib/dbClient';
 import { ResponseApi } from '@/pages/lib/types';
-import { ChatMessage } from '@prisma/client';
+import { verifySessionParticipant } from '@/ws-server/lib/utils';
 
 const filepath = 'src/pages/api/chat/message.page.ts';
 
@@ -19,16 +20,71 @@ async function handler(
   const { method } = req;
   if (method === 'PATCH') {
     try {
-      const { isRead, content, messageId } = req.body;
-      const data: Partial<ChatMessage> = {};
-      if (typeof isRead !== 'undefined') data.isRead = isRead;
-      if (typeof content !== 'undefined') data.content = content;
+      const { isRead, content, messageId } = req.body ?? {};
+      if (typeof messageId !== 'string' || messageId.trim() === '') {
+        return res
+          .status(400)
+          .json({ success: false, message: 'messageId is required' });
+      }
+
+      if (typeof content !== 'undefined') {
+        return res.status(403).json({
+          success: false,
+          message: 'Editing messages is turned off',
+        });
+      }
+
+      if (typeof isRead === 'undefined') {
+        return res.status(400).json({
+          success: false,
+          message: 'isRead is required',
+        });
+      }
+
+      if (typeof isRead !== 'boolean') {
+        return res
+          .status(400)
+          .json({ success: false, message: 'isRead must be a boolean' });
+      }
+
+      const existing = await dbClient.chatMessage.findUnique({
+        where: { id: messageId },
+      });
+
+      if (!existing) {
+        return res
+          .status(404)
+          .json({ success: false, message: 'Message not found' });
+      }
+
+      // isRead on customer messages marks them answered for staff, so customers cannot set it.
+      if (existing.senderRole === 'FREE' && !isStaff(req.grade)) {
+        return res.status(403).json({
+          success: false,
+          message:
+            'Unauthorized: Only staff can change isRead on customer messages',
+        });
+      }
+
+      if (existing.senderId !== req.userId) {
+        const { isParticipant } = await verifySessionParticipant(
+          existing.sessionId,
+          req.userId,
+          req.grade,
+        );
+        if (!isParticipant) {
+          return res.status(403).json({
+            success: false,
+            message: 'Unauthorized',
+          });
+        }
+      }
 
       const message = await dbClient.chatMessage.update({
         where: {
           id: messageId,
         },
-        data,
+        data: { isRead },
       });
 
       return res.status(200).json({ success: true, data: message });
@@ -42,37 +98,10 @@ async function handler(
       return res.status(400).json({ success: false, message: error.message });
     }
   } else if (method === 'DELETE') {
-    try {
-      if (req.grade !== 'SUPERUSER') {
-        return res.status(403).json({
-          success: false,
-          message: 'Unauthorized: Only superadmins can delete messages',
-        });
-      }
-
-      const { messageId } = req.body;
-      if (!messageId) {
-        return res
-          .status(400)
-          .json({ success: false, message: 'messageId is required' });
-      }
-
-      await dbClient.chatMessage.delete({
-        where: { id: messageId },
-      });
-
-      return res
-        .status(200)
-        .json({ success: true, message: 'Message deleted successfully' });
-    } catch (error) {
-      console.error(
-        filepath,
-        `Couldn't delete the message; 
-      messageId: ${req.body?.messageId},
-      Error: ${error}`,
-      );
-      return res.status(400).json({ success: false, message: error.message });
-    }
+    return res.status(403).json({
+      success: false,
+      message: 'Deleting messages is turned off',
+    });
   } else {
     console.error(`${filepath}: Method not allowed`);
     return res

@@ -11,6 +11,7 @@ import {
   trackEntityView,
   trackPageView,
   useCategoryView,
+  usePageLoadTiming,
   useProductView,
 } from '@/lib/analytics/client';
 
@@ -33,6 +34,7 @@ describe('analytics client on the server', () => {
     function Page() {
       useProductView('p1');
       useCategoryView('c1');
+      usePageLoadTiming();
       return createElement('main', null, 'ok');
     }
     expect(renderToString(createElement(Page))).toContain('ok');
